@@ -33,6 +33,7 @@ import {
   getOAuthStrategy,
   resolveOAuthCredentials,
 } from '../lib/oauth/index.ts';
+import { resolveFrontendOrigin } from '../lib/origin.ts';
 import {
   createSessionToken,
   generateOAuthState,
@@ -70,19 +71,6 @@ function resolveRedirectUri(
   }
   baseUrl = baseUrl.replace(/\/+$/, '');
   return `${baseUrl}/api/auth/${provider}/callback`;
-}
-
-/**
- * フロントエンドのベースオリジン URL を解決する。
- *
- * @param env - Workers 環境変数。
- * @returns フロントエンドオリジン URL。
- */
-function resolveFrontendOrigin(env: AppEnv['Bindings']): string {
-  const origin = env.FRONTEND_ORIGIN?.trim();
-  return origin && origin.length > 0
-    ? origin.replace(/\/+$/, '')
-    : 'http://localhost:4321';
 }
 
 /**
@@ -188,7 +176,10 @@ authRouter.get(
     });
 
     const returnTo = c.req.query('return_to');
-    const frontendOrigin = resolveFrontendOrigin(c.env);
+    const frontendOrigin = resolveFrontendOrigin(
+      c.req.url,
+      c.env.FRONTEND_ORIGIN,
+    );
     if (returnTo && isSafeReturnToUrl(returnTo, [frontendOrigin])) {
       setCookie(c, OAUTH_RETURN_TO_COOKIE_NAME, returnTo, {
         path: '/',
@@ -219,7 +210,10 @@ authRouter.get(
   }),
   async (c) => {
     const isSecure = c.req.url.startsWith('https:');
-    const frontendOrigin = resolveFrontendOrigin(c.env);
+    const frontendOrigin = resolveFrontendOrigin(
+      c.req.url,
+      c.env.FRONTEND_ORIGIN,
+    );
 
     /** 一時 Cookie（state, return_to）を破棄するヘルパー。 */
     const clearTempCookies = () => {

@@ -107,13 +107,16 @@ describe('MCP 公開 URL 解決 (`resolvePublicUrl`)', () => {
     assert.strictEqual(url, 'https://patto.example.com/p/abc123xyz789');
   });
 
-  test('`FRONTEND_ORIGIN` 未指定時はリクエスト URL のオリジンから導出すること。', () => {
+  test('`FRONTEND_ORIGIN` 未指定時は API の `workers.dev` ホストから Web の URL を導出すること。', () => {
     const url = resolvePublicUrl(
-      'https://patto-md.workers.dev/api/mcp',
-      undefined,
+      'https://patto-md-api.example-user.workers.dev/api/mcp',
+      '',
       'abc123xyz789',
     );
-    assert.strictEqual(url, 'https://patto-md.workers.dev/p/abc123xyz789');
+    assert.strictEqual(
+      url,
+      'https://patto-md-web.example-user.workers.dev/p/abc123xyz789',
+    );
   });
 });
 

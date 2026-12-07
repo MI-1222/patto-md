@@ -27,8 +27,9 @@ R2_SECRET_ACCESS_KEY="your-r2-secret-access-key"
 # 未指定時はデフォルト値 (patto-md-r2) が自動適用される。
 R2_BUCKET_NAME="patto-md-r2"
 
-# フロントエンド許可オリジン:
-# CORS (Cross-Origin Resource Sharing) で許可する Web アプリケーションのオリジン URL。
+# フロントエンドオリジン:
+# Web アプリケーションのオリジン URL。CORS (Cross-Origin Resource Sharing) の許可、
+# MCP の公開 URL、ログイン後のリダイレクト先に使用する。
 # ローカル開発時は Astro の開発サーバー (http://localhost:4321) を指定する。
 FRONTEND_ORIGIN="http://localhost:4321"
 

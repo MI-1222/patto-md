@@ -201,6 +201,77 @@ describe('OAuth2 認証サブルーター (routes/auth.ts)', () => {
     );
   });
 
+  test('`FRONTEND_ORIGIN` が空の本番環境では、Web の `workers.dev` ホストへリダイレクトすること。', async () => {
+    const app = new Hono<AppEnv>();
+    app.route('/api/auth', authRouter);
+
+    const res = await app.request(
+      'https://patto-md-api.example-user.workers.dev/api/auth/github/callback?error=access_denied',
+      { method: 'GET' },
+      { ...mockEnv, FRONTEND_ORIGIN: '' } as unknown as AppBindings,
+    );
+
+    assert.equal(res.status, 302);
+    assert.equal(
+      res.headers.get('Location'),
+      'https://patto-md-web.example-user.workers.dev/?auth_error=cancelled',
+    );
+  });
+
+  test('指定した `FRONTEND_ORIGIN` がリダイレクト先に使われること。', async () => {
+    const app = new Hono<AppEnv>();
+    app.route('/api/auth', authRouter);
+
+    const res = await app.request(
+      '/api/auth/github/callback?error=access_denied',
+      { method: 'GET' },
+      {
+        ...mockEnv,
+        FRONTEND_ORIGIN: 'https://patto.example.com',
+      } as unknown as AppBindings,
+    );
+
+    assert.equal(
+      res.headers.get('Location'),
+      'https://patto.example.com/?auth_error=cancelled',
+    );
+  });
+
+  test('認可の開始時に、解決したオリジンの `return_to` を受け付けること。', async () => {
+    const app = new Hono<AppEnv>();
+    app.route('/api/auth', authRouter);
+
+    const cases = [
+      {
+        configured: 'https://patto.example.com',
+        frontendOrigin: 'https://patto.example.com',
+      },
+      {
+        configured: '',
+        frontendOrigin: 'https://patto-md-web.example-user.workers.dev',
+      },
+    ];
+
+    for (const { configured, frontendOrigin } of cases) {
+      const returnTo = encodeURIComponent(`${frontendOrigin}/my`);
+      const res = await app.request(
+        `https://patto-md-api.example-user.workers.dev/api/auth/github?return_to=${returnTo}`,
+        { method: 'GET' },
+        {
+          ...mockEnv,
+          FRONTEND_ORIGIN: configured,
+        } as unknown as AppBindings,
+      );
+
+      assert.ok(
+        res.headers
+          .getSetCookie()
+          .some((c) => c.startsWith(`${OAUTH_RETURN_TO_COOKIE_NAME}=`)),
+        `FRONTEND_ORIGIN: ${JSON.stringify(configured)}`,
+      );
+    }
+  });
+
   test('GET /:provider/callback でユーザーがキャンセルした場合はエラーリダイレクトすること。', async () => {
     const app = new Hono<AppEnv>();
     app.route('/api/auth', authRouter);
