@@ -117,6 +117,10 @@ export async function copyAndDeleteR2Object(
 /**
  * ファイル名をサニタイズし、パストラバーサルや不正文字を排除する。
  *
+ * 結果は、署名 URL、本文の `/api/assets/<key>`、配信の URL にエンコードせず埋め込まれる。
+ * `#` は断片の開始とみなされ、`+` は署名で空白と扱われるため、ASCII の文字は
+ * 英数字と `.`、`_`、`-` だけを残す。非 ASCII の文字は、制御文字と空白を除いて残す。
+ *
  * @param fileName 元のファイル名。
  * @returns サニタイズされた安全なファイル名。
  */
@@ -124,10 +128,10 @@ export function sanitizeFileName(fileName: string): string {
   /** パス区切り文字で分割し、最後の要素(ファイル名部分)を取得したベースファイル名。 */
   const baseName = fileName.split(/[/\\]/).pop() ?? '';
 
-  /** 制御文字・危険記号・空白をアンダースコアに置換し、先頭のドットや末尾のアンダースコアを除去されたファイル名。 */
+  /** 空白、記号、制御文字をアンダースコアに置換し、先頭のドットや端のアンダースコアを除去したファイル名。 */
   const sanitized = baseName
-    .replace(/[/\\?%*:|"<>]/g, '_')
     .replace(/\s+/g, '_')
+    .replace(/(?![A-Za-z0-9._-])\p{ASCII}|\p{Cc}/gu, '_')
     .replace(/^\.+/, '')
     .replace(/^_+|_+$/g, '');
 
@@ -255,6 +259,7 @@ export function resolveR2FallbackCredentials(env: {
  * バケットの一覧や別のバケットを指す要求に署名してしまう。区間ごとにエンコードして防ぐ。
  *
  * ただし、読み取る位置は `createPresignedPutUrl` の保存先と一致させる必要がある。
+ * `sanitizeFileName` は `#` と `+` を残さないが、これらを含むキーで保存済みの実体も読む。
  * 保存先の URL では `#` 以降が断片として落ちるため、ここでも落とす。
  * `+` と `%2B` は署名で区別されるので、`+` はそのまま残す。
  *

@@ -239,9 +239,9 @@ describe('署名付き PUT と読み取りの整合', () => {
   });
 
   // 保存先は署名付き PUT の URL で決まる。読み取りが別の位置を指すと、保存済みの実体を失う。
-  test('生成するキーは、保存先と同じ位置を読み取り。', async () => {
-    for (const fileName of ['C#memo.md', 'a+b.md', '図 (1)&=;.md']) {
-      const key = generateR2Key('uuid', fileName);
+  test('記号を含む保存済みのキーは、保存先と同じ位置を読み取り。', async () => {
+    for (const fileName of ['C#memo.md', 'a+b.md', '図_(1)&=;.md']) {
+      const key = `exp-7d/uploads/uuid/${fileName}`;
       const put = new URL(
         await createPresignedPutUrl({ ...creds, r2Key: key }),
       );
@@ -261,6 +261,28 @@ describe('署名付き PUT と読み取りの整合', () => {
         fileName,
       );
       mock.restoreAll();
+    }
+  });
+
+  test('ASCII の記号と制御文字だけを置換し、キー全体を保存先に指定。', async () => {
+    for (const [fileName, expected] of [
+      ['図 #1.png', '図__1.png'],
+      ['My-Photo_09.PNG', 'My-Photo_09.PNG'],
+      ['a+b.png', 'a_b.png'],
+      ['memo(1)&.md', 'memo_1__.md'],
+      ['a\u0001b\u007f\u009fc.png', 'a_b__c.png'],
+    ]) {
+      const key = generateR2Key('uuid', fileName);
+      const put = new URL(
+        await createPresignedPutUrl({ ...creds, r2Key: key }),
+      );
+
+      assert.strictEqual(
+        decodeURIComponent(put.pathname),
+        `/patto-md-r2/${key}`,
+        JSON.stringify(fileName),
+      );
+      assert.strictEqual(key, `exp-7d/uploads/uuid/${expected}`);
     }
   });
 });
