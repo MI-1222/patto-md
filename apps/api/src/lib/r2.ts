@@ -1,5 +1,6 @@
 import {
   EXPIRATION_R2_PREFIX_MAP,
+  isAllowedMimeType,
   PRESIGNED_URL_EXPIRATION_SECONDS,
   type ExpirationPreset,
 } from '@patto-md/shared';
@@ -333,6 +334,47 @@ export async function getR2Text(
 }
 
 /**
+ * アセット配信用の応答ヘッダーを組み立てる。
+ *
+ * 保存されている `Content-Type` はアップロードする側が自由に指定できるため、信用しない。
+ * 許可リストの型は、パラメータを除いた値から組み立て直して返し、
+ * それ以外は `application/octet-stream` の添付ファイルにする。
+ * SVG は画像として表示できる必要があるため許可し、直接開いた場合のスクリプトは CSP の `sandbox` で止める。
+ *
+ * @param storedContentType - R2に保存されている `Content-Type`。
+ * @param etag - オブジェクトの `ETag`。
+ * @returns 応答ヘッダー。
+ */
+function createAssetHeaders(
+  storedContentType: string | null | undefined,
+  etag: string | null | undefined,
+): Headers {
+  const mimeType = storedContentType?.split(';')[0].trim().toLowerCase();
+  const headers = new Headers({
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Content-Security-Policy':
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+  });
+
+  if (isAllowedMimeType(mimeType)) {
+    headers.set(
+      'Content-Type',
+      mimeType.startsWith('text/') ? `${mimeType}; charset=utf-8` : mimeType,
+    );
+  } else {
+    headers.set('Content-Type', 'application/octet-stream');
+    headers.set('Content-Disposition', 'attachment');
+  }
+
+  if (etag) {
+    headers.set('ETag', etag);
+  }
+
+  return headers;
+}
+
+/**
  * R2からアセットのレスポンス(画像ストリーミング等)を取得する。
  * Workersバインディングを優先し、ローカル開発環境で検出できない場合はS3互換APIからフォールバック取得する。
  *
@@ -349,15 +391,10 @@ export async function getR2AssetResponse(
   try {
     const object = await bucket.get(key);
     if (object !== null) {
-      const headers = new Headers();
-      headers.set(
-        'Content-Type',
-        object.httpMetadata?.contentType || 'application/octet-stream',
+      const headers = createAssetHeaders(
+        object.httpMetadata?.contentType,
+        object.httpEtag,
       );
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-      if (object.httpEtag) {
-        headers.set('ETag', object.httpEtag);
-      }
       return new Response(object.body, { headers });
     }
   } catch (error) {
@@ -377,8 +414,10 @@ export async function getR2AssetResponse(
       });
       const response = await client.fetch(url, { method: 'GET' });
       if (response.status === 200) {
-        const headers = new Headers(response.headers);
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+        const headers = createAssetHeaders(
+          response.headers.get('Content-Type'),
+          response.headers.get('ETag'),
+        );
         return new Response(response.body, {
           status: 200,
           headers,
