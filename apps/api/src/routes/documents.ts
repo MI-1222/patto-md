@@ -53,6 +53,7 @@ import {
   isValidR2Key,
   migrateR2KeyPrefix,
   resolveDocumentExpectedPrefix,
+  resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
 import { getClientIp } from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
@@ -181,12 +182,7 @@ documentsRouter.post(
       }
     }
 
-    const r2Creds = {
-      accountId: c.env.CLOUDFLARE_ACCOUNT_ID,
-      accessKeyId: c.env.R2_ACCESS_KEY_ID,
-      secretAccessKey: c.env.R2_SECRET_ACCESS_KEY,
-      bucketName: c.env.R2_BUCKET_NAME,
-    };
+    const r2Creds = resolveR2FallbackCredentials(c.env);
 
     // R2上のMarkdown本文実体の存在確認(ローカル開発時S3フォールバック対応)。
     try {
@@ -746,12 +742,7 @@ documentsRouter.get('/:id', async (c) => {
   }
 
   // R2からのMarkdown本文実体取得(ローカル開発時S3フォールバック対応)。
-  const r2Creds = {
-    accountId: c.env.CLOUDFLARE_ACCOUNT_ID,
-    accessKeyId: c.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: c.env.R2_SECRET_ACCESS_KEY,
-    bucketName: c.env.R2_BUCKET_NAME,
-  };
+  const r2Creds = resolveR2FallbackCredentials(c.env);
 
   let content = '';
   try {
@@ -927,12 +918,7 @@ documentsRouter.put(
       }
     }
 
-    const r2Creds = {
-      accountId: c.env.CLOUDFLARE_ACCOUNT_ID,
-      accessKeyId: c.env.R2_ACCESS_KEY_ID,
-      secretAccessKey: c.env.R2_SECRET_ACCESS_KEY,
-      bucketName: c.env.R2_BUCKET_NAME,
-    };
+    const r2Creds = resolveR2FallbackCredentials(c.env);
 
     const contentExists = await checkR2ObjectExists(
       c.env.BUCKET,
@@ -1196,12 +1182,7 @@ documentsRouter.post(
     /** 新プレフィックスを付与した本文の R2 オブジェクトキー。 */
     const newContentKey = migrateR2KeyPrefix(oldContentKey, newPrefix);
 
-    const r2Creds = {
-      accountId: c.env.CLOUDFLARE_ACCOUNT_ID,
-      accessKeyId: c.env.R2_ACCESS_KEY_ID,
-      secretAccessKey: c.env.R2_SECRET_ACCESS_KEY,
-      bucketName: c.env.R2_BUCKET_NAME,
-    };
+    const r2Creds = resolveR2FallbackCredentials(c.env);
 
     try {
       /** 置換対象となる Markdown 本文テキスト。 */

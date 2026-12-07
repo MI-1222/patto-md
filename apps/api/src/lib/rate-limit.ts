@@ -333,7 +333,7 @@ export interface RateLimitMiddlewareOptions {
   store?: RateLimitStore;
   /** 現在時刻(ミリ秒)を返却する関数。テスト時の時刻モック用。 */
   now?: () => number;
-  /** クライアント IP 抽出関数。未指定時は `getClientIp` を使用。 */
+  /** 制限する単位のキーを返す関数。未指定時はクライアント IP を返す `getClientIp` を使用。 */
   keyGenerator?: (c: Context) => string;
 }
 

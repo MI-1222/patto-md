@@ -6,6 +6,13 @@
 # `.dev.vars` は .gitignore に含まれており、ローカルの `wrangler dev` 起動時に自動適用される。
 # ==============================================================================
 
+# 実行環境:
+# `wrangler.jsonc` の `vars` はローカルの `wrangler dev` にも適用されるため、ここで上書きする。
+# `development` にすると、ローカルの R2 に無いオブジェクトを S3 互換 API で実ストレージから読む。
+# 署名付き PUT は実ストレージへ保存するので、上書きしないとローカルでの公開が失敗する。
+# 本番の secret には登録しない。
+ENVIRONMENT="development"
+
 # Cloudflare アカウントID:
 # Cloudflare ダッシュボードのurlや概要画面右側パネルに表示される32文字の英数字。
 # R2 の S3 互換エンドポイント (https://<ACCOUNT_ID>.r2.cloudflarestorage.com) の生成に使用する。

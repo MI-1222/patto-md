@@ -550,6 +550,7 @@ describe('PAT管理APIサブルーター (`/api/user/tokens`)', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: `${AUTH_SESSION_COOKIE_NAME}=${sessionTokenUserA}`,
+        Origin: 'http://localhost:4321',
       },
       body: JSON.stringify({
         name: 'MacBook Pro CLI',
@@ -596,6 +597,7 @@ describe('PAT管理APIサブルーター (`/api/user/tokens`)', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: `${AUTH_SESSION_COOKIE_NAME}=${sessionTokenUserA}`,
+        Origin: 'http://localhost:4321',
       },
       body: JSON.stringify({
         name: '',
@@ -611,6 +613,7 @@ describe('PAT管理APIサブルーター (`/api/user/tokens`)', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: `${AUTH_SESSION_COOKIE_NAME}=${sessionTokenUserA}`,
+        Origin: 'http://localhost:4321',
       },
       body: JSON.stringify({
         name: 'CLI',

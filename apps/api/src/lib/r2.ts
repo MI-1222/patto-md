@@ -1,9 +1,12 @@
 import {
+  createAssetHeaders,
   EXPIRATION_R2_PREFIX_MAP,
   PRESIGNED_URL_EXPIRATION_SECONDS,
   type ExpirationPreset,
 } from '@patto-md/shared';
 import { AwsClient } from 'aws4fetch';
+
+export { isValidR2Key } from '@patto-md/shared';
 
 /** デフォルトのR2バケット名。 */
 export const DEFAULT_R2_BUCKET_NAME = 'patto-md-r2';
@@ -112,26 +115,6 @@ export async function copyAndDeleteR2Object(
 }
 
 /**
- * R2オブジェクトキーが許容形式に適合しているかを判定する。
- * パストラバーサルを防ぎ、有効期限プレフィックス(`exp-1d/`, `exp-7d/`, `exp-30d/`, `permanent/`)
- * または移行前互換プレフィックス(`temp/`)で始まる正規パス形式かを検証する。
- *
- * @param key - 検証対象のR2キー文字列。
- * @returns 形式が正当な場合は `true`、それ以外は `false`。
- */
-export function isValidR2Key(key: string): boolean {
-  if (!key || typeof key !== 'string') {
-    return false;
-  }
-  if (key.includes('..') || key.startsWith('/') || key.includes('\\')) {
-    return false;
-  }
-  return /^(?:(?:exp-(?:1d|7d|30d)|permanent)\/(?:temp\/)?|temp\/)uploads\/.+$/.test(
-    key,
-  );
-}
-
-/**
  * ファイル名をサニタイズし、パストラバーサルや不正文字を排除する。
  *
  * @param fileName 元のファイル名。
@@ -148,7 +131,8 @@ export function sanitizeFileName(fileName: string): string {
     .replace(/^\.+/, '')
     .replace(/^_+|_+$/g, '');
 
-  return sanitized.length > 0 ? sanitized : 'file';
+  // ドットだけの名前は、URL のパスでは階層の移動とみなされる。
+  return sanitized.length > 0 && !/^\.+$/.test(sanitized) ? sanitized : 'file';
 }
 
 /**
@@ -235,14 +219,74 @@ export interface R2ClientCredentials {
 }
 
 /**
+ * 読み取りのフォールバックに使う S3 互換 API の資格情報を、環境変数から解決する。
+ *
+ * 署名付き PUT はローカル開発でも実ストレージへ保存するが、バインディングが読むのは
+ * ローカルの R2 である。この差を埋めるためのフォールバックなので、開発環境に限る。
+ * 本番も署名用の資格情報を持つため、資格情報の有無ではなく `ENVIRONMENT` で判定する。
+ * 指定漏れや綴り違いで本番が外部へ要求しないように、開発環境を明示した場合だけ返す。
+ *
+ * @param env - Workers の環境変数。
+ * @returns 資格情報。`ENVIRONMENT` が `development` でない場合は `undefined`。
+ */
+export function resolveR2FallbackCredentials(env: {
+  ENVIRONMENT?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
+  R2_BUCKET_NAME?: string;
+}): R2ClientCredentials | undefined {
+  if (env.ENVIRONMENT !== 'development') {
+    return undefined;
+  }
+
+  return {
+    accountId: env.CLOUDFLARE_ACCOUNT_ID,
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    bucketName: env.R2_BUCKET_NAME,
+  };
+}
+
+/**
+ * S3 互換 API のオブジェクトの URL を組み立てる。
+ *
+ * キーをそのまま連結すると、URL の解析がタブの除去や `%2e%2e` の解釈でパスを遡り、
+ * バケットの一覧や別のバケットを指す要求に署名してしまう。区間ごとにエンコードして防ぐ。
+ *
+ * ただし、読み取る位置は `createPresignedPutUrl` の保存先と一致させる必要がある。
+ * 保存先の URL では `#` 以降が断片として落ちるため、ここでも落とす。
+ * `+` と `%2B` は署名で区別されるので、`+` はそのまま残す。
+ *
+ * @param accountId - Cloudflare アカウントID。
+ * @param bucketName - R2バケット名。
+ * @param key - R2オブジェクトキー。
+ * @returns オブジェクトの URL。
+ * @throws キーに `.` か `..` の区間がある場合は `Error`、対にならないサロゲートがある場合は `URIError`。
+ */
+function createS3ObjectUrl(
+  accountId: string,
+  bucketName: string,
+  key: string,
+): string {
+  const segments = key.split('#', 1)[0].split('/');
+  if (segments.some((segment) => segment === '.' || segment === '..')) {
+    throw new Error('R2 キーにドットの区間があります。');
+  }
+  const encodedKey = segments
+    .map((segment) => encodeURIComponent(segment).replaceAll('%2B', '+'))
+    .join('/');
+  return `https://${accountId}.r2.cloudflarestorage.com/${bucketName}/${encodedKey}`;
+}
+
+/**
  * R2オブジェクトの存在確認を行う。
  * Workersバインディング(`bucket.head`)による確認を優先し、
- * ローカル開発環境等でバインディングから検出できない場合は、
- * S3互換APIクレデンシャルを用いて実ストレージへのHEADリクエストによるフォールバック確認を行う。
+ * 検出できず `creds` がある場合は、実ストレージへのHEADリクエストによるフォールバック確認を行う。
  *
  * @param bucket - Workers R2バケットバインディング。
  * @param key - 検証対象のR2キー文字列。
- * @param creds - S3互換APIクレデンシャル情報。
+ * @param creds - `resolveR2FallbackCredentials` で解決した資格情報。
  * @returns オブジェクトが存在する場合は true、存在しない場合は false。
  */
 export async function checkR2ObjectExists(
@@ -263,7 +307,7 @@ export async function checkR2ObjectExists(
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
-      const url = `https://${creds.accountId}.r2.cloudflarestorage.com/${bucketName}/${key}`;
+      const url = createS3ObjectUrl(creds.accountId, bucketName, key);
       const client = new AwsClient({
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
@@ -285,11 +329,11 @@ export async function checkR2ObjectExists(
 
 /**
  * R2からオブジェクトのテキスト(Markdown本文等)を取得する。
- * Workersバインディングを優先し、ローカル開発環境で検出できない場合はS3互換APIからフォールバック取得する。
+ * Workersバインディングを優先し、検出できず `creds` がある場合はS3互換APIからフォールバック取得する。
  *
  * @param bucket - Workers R2バケットバインディング。
  * @param key - 取得対象のR2キー文字列。
- * @param creds - S3互換APIクレデンシャル情報。
+ * @param creds - `resolveR2FallbackCredentials` で解決した資格情報。
  * @returns テキスト文字列。取得できなかった場合は null。
  */
 export async function getR2Text(
@@ -310,7 +354,7 @@ export async function getR2Text(
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
-      const url = `https://${creds.accountId}.r2.cloudflarestorage.com/${bucketName}/${key}`;
+      const url = createS3ObjectUrl(creds.accountId, bucketName, key);
       const client = new AwsClient({
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
@@ -334,11 +378,11 @@ export async function getR2Text(
 
 /**
  * R2からアセットのレスポンス(画像ストリーミング等)を取得する。
- * Workersバインディングを優先し、ローカル開発環境で検出できない場合はS3互換APIからフォールバック取得する。
+ * Workersバインディングを優先し、検出できず `creds` がある場合はS3互換APIからフォールバック取得する。
  *
  * @param bucket - Workers R2バケットバインディング。
  * @param key - 取得対象のR2キー文字列。
- * @param creds - S3互換APIクレデンシャル情報。
+ * @param creds - `resolveR2FallbackCredentials` で解決した資格情報。
  * @returns Response オブジェクトまたは null。
  */
 export async function getR2AssetResponse(
@@ -349,15 +393,10 @@ export async function getR2AssetResponse(
   try {
     const object = await bucket.get(key);
     if (object !== null) {
-      const headers = new Headers();
-      headers.set(
-        'Content-Type',
-        object.httpMetadata?.contentType || 'application/octet-stream',
+      const headers = createAssetHeaders(
+        object.httpMetadata?.contentType,
+        object.httpEtag,
       );
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-      if (object.httpEtag) {
-        headers.set('ETag', object.httpEtag);
-      }
       return new Response(object.body, { headers });
     }
   } catch (error) {
@@ -368,7 +407,7 @@ export async function getR2AssetResponse(
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
-      const url = `https://${creds.accountId}.r2.cloudflarestorage.com/${bucketName}/${key}`;
+      const url = createS3ObjectUrl(creds.accountId, bucketName, key);
       const client = new AwsClient({
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
@@ -377,8 +416,10 @@ export async function getR2AssetResponse(
       });
       const response = await client.fetch(url, { method: 'GET' });
       if (response.status === 200) {
-        const headers = new Headers(response.headers);
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+        const headers = createAssetHeaders(
+          response.headers.get('Content-Type'),
+          response.headers.get('ETag'),
+        );
         return new Response(response.body, {
           status: 200,
           headers,
