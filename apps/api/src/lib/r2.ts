@@ -131,7 +131,8 @@ export function sanitizeFileName(fileName: string): string {
     .replace(/^\.+/, '')
     .replace(/^_+|_+$/g, '');
 
-  return sanitized.length > 0 ? sanitized : 'file';
+  // ドットだけの名前は、URL のパスでは階層の移動とみなされる。
+  return sanitized.length > 0 && !/^\.+$/.test(sanitized) ? sanitized : 'file';
 }
 
 /**
@@ -218,6 +219,37 @@ export interface R2ClientCredentials {
 }
 
 /**
+ * S3 互換 API のオブジェクトの URL を組み立てる。
+ *
+ * キーをそのまま連結すると、URL の解析がタブの除去や `%2e%2e` の解釈でパスを遡り、
+ * バケットの一覧や別のバケットを指す要求に署名してしまう。区間ごとにエンコードして防ぐ。
+ *
+ * ただし、読み取る位置は `createPresignedPutUrl` の保存先と一致させる必要がある。
+ * 保存先の URL では `#` 以降が断片として落ちるため、ここでも落とす。
+ * `+` と `%2B` は署名で区別されるので、`+` はそのまま残す。
+ *
+ * @param accountId - Cloudflare アカウントID。
+ * @param bucketName - R2バケット名。
+ * @param key - R2オブジェクトキー。
+ * @returns オブジェクトの URL。
+ * @throws キーに `.` か `..` の区間がある場合は `Error`、対にならないサロゲートがある場合は `URIError`。
+ */
+function createS3ObjectUrl(
+  accountId: string,
+  bucketName: string,
+  key: string,
+): string {
+  const segments = key.split('#', 1)[0].split('/');
+  if (segments.some((segment) => segment === '.' || segment === '..')) {
+    throw new Error('R2 キーにドットの区間があります。');
+  }
+  const encodedKey = segments
+    .map((segment) => encodeURIComponent(segment).replaceAll('%2B', '+'))
+    .join('/');
+  return `https://${accountId}.r2.cloudflarestorage.com/${bucketName}/${encodedKey}`;
+}
+
+/**
  * R2オブジェクトの存在確認を行う。
  * Workersバインディング(`bucket.head`)による確認を優先し、
  * ローカル開発環境等でバインディングから検出できない場合は、
@@ -246,7 +278,7 @@ export async function checkR2ObjectExists(
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
-      const url = `https://${creds.accountId}.r2.cloudflarestorage.com/${bucketName}/${key}`;
+      const url = createS3ObjectUrl(creds.accountId, bucketName, key);
       const client = new AwsClient({
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
@@ -293,7 +325,7 @@ export async function getR2Text(
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
-      const url = `https://${creds.accountId}.r2.cloudflarestorage.com/${bucketName}/${key}`;
+      const url = createS3ObjectUrl(creds.accountId, bucketName, key);
       const client = new AwsClient({
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
@@ -346,7 +378,7 @@ export async function getR2AssetResponse(
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
-      const url = `https://${creds.accountId}.r2.cloudflarestorage.com/${bucketName}/${key}`;
+      const url = createS3ObjectUrl(creds.accountId, bucketName, key);
       const client = new AwsClient({
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,

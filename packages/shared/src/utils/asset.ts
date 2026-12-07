@@ -11,8 +11,9 @@ import { isAllowedMimeType } from './mime.ts';
  * パストラバーサルを防ぎ、有効期限プレフィックス(`exp-1d/`, `exp-7d/`, `exp-30d/`, `permanent/`)
  * または移行前互換プレフィックス(`temp/`)で始まる正規パス形式かを検証する。
  *
+ * URL の解析はタブと改行を取り除き、`%2e` を `.` とみなす。パスの遡りやクエリの混入を防ぐため、
+ * タブ、改行、`%`、`?`、`.` だけの区間も拒否する。これらは、生成するキーには現れない。
  * キーを URL のパスに連結する場合は、この検証に加えて区間ごとのエンコードが必要である。
- * URL の解析はタブや改行を取り除くため、`..` の文字列検査だけではパスの遡りを防げない。
  *
  * @param key - 検証対象のR2キー文字列。
  * @returns 形式が正当な場合は `true`、それ以外は `false`。
@@ -22,6 +23,9 @@ export function isValidR2Key(key: string): boolean {
     return false;
   }
   if (key.includes('..') || key.startsWith('/') || key.includes('\\')) {
+    return false;
+  }
+  if (/[\t\n\r%?]/.test(key) || key.split('/').includes('.')) {
     return false;
   }
   return /^(?:(?:exp-(?:1d|7d|30d)|permanent)\/(?:temp\/)?|temp\/)uploads\/.+$/.test(

@@ -49,6 +49,8 @@ describe('アセット中継のパス検証', () => {
     ['キー内のバックスラッシュ', 'exp-7d/uploads/a\\b.png'],
     ['エンコードしたドット', 'exp-7d/uploads/a/%2e%2e/%2e%2e/%2e%2e/%2e%2e/x'],
     ['不正なエンコード', 'exp-7d/uploads/a/100%.png'],
+    ['タブを挟んだドット', 'exp-7d/uploads/a/.\t./.\t./.\t./.\t./auth/me'],
+    ['クエリの記号', 'exp-7d/uploads/a/b?c.png'],
     ['改行を挟んだドット', 'exp-7d/uploads/a/.\n./.\n./.\n./.\n./auth/me'],
   ])('%s を含むパスは中継せずに拒否', async (_label, path) => {
     const { requestedUrls, response } = await callProxy(path);
@@ -58,16 +60,14 @@ describe('アセット中継のパス検証', () => {
     expect(requestedUrls).toHaveLength(0);
   });
 
-  it.each([
-    ['タブを挟んだドット', 'exp-7d/uploads/a/.\t./.\t./.\t./.\t./auth/me'],
-    ['クエリと断片の記号', 'exp-7d/uploads/a/b?c#d.png'],
-  ])('%s はアセットのパスの外に出ない', async (_label, path) => {
-    const { requestedUrls } = await callProxy(path);
+  it('断片の記号はパスの一部として中継', async () => {
+    const { requestedUrls } = await callProxy('exp-7d/uploads/a/b#d.png');
 
     expect(requestedUrls).toHaveLength(1);
     const { pathname, search, hash } = requestedUrls[0];
-    expect(pathname.startsWith('/api/assets/exp-7d/uploads/a/')).toBe(true);
-    expect(decodeURIComponent(pathname)).toBe(`/api/assets/${path}`);
+    expect(decodeURIComponent(pathname)).toBe(
+      '/api/assets/exp-7d/uploads/a/b#d.png',
+    );
     expect(search).toBe('');
     expect(hash).toBe('');
   });
