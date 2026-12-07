@@ -5,10 +5,10 @@
  * 署名付き JWT によるステートレスセッションのライフサイクルを提供する。
  *
  * 【クロスオリジンCookie伝搬に関する設計方針】:
- * 本 API はフロントエンド（Pages: `*.pages.dev`）と API（Workers: `*.workers.dev`）が別オリジンとなる
- * 構成に対応するため、CORS（`credentials: true`）および `SameSite=Lax` を設定している。
- * サードパーティ Cookie 規制（ITP 等）を回避するため、本番環境ではカスタムドメイン（同一 `eTLD+1`）
- * による運用、またはフロントエンド SSR（Service Binding）経由でのプロキシ中継を前提とする。
+ * フロントエンドと API は別の Worker であり、オリジンが異なる。そのため、資格情報付きの CORS
+ * (`credentials: true`) の許可を自分のフロントエンドのオリジンに限り、Cookie は `SameSite=Lax` とする。
+ * Cookie が送られるには、両者が同一サイトでなければならない。同じアカウントの `*.workers.dev`、
+ * または同一の `eTLD+1` を持つカスタムドメインでの運用を前提とする。
  */
 import {
   AUTH_SESSION_COOKIE_NAME,
