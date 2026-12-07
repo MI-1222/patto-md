@@ -34,6 +34,7 @@ import {
   getExpirationPrefix,
   getR2Text,
   resolveDocumentExpectedPrefix,
+  resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
 import { createDocument, SlugCollisionError } from '../lib/document-store.ts';
 import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
@@ -632,12 +633,7 @@ mcpRouter.post('/', async (c) => {
         }
       }
 
-      const r2Creds = {
-        accountId: c.env.CLOUDFLARE_ACCOUNT_ID,
-        accessKeyId: c.env.R2_ACCESS_KEY_ID,
-        secretAccessKey: c.env.R2_SECRET_ACCESS_KEY,
-        bucketName: c.env.R2_BUCKET_NAME,
-      };
+      const r2Creds = resolveR2FallbackCredentials(c.env);
 
       const markdownText = await getR2Text(
         c.env.BUCKET,

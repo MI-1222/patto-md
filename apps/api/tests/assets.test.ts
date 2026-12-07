@@ -84,6 +84,7 @@ describe('アセット配信の応答ヘッダー', () => {
   test('S3 互換 API から取得した場合も、同じヘッダーに置き換えること。', async () => {
     const env = {
       BUCKET: { get: async () => null },
+      ENVIRONMENT: 'development',
       CLOUDFLARE_ACCOUNT_ID: 'account',
       R2_ACCESS_KEY_ID: 'access-key',
       R2_SECRET_ACCESS_KEY: 'secret-key',
