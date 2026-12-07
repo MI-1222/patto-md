@@ -1,12 +1,12 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
+      - 'release/**'
+  # `main` への push 時の検証は、`deploy.yml` からの呼び出しで実行する。
+  workflow_call:
 
 jobs:
   check:
@@ -28,6 +28,9 @@ jobs:
 
       - name: 依存関係のインストール。
         run: pnpm install --frozen-lockfile
+
+      - name: コード整形の確認 (Prettier)。
+        run: pnpm run format:check
 
       - name: コード静的解析 (ESLint)。
         run: pnpm run lint
