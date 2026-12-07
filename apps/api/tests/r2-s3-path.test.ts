@@ -288,6 +288,31 @@ describe('署名付き PUT と読み取りの整合', () => {
   });
 });
 
+describe('対にならないサロゲートを含むファイル名', () => {
+  // 対にならないサロゲートは、URL では U+FFFD になり、キーと保存先がずれる。
+  test('対にならないものだけを置換し、キー全体を保存先に指定。', async () => {
+    for (const [fileName, expected] of [
+      ['a\ud800b.png', 'a_b.png'],
+      ['a\udc00b.png', 'a_b.png'],
+      ['a\udc00\ud800b.png', 'a__b.png'],
+      ['\ud800', 'file'],
+      ['図\u{1f600}.png', '図\u{1f600}.png'],
+    ]) {
+      const key = generateR2Key('uuid', fileName);
+      const put = new URL(
+        await createPresignedPutUrl({ ...creds, r2Key: key }),
+      );
+
+      assert.strictEqual(
+        decodeURIComponent(put.pathname),
+        `/patto-md-r2/${key}`,
+        JSON.stringify(fileName),
+      );
+      assert.strictEqual(key, `exp-7d/uploads/uuid/${expected}`);
+    }
+  });
+});
+
 describe('ドットだけになるファイル名', () => {
   test('`sanitizeFileName` は代替の名前に置換。', () => {
     for (const fileName of ['_.', '_..', '?.', '_...']) {

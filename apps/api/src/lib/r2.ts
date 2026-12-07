@@ -119,7 +119,8 @@ export async function copyAndDeleteR2Object(
  *
  * 結果は、署名 URL、本文の `/api/assets/<key>`、配信の URL にエンコードせず埋め込まれる。
  * `#` は断片の開始とみなされ、`+` は署名で空白と扱われるため、ASCII の文字は
- * 英数字と `.`、`_`、`-` だけを残す。非 ASCII の文字は、制御文字と空白を除いて残す。
+ * 英数字と `.`、`_`、`-` だけを残す。非 ASCII の文字は、制御文字、空白、対にならないサロゲートを除いて残す。
+ * 対にならないサロゲートは、URL では U+FFFD になり、キーと保存先がずれる。
  * 連続するドットは、`isValidR2Key` がキーを拒否するため 1 つにまとめる。
  *
  * @param fileName 元のファイル名。
@@ -129,10 +130,10 @@ export function sanitizeFileName(fileName: string): string {
   /** パス区切り文字で分割し、最後の要素(ファイル名部分)を取得したベースファイル名。 */
   const baseName = fileName.split(/[/\\]/).pop() ?? '';
 
-  /** 空白、記号、制御文字をアンダースコアに置換し、先頭のドットや端のアンダースコアを除去したファイル名。 */
+  /** 空白、記号、制御文字、対にならないサロゲートをアンダースコアに置換し、先頭のドットや端のアンダースコアを除去したファイル名。 */
   const sanitized = baseName
     .replace(/\s+/g, '_')
-    .replace(/(?![A-Za-z0-9._-])\p{ASCII}|\p{Cc}/gu, '_')
+    .replace(/(?![A-Za-z0-9._-])\p{ASCII}|[\p{Cc}\p{Cs}]/gu, '_')
     .replace(/\.{2,}/g, '.')
     .replace(/^\.+/, '')
     .replace(/^_+|_+$/g, '');
