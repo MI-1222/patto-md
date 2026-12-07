@@ -501,7 +501,10 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
 
     assert.strictEqual(res.status, 200);
     const json = (await res.json()) as {
-      result: { content: Array<{ type: string; text: string }>; isError?: boolean };
+      result: {
+        content: Array<{ type: string; text: string }>;
+        isError?: boolean;
+      };
     };
 
     assert.strictEqual(json.result.isError, undefined);

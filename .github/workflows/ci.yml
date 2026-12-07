@@ -29,6 +29,9 @@ jobs:
       - name: 依存関係のインストール。
         run: pnpm install --frozen-lockfile
 
+      - name: コード整形の確認 (Prettier)。
+        run: pnpm run format:check
+
       - name: コード静的解析 (ESLint)。
         run: pnpm run lint
 
