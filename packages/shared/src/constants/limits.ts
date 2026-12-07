@@ -203,3 +203,9 @@ export const RATE_LIMIT_DOCUMENT_REPORT_LIMIT = 3;
 
 /** 通報APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_DOCUMENT_REPORT_WINDOW_SECONDS = 60;
+
+/** PAT発行APIのレートリミット上限(1分あたりの最大リクエスト数、ユーザー単位)。 */
+export const RATE_LIMIT_PAT_CREATE_LIMIT = 5;
+
+/** PAT発行APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_PAT_CREATE_WINDOW_SECONDS = 60;
