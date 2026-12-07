@@ -1,12 +1,12 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
+      - 'release/**'
+  # `main` への push 時の検証は、`deploy.yml` からの呼び出しで実行する。
+  workflow_call:
 
 jobs:
   check:
