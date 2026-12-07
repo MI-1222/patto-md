@@ -17,6 +17,7 @@ import {
   resolveR2FallbackCredentials,
   sanitizeFileName,
 } from '../src/lib/r2.ts';
+import { sanitizeMcpFileName } from '../src/lib/mcp.ts';
 import { assetsRouter } from '../src/routes/assets.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
@@ -296,6 +297,28 @@ describe('ドットだけになるファイル名', () => {
         true,
         fileName,
       );
+    }
+  });
+});
+
+describe('連続するドットを含むファイル名', () => {
+  // `isValidR2Key` は `..` を含むキーを拒否するため、生成する側で残さない。
+  test('ドットを 1 つにまとめ、検証を通るキーを生成。', () => {
+    for (const [fileName, expected] of [
+      ['a..b.png', 'a.b.png'],
+      ['v1...final....md', 'v1.final.md'],
+    ]) {
+      for (const safeName of [
+        sanitizeFileName(fileName),
+        sanitizeMcpFileName(fileName),
+      ]) {
+        assert.strictEqual(safeName, expected, fileName);
+        assert.strictEqual(
+          isValidR2Key(`exp-7d/uploads/uuid/${safeName}`),
+          true,
+          fileName,
+        );
+      }
     }
   });
 });

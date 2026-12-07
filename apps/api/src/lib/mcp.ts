@@ -28,6 +28,7 @@ export interface AssetPathMapping {
  *
  * スラッシュおよびバックスラッシュで分割して末尾のファイル名を取得し、
  * 英数字・ハイフン・アンダースコア・ドット以外の文字をアンダースコアへ置換する。
+ * 連続するドットは、残すと `isValidR2Key` がキーを拒否して配信できないため、1 つにまとめる。
  *
  * @param pathStr - クライアントから渡されたファイルパス文字列。
  * @param fallback - 抽出不能時の代替ファイル名(既定値: `'image.png'`)。
@@ -43,9 +44,11 @@ export function sanitizeMcpFileName(
 
   const segments = pathStr.split(/[/\\]/);
   const rawFileName = segments[segments.length - 1]?.trim() || '';
-  const sanitized = rawFileName.replace(/[^a-zA-Z0-9_.-]/g, '_');
+  const sanitized = rawFileName
+    .replace(/[^a-zA-Z0-9_.-]/g, '_')
+    .replace(/\.{2,}/g, '.');
 
-  if (!sanitized || sanitized === '.' || sanitized === '..') {
+  if (!sanitized || sanitized === '.') {
     return fallback;
   }
 
