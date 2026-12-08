@@ -236,7 +236,7 @@ export const documentListItemSchema = z.object({
   /** ドキュメントのタイトル。 */
   title: z.string(),
 
-  /** 本文の要約・抜粋テキスト(未設定時は `null`)。 */
+  /** 本文の要約・抜粋テキスト(未設定時と、所有者向けではない一覧の保護ドキュメントは `null`)。 */
   description: z.string().nullable(),
 
   /** 有効期限日時(ISO 8601文字列、無期限時は `null`)。 */

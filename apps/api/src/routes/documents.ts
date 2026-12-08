@@ -413,6 +413,8 @@ interface DocumentListRow {
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
  * クエリパラメーター `mine=true` または `owner=me` が指定された場合は、ログイン中ユーザーが所有する全ドキュメントを抽出する。
+ * 概要(`description`)は本文の冒頭を含むため、所有者向けの一覧を除き、パスコード保護ドキュメントの分は `null` にする。
+ * 保護ドキュメントを含む応答は、共有キャッシュに保存させない。
  */
 documentsRouter.get('/', async (c) => {
   const pageParam = parseInt(c.req.query('page') || '1', 10);
@@ -580,7 +582,10 @@ documentsRouter.get('/', async (c) => {
     const items: DocumentListItem[] = rows.map((row) => ({
       id: row.id,
       title: row.title,
-      description: row.description ?? null,
+      description:
+        !isMine && row.visibility === 'protected'
+          ? null
+          : (row.description ?? null),
       expiresAt: row.expires_at,
       visibility: row.visibility ?? 'public',
       createdAt: row.created_at,
@@ -589,7 +594,7 @@ documentsRouter.get('/', async (c) => {
 
     const totalPages = Math.ceil(total / limit);
 
-    if (isMine) {
+    if (isMine || items.some((item) => item.visibility === 'protected')) {
       c.header('Cache-Control', 'private, no-cache, no-store');
     } else {
       c.header('Cache-Control', 'public, max-age=10, s-maxage=30');
