@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import test, { describe } from 'node:test';
 import {
   generatePat,
@@ -82,6 +83,8 @@ function createTestApp(
   docs: AuthenticatedDocument[] = [],
 ) {
   const putKeys: string[] = [];
+  const putBodies = new Map<string, unknown>();
+  const deletedKeys: string[] = [];
   const db = {
     prepare(query: string) {
       let params: unknown[] = [];
@@ -109,13 +112,16 @@ function createTestApp(
     },
   };
   const bucket = {
-    async put(key: string) {
+    async put(key: string, value: unknown) {
       putKeys.push(key);
+      putBodies.set(key, value);
     },
     async get() {
       return { text: async () => '本文' };
     },
-    async delete() {},
+    async delete(key: string) {
+      deletedKeys.push(key);
+    },
   };
 
   const app = new Hono<AppEnv>();
@@ -130,7 +136,7 @@ function createTestApp(
   });
   app.route('/mcp', mcpRouter);
 
-  return { app, putKeys };
+  return { app, putKeys, putBodies, deletedKeys };
 }
 
 /** JSON-RPC の本文を送信する。 */
@@ -320,6 +326,8 @@ describe('MCP の本文の上限', () => {
     const rejected = await publish(overLimit);
     assert.equal(rejected.isError, true);
     assert.match(rejected.text, /本文は最大1MiBまでです/);
+    // 置換後の検査も同じ語句を返すため、入力の検査で拒否したことを確かめる。
+    assert.doesNotMatch(rejected.text, /置換した後/);
     assert.equal(putKeys.length, 0);
 
     assert.equal((await publish(exactLimit)).isError, false);
@@ -338,6 +346,8 @@ describe('MCP の本文の上限', () => {
 
     assert.equal(rejected.isError, true);
     assert.match(rejected.text, /本文は最大1MiBまでです/);
+    // 置換後の検査も同じ語句を返すため、入力の検査で拒否したことを確かめる。
+    assert.doesNotMatch(rejected.text, /置換した後/);
     assert.equal(putKeys.length, 0);
 
     const accepted = await callTool(app, token, 'update_document', {
@@ -346,5 +356,79 @@ describe('MCP の本文の上限', () => {
     });
     assert.equal(accepted.isError, false);
     assert.equal(putKeys.length, 1);
+  });
+});
+
+describe('MCP の画像パスを置換した後の本文の上限', () => {
+  /** 削除の漏れを検出できるように、画像は 2 件にする。 */
+  const images = ['a', 'b'].map((path) => ({
+    path,
+    base64Data: 'AAAA',
+    mimeType: 'image/png',
+  }));
+
+  /** 本文として保存されたキーかを判定する。 */
+  const isContentKey = (key: string) => key.endsWith('/content.md');
+
+  /**
+   * 画像を添えて呼び出し、置換後の大きさが上限ちょうどと 1 バイト超過になる本文で検査する。
+   *
+   * 置換で増えるバイト数は、保存先の接頭辞で変わるため、短い本文を 1 回保存して測る。
+   */
+  async function assertReplacedLimit(
+    { putKeys, putBodies, deletedKeys }: ReturnType<typeof createTestApp>,
+    call: (content: string) => ReturnType<typeof callTool>,
+  ) {
+    const probe = '![](a)';
+    assert.equal((await call(probe)).isError, false);
+    const stored = String(putBodies.get(putKeys.find(isContentKey) ?? ''));
+    const growth = Buffer.byteLength(stored) - Buffer.byteLength(probe);
+    assert.ok(growth > 0);
+
+    // UTF-8 で 3 バイトの文字を使い、文字数ではなくバイト数で判定することを確かめる。
+    const rest = ONE_MIB - growth - Buffer.byteLength(probe);
+    const exactLimit = `${probe}${'あ'.repeat(Math.floor(rest / 3))}${'a'.repeat(rest % 3)}`;
+
+    putKeys.length = 0;
+    const rejected = await call(`${exactLimit}a`);
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /置換した後の本文は最大1MiBまでです/);
+    assert.equal(putKeys.filter(isContentKey).length, 0);
+    assert.equal(putKeys.length, images.length);
+    assert.deepEqual(deletedKeys, putKeys);
+
+    putKeys.length = 0;
+    deletedKeys.length = 0;
+    assert.equal((await call(exactLimit)).isError, false);
+    const accepted = putBodies.get(putKeys.find(isContentKey) ?? '');
+    assert.equal(Buffer.byteLength(String(accepted)), ONE_MIB);
+    assert.equal(deletedKeys.length, 0);
+  }
+
+  test('publish_document は超過した本文を保存せず、画像を削除すること。', async () => {
+    const { token, record } = await createToken('github:replaced-publish');
+    const context = createTestApp([record]);
+
+    await assertReplacedLimit(context, (content) =>
+      callTool(context.app, token, 'publish_document', {
+        title: 't',
+        content,
+        images,
+      }),
+    );
+  });
+
+  test('update_document は超過した本文を保存せず、画像を削除すること。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = await createProtectedDocument('REPLACEdoc01');
+    const context = createTestApp([record], [doc]);
+
+    await assertReplacedLimit(context, (content) =>
+      callTool(context.app, token, 'update_document', {
+        id: doc.id,
+        content,
+        images,
+      }),
+    );
   });
 });

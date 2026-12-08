@@ -78,7 +78,7 @@ export const mcpPublishDocumentBaseSchema = z.object({
 
   /** Markdown 本文。 */
   content: mcpContentSchema.describe(
-    `Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB)`,
+    `Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB。画像パスを置換した後も同じ上限)`,
   ),
 
   /** ドキュメントの要約・抜粋(任意)。 */
@@ -177,7 +177,7 @@ export const mcpUpdateDocumentBaseSchema = z.object({
 
   /** 更新後の Markdown 本文。 */
   content: mcpContentSchema.describe(
-    `更新後の Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB)`,
+    `更新後の Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB。画像パスを置換した後も同じ上限)`,
   ),
 
   /** 更新後のドキュメントタイトル(任意)。未指定時は既存維持。 */

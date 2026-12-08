@@ -139,6 +139,8 @@ export const RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS = 60;
  * MCP で受け付ける Markdown 本文の最大サイズ(UTF-8 のバイト数、1 MiB)。
  *
  * MCP の本文は JSON に埋め込んで Workers が受け取るため、直接アップロードする経路の上限より小さい。
+ * 入力の本文に加え、画像パスを配信 URL に置換して保存する本文にも適用する。
+ * MCP で保存した本文は、そのまま `update_document` に渡せる大きさになる。
  */
 export const MAX_MCP_CONTENT_BYTES = 1024 * 1024;
 

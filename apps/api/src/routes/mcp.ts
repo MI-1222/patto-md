@@ -14,7 +14,9 @@
  * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
  */
 
+import { Buffer } from 'node:buffer';
 import {
+  MAX_MCP_CONTENT_BYTES,
   mcpGetDocumentSchema,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
@@ -60,6 +62,21 @@ import type { AppEnv, AuthenticatedDocument } from '../types.ts';
 
 /** MCP 関連エンドポイントのサブルーター。 */
 export const mcpRouter = new Hono<AppEnv>();
+
+/**
+ * 画像パスを置換した後の本文が、MCP の本文の上限を超えるかを判定する。
+ *
+ * 置換で本文は大きくなるため、入力の検査とは別に、保存する直前の本文を検査する。
+ *
+ * @param markdown - 置換後の Markdown 本文。
+ * @returns UTF-8 のバイト数が上限を超える場合は true。
+ */
+function exceedsStoredContentLimit(markdown: string): boolean {
+  return Buffer.byteLength(markdown, 'utf8') > MAX_MCP_CONTENT_BYTES;
+}
+
+/** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
+const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / (1024 * 1024)}MiBまでです。`;
 
 mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
 
@@ -278,6 +295,14 @@ mcpRouter.post('/', async (c) => {
       }
 
       const finalMarkdown = replaceMarkdownAssetPaths(content, pathMappings);
+
+      if (exceedsStoredContentLimit(finalMarkdown)) {
+        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: REPLACED_CONTENT_TOO_LARGE_MESSAGE }],
+        };
+      }
 
       try {
         await c.env.BUCKET.put(contentR2Key, finalMarkdown, {
@@ -499,6 +524,14 @@ mcpRouter.post('/', async (c) => {
       }
 
       const finalMarkdown = replaceMarkdownAssetPaths(content, pathMappings);
+
+      if (exceedsStoredContentLimit(finalMarkdown)) {
+        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: REPLACED_CONTENT_TOO_LARGE_MESSAGE }],
+        };
+      }
 
       try {
         await c.env.BUCKET.put(doc.content_r2_key, finalMarkdown, {
