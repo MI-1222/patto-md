@@ -437,6 +437,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
       prepare: (query: string) => ({
         bind: (...args: unknown[]) => {
           if (
+            query.trimStart().startsWith('SELECT') &&
             query.includes('FROM documents') &&
             query.includes('WHERE id = ?')
           ) {

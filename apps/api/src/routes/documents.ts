@@ -60,8 +60,10 @@ import {
 import { getClientIp } from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
 import {
+  buildR2KeysUnusedCondition,
   createDocument,
   DuplicateAttachmentIdError,
+  R2KeyInUseError,
   SlugCollisionError,
 } from '../lib/document-store.ts';
 import {
@@ -85,7 +87,7 @@ export const documentsRouter = new Hono<AppEnv>();
  *
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
- * 添付ファイル ID が重複する場合は 409 を返す。
+ * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 1分あたり最大3リクエストのレートリミットを適用する。
  */
 documentsRouter.post(
@@ -333,7 +335,10 @@ documentsRouter.post(
         attachments,
       });
     } catch (error) {
-      if (error instanceof DuplicateAttachmentIdError) {
+      if (
+        error instanceof DuplicateAttachmentIdError ||
+        error instanceof R2KeyInUseError
+      ) {
         return c.json(
           {
             error: {
@@ -855,6 +860,7 @@ documentsRouter.get('/:id', async (c) => {
  * `modify` または `edit` のケイパビリティトークン保持者のみ実行可能。
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
+ * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
  * 更新完了後は `Cache-Control: no-store` を返却する。
  */
 documentsRouter.put(
@@ -1058,6 +1064,12 @@ documentsRouter.put(
 
     const updatedAt = new Date().toISOString();
 
+    // 他の文書が参照するキーを含む場合は、どの文も行を変更しない。
+    const keysUnused = buildR2KeysUnusedCondition(id, [
+      contentR2Key,
+      ...attachments.map((attachment) => attachment.r2Key),
+    ]);
+
     const documentStatement = c.env.DB.prepare(
       `UPDATE documents
       SET title = ?,
@@ -1066,7 +1078,7 @@ documentsRouter.put(
           visibility = ?,
           passcode_hash = ?,
           updated_at = ?
-      WHERE id = ?`,
+      WHERE id = ? AND ${keysUnused.sql}`,
     ).bind(
       title,
       description ?? null,
@@ -1075,11 +1087,12 @@ documentsRouter.put(
       finalPasscodeHash,
       updatedAt,
       id,
+      ...keysUnused.params,
     );
 
     const deleteAttachmentsStatement = c.env.DB.prepare(
-      `DELETE FROM attachments WHERE document_id = ?`,
-    ).bind(id);
+      `DELETE FROM attachments WHERE document_id = ? AND ${keysUnused.sql}`,
+    ).bind(id, ...keysUnused.params);
 
     const insertAttachmentStatements = attachments.map((att) => {
       return c.env.DB.prepare(
@@ -1091,7 +1104,8 @@ documentsRouter.put(
           mime_type,
           r2_key,
           created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ) SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE ${keysUnused.sql}`,
       ).bind(
         att.id,
         id,
@@ -1100,15 +1114,26 @@ documentsRouter.put(
         att.mimeType,
         att.r2Key,
         updatedAt,
+        ...keysUnused.params,
       );
     });
 
     try {
-      await c.env.DB.batch([
+      const [documentResult] = await c.env.DB.batch([
         documentStatement,
         deleteAttachmentsStatement,
         ...insertAttachmentStatements,
       ]);
+      if (documentResult?.meta.changes === 0) {
+        return c.json(
+          {
+            error: {
+              message: new R2KeyInUseError().message,
+            },
+          },
+          409,
+        );
+      }
     } catch (error) {
       console.error('D1ドキュメント更新エラー:', error);
       return c.json(

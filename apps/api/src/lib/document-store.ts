@@ -81,6 +81,45 @@ export class DuplicateAttachmentIdError extends Error {
   }
 }
 
+/** R2 キーが、他の文書に参照されている場合のエラー。 */
+export class R2KeyInUseError extends Error {
+  constructor(
+    message = '指定されたストレージキーは、他のドキュメントで使用されています。',
+  ) {
+    super(message);
+    this.name = 'R2KeyInUseError';
+  }
+}
+
+/**
+ * 指定の文書以外が、いずれの R2 キーも参照していないことを表す SQL の条件を組み立てる。
+ *
+ * 確認と書き込みの間に他の要求が割り込まないように、書き込む文の `WHERE` に含めて使う。
+ * 同じバッチのすべての文に付けると、条件が偽の場合はどの文も行を変更しない。
+ * 削除済みや期限切れの文書の参照も対象とする。
+ *
+ * @param documentId 書き込み対象の文書 ID。この文書自身の参照は除く。
+ * @param r2Keys 本文と添付の R2 キー。束縛数の上限を避けるため、JSON 配列 1 つにまとめて渡す。
+ * @returns 条件の SQL と、`?` の順に束縛する値。
+ */
+export function buildR2KeysUnusedCondition(
+  documentId: string,
+  r2Keys: string[],
+): { sql: string; params: string[] } {
+  const keys = JSON.stringify(r2Keys);
+
+  return {
+    sql: `NOT EXISTS (
+      SELECT 1 FROM documents
+      WHERE content_r2_key IN (SELECT value FROM json_each(?)) AND id <> ?
+      UNION ALL
+      SELECT 1 FROM attachments
+      WHERE r2_key IN (SELECT value FROM json_each(?)) AND document_id <> ?
+    )`,
+    params: [keys, documentId, keys, documentId],
+  };
+}
+
 /** Slug 衝突時の最大リトライ回数。 */
 export const MAX_SLUG_COLLISION_RETRIES = 3;
 
@@ -89,6 +128,7 @@ export const MAX_SLUG_COLLISION_RETRIES = 3;
  *
  * Slug の衝突検知とリトライ、ケイパビリティトークンの生成・ハッシュ化、
  * パスコードのハッシュ化、有効期限の算出をアトミックに実行する。
+ * 他の文書が参照する R2 キーを含む場合は、何も保存しない。
  *
  * 保護ドキュメント時、パスコード指定を必須としており、永久ロックを防御している。
  *
@@ -97,6 +137,7 @@ export const MAX_SLUG_COLLISION_RETRIES = 3;
  * @returns 永続化されたドキュメントのメタデータおよび平文トークン。
  * @throws {SlugCollisionError} Slug の衝突によりリトライ上限を超過した場合。
  * @throws {DuplicateAttachmentIdError} 添付ファイル ID が重複した場合。
+ * @throws {R2KeyInUseError} 他の文書が参照する R2 キーを指定した場合。
  */
 export async function createDocument(
   db: D1Database,
@@ -143,11 +184,17 @@ export async function createDocument(
     passcodeHash = await hashPasscode(passcode);
   }
 
+  const r2Keys = [
+    contentR2Key,
+    ...attachments.map((attachment) => attachment.r2Key),
+  ];
+
   let committedSlug: string | null = null;
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < MAX_SLUG_COLLISION_RETRIES; attempt++) {
     const candidateSlug = generateSlug();
+    const keysUnused = buildR2KeysUnusedCondition(candidateSlug, r2Keys);
 
     const documentStatement = db
       .prepare(
@@ -166,7 +213,8 @@ export async function createDocument(
         owner_provider,
         created_at,
         updated_at
-      ) VALUES (?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE ${keysUnused.sql}`,
       )
       .bind(
         candidateSlug,
@@ -182,6 +230,7 @@ export async function createDocument(
         ownerProvider,
         createdAt,
         updatedAt,
+        ...keysUnused.params,
       );
 
     const attachmentStatements = attachments.map((attachment) => {
@@ -195,7 +244,8 @@ export async function createDocument(
           mime_type,
           r2_key,
           created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ) SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE ${keysUnused.sql}`,
         )
         .bind(
           attachment.id,
@@ -205,11 +255,18 @@ export async function createDocument(
           attachment.mimeType,
           attachment.r2Key,
           createdAt,
+          ...keysUnused.params,
         );
     });
 
     try {
-      await db.batch([documentStatement, ...attachmentStatements]);
+      const [documentResult] = await db.batch([
+        documentStatement,
+        ...attachmentStatements,
+      ]);
+      if (documentResult?.meta.changes === 0) {
+        throw new R2KeyInUseError();
+      }
       committedSlug = candidateSlug;
       break;
     } catch (error) {
