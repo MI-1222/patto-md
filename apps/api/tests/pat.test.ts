@@ -467,7 +467,11 @@ function createMockD1Database(
 function createMockR2Bucket() {
   return {
     async head() {
-      return { key: 'test-key' };
+      return {
+        key: 'test-key',
+        size: 100,
+        httpMetadata: { contentType: 'text/markdown' },
+      };
     },
     async get() {
       return {

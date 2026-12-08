@@ -1,4 +1,5 @@
 import {
+  isAllowedImageMimeType,
   RATE_LIMIT_UPLOAD_SIGN_LIMIT,
   RATE_LIMIT_UPLOAD_SIGN_WINDOW_SECONDS,
   uploadSignRequestSchema,
@@ -20,6 +21,7 @@ export const uploadRouter = new Hono<AppEnv>();
  *
  * クライアントから受け取ったファイルメタデータを検証し、
  * ブラウザから R2 へ直接 PUT するための短命な署名付き URL を発行する。
+ * 署名は申告された型を含み、画像は大きさも含む。
  * 1分あたり最大10リクエストのレートリミットおよび Turnstile ボット検証を適用する。
  */
 uploadRouter.post(
@@ -94,6 +96,11 @@ uploadRouter.post(
             secretAccessKey,
             bucketName,
             r2Key,
+            contentType: file.type,
+            // 本文は、署名の取得後に画像の URL を置換して送るため、大きさが変わる。
+            contentLength: isAllowedImageMimeType(file.type)
+              ? file.size
+              : undefined,
           });
 
           return {

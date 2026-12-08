@@ -8,7 +8,7 @@ import {
 } from '@patto-md/shared';
 import type { Hono } from 'hono';
 import {
-  checkR2ObjectExists,
+  headR2Object,
   createPresignedPutUrl,
   generateR2Key,
   getR2AssetResponse,
@@ -17,6 +17,7 @@ import {
   resolveR2FallbackCredentials,
   sanitizeFileName,
 } from '../src/lib/r2.ts';
+import { sanitizeMcpFileName } from '../src/lib/mcp.ts';
 import { assetsRouter } from '../src/routes/assets.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
@@ -48,7 +49,7 @@ function recordRequests(): URL[] {
 
 /** S3 互換 API へフォールバックする関数の一覧。 */
 const fallbacks = [
-  ['checkR2ObjectExists', checkR2ObjectExists],
+  ['headR2Object', headR2Object],
   ['getR2Text', getR2Text],
   ['getR2AssetResponse', getR2AssetResponse],
 ] as const;
@@ -239,11 +240,15 @@ describe('署名付き PUT と読み取りの整合', () => {
   });
 
   // 保存先は署名付き PUT の URL で決まる。読み取りが別の位置を指すと、保存済みの実体を失う。
-  test('生成するキーは、保存先と同じ位置を読み取り。', async () => {
-    for (const fileName of ['C#memo.md', 'a+b.md', '図 (1)&=;.md']) {
-      const key = generateR2Key('uuid', fileName);
+  test('記号を含む保存済みのキーは、保存先と同じ位置を読み取り。', async () => {
+    for (const fileName of ['C#memo.md', 'a+b.md', '図_(1)&=;.md']) {
+      const key = `exp-7d/uploads/uuid/${fileName}`;
       const put = new URL(
-        await createPresignedPutUrl({ ...creds, r2Key: key }),
+        await createPresignedPutUrl({
+          ...creds,
+          r2Key: key,
+          contentType: 'text/markdown',
+        }),
       );
       const sent = recordRequests();
 
@@ -263,6 +268,61 @@ describe('署名付き PUT と読み取りの整合', () => {
       mock.restoreAll();
     }
   });
+
+  test('ASCII の記号と制御文字だけを置換し、キー全体を保存先に指定。', async () => {
+    for (const [fileName, expected] of [
+      ['図 #1.png', '図__1.png'],
+      ['My-Photo_09.PNG', 'My-Photo_09.PNG'],
+      ['a+b.png', 'a_b.png'],
+      ['memo(1)&.md', 'memo_1__.md'],
+      ['a\u0001b\u007f\u009fc.png', 'a_b__c.png'],
+    ]) {
+      const key = generateR2Key('uuid', fileName);
+      const put = new URL(
+        await createPresignedPutUrl({
+          ...creds,
+          r2Key: key,
+          contentType: 'text/markdown',
+        }),
+      );
+
+      assert.strictEqual(
+        decodeURIComponent(put.pathname),
+        `/patto-md-r2/${key}`,
+        JSON.stringify(fileName),
+      );
+      assert.strictEqual(key, `exp-7d/uploads/uuid/${expected}`);
+    }
+  });
+});
+
+describe('対にならないサロゲートを含むファイル名', () => {
+  // 対にならないサロゲートは、URL では U+FFFD になり、キーと保存先がずれる。
+  test('対にならないものだけを置換し、キー全体を保存先に指定。', async () => {
+    for (const [fileName, expected] of [
+      ['a\ud800b.png', 'a_b.png'],
+      ['a\udc00b.png', 'a_b.png'],
+      ['a\udc00\ud800b.png', 'a__b.png'],
+      ['\ud800', 'file'],
+      ['図\u{1f600}.png', '図\u{1f600}.png'],
+    ]) {
+      const key = generateR2Key('uuid', fileName);
+      const put = new URL(
+        await createPresignedPutUrl({
+          ...creds,
+          r2Key: key,
+          contentType: 'text/markdown',
+        }),
+      );
+
+      assert.strictEqual(
+        decodeURIComponent(put.pathname),
+        `/patto-md-r2/${key}`,
+        JSON.stringify(fileName),
+      );
+      assert.strictEqual(key, `exp-7d/uploads/uuid/${expected}`);
+    }
+  });
 });
 
 describe('ドットだけになるファイル名', () => {
@@ -274,6 +334,28 @@ describe('ドットだけになるファイル名', () => {
         true,
         fileName,
       );
+    }
+  });
+});
+
+describe('連続するドットを含むファイル名', () => {
+  // `isValidR2Key` は `..` を含むキーを拒否するため、生成する側で残さない。
+  test('ドットを 1 つにまとめ、検証を通るキーを生成。', () => {
+    for (const [fileName, expected] of [
+      ['a..b.png', 'a.b.png'],
+      ['v1...final....md', 'v1.final.md'],
+    ]) {
+      for (const safeName of [
+        sanitizeFileName(fileName),
+        sanitizeMcpFileName(fileName),
+      ]) {
+        assert.strictEqual(safeName, expected, fileName);
+        assert.strictEqual(
+          isValidR2Key(`exp-7d/uploads/uuid/${safeName}`),
+          true,
+          fileName,
+        );
+      }
     }
   });
 });

@@ -73,6 +73,14 @@ export class SlugCollisionError extends Error {
   }
 }
 
+/** 添付ファイル ID が、登録済みか同じ要求内の ID と重複した場合のエラー。 */
+export class DuplicateAttachmentIdError extends Error {
+  constructor(message = '添付ファイルのIDが重複しています。') {
+    super(message);
+    this.name = 'DuplicateAttachmentIdError';
+  }
+}
+
 /** Slug 衝突時の最大リトライ回数。 */
 export const MAX_SLUG_COLLISION_RETRIES = 3;
 
@@ -88,6 +96,7 @@ export const MAX_SLUG_COLLISION_RETRIES = 3;
  * @param input ドキュメント永続化に必要な入力パラメータ。
  * @returns 永続化されたドキュメントのメタデータおよび平文トークン。
  * @throws {SlugCollisionError} Slug の衝突によりリトライ上限を超過した場合。
+ * @throws {DuplicateAttachmentIdError} 添付ファイル ID が重複した場合。
  */
 export async function createDocument(
   db: D1Database,
@@ -208,10 +217,12 @@ export async function createDocument(
       const errorMessage =
         error instanceof Error ? error.message : String(error);
 
-      if (
-        errorMessage.includes('UNIQUE constraint failed') ||
-        errorMessage.includes('PRIMARY KEY')
-      ) {
+      // 添付 ID は呼び出し元の指定値のため、Slug を採番し直しても解消しない。
+      if (errorMessage.includes('UNIQUE constraint failed: attachments.id')) {
+        throw new DuplicateAttachmentIdError();
+      }
+
+      if (errorMessage.includes('UNIQUE constraint failed: documents.id')) {
         console.warn(
           `Slug衝突を検知しました(${candidateSlug})。再試行中(${attempt + 1}/${MAX_SLUG_COLLISION_RETRIES})...`,
         );

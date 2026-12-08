@@ -388,7 +388,10 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
     };
 
     const mockBucket = {
-      head: async () => ({ size: 100 }),
+      head: async () => ({
+        size: 100,
+        httpMetadata: { contentType: 'text/markdown' },
+      }),
     };
 
     const app = new Hono<AppEnv>();
@@ -468,7 +471,10 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
     };
 
     const mockBucket = {
-      head: async () => ({ size: 100 }),
+      head: async () => ({
+        size: 100,
+        httpMetadata: { contentType: 'text/markdown' },
+      }),
     };
 
     const app = new Hono<AppEnv>();

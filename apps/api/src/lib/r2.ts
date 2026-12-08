@@ -1,6 +1,8 @@
 import {
+  ALLOWED_TEXT_MIME_TYPES,
   createAssetHeaders,
   EXPIRATION_R2_PREFIX_MAP,
+  MAX_SINGLE_FILE_SIZE,
   PRESIGNED_URL_EXPIRATION_SECONDS,
   type ExpirationPreset,
 } from '@patto-md/shared';
@@ -117,6 +119,12 @@ export async function copyAndDeleteR2Object(
 /**
  * ファイル名をサニタイズし、パストラバーサルや不正文字を排除する。
  *
+ * 結果は、署名 URL、本文の `/api/assets/<key>`、配信の URL にエンコードせず埋め込まれる。
+ * `#` は断片の開始とみなされ、`+` は署名で空白と扱われるため、ASCII の文字は
+ * 英数字と `.`、`_`、`-` だけを残す。非 ASCII の文字は、制御文字、空白、対にならないサロゲートを除いて残す。
+ * 対にならないサロゲートは、URL では U+FFFD になり、キーと保存先がずれる。
+ * 連続するドットは、`isValidR2Key` がキーを拒否するため 1 つにまとめる。
+ *
  * @param fileName 元のファイル名。
  * @returns サニタイズされた安全なファイル名。
  */
@@ -124,10 +132,11 @@ export function sanitizeFileName(fileName: string): string {
   /** パス区切り文字で分割し、最後の要素(ファイル名部分)を取得したベースファイル名。 */
   const baseName = fileName.split(/[/\\]/).pop() ?? '';
 
-  /** 制御文字・危険記号・空白をアンダースコアに置換し、先頭のドットや末尾のアンダースコアを除去されたファイル名。 */
+  /** 空白、記号、制御文字、対にならないサロゲートをアンダースコアに置換し、先頭のドットや端のアンダースコアを除去したファイル名。 */
   const sanitized = baseName
-    .replace(/[/\\?%*:|"<>]/g, '_')
     .replace(/\s+/g, '_')
+    .replace(/(?![A-Za-z0-9._-])\p{ASCII}|[\p{Cc}\p{Cs}]/gu, '_')
+    .replace(/\.{2,}/g, '.')
     .replace(/^\.+/, '')
     .replace(/^_+|_+$/g, '');
 
@@ -171,6 +180,12 @@ export interface CreatePresignedPutUrlParams {
   /** R2上の保存先オブジェクトキー。 */
   r2Key: string;
 
+  /** PUT で送る `Content-Type`。署名に含め、異なる値の PUT は R2 が拒否する。 */
+  contentType: string;
+
+  /** PUT する本体のバイト数。指定時は署名に含め、異なる大きさの PUT は R2 が拒否する。 */
+  contentLength?: number;
+
   /** 署名の有効期限(秒単位)。未指定時はデフォルト値を使用する。 */
   expiresInSeconds?: number;
 }
@@ -199,11 +214,21 @@ export async function createPresignedPutUrl(
     region: 'auto',
   });
 
+  const headers: Record<string, string> = {
+    'Content-Type': params.contentType,
+  };
+  if (params.contentLength !== undefined) {
+    headers['Content-Length'] = String(params.contentLength);
+  }
+
   /** クエリストリング形式でSigV4署名を付与したリクエスト。 */
   const signedRequest = await client.sign(endpointUrl.toString(), {
     method: 'PUT',
+    headers,
     aws: {
       signQuery: true,
+      // 既定では `Content-Type` と `Content-Length` が署名の対象から外れる。
+      allHeaders: true,
     },
   });
 
@@ -255,6 +280,7 @@ export function resolveR2FallbackCredentials(env: {
  * バケットの一覧や別のバケットを指す要求に署名してしまう。区間ごとにエンコードして防ぐ。
  *
  * ただし、読み取る位置は `createPresignedPutUrl` の保存先と一致させる必要がある。
+ * `sanitizeFileName` は `#` と `+` を残さないが、これらを含むキーで保存済みの実体も読む。
  * 保存先の URL では `#` 以降が断片として落ちるため、ここでも落とす。
  * `+` と `%2B` は署名で区別されるので、`+` はそのまま残す。
  *
@@ -279,25 +305,34 @@ function createS3ObjectUrl(
   return `https://${accountId}.r2.cloudflarestorage.com/${bucketName}/${encodedKey}`;
 }
 
+/** R2 に保存されたオブジェクトの属性。 */
+export interface R2ObjectAttributes {
+  /** 本体のバイト数。 */
+  size: number;
+
+  /** 保存時の `Content-Type`。 */
+  contentType: string | undefined;
+}
+
 /**
- * R2オブジェクトの存在確認を行う。
+ * R2オブジェクトの大きさと型を、本体を読まずに取得する。
  * Workersバインディング(`bucket.head`)による確認を優先し、
  * 検出できず `creds` がある場合は、実ストレージへのHEADリクエストによるフォールバック確認を行う。
  *
  * @param bucket - Workers R2バケットバインディング。
  * @param key - 検証対象のR2キー文字列。
  * @param creds - `resolveR2FallbackCredentials` で解決した資格情報。
- * @returns オブジェクトが存在する場合は true、存在しない場合は false。
+ * @returns オブジェクトの属性。存在しない場合や確認に失敗した場合は null。
  */
-export async function checkR2ObjectExists(
+export async function headR2Object(
   bucket: R2Bucket,
   key: string,
   creds?: R2ClientCredentials,
-): Promise<boolean> {
+): Promise<R2ObjectAttributes | null> {
   try {
     const head = await bucket.head(key);
     if (head !== null) {
-      return true;
+      return { size: head.size, contentType: head.httpMetadata?.contentType };
     }
   } catch (error) {
     console.warn(`バインディング経由のHEAD確認エラー (${key}):`, error);
@@ -315,7 +350,12 @@ export async function checkR2ObjectExists(
         region: 'auto',
       });
       const response = await client.fetch(url, { method: 'HEAD' });
-      return response.status === 200;
+      if (response.status === 200) {
+        return {
+          size: Number(response.headers.get('Content-Length') || NaN),
+          contentType: response.headers.get('Content-Type') ?? undefined,
+        };
+      }
     } catch (fallbackError) {
       console.warn(
         `S3互換HEADフォールバック確認エラー (${key}):`,
@@ -324,7 +364,41 @@ export async function checkR2ObjectExists(
     }
   }
 
-  return false;
+  return null;
+}
+
+/**
+ * 保存された添付ファイルが、登録の申告と一致するかを判定する。
+ *
+ * @param object - 保存されたオブジェクトの属性。
+ * @param declared - 申告された大きさと型。
+ * @returns 大きさと型の両方が一致する場合は true。
+ */
+export function matchesDeclaredAttachment(
+  object: R2ObjectAttributes,
+  declared: { fileSize: number; mimeType: string },
+): boolean {
+  return (
+    object.size === declared.fileSize &&
+    object.contentType === declared.mimeType
+  );
+}
+
+/**
+ * 保存されたオブジェクトを、本文として登録できるかを判定する。
+ *
+ * 本文は署名で大きさを縛らず、登録の申告にも大きさと型が無いため、上限と許可する型で判定する。
+ * 型のパラメータ (`charset` 等) は無視する。
+ *
+ * @param object - 保存されたオブジェクトの属性。
+ * @returns テキストの型で、単一ファイルの上限以下の場合は true。
+ */
+export function isAcceptableContentObject(object: R2ObjectAttributes): boolean {
+  const essence = object.contentType?.split(';', 1)[0].trim().toLowerCase();
+  return (
+    object.size <= MAX_SINGLE_FILE_SIZE &&
+    ALLOWED_TEXT_MIME_TYPES.some((type) => type === essence)
+  );
 }
 
 /**

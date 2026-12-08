@@ -46,18 +46,24 @@ import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import {
-  checkR2ObjectExists,
   copyAndDeleteR2Object,
   getExpirationPrefix,
   getR2Text,
+  headR2Object,
+  isAcceptableContentObject,
   isValidR2Key,
+  matchesDeclaredAttachment,
   migrateR2KeyPrefix,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
 import { getClientIp } from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
-import { createDocument, SlugCollisionError } from '../lib/document-store.ts';
+import {
+  createDocument,
+  DuplicateAttachmentIdError,
+  SlugCollisionError,
+} from '../lib/document-store.ts';
 import {
   buildPasscodeSetCookieHeader,
   createViewToken,
@@ -79,6 +85,7 @@ export const documentsRouter = new Hono<AppEnv>();
  *
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
+ * 添付ファイル ID が重複する場合は 409 を返す。
  * 1分あたり最大3リクエストのレートリミットを適用する。
  */
 documentsRouter.post(
@@ -184,14 +191,15 @@ documentsRouter.post(
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
 
-    // R2上のMarkdown本文実体の存在確認(ローカル開発時S3フォールバック対応)。
+    // R2上のMarkdown本文実体の確認と照合(ローカル開発時S3フォールバック対応)。
+    // 不一致でもオブジェクトは削除しない。キーの所有を確認していないため、他の文書の実体を消せてしまう。
     try {
-      const contentExists = await checkR2ObjectExists(
+      const contentObject = await headR2Object(
         c.env.BUCKET,
         contentR2Key,
         r2Creds,
       );
-      if (!contentExists) {
+      if (!contentObject) {
         return c.json(
           {
             error: {
@@ -202,28 +210,51 @@ documentsRouter.post(
         );
       }
 
-      // 添付ファイル群の実体存在確認。
+      if (!isAcceptableContentObject(contentObject)) {
+        return c.json(
+          {
+            error: {
+              message: '本文ファイルの大きさまたは形式が不正です。',
+            },
+          },
+          400,
+        );
+      }
+
+      // 添付ファイル群の実体確認と照合。
       if (attachments.length > 0) {
         const checkResults = await Promise.all(
           attachments.map(async (attachment) => {
-            const exists = await checkR2ObjectExists(
+            const object = await headR2Object(
               c.env.BUCKET,
               attachment.r2Key,
               r2Creds,
             );
-            return {
-              fileName: attachment.fileName,
-              exists,
-            };
+            return { attachment, object };
           }),
         );
 
-        const missingAttachment = checkResults.find((result) => !result.exists);
-        if (missingAttachment) {
+        const missing = checkResults.find((result) => !result.object);
+        if (missing) {
           return c.json(
             {
               error: {
-                message: `添付ファイル「${missingAttachment.fileName}」がストレージ上に存在しません。`,
+                message: `添付ファイル「${missing.attachment.fileName}」がストレージ上に存在しません。`,
+              },
+            },
+            400,
+          );
+        }
+
+        const mismatched = checkResults.find(
+          ({ attachment, object }) =>
+            object && !matchesDeclaredAttachment(object, attachment),
+        );
+        if (mismatched) {
+          return c.json(
+            {
+              error: {
+                message: `添付ファイル「${mismatched.attachment.fileName}」の大きさまたは形式が申告と一致しません。`,
               },
             },
             400,
@@ -302,6 +333,17 @@ documentsRouter.post(
         attachments,
       });
     } catch (error) {
+      if (error instanceof DuplicateAttachmentIdError) {
+        return c.json(
+          {
+            error: {
+              message: error.message,
+            },
+          },
+          409,
+        );
+      }
+
       if (error instanceof SlugCollisionError) {
         return c.json(
           {
@@ -920,12 +962,12 @@ documentsRouter.put(
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
 
-    const contentExists = await checkR2ObjectExists(
+    const contentObject = await headR2Object(
       c.env.BUCKET,
       contentR2Key,
       r2Creds,
     );
-    if (!contentExists) {
+    if (!contentObject) {
       return c.json(
         {
           error: {
@@ -936,27 +978,50 @@ documentsRouter.put(
       );
     }
 
+    if (!isAcceptableContentObject(contentObject)) {
+      return c.json(
+        {
+          error: {
+            message: '本文ファイルの大きさまたは形式が不正です。',
+          },
+        },
+        400,
+      );
+    }
+
     if (attachments.length > 0) {
       const checkResults = await Promise.all(
         attachments.map(async (attachment) => {
-          const exists = await checkR2ObjectExists(
+          const object = await headR2Object(
             c.env.BUCKET,
             attachment.r2Key,
             r2Creds,
           );
-          return {
-            fileName: attachment.fileName,
-            exists,
-          };
+          return { attachment, object };
         }),
       );
 
-      const missingAttachment = checkResults.find((result) => !result.exists);
-      if (missingAttachment) {
+      const missing = checkResults.find((result) => !result.object);
+      if (missing) {
         return c.json(
           {
             error: {
-              message: `指定された添付ファイルがストレージに存在しません: ${missingAttachment.fileName}`,
+              message: `指定された添付ファイルがストレージに存在しません: ${missing.attachment.fileName}`,
+            },
+          },
+          400,
+        );
+      }
+
+      const mismatched = checkResults.find(
+        ({ attachment, object }) =>
+          object && !matchesDeclaredAttachment(object, attachment),
+      );
+      if (mismatched) {
+        return c.json(
+          {
+            error: {
+              message: `添付ファイルの大きさまたは形式が申告と一致しません: ${mismatched.attachment.fileName}`,
             },
           },
           400,

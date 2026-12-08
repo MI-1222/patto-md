@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
+  ALLOWED_IMAGE_MIME_TYPES,
   DOCUMENT_VISIBILITIES,
   EXPIRATION_PRESETS,
+  MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -15,9 +17,13 @@ import {
   EDIT_TOKEN_PATTERN,
   MODIFY_TOKEN_PATTERN,
 } from '../constants/tokens.ts';
+import { isAllowedImageMimeType } from '../utils/mime.ts';
 
-/** ドキュメントコミット要求に含まれる添付ファイルのメタデータスキーマ。 */
-export const documentAttachmentCommitSchema = z.object({
+/**
+ * 添付ファイルのメタデータの形。
+ * 応答にも使うため、保存済みの値を受け付けられるように ID と型の形式は縛らない。
+ */
+const documentAttachmentSchema = z.object({
   /** 添付ファイルID(UUID)。 */
   id: z.string().min(1, 'ファイルIDは必須である。'),
 
@@ -41,10 +47,44 @@ export const documentAttachmentCommitSchema = z.object({
   r2Key: z.string().min(1, 'R2オブジェクトキーは必須である。'),
 });
 
-/** ドキュメントコミット要求に含まれる添付ファイルのメタデータ型。 */
+/**
+ * 登録と更新の要求に含まれる添付ファイルのメタデータスキーマ。
+ * ID は署名の発行時に採番した UUID、型は画像に限る。
+ */
+export const documentAttachmentCommitSchema = documentAttachmentSchema.extend({
+  /** 添付ファイルID(UUID)。 */
+  id: z.uuid('ファイルIDの形式が不正です。'),
+
+  /** 画像のMIMEタイプ。 */
+  mimeType: z.string().refine(
+    // 型述語にすると推論される型が狭まり、応答の型と合わなくなる。
+    (value): boolean => isAllowedImageMimeType(value),
+    `添付できる形式は ${ALLOWED_IMAGE_MIME_TYPES.join(', ')} のみです。`,
+  ),
+});
+
+/** 登録と更新の要求に含まれる添付ファイルのメタデータ型。 */
 export type DocumentAttachmentCommit = z.infer<
   typeof documentAttachmentCommitSchema
 >;
+
+/**
+ * 登録と更新の要求に含まれる添付一覧のスキーマ。件数と合計サイズを制限する。
+ * 合計は添付だけで数え、本文を含めない。本文は、登録と更新の API が実体を単一ファイルの上限で確かめる。
+ */
+const documentAttachmentListSchema = z
+  .array(documentAttachmentCommitSchema)
+  .max(
+    MAX_ATTACHMENTS_PER_DOCUMENT,
+    `添付ファイルは${MAX_ATTACHMENTS_PER_DOCUMENT}件までです。`,
+  )
+  .refine(
+    (attachments) =>
+      attachments.reduce((sum, item) => sum + item.fileSize, 0) <=
+      MAX_TOTAL_FILE_SIZE,
+    '添付ファイルの合計サイズが上限を超過しています。',
+  )
+  .default([]);
 
 /** ドキュメント確定コミット要求(`POST /api/documents`)のバリデーションスキーマ。 */
 export const documentCommitRequestSchema = z
@@ -69,7 +109,7 @@ export const documentCommitRequestSchema = z
     contentR2Key: z.string().min(1, '本文のR2キーは必須である。'),
 
     /** ドキュメントに紐づく添付ファイル情報の一覧。 */
-    attachments: z.array(documentAttachmentCommitSchema).default([]),
+    attachments: documentAttachmentListSchema,
 
     /** 有効期限プリセット指定。 */
     expiration: z.enum(EXPIRATION_PRESETS, {
@@ -177,7 +217,7 @@ export const documentResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 
   /** 添付ファイル一覧。 */
-  attachments: z.array(documentAttachmentCommitSchema),
+  attachments: z.array(documentAttachmentSchema),
 });
 
 /** ドキュメント詳細閲覧レスポンスの型。 */
@@ -231,10 +271,7 @@ export const documentListResponseSchema = z.object({
 /** ドキュメント一覧取得レスポンスの型。 */
 export type DocumentListResponse = z.infer<typeof documentListResponseSchema>;
 
-/**
- * ドキュメント更新要求(`PUT /api/documents/:id`)のバリデーションスキーマ。
- * 本文ファイルサイズは署名要求時に検証済みのため、本スキーマでは添付ファイルの合計サイズ上限(30MB)を検証する。
- */
+/** ドキュメント更新要求(`PUT /api/documents/:id`)のバリデーションスキーマ。 */
 export const documentUpdateRequestSchema = z
   .object({
     /** ドキュメントのタイトル。 */
@@ -257,7 +294,7 @@ export const documentUpdateRequestSchema = z
     contentR2Key: z.string().min(1, '本文のR2キーは必須である。'),
 
     /** ドキュメントに紐づく添付ファイル情報の一覧。 */
-    attachments: z.array(documentAttachmentCommitSchema).default([]),
+    attachments: documentAttachmentListSchema,
 
     /** ドキュメント公開範囲(未指定時は既存設定を維持)。 */
     visibility: z.enum(DOCUMENT_VISIBILITIES).optional(),
@@ -271,19 +308,6 @@ export const documentUpdateRequestSchema = z
       )
       .optional(),
   })
-  .refine(
-    (data) => {
-      const totalSize = data.attachments.reduce(
-        (sum, item) => sum + item.fileSize,
-        0,
-      );
-      return totalSize <= MAX_TOTAL_FILE_SIZE;
-    },
-    {
-      message: '添付ファイルの合計サイズが上限を超過している。',
-      path: ['attachments'],
-    },
-  )
   .refine(
     (data) => {
       if (data.passcode !== undefined && data.passcode.trim().length > 0) {
@@ -439,7 +463,7 @@ export const documentProtectedInfoSchema = z.object({
   updatedAt: z.iso.datetime(),
 
   /** 添付ファイル一覧(未認証時は空配列)。 */
-  attachments: z.array(documentAttachmentCommitSchema).default([]),
+  attachments: z.array(documentAttachmentSchema).default([]),
 });
 
 /** 保護ドキュメントの未認証時情報の型。 */
