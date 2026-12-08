@@ -120,6 +120,35 @@ export function buildR2KeysUnusedCondition(
   };
 }
 
+/**
+ * 指定した R2 キーのうち、いずれかの文書が参照しているものを返す。
+ *
+ * 本文と添付の両方を調べ、削除済みや期限切れの文書の参照も含める。
+ * 実体を削除する前の確認に使う。
+ *
+ * @param db D1データベースインスタンス。
+ * @param r2Keys 調べる R2 キー。
+ * @returns 参照されているキーの集合。
+ */
+export async function findReferencedR2Keys(
+  db: D1Database,
+  r2Keys: string[],
+): Promise<Set<string>> {
+  const keys = JSON.stringify(r2Keys);
+  const { results } = await db
+    .prepare(
+      `SELECT content_r2_key AS r2_key FROM documents
+      WHERE content_r2_key IN (SELECT value FROM json_each(?))
+      UNION
+      SELECT r2_key FROM attachments
+      WHERE r2_key IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(keys, keys)
+    .all<{ r2_key: string }>();
+
+  return new Set(results.map((row) => row.r2_key));
+}
+
 /** Slug 衝突時の最大リトライ回数。 */
 export const MAX_SLUG_COLLISION_RETRIES = 3;
 

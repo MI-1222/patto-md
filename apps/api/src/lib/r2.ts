@@ -89,31 +89,60 @@ export function migrateR2KeyPrefix(oldKey: string, newPrefix: string): string {
 }
 
 /**
- * R2バケット内のオブジェクトを新しいキーへコピーし、旧オブジェクトを削除する。
+ * 指定のプレフィックスに、元のファイル名を持つ未使用のキーを作る。
+ *
+ * @param oldKey - ファイル名の取得元のキー。
+ * @param newPrefix - 作るキーのプレフィックス。
+ * @returns 新しい識別子を持つキー。
+ */
+export function createUniqueR2Key(oldKey: string, newPrefix: string): string {
+  const fileName = oldKey.slice(oldKey.lastIndexOf('/') + 1);
+  return `${newPrefix}uploads/${crypto.randomUUID()}/${fileName}`;
+}
+
+/**
+ * 有効期限の変更で、オブジェクトを移す先のキーを決める。
+ *
+ * プレフィックスが変わる場合は、毎回新しい識別子を持つキーにする。
+ * 手放したキー名を再び使うと、別の要求の遅れた削除が現在の実体に当たる。
+ *
+ * @param oldKey - 現在のR2オブジェクトキー。
+ * @param newPrefix - 変更後のプレフィックス。
+ * @returns 移動先のキー。プレフィックスを付け替えても変わらない場合は `oldKey`。
+ */
+export function relocateR2Key(oldKey: string, newPrefix: string): string {
+  return migrateR2KeyPrefix(oldKey, newPrefix) === oldKey
+    ? oldKey
+    : createUniqueR2Key(oldKey, newPrefix);
+}
+
+/**
+ * R2バケット内のオブジェクトを、指定のキーへコピーする。
  * 同一キーの場合は再PUTし、起算日(Creation Time)を更新する。
  *
+ * コピー元は削除しない。参照の付け替えが失敗しても実体を失わないように、
+ * 削除は呼び出し元が参照の更新後に行う。
+ *
  * @param bucket - R2バケットバインディング。
- * @param oldKey - コピー元のオブジェクトキー。
- * @param newKey - コピー先のオブジェクトキー。
+ * @param sourceKey - コピー元のオブジェクトキー。
+ * @param destinationKey - コピー先のオブジェクトキー。
+ * @returns コピーした場合は true。コピー元が存在しない場合は false。
  */
-export async function copyAndDeleteR2Object(
+export async function copyR2Object(
   bucket: R2Bucket,
-  oldKey: string,
-  newKey: string,
-): Promise<void> {
-  const obj = await bucket.get(oldKey);
-  if (!obj) {
-    return;
+  sourceKey: string,
+  destinationKey: string,
+): Promise<boolean> {
+  const object = await bucket.get(sourceKey);
+  if (!object) {
+    return false;
   }
 
-  await bucket.put(newKey, obj.body, {
-    httpMetadata: obj.httpMetadata,
-    customMetadata: obj.customMetadata,
+  await bucket.put(destinationKey, object.body, {
+    httpMetadata: object.httpMetadata,
+    customMetadata: object.customMetadata,
   });
-
-  if (oldKey !== newKey) {
-    await bucket.delete(oldKey);
-  }
+  return true;
 }
 
 /**
