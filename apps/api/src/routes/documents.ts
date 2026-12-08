@@ -881,7 +881,9 @@ documentsRouter.get('/:id', async (c) => {
 /**
  * ドキュメント本文およびメタデータの更新エンドポイント(`PUT /api/documents/:id`)。
  *
- * `modify` または `edit` のケイパビリティトークン保持者のみ実行可能。
+ * `modify` または `edit` の権限を持つ要求のみ実行可能。
+ * 公開範囲(`visibility`)とパスコード(`passcode`)の指定には `edit` 権限が要り、
+ * `modify` で指定した場合は、値が現在と同じでも何も変更せず 403 を返す。
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
  * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
@@ -934,6 +936,21 @@ documentsRouter.put(
       visibility,
       passcode,
     } = parsed.data;
+
+    // 指定を黙って無視すると、変更に成功したように見えるため、拒否する。
+    if (
+      c.get('tokenRole') !== 'edit' &&
+      (visibility !== undefined || passcode !== undefined)
+    ) {
+      return c.json(
+        {
+          error: {
+            message: '公開範囲とパスコードを変更する権限がありません。',
+          },
+        },
+        403,
+      );
+    }
 
     if (!isValidR2Key(contentR2Key)) {
       return c.json(
@@ -1088,6 +1105,12 @@ documentsRouter.put(
 
     const updatedAt = new Date().toISOString();
 
+    // 保護の設定を変えない更新では、対象の列を書かない。
+    // 認可の時点で読んだ値を書き戻すと、処理中に行われた変更が失われる。
+    const changesProtection =
+      visibility !== undefined ||
+      (Boolean(passcode) && finalVisibility === 'protected');
+
     // 他の文書が参照するキーを含む場合は、どの文も行を変更しない。
     const keysUnused = buildR2KeysUnusedCondition(id, [
       contentR2Key,
@@ -1099,16 +1122,14 @@ documentsRouter.put(
       SET title = ?,
           description = ?,
           content_r2_key = ?,
-          visibility = ?,
-          passcode_hash = ?,
+          ${changesProtection ? 'visibility = ?, passcode_hash = ?,' : ''}
           updated_at = ?
       WHERE id = ? AND ${keysUnused.sql}`,
     ).bind(
       title,
       description ?? null,
       contentR2Key,
-      finalVisibility,
-      finalPasscodeHash,
+      ...(changesProtection ? [finalVisibility, finalPasscodeHash] : []),
       updatedAt,
       id,
       ...keysUnused.params,

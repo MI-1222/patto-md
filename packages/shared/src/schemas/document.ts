@@ -301,10 +301,10 @@ export const documentUpdateRequestSchema = z
     /** ドキュメントに紐づく添付ファイル情報の一覧。 */
     attachments: documentAttachmentListSchema,
 
-    /** ドキュメント公開範囲(未指定時は既存設定を維持)。 */
+    /** ドキュメント公開範囲(未指定時は既存設定を維持。指定には `edit` 権限が必要)。 */
     visibility: z.enum(DOCUMENT_VISIBILITIES).optional(),
 
-    /** パスコード保護時の平文パスコード(未指定時は既存設定を維持)。 */
+    /** パスコード保護時の平文パスコード(未指定時は既存設定を維持。指定には `edit` 権限が必要)。 */
     passcode: passcodeInputSchema
       .max(
         MAX_PASSCODE_LENGTH,

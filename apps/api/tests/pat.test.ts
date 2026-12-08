@@ -1016,7 +1016,7 @@ describe('ドキュメント認可・API統合 (PAT とのハイブリッド連�
       (c) => c.json({ action: 'deleted' }),
     );
 
-    // `PUT` リクエストに対する `modify` ロール認可。
+    // `PUT` リクエスト(要求ロール `modify`)の認可。
     const putRes = await app.request(`/api/documents/${dummySlug}`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${plainToken}` },
