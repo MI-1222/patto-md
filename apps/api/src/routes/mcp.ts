@@ -8,18 +8,34 @@
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
  * 取得(`get_document`)、および認証情報確認(`whoami`)の4つのツールを公開する。
+ *
+ * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
+ * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
  */
 
+import { Buffer } from 'node:buffer';
 import {
+  MAX_MCP_CONTENT_BYTES,
   mcpGetDocumentSchema,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
   mcpUpdateDocumentBaseSchema,
   mcpUpdateDocumentSchema,
+  RATE_LIMIT_EXCEEDED_MESSAGE,
+  RATE_LIMIT_MCP_REQUEST_LIMIT,
+  RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS,
+  RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
+  RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
 } from '@patto-md/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  readRequestBody,
+  requestBodyTooLargeMessage,
+  DEFAULT_MAX_REQUEST_BODY_SIZE,
+} from '@modelcontextprotocol/sdk/server/requestBody.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   processAndUploadMcpImages,
   replaceMarkdownAssetPaths,
@@ -29,7 +45,7 @@ import {
   type ProcessedMcpAttachmentRecord,
 } from '../lib/mcp.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
-import { parseUserId } from '../lib/pat.ts';
+import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
   getExpirationPrefix,
   getR2Text,
@@ -38,12 +54,42 @@ import {
 } from '../lib/r2.ts';
 import { createDocument, SlugCollisionError } from '../lib/document-store.ts';
 import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
+import {
+  checkRateLimit,
+  createRateLimitMiddleware,
+} from '../middlewares/rate-limit.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';
 
 /** MCP 関連エンドポイントのサブルーター。 */
 export const mcpRouter = new Hono<AppEnv>();
 
+/**
+ * 画像パスを置換した後の本文が、MCP の本文の上限を超えるかを判定する。
+ *
+ * 置換で本文は大きくなるため、入力の検査とは別に、保存する直前の本文を検査する。
+ *
+ * @param markdown - 置換後の Markdown 本文。
+ * @returns UTF-8 のバイト数が上限を超える場合は true。
+ */
+function exceedsStoredContentLimit(markdown: string): boolean {
+  return Buffer.byteLength(markdown, 'utf8') > MAX_MCP_CONTENT_BYTES;
+}
+
+/** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
+const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / (1024 * 1024)}MiBまでです。`;
+
 mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
+
+// PAT を発行し直して回避できないように、トークンではなく利用者の単位で数える。
+mcpRouter.use(
+  '*',
+  createRateLimitMiddleware<AppEnv>({
+    action: 'mcp',
+    limit: RATE_LIMIT_MCP_REQUEST_LIMIT,
+    windowSeconds: RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS,
+    keyGenerator: (c) => (c as Context<AppEnv>).get('patUser')!.userId,
+  }),
+);
 
 /**
  * GET リクエストの拒否ハンドラー。
@@ -84,11 +130,66 @@ function normalizeMcpRequest(req: Request): Request {
   return new Request(req, { headers: newHeaders });
 }
 
+/** 本文の読み取り結果。失敗時は、そのまま返せる応答を持つ。 */
+type McpMessageResult = { message: unknown } | { errorResponse: Response };
+
+/** JSON-RPC 2.0 のエラー応答を作る。 */
+function jsonRpcError(status: number, code: number, message: string): Response {
+  return Response.json(
+    { jsonrpc: '2.0', error: { code, message }, id: null },
+    { status },
+  );
+}
+
+/**
+ * 本文を読み取り、単一の JSON-RPC メッセージとして解析する。
+ *
+ * バッチ(配列)は、内包する呼び出しが並行に実行され、回数の制限をすり抜けるため拒否する。
+ * 大きさの上限は SDK の既定値で、解析済みの値を渡すと SDK は検査しないため、ここで適用する。
+ *
+ * @param req - クライアントからのリクエスト。本文は消費される。
+ * @returns 解析した値。大きさの超過、不正な JSON、バッチの場合はエラー応答。
+ */
+async function readMcpMessage(req: Request): Promise<McpMessageResult> {
+  const body = await readRequestBody(req);
+  if (body.tooLarge) {
+    return {
+      errorResponse: jsonRpcError(
+        413,
+        -32000,
+        requestBodyTooLargeMessage(DEFAULT_MAX_REQUEST_BODY_SIZE),
+      ),
+    };
+  }
+
+  let message: unknown;
+  try {
+    message = JSON.parse(body.text);
+  } catch {
+    return {
+      errorResponse: jsonRpcError(400, -32700, 'Parse error: Invalid JSON'),
+    };
+  }
+
+  if (Array.isArray(message)) {
+    return {
+      errorResponse: jsonRpcError(
+        400,
+        -32600,
+        'JSON-RPC のバッチには対応していません。',
+      ),
+    };
+  }
+
+  return { message };
+}
+
 /**
  * MCP リクエスト処理ハンドラー。
  *
  * リクエスト毎に使い捨ての `McpServer` および `WebStandardStreamableHTTPServerTransport` を構築し、
  * 単一の JSON-RPC 2.0 リクエストを処理してレスポンスを返却する。
+ * バッチは 400、大きすぎる本文は 413 になる。
  */
 mcpRouter.post('/', async (c) => {
   const patUser = c.get('patUser');
@@ -101,6 +202,13 @@ mcpRouter.post('/', async (c) => {
       },
       401,
     );
+  }
+
+  // 本文を読んだ後は `Request` を作り直せないため、ヘッダーの補完を先に済ませる。
+  const reqToHandle = normalizeMcpRequest(c.req.raw);
+  const parsed = await readMcpMessage(reqToHandle);
+  if ('errorResponse' in parsed) {
+    return parsed.errorResponse;
   }
 
   const server = new McpServer({
@@ -187,6 +295,14 @@ mcpRouter.post('/', async (c) => {
       }
 
       const finalMarkdown = replaceMarkdownAssetPaths(content, pathMappings);
+
+      if (exceedsStoredContentLimit(finalMarkdown)) {
+        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: REPLACED_CONTENT_TOO_LARGE_MESSAGE }],
+        };
+      }
 
       try {
         await c.env.BUCKET.put(contentR2Key, finalMarkdown, {
@@ -409,6 +525,14 @@ mcpRouter.post('/', async (c) => {
 
       const finalMarkdown = replaceMarkdownAssetPaths(content, pathMappings);
 
+      if (exceedsStoredContentLimit(finalMarkdown)) {
+        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: REPLACED_CONTENT_TOO_LARGE_MESSAGE }],
+        };
+      }
+
       try {
         await c.env.BUCKET.put(doc.content_r2_key, finalMarkdown, {
           httpMetadata: { contentType: 'text/markdown; charset=utf-8' },
@@ -618,6 +742,22 @@ mcpRouter.post('/', async (c) => {
             };
           }
 
+          // 総当たりを抑えるため、成否を問わず、利用者と文書の組ごとに照合の回数を数える。
+          const { allowed } = await checkRateLimit({
+            action: 'mcp-verify-passcode',
+            key: `${patUser.userId}:${id}`,
+            limit: RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
+            windowSeconds: RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+            executionCtx: safelyGetExecutionCtx(c) as
+              ExecutionContext | undefined,
+          });
+          if (!allowed) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+            };
+          }
+
           const isValid = await verifyPasscode(
             passcode,
             doc.passcode_hash || '',
@@ -740,6 +880,7 @@ mcpRouter.post('/', async (c) => {
 
   await server.connect(transport);
 
-  const reqToHandle = normalizeMcpRequest(c.req.raw);
-  return transport.handleRequest(reqToHandle);
+  return transport.handleRequest(reqToHandle, {
+    parsedBody: parsed.message,
+  });
 });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   EXPIRATION_PRESETS,
+  MAX_MCP_CONTENT_BYTES,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -11,6 +12,19 @@ import {
   SLUG_PATTERN,
 } from '../constants/limits.ts';
 import { passcodeInputSchema } from './document.ts';
+
+/** MCP の Markdown 本文の上限(MiB 単位、メッセージ表示用)。 */
+const MAX_MCP_CONTENT_MIB = MAX_MCP_CONTENT_BYTES / (1024 * 1024);
+
+/** MCP の Markdown 本文。空文字列と、UTF-8 で上限を超えるものを拒否する。 */
+const mcpContentSchema = z
+  .string()
+  .min(1, '本文の入力が必要です。')
+  .refine(
+    (content) =>
+      new TextEncoder().encode(content).byteLength <= MAX_MCP_CONTENT_BYTES,
+    { message: `本文は最大${MAX_MCP_CONTENT_MIB}MiBまでです。` },
+  );
 
 /** MCP 経由でアップロードされる添付画像アイテムのバリデーションスキーマ。 */
 export const mcpImageItemSchema = z.object({
@@ -63,10 +77,9 @@ export const mcpPublishDocumentBaseSchema = z.object({
     .describe('ドキュメントのタイトル(1〜100文字)'),
 
   /** Markdown 本文。 */
-  content: z
-    .string()
-    .min(1, '本文の入力が必要です。')
-    .describe('Markdown 本文'),
+  content: mcpContentSchema.describe(
+    `Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB。画像パスを置換した後も同じ上限)`,
+  ),
 
   /** ドキュメントの要約・抜粋(任意)。 */
   description: z
@@ -163,10 +176,9 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .describe('更新対象ドキュメントのID(Slug 12文字)'),
 
   /** 更新後の Markdown 本文。 */
-  content: z
-    .string()
-    .min(1, '本文の入力が必要です。')
-    .describe('更新後の Markdown 本文'),
+  content: mcpContentSchema.describe(
+    `更新後の Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB。画像パスを置換した後も同じ上限)`,
+  ),
 
   /** 更新後のドキュメントタイトル(任意)。未指定時は既存維持。 */
   title: z
