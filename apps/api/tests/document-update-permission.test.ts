@@ -1,5 +1,5 @@
 /**
- * 公開範囲とパスコードの変更が、`edit` 権限に限られることの検査。
+ * 公開範囲とパスコードの変更が `edit` 権限に限られることと、変更後の閲覧トークンの扱いの検査。
  */
 
 import assert from 'node:assert/strict';
@@ -9,6 +9,7 @@ import test, { describe } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
   type DocumentCommitResponse,
+  type DocumentVerifyPasscodeResponse,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPat } from '../src/lib/pat.ts';
@@ -70,6 +71,7 @@ function createApi() {
       hooks.onHead();
       return { size: 100, httpMetadata: { contentType: 'text/markdown' } };
     },
+    get: async () => ({ text: async () => '# 本文' }),
   };
 
   const app = new Hono<AppEnv>();
@@ -279,5 +281,38 @@ describe('公開範囲とパスコードの変更の権限', () => {
 
     assert.equal(res.status, 200);
     assert.equal(row(id)?.visibility, 'public');
+  });
+});
+
+describe('保護の設定を変えた後の閲覧トークン', () => {
+  test('公開してから同じパスコードで保護し直すと、以前の閲覧トークンは 401 で拒否。', async () => {
+    const { send, id, editToken, update } = await commitProtected();
+
+    /** 登録時のパスコードで解錠し、閲覧トークンを返す。 */
+    const unlock = async () => {
+      const res = await send('POST', `/api/documents/${id}/verify-passcode`, {
+        passcode: 'initial',
+      });
+      assert.equal(res.status, 200);
+      return ((await res.json()) as DocumentVerifyPasscodeResponse).token;
+    };
+    /** 閲覧トークンで本文を要求し、状態コードを返す。 */
+    const read = async (token: string) =>
+      (await send('GET', `/api/documents/${id}`, undefined, bearer(token)))
+        .status;
+
+    const oldToken = await unlock();
+    assert.equal(await read(oldToken), 200);
+
+    for (const fields of [
+      { visibility: 'public' },
+      { visibility: 'protected', passcode: 'initial' },
+    ]) {
+      const res = await update(bearer(editToken), fields);
+      assert.equal(res.status, 200, JSON.stringify(fields));
+    }
+
+    assert.equal(await read(oldToken), 401);
+    assert.equal(await read(await unlock()), 200);
   });
 });

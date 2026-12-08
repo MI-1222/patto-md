@@ -74,6 +74,7 @@ import {
   createViewToken,
   extractViewTokenFromCookie,
   resolveJwtSecret,
+  resolveViewTokenSecret,
   verifyViewToken,
 } from '../lib/view-token.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
@@ -715,8 +716,8 @@ documentsRouter.get('/:id', async (c) => {
       }
     }
 
-    if (!isAuthorized) {
-      const secret = resolveJwtSecret(c.env);
+    if (!isAuthorized && doc.passcode_hash) {
+      const secret = resolveViewTokenSecret(c.env, doc.passcode_hash);
       const cookieHeader = c.req.header('Cookie');
       const cookieToken = extractViewTokenFromCookie(cookieHeader, doc.id);
       if (cookieToken && (await verifyViewToken(cookieToken, doc.id, secret))) {
@@ -1654,7 +1655,7 @@ documentsRouter.post(
       );
     }
 
-    const secret = resolveJwtSecret(c.env);
+    const secret = resolveViewTokenSecret(c.env, doc.passcode_hash);
     const { token, expiresAt } = await createViewToken(doc.id, secret);
 
     c.header('Set-Cookie', buildPasscodeSetCookieHeader(doc.id, token));

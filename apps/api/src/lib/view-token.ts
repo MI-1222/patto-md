@@ -19,7 +19,7 @@ export interface ViewTokenPayload {
 }
 
 /**
- * 閲覧トークンの署名用秘密鍵を解決する。
+ * セッションの署名、通報元 IP のハッシュ、閲覧トークンの鍵の導出に使う秘密鍵を解決する。
  *
  * 環境変数 `JWT_SECRET` が設定されていればそれを優先し、
  * 未設定時は `R2_SECRET_ACCESS_KEY` をフォールバックとして採用する。
@@ -44,6 +44,23 @@ export function resolveJwtSecret(env?: Partial<AppBindings>): string {
     return `patto_jwt_${env.R2_SECRET_ACCESS_KEY}`;
   }
   return 'patto-md-default-view-secret-key-change-in-production';
+}
+
+/**
+ * 閲覧認証 `JWT` の署名用秘密鍵を、現在のパスコードハッシュから導出する。
+ *
+ * パスコードの変更や再設定でハッシュが変わると鍵も変わり、発行済みのトークンは検証に失敗する。
+ * ハッシュはソルトを含むため、同じパスコードを設定し直した場合も同様である。
+ *
+ * @param env - Cloudflare Workers 環境バインディング。
+ * @param passcodeHash - ドキュメントに保存されている現在のパスコードハッシュ。
+ * @returns 閲覧認証 `JWT` 専用の署名用秘密鍵。
+ */
+export function resolveViewTokenSecret(
+  env: Partial<AppBindings> | undefined,
+  passcodeHash: string,
+): string {
+  return `${resolveJwtSecret(env)}:${passcodeHash}`;
 }
 
 /**
