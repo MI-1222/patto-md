@@ -1059,8 +1059,8 @@ documentsRouter.put(
 
     if (visibility !== undefined) {
       if (finalVisibility === 'protected') {
-        if (passcode && passcode.trim().length > 0) {
-          finalPasscodeHash = await hashPasscode(passcode.trim());
+        if (passcode) {
+          finalPasscodeHash = await hashPasscode(passcode);
         } else if (!finalPasscodeHash) {
           return c.json(
             {
@@ -1075,9 +1075,9 @@ documentsRouter.put(
       } else {
         finalPasscodeHash = null;
       }
-    } else if (passcode && passcode.trim().length > 0) {
+    } else if (passcode) {
       if (finalVisibility === 'protected') {
-        finalPasscodeHash = await hashPasscode(passcode.trim());
+        finalPasscodeHash = await hashPasscode(passcode);
       }
     }
 

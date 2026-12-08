@@ -37,7 +37,10 @@ export interface CreateDocumentInput {
   expiration: ExpirationPreset;
   /** 公開範囲(省略時は 'public')。 */
   visibility?: DocumentVisibility;
-  /** 保護時のパスコード(平文、任意)。 */
+  /**
+   * 保護時のパスコード(平文、任意)。
+   * 受け取った値のまま長さを検査してハッシュ化するため、入力のスキーマで前後の空白を除いた値を渡す。
+   */
   passcode?: string;
   /** オーナーユーザーID(任意)。 */
   ownerUserId?: string | null;
@@ -188,8 +191,8 @@ export async function createDocument(
   if (visibility === 'protected') {
     if (
       !passcode ||
-      passcode.trim().length < MIN_PASSCODE_LENGTH ||
-      passcode.trim().length > MAX_PASSCODE_LENGTH
+      passcode.length < MIN_PASSCODE_LENGTH ||
+      passcode.length > MAX_PASSCODE_LENGTH
     ) {
       throw new Error(
         `公開範囲に protected を指定する場合は、${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードの指定が必須です。`,

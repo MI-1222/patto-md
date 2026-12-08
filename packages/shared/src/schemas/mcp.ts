@@ -10,6 +10,7 @@ import {
   MIN_TITLE_LENGTH,
   SLUG_PATTERN,
 } from '../constants/limits.ts';
+import { passcodeInputSchema } from './document.ts';
 
 /** MCP 経由でアップロードされる添付画像アイテムのバリデーションスキーマ。 */
 export const mcpImageItemSchema = z.object({
@@ -91,8 +92,7 @@ export const mcpPublishDocumentBaseSchema = z.object({
     .describe('公開範囲(public, unlisted, protected。既定値: unlisted)'),
 
   /** パスコード保護時の暗証番号(4〜32文字)。 */
-  passcode: z
-    .string()
+  passcode: passcodeInputSchema
     .min(
       MIN_PASSCODE_LENGTH,
       `パスコードは${MIN_PASSCODE_LENGTH}文字以上で指定してください。`,
@@ -139,8 +139,8 @@ export const mcpPublishDocumentSchema = mcpPublishDocumentBaseSchema.refine(
     if (data.visibility === 'protected') {
       return (
         typeof data.passcode === 'string' &&
-        data.passcode.trim().length >= MIN_PASSCODE_LENGTH &&
-        data.passcode.trim().length <= MAX_PASSCODE_LENGTH
+        data.passcode.length >= MIN_PASSCODE_LENGTH &&
+        data.passcode.length <= MAX_PASSCODE_LENGTH
       );
     }
     return true;
@@ -192,8 +192,7 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .describe('更新後の公開範囲(任意)'),
 
   /** 更新後のパスコード(任意)。 */
-  passcode: z
-    .string()
+  passcode: passcodeInputSchema
     .min(
       MIN_PASSCODE_LENGTH,
       `パスコードは${MIN_PASSCODE_LENGTH}文字以上で指定してください。`,
@@ -228,22 +227,8 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .describe('新規追加する添付画像リスト(任意)'),
 });
 
-/** ドキュメント更新ツールの完成バリデーションスキーマ。 */
-export const mcpUpdateDocumentSchema = mcpUpdateDocumentBaseSchema.refine(
-  (data) => {
-    if (data.passcode !== undefined && data.passcode.trim().length > 0) {
-      return (
-        data.passcode.trim().length >= MIN_PASSCODE_LENGTH &&
-        data.passcode.trim().length <= MAX_PASSCODE_LENGTH
-      );
-    }
-    return true;
-  },
-  {
-    message: `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で指定してください。`,
-    path: ['passcode'],
-  },
-);
+/** ドキュメント更新ツールの完成バリデーションスキーマ。項目をまたぐ検査は無い。 */
+export const mcpUpdateDocumentSchema = mcpUpdateDocumentBaseSchema;
 
 /** ドキュメント更新ツールの入力型。 */
 export type McpUpdateDocumentInput = z.infer<typeof mcpUpdateDocumentSchema>;
@@ -257,8 +242,7 @@ export const mcpGetDocumentSchema = z.object({
     .describe('取得対象ドキュメントのID(Slug 12文字)'),
 
   /** パスコード保護時の暗証番号(任意)。 */
-  passcode: z
-    .string()
+  passcode: passcodeInputSchema
     .min(4, 'パスコードは4文字以上で指定してください。')
     .max(32, 'パスコードは32文字以内で指定してください。')
     .optional()
