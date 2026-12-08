@@ -1,4 +1,5 @@
 import {
+  MAX_DOCUMENT_LIST_IDS,
   TURNSTILE_TOKEN_HEADER,
   type AuthUser,
   type CreatePatRequest,
@@ -462,7 +463,12 @@ export interface FetchDocumentsParams {
   page?: number;
   /** 1ページあたりの取得件数。 */
   limit?: number;
-  /** 絞り込み対象のドキュメントID配列。 */
+  /**
+   * 絞り込み対象のドキュメントID配列。
+   *
+   * 重複を除いて先頭から `MAX_DOCUMENT_LIST_IDS` 件までを送る。
+   * 新しい順に並べて渡せば、上限を超えた分は古い文書から外れる。
+   */
   ids?: string[];
   /** ログイン中ユーザー自身の所有ドキュメントのみを取得するかどうか。 */
   mine?: boolean;
@@ -508,7 +514,8 @@ export async function fetchDocuments(
   if (mine) {
     query.set('mine', 'true');
   } else if (ids && ids.length > 0) {
-    query.set('ids', ids.join(','));
+    const limitedIds = [...new Set(ids)].slice(0, MAX_DOCUMENT_LIST_IDS);
+    query.set('ids', limitedIds.join(','));
   }
 
   const queryString = query.toString();

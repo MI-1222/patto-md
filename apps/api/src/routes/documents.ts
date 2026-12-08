@@ -5,6 +5,7 @@ import {
   documentReportRequestSchema,
   documentUpdateRequestSchema,
   documentVerifyPasscodeRequestSchema,
+  MAX_DOCUMENT_LIST_IDS,
   RATE_LIMIT_DOCUMENT_CLAIM_LIMIT,
   RATE_LIMIT_DOCUMENT_CLAIM_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
@@ -46,22 +47,26 @@ import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import {
-  copyAndDeleteR2Object,
+  copyR2Object,
+  createUniqueR2Key,
   getExpirationPrefix,
   getR2Text,
   headR2Object,
   isAcceptableContentObject,
   isValidR2Key,
   matchesDeclaredAttachment,
-  migrateR2KeyPrefix,
+  relocateR2Key,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
 import { getClientIp } from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
 import {
+  buildR2KeysUnusedCondition,
   createDocument,
   DuplicateAttachmentIdError,
+  findReferencedR2Keys,
+  R2KeyInUseError,
   SlugCollisionError,
 } from '../lib/document-store.ts';
 import {
@@ -85,7 +90,7 @@ export const documentsRouter = new Hono<AppEnv>();
  *
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
- * 添付ファイル ID が重複する場合は 409 を返す。
+ * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 1分あたり最大3リクエストのレートリミットを適用する。
  */
 documentsRouter.post(
@@ -333,7 +338,10 @@ documentsRouter.post(
         attachments,
       });
     } catch (error) {
-      if (error instanceof DuplicateAttachmentIdError) {
+      if (
+        error instanceof DuplicateAttachmentIdError ||
+        error instanceof R2KeyInUseError
+      ) {
         return c.json(
           {
             error: {
@@ -403,6 +411,7 @@ interface DocumentListRow {
  *
  * 公開中で有効期限内のドキュメント一覧を新着順でページネーション返却する。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
+ * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
  * クエリパラメーター `mine=true` または `owner=me` が指定された場合は、ログイン中ユーザーが所有する全ドキュメントを抽出する。
  */
 documentsRouter.get('/', async (c) => {
@@ -482,10 +491,25 @@ documentsRouter.get('/', async (c) => {
   const rawIds = c.req.query('ids');
   let targetIds: string[] = [];
   if (!isMine && rawIds) {
-    targetIds = rawIds
-      .split(',')
-      .map((id) => id.trim())
-      .filter((id) => SLUG_PATTERN.test(id));
+    targetIds = [
+      ...new Set(
+        rawIds
+          .split(',')
+          .map((id) => id.trim())
+          .filter((id) => SLUG_PATTERN.test(id)),
+      ),
+    ];
+
+    if (targetIds.length > MAX_DOCUMENT_LIST_IDS) {
+      return c.json(
+        {
+          error: {
+            message: `一度に指定できるドキュメントIDは${MAX_DOCUMENT_LIST_IDS}件までです。`,
+          },
+        },
+        400,
+      );
+    }
 
     if (targetIds.length === 0) {
       const emptyResponse: DocumentListResponse = {
@@ -515,9 +539,9 @@ documentsRouter.get('/', async (c) => {
       queryParams.push(nowIso);
 
       if (targetIds.length > 0) {
-        const placeholders = targetIds.map(() => '?').join(', ');
-        whereClause += ` AND d.id IN (${placeholders})`;
-        queryParams.push(...targetIds);
+        // D1 は 1 クエリの bind 変数を 100 個までに制限するため、ID 群は JSON 配列の 1 個にまとめる。
+        whereClause += ' AND d.id IN (SELECT value FROM json_each(?))';
+        queryParams.push(JSON.stringify(targetIds));
       } else {
         whereClause += " AND d.visibility = 'public'";
       }
@@ -855,6 +879,7 @@ documentsRouter.get('/:id', async (c) => {
  * `modify` または `edit` のケイパビリティトークン保持者のみ実行可能。
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
+ * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
  * 更新完了後は `Cache-Control: no-store` を返却する。
  */
 documentsRouter.put(
@@ -1034,8 +1059,8 @@ documentsRouter.put(
 
     if (visibility !== undefined) {
       if (finalVisibility === 'protected') {
-        if (passcode && passcode.trim().length > 0) {
-          finalPasscodeHash = await hashPasscode(passcode.trim());
+        if (passcode) {
+          finalPasscodeHash = await hashPasscode(passcode);
         } else if (!finalPasscodeHash) {
           return c.json(
             {
@@ -1050,13 +1075,19 @@ documentsRouter.put(
       } else {
         finalPasscodeHash = null;
       }
-    } else if (passcode && passcode.trim().length > 0) {
+    } else if (passcode) {
       if (finalVisibility === 'protected') {
-        finalPasscodeHash = await hashPasscode(passcode.trim());
+        finalPasscodeHash = await hashPasscode(passcode);
       }
     }
 
     const updatedAt = new Date().toISOString();
+
+    // 他の文書が参照するキーを含む場合は、どの文も行を変更しない。
+    const keysUnused = buildR2KeysUnusedCondition(id, [
+      contentR2Key,
+      ...attachments.map((attachment) => attachment.r2Key),
+    ]);
 
     const documentStatement = c.env.DB.prepare(
       `UPDATE documents
@@ -1066,7 +1097,7 @@ documentsRouter.put(
           visibility = ?,
           passcode_hash = ?,
           updated_at = ?
-      WHERE id = ?`,
+      WHERE id = ? AND ${keysUnused.sql}`,
     ).bind(
       title,
       description ?? null,
@@ -1075,11 +1106,12 @@ documentsRouter.put(
       finalPasscodeHash,
       updatedAt,
       id,
+      ...keysUnused.params,
     );
 
     const deleteAttachmentsStatement = c.env.DB.prepare(
-      `DELETE FROM attachments WHERE document_id = ?`,
-    ).bind(id);
+      `DELETE FROM attachments WHERE document_id = ? AND ${keysUnused.sql}`,
+    ).bind(id, ...keysUnused.params);
 
     const insertAttachmentStatements = attachments.map((att) => {
       return c.env.DB.prepare(
@@ -1091,7 +1123,8 @@ documentsRouter.put(
           mime_type,
           r2_key,
           created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ) SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE ${keysUnused.sql}`,
       ).bind(
         att.id,
         id,
@@ -1100,15 +1133,26 @@ documentsRouter.put(
         att.mimeType,
         att.r2Key,
         updatedAt,
+        ...keysUnused.params,
       );
     });
 
     try {
-      await c.env.DB.batch([
+      const [documentResult] = await c.env.DB.batch([
         documentStatement,
         deleteAttachmentsStatement,
         ...insertAttachmentStatements,
       ]);
+      if (documentResult?.meta.changes === 0) {
+        return c.json(
+          {
+            error: {
+              message: new R2KeyInUseError().message,
+            },
+          },
+          409,
+        );
+      }
     } catch (error) {
       console.error('D1ドキュメント更新エラー:', error);
       return c.json(
@@ -1194,8 +1238,13 @@ documentsRouter.delete(
  *
  * 特権 `edit` トークン保持者のみ実行可能。
  * 現在時刻を起点に指定プリセットから有効期限を再計算し、`status = 'published'` に復帰させる。
- * R2 上の Markdown 本文および添付アセットを新有効期限プレフィックスへ再配置して起算日(Creation Time)を更新し、
+ * R2 上の Markdown 本文および添付アセットをコピーして起算日(Creation Time)を更新する。
+ * 有効期限のプレフィックスが変わるオブジェクトは新しいキーへコピーし(添付が移る場合は本文も移す)、
  * 本文中の画像参照 URL (`/api/assets/...`) を新キーへ一括置換した上で、D1 のドキュメント情報および添付キーをアトミックに更新する。
+ * 旧キーの実体は D1 の更新後に削除し、いずれかの文書が参照するキーは残す。削除の失敗は応答に影響しない。
+ *
+ * 本文か添付の実体が無い場合は 410、処理中に文書が変更された場合は 409 を返す。
+ * いずれの場合も D1 は変更せず、旧キーを削除しない。
  */
 documentsRouter.post(
   '/:id/renew',
@@ -1244,122 +1293,144 @@ documentsRouter.post(
     /** 延長後の有効期限プリセットに対応する新プレフィックス。 */
     const newPrefix = getExpirationPrefix(expiration);
     const oldContentKey = authDoc.content_r2_key;
-    /** 新プレフィックスを付与した本文の R2 オブジェクトキー。 */
-    const newContentKey = migrateR2KeyPrefix(oldContentKey, newPrefix);
-
     const r2Creds = resolveR2FallbackCredentials(c.env);
+    const conflictBody = {
+      error: {
+        message:
+          '他の操作と競合したため、再公開を中止しました。再度お試しください。',
+      },
+    };
+
+    /**
+     * コピー元が無い場合の応答を返す。
+     * 別の操作が文書を更新して旧キーを削除した場合は、欠落ではなく競合とする。
+     */
+    const respondMissingSource = async () => {
+      const current = await c.env.DB.prepare(
+        'SELECT updated_at FROM documents WHERE id = ?',
+      )
+        .bind(id)
+        .first<{ updated_at: string }>();
+      if (current && current.updated_at !== authDoc.updated_at) {
+        return c.json(conflictBody, 409);
+      }
+      return c.json(
+        {
+          error: {
+            message: '再公開に必要なファイルがストレージに存在しません。',
+          },
+        },
+        410,
+      );
+    };
+
+    /** 参照を付け替えた後に削除する旧キー。 */
+    let replacedKeys: string[] = [];
 
     try {
+      // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
+      const contentObject = await c.env.BUCKET.get(oldContentKey);
       /** 置換対象となる Markdown 本文テキスト。 */
-      let updatedContentText: string | null = null;
-      if (c.env.BUCKET && typeof c.env.BUCKET.get === 'function') {
-        updatedContentText = await getR2Text(
-          c.env.BUCKET,
-          oldContentKey,
-          r2Creds,
-        );
+      let updatedContentText = contentObject
+        ? await contentObject.text()
+        : await getR2Text(c.env.BUCKET, oldContentKey, r2Creds);
+      if (updatedContentText === null) {
+        return await respondMissingSource();
       }
 
-      const preparedAttachments = c.env.DB.prepare(
+      const { results: attachments } = await c.env.DB.prepare(
         'SELECT id, r2_key FROM attachments WHERE document_id = ?',
-      ).bind(id);
+      )
+        .bind(id)
+        .all<{ id: string; r2_key: string }>();
 
-      const attachmentsResult =
-        typeof preparedAttachments.all === 'function'
-          ? await preparedAttachments.all<{ id: string; r2_key: string }>()
-          : { results: [] };
-
+      /** 旧キーから新キーへの対応。同じキーを複数回持つ文書があるため、重複を除く。 */
+      const keyMigrations = new Map(
+        attachments.map((att) => [
+          att.r2_key,
+          relocateR2Key(att.r2_key, newPrefix),
+        ]),
+      );
+      // 添付が移る場合は本文の画像 URL が変わる。公開中の本文を D1 の確定前に
+      // 書き換えないように、本文のプレフィックスが同じでも新しいキーへ保存する。
+      const attachmentsMove = [...keyMigrations].some(
+        ([oldKey, newKey]) => oldKey !== newKey,
+      );
+      /** 本文の保存先の R2 オブジェクトキー。 */
+      const newContentKey = attachmentsMove
+        ? createUniqueR2Key(oldContentKey, newPrefix)
+        : relocateR2Key(oldContentKey, newPrefix);
+      keyMigrations.set(oldContentKey, newContentKey);
       /** 添付ファイルの新キー移行情報一覧。 */
-      const attachmentMigrations: Array<{ id: string; newR2Key: string }> = [];
-      /** 並列実行する R2 オブジェクト操作タスク一覧。 */
-      const r2Operations: Promise<unknown>[] = [];
+      const attachmentMigrations = attachments.map((att) => ({
+        id: att.id,
+        oldR2Key: att.r2_key,
+        newR2Key: keyMigrations.get(att.r2_key)!,
+      }));
 
-      if (attachmentsResult?.results && attachmentsResult.results.length > 0) {
-        for (const att of attachmentsResult.results) {
-          const newAttKey = migrateR2KeyPrefix(att.r2_key, newPrefix);
-          if (c.env.BUCKET && typeof c.env.BUCKET.get === 'function') {
-            r2Operations.push(
-              copyAndDeleteR2Object(c.env.BUCKET, att.r2_key, newAttKey),
+      const copied = await Promise.all(
+        [...keyMigrations]
+          // 本文は画像 URL を置換して保存するため、コピーの対象から除く。
+          .filter(([oldKey]) => oldKey !== oldContentKey)
+          .map(([oldKey, newKey]) =>
+            copyR2Object(c.env.BUCKET, oldKey, newKey),
+          ),
+      );
+      if (copied.includes(false)) {
+        return await respondMissingSource();
+      }
+
+      for (const { oldR2Key, newR2Key } of attachmentMigrations) {
+        if (oldR2Key !== newR2Key) {
+          updatedContentText = updatedContentText
+            .replaceAll(`/api/assets/${oldR2Key}`, `/api/assets/${newR2Key}`)
+            .replaceAll(
+              `/api/assets/${encodeURI(oldR2Key)}`,
+              `/api/assets/${encodeURI(newR2Key)}`,
             );
-          }
-
-          if (updatedContentText && att.r2_key !== newAttKey) {
-            updatedContentText = updatedContentText
-              .replaceAll(
-                `/api/assets/${att.r2_key}`,
-                `/api/assets/${newAttKey}`,
-              )
-              .replaceAll(
-                `/api/assets/${encodeURI(att.r2_key)}`,
-                `/api/assets/${encodeURI(newAttKey)}`,
-              );
-          }
-
-          attachmentMigrations.push({ id: att.id, newR2Key: newAttKey });
         }
       }
+      await c.env.BUCKET.put(newContentKey, updatedContentText, {
+        httpMetadata: {
+          contentType: 'text/markdown; charset=utf-8',
+        },
+      });
 
-      if (c.env.BUCKET && typeof c.env.BUCKET.put === 'function') {
-        if (updatedContentText !== null) {
-          r2Operations.push(
-            (async () => {
-              await c.env.BUCKET.put(newContentKey, updatedContentText, {
-                httpMetadata: {
-                  contentType: 'text/markdown; charset=utf-8',
-                },
-              });
-              if (
-                oldContentKey !== newContentKey &&
-                typeof c.env.BUCKET.delete === 'function'
-              ) {
-                await c.env.BUCKET.delete(oldContentKey);
-              }
-            })(),
-          );
-        } else if (typeof c.env.BUCKET.get === 'function') {
-          r2Operations.push(
-            copyAndDeleteR2Object(c.env.BUCKET, oldContentKey, newContentKey),
-          );
-        }
+      // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
+      // 文書の更新は `updated_at` を変えるため、最後に実行する。
+      const unchanged = {
+        sql: `EXISTS (
+          SELECT 1 FROM documents
+          WHERE id = ? AND updated_at = ? AND status = ?
+        )`,
+        params: [id, authDoc.updated_at, authDoc.status],
+      };
+
+      const attachmentStatements = attachmentMigrations.map((migration) =>
+        c.env.DB.prepare(
+          `UPDATE attachments SET r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
+        ).bind(migration.newR2Key, migration.id, ...unchanged.params),
+      );
+      const documentStatement = c.env.DB.prepare(
+        `UPDATE documents
+        SET expires_at = ?,
+            status = 'published',
+            updated_at = ?,
+            content_r2_key = ?
+        WHERE id = ? AND ${unchanged.sql}`,
+      ).bind(newExpiresAt, updatedAt, newContentKey, id, ...unchanged.params);
+
+      const batchResults = await c.env.DB.batch([
+        ...attachmentStatements,
+        documentStatement,
+      ]);
+      if (batchResults.at(-1)?.meta.changes === 0) {
+        return c.json(conflictBody, 409);
       }
 
-      if (r2Operations.length > 0) {
-        await Promise.all(r2Operations);
-      }
-
-      if (attachmentMigrations.length > 0) {
-        const statements: D1PreparedStatement[] = [
-          c.env.DB.prepare(
-            `UPDATE documents
-            SET expires_at = ?,
-                status = 'published',
-                updated_at = ?,
-                content_r2_key = ?
-            WHERE id = ?`,
-          ).bind(newExpiresAt, updatedAt, newContentKey, id),
-        ];
-
-        for (const migration of attachmentMigrations) {
-          statements.push(
-            c.env.DB.prepare(
-              'UPDATE attachments SET r2_key = ? WHERE id = ?',
-            ).bind(migration.newR2Key, migration.id),
-          );
-        }
-
-        await c.env.DB.batch(statements);
-      } else {
-        await c.env.DB.prepare(
-          `UPDATE documents
-          SET expires_at = ?,
-              status = 'published',
-              updated_at = ?,
-              content_r2_key = ?
-          WHERE id = ?`,
-        )
-          .bind(newExpiresAt, updatedAt, newContentKey, id)
-          .run();
-      }
+      replacedKeys = [...keyMigrations]
+        .filter(([oldKey, newKey]) => oldKey !== newKey)
+        .map(([oldKey]) => oldKey);
     } catch (error) {
       console.error('ドキュメント有効期限延長・ストレージ移行エラー:', error);
       return c.json(
@@ -1370,6 +1441,27 @@ documentsRouter.post(
         },
         500,
       );
+    }
+
+    // 再公開は D1 の更新で確定しているため、削除の失敗は記録に留める。
+    if (replacedKeys.length > 0) {
+      try {
+        const referenced = await findReferencedR2Keys(c.env.DB, replacedKeys);
+        // 1 件の失敗で応答を先に返すと、残りの削除が打ち切られうるため、全件の完了を待つ。
+        const deletions = await Promise.allSettled(
+          replacedKeys
+            .filter((key) => !referenced.has(key))
+            .map((key) => c.env.BUCKET.delete(key)),
+        );
+        const failure = deletions.find(
+          (result) => result.status === 'rejected',
+        );
+        if (failure) {
+          throw failure.reason;
+        }
+      } catch (error) {
+        console.warn('旧ストレージキーの削除に失敗しました。', error);
+      }
     }
 
     c.header('Cache-Control', 'no-store');

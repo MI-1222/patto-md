@@ -20,6 +20,12 @@ import {
 import { isAllowedImageMimeType } from '../utils/mime.ts';
 
 /**
+ * パスコードの入力。前後の空白を除いた値を、設定と照合に使う。
+ * 長さの検査は、除いた後の値に適用するために後ろへ連ねる。
+ */
+export const passcodeInputSchema = z.string().trim();
+
+/**
  * 添付ファイルのメタデータの形。
  * 応答にも使うため、保存済みの値を受け付けられるように ID と型の形式は縛らない。
  */
@@ -120,8 +126,7 @@ export const documentCommitRequestSchema = z
     visibility: z.enum(DOCUMENT_VISIBILITIES).default('public'),
 
     /** パスコード保護時の平文パスコード(任意)。 */
-    passcode: z
-      .string()
+    passcode: passcodeInputSchema
       .max(
         MAX_PASSCODE_LENGTH,
         `パスコードは${MAX_PASSCODE_LENGTH}文字以下である必要がある。`,
@@ -137,7 +142,7 @@ export const documentCommitRequestSchema = z
           data.passcode.length <= MAX_PASSCODE_LENGTH
         );
       }
-      return !data.passcode || data.passcode.trim().length === 0;
+      return !data.passcode;
     },
     {
       message: `パスコード保護設定時は${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードが必須である。`,
@@ -300,8 +305,7 @@ export const documentUpdateRequestSchema = z
     visibility: z.enum(DOCUMENT_VISIBILITIES).optional(),
 
     /** パスコード保護時の平文パスコード(未指定時は既存設定を維持)。 */
-    passcode: z
-      .string()
+    passcode: passcodeInputSchema
       .max(
         MAX_PASSCODE_LENGTH,
         `パスコードは${MAX_PASSCODE_LENGTH}文字以下である必要がある。`,
@@ -310,11 +314,8 @@ export const documentUpdateRequestSchema = z
   })
   .refine(
     (data) => {
-      if (data.passcode !== undefined && data.passcode.trim().length > 0) {
-        return (
-          data.passcode.trim().length >= MIN_PASSCODE_LENGTH &&
-          data.passcode.trim().length <= MAX_PASSCODE_LENGTH
-        );
+      if (data.passcode) {
+        return data.passcode.length >= MIN_PASSCODE_LENGTH;
       }
       return true;
     },
@@ -405,7 +406,7 @@ export type DocumentDeleteResponse = z.infer<
 /** パスコード照合要求(`POST /api/documents/:id/verify-passcode`)のスキーマ。 */
 export const documentVerifyPasscodeRequestSchema = z.object({
   /** 照合対象のパスコード文字列。 */
-  passcode: z.string().min(1, 'パスコードは必須である。'),
+  passcode: passcodeInputSchema.min(1, 'パスコードは必須である。'),
 });
 
 /** パスコード照合要求の型。 */

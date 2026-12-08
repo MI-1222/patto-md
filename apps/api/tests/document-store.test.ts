@@ -351,8 +351,15 @@ describe('実際のスキーマの一意制約', () => {
     const { db, countDocuments } = createDatabase();
     await createDocument(db, { ...input, attachments: [attachment] });
 
+    // R2 キーの重複は別の理由で拒否されるため、ID だけを重ねる。
     await assert.rejects(
-      createDocument(db, { ...input, attachments: [attachment] }),
+      createDocument(db, {
+        ...input,
+        contentR2Key: 'exp-7d/uploads/uuid-doc-2/content.md',
+        attachments: [
+          { ...attachment, r2Key: 'exp-7d/uploads/uuid-image-2/a.png' },
+        ],
+      }),
       DuplicateAttachmentIdError,
     );
 

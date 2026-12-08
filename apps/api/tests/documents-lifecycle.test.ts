@@ -74,6 +74,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
             }
             return null;
           },
+          all: async () => ({ results: [] }),
           run: async () => {
             runStatements.push({ query, args });
             if (
@@ -91,13 +92,13 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
                 doc.expires_at = args[0] as string | null;
               }
             }
-            return { success: true };
+            return { success: true, meta: { changes: 1 } };
           },
         }),
       }),
-      batch: async (statements: unknown[]) => {
+      batch: async (statements: Array<{ run: () => Promise<unknown> }>) => {
         batchStatements.push(statements);
-        return [];
+        return Promise.all(statements.map((statement) => statement.run()));
       },
     };
 
@@ -115,6 +116,10 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
         }
         return null;
       },
+      get: async (key: string) =>
+        keysSet.has(key) ? { body: '本文', text: async () => '本文' } : null,
+      put: async () => {},
+      delete: async () => {},
     };
 
     const app = new Hono<AppEnv>();
