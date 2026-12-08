@@ -59,7 +59,11 @@ import {
 } from '../lib/r2.ts';
 import { getClientIp } from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
-import { createDocument, SlugCollisionError } from '../lib/document-store.ts';
+import {
+  createDocument,
+  DuplicateAttachmentIdError,
+  SlugCollisionError,
+} from '../lib/document-store.ts';
 import {
   buildPasscodeSetCookieHeader,
   createViewToken,
@@ -81,6 +85,7 @@ export const documentsRouter = new Hono<AppEnv>();
  *
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
+ * 添付ファイル ID が重複する場合は 409 を返す。
  * 1分あたり最大3リクエストのレートリミットを適用する。
  */
 documentsRouter.post(
@@ -328,6 +333,17 @@ documentsRouter.post(
         attachments,
       });
     } catch (error) {
+      if (error instanceof DuplicateAttachmentIdError) {
+        return c.json(
+          {
+            error: {
+              message: error.message,
+            },
+          },
+          409,
+        );
+      }
+
       if (error instanceof SlugCollisionError) {
         return c.json(
           {

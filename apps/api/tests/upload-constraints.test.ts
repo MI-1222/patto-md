@@ -190,6 +190,10 @@ async function commitWith(stored: {
   image?: StoredObject;
   /** 添付の申告の型。 */
   declaredType?: string;
+  /** D1 の書き込みの失敗。 */
+  writeError?: () => Error;
+  /** 応答の本文の検査。 */
+  inspectBody?: (body: unknown) => void;
 }): Promise<{ status: number; saved: boolean }> {
   const objects: Record<string, StoredObject> = {
     [contentKey]: stored.content ?? { size: 100, contentType: 'text/markdown' },
@@ -237,12 +241,17 @@ async function commitWith(stored: {
       DB: {
         prepare: () => ({ bind: () => ({}) }),
         batch: async () => {
+          if (stored.writeError) {
+            throw stored.writeError();
+          }
           saved = true;
           return [];
         },
       },
     },
   );
+
+  stored.inspectBody?.(await res.json());
 
   return { status: res.status, saved };
 }
@@ -306,6 +315,34 @@ describe('登録時の実体との照合', () => {
         JSON.stringify(content),
       );
     }
+  });
+});
+
+describe('登録時の添付 ID の重複', () => {
+  // 添付 ID はクライアントの指定のため、Slug を採番し直しても解消しない。
+  test('再試行せず 409。', async () => {
+    let attempts = 0;
+    let body: unknown;
+
+    const result = await commitWith({
+      inspectBody: (value) => {
+        body = value;
+      },
+      writeError: () => {
+        attempts++;
+        return new Error(
+          'D1_ERROR: UNIQUE constraint failed: attachments.id: SQLITE_CONSTRAINT',
+        );
+      },
+    });
+
+    assert.deepStrictEqual(
+      { status: result.status, attempts },
+      { status: 409, attempts: 1 },
+    );
+    assert.deepStrictEqual(body, {
+      error: { message: '添付ファイルのIDが重複しています。' },
+    });
   });
 });
 
