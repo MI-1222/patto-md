@@ -435,6 +435,32 @@ describe('Hono レートリミットミドルウェア (createRateLimitMiddlewar
     assert.strictEqual(body.error.message, RATE_LIMIT_EXCEEDED_MESSAGE);
   });
 
+  test('RateLimit-Reset は残り秒数、X-RateLimit-Reset は UNIX 時刻を返却すること。', async () => {
+    // 120 秒ウィンドウの開始から 15.5 秒後に固定する (残り 104.5 秒は切り上げ)。
+    const { app } = createTestApp({
+      limit: 1,
+      windowSeconds: 120,
+      action: 'reset-header-test',
+      nowFn: () => 1_800_000_015_500,
+    });
+    const send = () =>
+      app.request('/api/test', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': '192.0.2.30' },
+      });
+
+    const allowed = await send();
+    assert.strictEqual(allowed.status, 200);
+    assert.strictEqual(allowed.headers.get('RateLimit-Reset'), '105');
+    assert.strictEqual(allowed.headers.get('X-RateLimit-Reset'), '1800000120');
+
+    const blocked = await send();
+    assert.strictEqual(blocked.status, 429);
+    assert.strictEqual(blocked.headers.get('RateLimit-Reset'), '105');
+    assert.strictEqual(blocked.headers.get('X-RateLimit-Reset'), '1800000120');
+    assert.strictEqual(blocked.headers.get('Retry-After'), '105');
+  });
+
   test('設定定数 (署名: 10, コミット: 3) の整合性を検証できること。', () => {
     assert.strictEqual(RATE_LIMIT_UPLOAD_SIGN_LIMIT, 10);
     assert.strictEqual(RATE_LIMIT_DOCUMENT_COMMIT_LIMIT, 3);

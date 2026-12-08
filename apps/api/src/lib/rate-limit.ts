@@ -11,6 +11,8 @@ export interface RateLimitResult {
   remaining: number;
   /** カウンタがリセットされる時刻(UNIX エポック秒)。 */
   resetAt: number;
+  /** カウンタがリセットされるまでの残り秒数(1以上の整数)。 */
+  resetAfter: number;
   /** 次のリクエストが可能になるまでの待機秒数(1以上の整数)。超過時以外は0。 */
   retryAfter: number;
 }
@@ -310,13 +312,15 @@ export async function checkRateLimit(
 
   const allowed = count <= limit;
   const remaining = Math.max(0, limit - count);
-  const retryAfter = allowed ? 0 : Math.max(1, resetAt - currentEpochSeconds);
+  const resetAfter = Math.max(1, resetAt - currentEpochSeconds);
+  const retryAfter = allowed ? 0 : resetAfter;
 
   return {
     allowed,
     limit,
     remaining,
     resetAt,
+    resetAfter,
     retryAfter,
   };
 }
@@ -343,6 +347,7 @@ export interface RateLimitMiddlewareOptions {
  * CORS プリフライト(`OPTIONS`)リクエストはカウント対象外としてスキップする。
  * 制限上限内であれば残枠数ヘッダー(`X-RateLimit-*`, `RateLimit-*`)を付与して後続処理へ進め、
  * 制限超過時は `429 Too Many Requests` レスポンスおよび `Retry-After` ヘッダーを即時返却する。
+ * `RateLimit-Reset` はリセットまでの残り秒数、`X-RateLimit-Reset` はリセット時刻(UNIX エポック秒)。
  *
  * @param options - レートリミット設定オプション。
  * @returns Hono ミドルウェアハンドラー。
@@ -388,7 +393,7 @@ export function createRateLimitMiddleware<E extends Env = Env>(
     c.header('X-RateLimit-Reset', String(result.resetAt));
     c.header('RateLimit-Limit', String(result.limit));
     c.header('RateLimit-Remaining', String(result.remaining));
-    c.header('RateLimit-Reset', String(result.resetAt));
+    c.header('RateLimit-Reset', String(result.resetAfter));
 
     if (!result.allowed) {
       c.header('Retry-After', String(result.retryAfter));
