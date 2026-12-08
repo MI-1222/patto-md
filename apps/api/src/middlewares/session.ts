@@ -15,6 +15,7 @@ import type { AppEnv } from '../types.ts';
  *
  * @param c - Hono コンテキスト。
  * @returns 解決されたログインユーザー情報。未認証時は `null`。
+ * @throws {Error} セッション Cookie があり、署名用秘密鍵を解決できない場合 (`resolveJwtSecret`)。
  */
 export async function resolveSessionUser(
   c: Context<AppEnv>,
