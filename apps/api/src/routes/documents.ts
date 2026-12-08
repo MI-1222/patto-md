@@ -59,7 +59,7 @@ import {
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
-import { getClientIp } from '../lib/rate-limit.ts';
+import { getClientIp, getRateLimitIpKey } from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
 import {
   buildR2KeysUnusedCondition,
@@ -1509,7 +1509,8 @@ documentsRouter.post(
  *
  * 入力されたパスコードを保存済み `PBKDF2` ハッシュと定数時間比較で照合し、
  * 成功時に短期署名付き閲覧 `Cookie`(`JWT`) およびトークンを返却する。
- * ブルートフォース攻撃防止のため、IP とドキュメントID単位で厳格なレートリミットを適用する。
+ * 総当たりを抑えるため、IP(IPv6 は /64)とドキュメント ID の組ごとにレートリミットを適用する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、試行回数の上限は保証しない。
  */
 documentsRouter.post(
   '/:id/verify-passcode',
@@ -1518,10 +1519,7 @@ documentsRouter.post(
     limit: RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
     windowSeconds: RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
     keyGenerator: (c) => {
-      const ip =
-        c.req.header('cf-connecting-ip') ||
-        c.req.header('x-forwarded-for') ||
-        'anonymous';
+      const ip = getRateLimitIpKey(c);
       const id = c.req.param('id') || 'unknown';
       return `verify-passcode:${ip}:${id}`;
     },
@@ -1930,8 +1928,9 @@ documentsRouter.post(
  *
  * 閲覧者からのスパム・規約違反等の通報を受け付け、D1 `abuse_reports` テーブルに記録する。
  * ボットによるスクリプト通報を防ぐため Turnstile 検証を必須とし、
- * エッジレートリミット(1分間3回)およびIPアドレスのソルト付き不可逆ハッシュ化により
- * プライバシー保護とDoS攻撃耐性を両立する。
+ * エッジレートリミット(1分間3回)で連続した送信を抑える。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
+ * 通報元の IP アドレスは、プライバシー保護のためソルト付きの不可逆ハッシュにして保存する。
  * 同一IPからの多重通報は水増しを防ぐため再登録せず冪等に受付完了を返却する。
  */
 documentsRouter.post(

@@ -120,7 +120,8 @@ authRouter.post('/logout', (c) => {
  * 認可開始エンドポイント（`GET /api/auth/:provider`）。
  *
  * CSRF 防止用の短命な `state` を生成・Cookie 保存し、指定プロバイダーの認可画面へリダイレクトする。
- * 外部 API 制限保護および DoS 防止のためレートリミットを適用する。
+ * 外部 API の制限の消費と過剰な要求を抑えるため、レートリミットを適用する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
  */
 authRouter.get(
   '/:provider',
@@ -199,7 +200,8 @@ authRouter.get(
  *
  * プロバイダーからの認可コードを受信し、`state` の CSRF 検証、トークン交換、
  * ユーザープロファイル取得、セッション JWT 発行を行い、フロントエンドへ復帰させる。
- * ブルートフォース攻撃防止のためレートリミットを適用する。
+ * 総当たりを抑えるため、レートリミットを適用する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
  */
 authRouter.get(
   '/:provider/callback',

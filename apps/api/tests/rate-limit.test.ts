@@ -12,6 +12,7 @@ import {
   createRateLimitMiddleware,
   getClientIp,
   InMemoryRateLimitStore,
+  toRateLimitIpKey,
 } from '../src/lib/rate-limit.ts';
 
 describe('IP アドレス抽出処理 (getClientIp)', () => {
@@ -62,6 +63,39 @@ describe('IP アドレス抽出処理 (getClientIp)', () => {
 
     assert.strictEqual(extractedIp, '127.0.0.1');
   });
+});
+
+describe('集計単位への変換 (toRateLimitIpKey)', () => {
+  const cases: [name: string, input: string, expected: string][] = [
+    ['IPv4', '203.0.113.10', '203.0.113.10'],
+    [
+      '省略なしの IPv6',
+      '2001:0db8:0001:0002:0003:0004:0005:0006',
+      '2001:db8:1:2::/64',
+    ],
+    ['省略ありの IPv6', '2001:db8:1:2::1', '2001:db8:1:2::/64'],
+    ['大文字の IPv6', '2001:DB8:1:2::ABCD', '2001:db8:1:2::/64'],
+    ['上位 64 ビットに省略がある IPv6', '2001:db8::1', '2001:db8:0:0::/64'],
+    ['ループバック', '::1', '0:0:0:0::/64'],
+    ['未指定アドレス', '::', '0:0:0:0::/64'],
+    ['ゾーン ID 付き', 'fe80::1%en0', 'fe80:0:0:0::/64'],
+    ['IPv4 射影 (ドット表記)', '::ffff:203.0.113.10', '203.0.113.10'],
+    ['IPv4 射影 (16 進表記)', '::ffff:cb00:710a', '203.0.113.10'],
+    ['末尾が IPv4 表記の IPv6', '64:ff9b::192.0.2.1', '64:ff9b:0:0::/64'],
+    ['上位が 0 でない ffff の群', '1::ffff:cb00:710a', '1:0:0:0::/64'],
+    ['ffff でない 6 番目の群', '::fffe:cb00:710a', '0:0:0:0::/64'],
+    ['空文字列', '', ''],
+    ['IP でない文字列', 'anonymous', 'anonymous'],
+    ['省略が不正な IPv6', '2001:db8:::1', '2001:db8:::1'],
+    ['ポート付きの IPv4', '203.0.113.10:443', '203.0.113.10:443'],
+    ['余分な記号を含む文字列', '::1]/x', '::1]/x'],
+  ];
+
+  for (const [name, input, expected] of cases) {
+    test(`${name}を変換できること。`, () => {
+      assert.strictEqual(toRateLimitIpKey(input), expected);
+    });
+  }
 });
 
 describe('インメモリストア (InMemoryRateLimitStore)', () => {
@@ -166,7 +200,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const result1 = await checkRateLimit({
       action: 'test-action',
-      clientIp: '1.2.3.4',
+      key: '1.2.3.4',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -180,7 +214,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const result2 = await checkRateLimit({
       action: 'test-action',
-      clientIp: '1.2.3.4',
+      key: '1.2.3.4',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -191,7 +225,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const result3 = await checkRateLimit({
       action: 'test-action',
-      clientIp: '1.2.3.4',
+      key: '1.2.3.4',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -209,7 +243,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
     for (let i = 0; i < 3; i++) {
       await checkRateLimit({
         action: 'test-action',
-        clientIp: '1.2.3.4',
+        key: '1.2.3.4',
         limit: 3,
         windowSeconds: 60,
         store,
@@ -220,7 +254,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
     // 4回目のリクエストで超過。
     const exceededResult = await checkRateLimit({
       action: 'test-action',
-      clientIp: '1.2.3.4',
+      key: '1.2.3.4',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -238,7 +272,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const ip1Result = await checkRateLimit({
       action: 'test-action',
-      clientIp: '10.0.0.1',
+      key: '10.0.0.1',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -248,7 +282,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const ip2Result = await checkRateLimit({
       action: 'test-action',
-      clientIp: '10.0.0.2',
+      key: '10.0.0.2',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -263,7 +297,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const action1Result = await checkRateLimit({
       action: 'action-1',
-      clientIp: '10.0.0.1',
+      key: '10.0.0.1',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -273,7 +307,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const action2Result = await checkRateLimit({
       action: 'action-2',
-      clientIp: '10.0.0.1',
+      key: '10.0.0.1',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -290,7 +324,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
     for (let i = 0; i < 3; i++) {
       await checkRateLimit({
         action: 'test-action',
-        clientIp: '10.0.0.1',
+        key: '10.0.0.1',
         limit: 3,
         windowSeconds: 60,
         store,
@@ -300,7 +334,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const exceededResult = await checkRateLimit({
       action: 'test-action',
-      clientIp: '10.0.0.1',
+      key: '10.0.0.1',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -313,7 +347,7 @@ describe('レートリミット判定ロジック (checkRateLimit)', () => {
 
     const newWindowResult = await checkRateLimit({
       action: 'test-action',
-      clientIp: '10.0.0.1',
+      key: '10.0.0.1',
       limit: 3,
       windowSeconds: 60,
       store,
@@ -433,6 +467,47 @@ describe('Hono レートリミットミドルウェア (createRateLimitMiddlewar
 
     const body = (await res.json()) as { error: { message: string } };
     assert.strictEqual(body.error.message, RATE_LIMIT_EXCEEDED_MESSAGE);
+  });
+
+  test('IPv6 は同じ /64 を 1 つの枠で数え、別の /64 は分けること。', async () => {
+    const { app } = createTestApp({
+      limit: 1,
+      action: 'ipv6-prefix-test',
+      nowFn: () => 1_800_000_000_000,
+    });
+    const send = (ip: string) =>
+      app.request('/api/test', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': ip },
+      });
+
+    assert.strictEqual((await send('2001:db8:1:2::1')).status, 200);
+    assert.strictEqual((await send('2001:db8:1:2:ffff::2')).status, 429);
+    assert.strictEqual((await send('2001:db8:1:3::1')).status, 200);
+  });
+
+  test('パスコード照合でも IPv6 の同じ /64 を 1 つの枠で数えること。', async (t) => {
+    // ミドルウェアは生成時の Date.now を保持するため、読み込みの前に固定する。
+    t.mock.method(Date, 'now', () => 1_800_000_000_000);
+    const { documentsRouter } = await import('../src/routes/documents.ts');
+    // 形式の不正な ID は D1 を参照せずに 400 になり、回数だけが数えられる。
+    const send = (ip: string, id = 'bad') =>
+      documentsRouter.request(`/${id}/verify-passcode`, {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': ip },
+      });
+
+    const first = await send('2001:db8:9:9::1');
+    const second = await send('2001:db8:9:9::2');
+    assert.strictEqual(first.status, 400);
+    assert.strictEqual(first.headers.get('X-RateLimit-Remaining'), '4');
+    assert.strictEqual(second.headers.get('X-RateLimit-Remaining'), '3');
+
+    // 別の /64 と別の文書 ID は、それぞれ別の枠になる。
+    const otherPrefix = await send('2001:db8:9:a::1');
+    const otherDocument = await send('2001:db8:9:9::1', 'bad2');
+    assert.strictEqual(otherPrefix.headers.get('X-RateLimit-Remaining'), '4');
+    assert.strictEqual(otherDocument.headers.get('X-RateLimit-Remaining'), '4');
   });
 
   test('RateLimit-Reset は残り秒数、X-RateLimit-Reset は UNIX 時刻を返却すること。', async () => {
