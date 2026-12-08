@@ -46,11 +46,13 @@ import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import {
-  checkR2ObjectExists,
   copyAndDeleteR2Object,
   getExpirationPrefix,
   getR2Text,
+  headR2Object,
+  isAcceptableContentObject,
   isValidR2Key,
+  matchesDeclaredAttachment,
   migrateR2KeyPrefix,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
@@ -184,14 +186,15 @@ documentsRouter.post(
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
 
-    // R2上のMarkdown本文実体の存在確認(ローカル開発時S3フォールバック対応)。
+    // R2上のMarkdown本文実体の確認と照合(ローカル開発時S3フォールバック対応)。
+    // 不一致でもオブジェクトは削除しない。キーの所有を確認していないため、他の文書の実体を消せてしまう。
     try {
-      const contentExists = await checkR2ObjectExists(
+      const contentObject = await headR2Object(
         c.env.BUCKET,
         contentR2Key,
         r2Creds,
       );
-      if (!contentExists) {
+      if (!contentObject) {
         return c.json(
           {
             error: {
@@ -202,28 +205,51 @@ documentsRouter.post(
         );
       }
 
-      // 添付ファイル群の実体存在確認。
+      if (!isAcceptableContentObject(contentObject)) {
+        return c.json(
+          {
+            error: {
+              message: '本文ファイルの大きさまたは形式が不正です。',
+            },
+          },
+          400,
+        );
+      }
+
+      // 添付ファイル群の実体確認と照合。
       if (attachments.length > 0) {
         const checkResults = await Promise.all(
           attachments.map(async (attachment) => {
-            const exists = await checkR2ObjectExists(
+            const object = await headR2Object(
               c.env.BUCKET,
               attachment.r2Key,
               r2Creds,
             );
-            return {
-              fileName: attachment.fileName,
-              exists,
-            };
+            return { attachment, object };
           }),
         );
 
-        const missingAttachment = checkResults.find((result) => !result.exists);
-        if (missingAttachment) {
+        const missing = checkResults.find((result) => !result.object);
+        if (missing) {
           return c.json(
             {
               error: {
-                message: `添付ファイル「${missingAttachment.fileName}」がストレージ上に存在しません。`,
+                message: `添付ファイル「${missing.attachment.fileName}」がストレージ上に存在しません。`,
+              },
+            },
+            400,
+          );
+        }
+
+        const mismatched = checkResults.find(
+          ({ attachment, object }) =>
+            object && !matchesDeclaredAttachment(object, attachment),
+        );
+        if (mismatched) {
+          return c.json(
+            {
+              error: {
+                message: `添付ファイル「${mismatched.attachment.fileName}」の大きさまたは形式が申告と一致しません。`,
               },
             },
             400,
@@ -920,12 +946,12 @@ documentsRouter.put(
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
 
-    const contentExists = await checkR2ObjectExists(
+    const contentObject = await headR2Object(
       c.env.BUCKET,
       contentR2Key,
       r2Creds,
     );
-    if (!contentExists) {
+    if (!contentObject) {
       return c.json(
         {
           error: {
@@ -936,27 +962,50 @@ documentsRouter.put(
       );
     }
 
+    if (!isAcceptableContentObject(contentObject)) {
+      return c.json(
+        {
+          error: {
+            message: '本文ファイルの大きさまたは形式が不正です。',
+          },
+        },
+        400,
+      );
+    }
+
     if (attachments.length > 0) {
       const checkResults = await Promise.all(
         attachments.map(async (attachment) => {
-          const exists = await checkR2ObjectExists(
+          const object = await headR2Object(
             c.env.BUCKET,
             attachment.r2Key,
             r2Creds,
           );
-          return {
-            fileName: attachment.fileName,
-            exists,
-          };
+          return { attachment, object };
         }),
       );
 
-      const missingAttachment = checkResults.find((result) => !result.exists);
-      if (missingAttachment) {
+      const missing = checkResults.find((result) => !result.object);
+      if (missing) {
         return c.json(
           {
             error: {
-              message: `指定された添付ファイルがストレージに存在しません: ${missingAttachment.fileName}`,
+              message: `指定された添付ファイルがストレージに存在しません: ${missing.attachment.fileName}`,
+            },
+          },
+          400,
+        );
+      }
+
+      const mismatched = checkResults.find(
+        ({ attachment, object }) =>
+          object && !matchesDeclaredAttachment(object, attachment),
+      );
+      if (mismatched) {
+        return c.json(
+          {
+            error: {
+              message: `添付ファイルの大きさまたは形式が申告と一致しません: ${mismatched.attachment.fileName}`,
             },
           },
           400,

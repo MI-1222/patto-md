@@ -105,7 +105,13 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
     const mockBucket = {
       head: async (key: string) => {
         if (keysSet.has(key)) {
-          return { key, size: 1024 };
+          return {
+            key,
+            size: 1024,
+            httpMetadata: {
+              contentType: key.endsWith('.md') ? 'text/markdown' : 'image/png',
+            },
+          };
         }
         return null;
       },
@@ -174,6 +180,58 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       assert.strictEqual(typeof body.updatedAt, 'string');
 
       assert.strictEqual(getBatchStatements().length, 1);
+    });
+
+    test('実体の照合に失敗した更新は 400 となり、保存しないこと。', async () => {
+      const attachment = {
+        id: 'att-1',
+        fileName: 'image.png',
+        fileSize: 1024,
+        mimeType: 'image/png',
+        r2Key: validImageKey,
+      };
+      const cases = [
+        {
+          // 画像のキーを本文に指定し、テキスト以外の本文にする。
+          contentR2Key: validImageKey,
+          attachments: [],
+          message: /本文ファイルの大きさまたは形式が不正/,
+        },
+        {
+          contentR2Key: validContentKey,
+          attachments: [{ ...attachment, fileSize: 2048 }],
+          message: /申告と一致しません/,
+        },
+        {
+          contentR2Key: validContentKey,
+          attachments: [{ ...attachment, mimeType: 'image/jpeg' }],
+          message: /申告と一致しません/,
+        },
+      ];
+
+      for (const [index, { message, ...payload }] of cases.entries()) {
+        const { doc, modifyToken } = await createFixtureDoc();
+        const { app, getBatchStatements } = buildTestApp(doc);
+
+        const res = await app.request(
+          `http://localhost/api/documents/${dummySlug}`,
+          {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${modifyToken}`,
+              // 更新のレート制限の枠を、他の検査と分ける。
+              'cf-connecting-ip': `192.0.2.${index + 1}`,
+            },
+            body: JSON.stringify({ title: '更新後タイトル', ...payload }),
+          },
+        );
+
+        assert.strictEqual(res.status, 400, String(index));
+        const body = (await res.json()) as { error: { message: string } };
+        assert.match(body.error.message, message);
+        assert.strictEqual(getBatchStatements().length, 0, String(index));
+      }
     });
 
     test('editToken でも包含関係により正常に更新できること。', async () => {

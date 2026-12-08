@@ -8,7 +8,7 @@ import {
 } from '@patto-md/shared';
 import type { Hono } from 'hono';
 import {
-  checkR2ObjectExists,
+  headR2Object,
   createPresignedPutUrl,
   generateR2Key,
   getR2AssetResponse,
@@ -49,7 +49,7 @@ function recordRequests(): URL[] {
 
 /** S3 互換 API へフォールバックする関数の一覧。 */
 const fallbacks = [
-  ['checkR2ObjectExists', checkR2ObjectExists],
+  ['headR2Object', headR2Object],
   ['getR2Text', getR2Text],
   ['getR2AssetResponse', getR2AssetResponse],
 ] as const;
@@ -244,7 +244,11 @@ describe('署名付き PUT と読み取りの整合', () => {
     for (const fileName of ['C#memo.md', 'a+b.md', '図_(1)&=;.md']) {
       const key = `exp-7d/uploads/uuid/${fileName}`;
       const put = new URL(
-        await createPresignedPutUrl({ ...creds, r2Key: key }),
+        await createPresignedPutUrl({
+          ...creds,
+          r2Key: key,
+          contentType: 'text/markdown',
+        }),
       );
       const sent = recordRequests();
 
@@ -275,7 +279,11 @@ describe('署名付き PUT と読み取りの整合', () => {
     ]) {
       const key = generateR2Key('uuid', fileName);
       const put = new URL(
-        await createPresignedPutUrl({ ...creds, r2Key: key }),
+        await createPresignedPutUrl({
+          ...creds,
+          r2Key: key,
+          contentType: 'text/markdown',
+        }),
       );
 
       assert.strictEqual(
@@ -300,7 +308,11 @@ describe('対にならないサロゲートを含むファイル名', () => {
     ]) {
       const key = generateR2Key('uuid', fileName);
       const put = new URL(
-        await createPresignedPutUrl({ ...creds, r2Key: key }),
+        await createPresignedPutUrl({
+          ...creds,
+          r2Key: key,
+          contentType: 'text/markdown',
+        }),
       );
 
       assert.strictEqual(

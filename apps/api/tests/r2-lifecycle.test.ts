@@ -346,7 +346,12 @@ describe('POST /api/documents (有効期限プレフィックス整合性バリ�
     };
 
     const mockBucket = {
-      head: async () => ({ size: 1024 }),
+      head: async (key: string) => ({
+        size: 1024,
+        httpMetadata: {
+          contentType: key.endsWith('.md') ? 'text/markdown' : 'image/png',
+        },
+      }),
     };
 
     const app = new Hono<AppEnv>();
@@ -910,7 +915,12 @@ describe('PUT /api/documents/:id (移行前旧プレフィックスドキュメ�
     };
 
     const mockBucket = {
-      head: async () => ({ size: 1024 }),
+      head: async (key: string) => ({
+        size: 1024,
+        httpMetadata: {
+          contentType: key.endsWith('.md') ? 'text/markdown' : 'image/png',
+        },
+      }),
     };
 
     const app = new Hono<AppEnv>();
