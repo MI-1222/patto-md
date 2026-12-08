@@ -5,6 +5,7 @@ import {
   documentReportRequestSchema,
   documentUpdateRequestSchema,
   documentVerifyPasscodeRequestSchema,
+  MAX_DOCUMENT_LIST_IDS,
   RATE_LIMIT_DOCUMENT_CLAIM_LIMIT,
   RATE_LIMIT_DOCUMENT_CLAIM_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
@@ -410,6 +411,7 @@ interface DocumentListRow {
  *
  * 公開中で有効期限内のドキュメント一覧を新着順でページネーション返却する。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
+ * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
  * クエリパラメーター `mine=true` または `owner=me` が指定された場合は、ログイン中ユーザーが所有する全ドキュメントを抽出する。
  */
 documentsRouter.get('/', async (c) => {
@@ -489,10 +491,25 @@ documentsRouter.get('/', async (c) => {
   const rawIds = c.req.query('ids');
   let targetIds: string[] = [];
   if (!isMine && rawIds) {
-    targetIds = rawIds
-      .split(',')
-      .map((id) => id.trim())
-      .filter((id) => SLUG_PATTERN.test(id));
+    targetIds = [
+      ...new Set(
+        rawIds
+          .split(',')
+          .map((id) => id.trim())
+          .filter((id) => SLUG_PATTERN.test(id)),
+      ),
+    ];
+
+    if (targetIds.length > MAX_DOCUMENT_LIST_IDS) {
+      return c.json(
+        {
+          error: {
+            message: `一度に指定できるドキュメントIDは${MAX_DOCUMENT_LIST_IDS}件までです。`,
+          },
+        },
+        400,
+      );
+    }
 
     if (targetIds.length === 0) {
       const emptyResponse: DocumentListResponse = {
@@ -522,9 +539,9 @@ documentsRouter.get('/', async (c) => {
       queryParams.push(nowIso);
 
       if (targetIds.length > 0) {
-        const placeholders = targetIds.map(() => '?').join(', ');
-        whereClause += ` AND d.id IN (${placeholders})`;
-        queryParams.push(...targetIds);
+        // D1 は 1 クエリの bind 変数を 100 個までに制限するため、ID 群は JSON 配列の 1 個にまとめる。
+        whereClause += ' AND d.id IN (SELECT value FROM json_each(?))';
+        queryParams.push(JSON.stringify(targetIds));
       } else {
         whereClause += " AND d.visibility = 'public'";
       }

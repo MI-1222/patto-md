@@ -50,6 +50,14 @@ export const SLUG_LENGTH = 12;
 /** 公開用Slugの検証用正規表現パターン。 */
 export const SLUG_PATTERN = /^[A-Za-z0-9]{12}$/;
 
+/**
+ * 文書の一覧 (`GET /api/documents?ids=`) で一度に指定できる ID の最大件数。
+ *
+ * 重複を除いた件数に適用し、超えた要求は 400 になる。
+ * Web がローカルストレージに保持する ID の件数と同じ値にしている。
+ */
+export const MAX_DOCUMENT_LIST_IDS = 100;
+
 /** 有効期限プリセットの選択肢リスト。 */
 export const EXPIRATION_PRESETS = ['1day', '7days', '30days', 'never'] as const;
 
