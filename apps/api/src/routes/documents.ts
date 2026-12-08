@@ -74,6 +74,7 @@ import {
   createViewToken,
   extractViewTokenFromCookie,
   resolveJwtSecret,
+  resolveViewTokenSecret,
   verifyViewToken,
 } from '../lib/view-token.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
@@ -413,6 +414,8 @@ interface DocumentListRow {
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
  * クエリパラメーター `mine=true` または `owner=me` が指定された場合は、ログイン中ユーザーが所有する全ドキュメントを抽出する。
+ * 概要(`description`)は本文の冒頭を含むため、所有者向けの一覧を除き、パスコード保護ドキュメントの分は `null` にする。
+ * 保護ドキュメントを含む応答は、共有キャッシュに保存させない。
  */
 documentsRouter.get('/', async (c) => {
   const pageParam = parseInt(c.req.query('page') || '1', 10);
@@ -580,7 +583,10 @@ documentsRouter.get('/', async (c) => {
     const items: DocumentListItem[] = rows.map((row) => ({
       id: row.id,
       title: row.title,
-      description: row.description ?? null,
+      description:
+        !isMine && row.visibility === 'protected'
+          ? null
+          : (row.description ?? null),
       expiresAt: row.expires_at,
       visibility: row.visibility ?? 'public',
       createdAt: row.created_at,
@@ -589,7 +595,7 @@ documentsRouter.get('/', async (c) => {
 
     const totalPages = Math.ceil(total / limit);
 
-    if (isMine) {
+    if (isMine || items.some((item) => item.visibility === 'protected')) {
       c.header('Cache-Control', 'private, no-cache, no-store');
     } else {
       c.header('Cache-Control', 'public, max-age=10, s-maxage=30');
@@ -710,8 +716,8 @@ documentsRouter.get('/:id', async (c) => {
       }
     }
 
-    if (!isAuthorized) {
-      const secret = resolveJwtSecret(c.env);
+    if (!isAuthorized && doc.passcode_hash) {
+      const secret = resolveViewTokenSecret(c.env, doc.passcode_hash);
       const cookieHeader = c.req.header('Cookie');
       const cookieToken = extractViewTokenFromCookie(cookieHeader, doc.id);
       if (cookieToken && (await verifyViewToken(cookieToken, doc.id, secret))) {
@@ -876,7 +882,9 @@ documentsRouter.get('/:id', async (c) => {
 /**
  * ドキュメント本文およびメタデータの更新エンドポイント(`PUT /api/documents/:id`)。
  *
- * `modify` または `edit` のケイパビリティトークン保持者のみ実行可能。
+ * `modify` または `edit` の権限を持つ要求のみ実行可能。
+ * 公開範囲(`visibility`)とパスコード(`passcode`)の指定には `edit` 権限が要り、
+ * `modify` で指定した場合は、値が現在と同じでも何も変更せず 403 を返す。
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
  * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
@@ -929,6 +937,21 @@ documentsRouter.put(
       visibility,
       passcode,
     } = parsed.data;
+
+    // 指定を黙って無視すると、変更に成功したように見えるため、拒否する。
+    if (
+      c.get('tokenRole') !== 'edit' &&
+      (visibility !== undefined || passcode !== undefined)
+    ) {
+      return c.json(
+        {
+          error: {
+            message: '公開範囲とパスコードを変更する権限がありません。',
+          },
+        },
+        403,
+      );
+    }
 
     if (!isValidR2Key(contentR2Key)) {
       return c.json(
@@ -1083,6 +1106,12 @@ documentsRouter.put(
 
     const updatedAt = new Date().toISOString();
 
+    // 保護の設定を変えない更新では、対象の列を書かない。
+    // 認可の時点で読んだ値を書き戻すと、処理中に行われた変更が失われる。
+    const changesProtection =
+      visibility !== undefined ||
+      (Boolean(passcode) && finalVisibility === 'protected');
+
     // 他の文書が参照するキーを含む場合は、どの文も行を変更しない。
     const keysUnused = buildR2KeysUnusedCondition(id, [
       contentR2Key,
@@ -1094,16 +1123,14 @@ documentsRouter.put(
       SET title = ?,
           description = ?,
           content_r2_key = ?,
-          visibility = ?,
-          passcode_hash = ?,
+          ${changesProtection ? 'visibility = ?, passcode_hash = ?,' : ''}
           updated_at = ?
       WHERE id = ? AND ${keysUnused.sql}`,
     ).bind(
       title,
       description ?? null,
       contentR2Key,
-      finalVisibility,
-      finalPasscodeHash,
+      ...(changesProtection ? [finalVisibility, finalPasscodeHash] : []),
       updatedAt,
       id,
       ...keysUnused.params,
@@ -1628,7 +1655,7 @@ documentsRouter.post(
       );
     }
 
-    const secret = resolveJwtSecret(c.env);
+    const secret = resolveViewTokenSecret(c.env, doc.passcode_hash);
     const { token, expiresAt } = await createViewToken(doc.id, secret);
 
     c.header('Set-Cookie', buildPasscodeSetCookieHeader(doc.id, token));

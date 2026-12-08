@@ -236,7 +236,7 @@ export const documentListItemSchema = z.object({
   /** ドキュメントのタイトル。 */
   title: z.string(),
 
-  /** 本文の要約・抜粋テキスト(未設定時は `null`)。 */
+  /** 本文の要約・抜粋テキスト(未設定時と、所有者向けではない一覧の保護ドキュメントは `null`)。 */
   description: z.string().nullable(),
 
   /** 有効期限日時(ISO 8601文字列、無期限時は `null`)。 */
@@ -301,10 +301,10 @@ export const documentUpdateRequestSchema = z
     /** ドキュメントに紐づく添付ファイル情報の一覧。 */
     attachments: documentAttachmentListSchema,
 
-    /** ドキュメント公開範囲(未指定時は既存設定を維持)。 */
+    /** ドキュメント公開範囲(未指定時は既存設定を維持。指定には `edit` 権限が必要)。 */
     visibility: z.enum(DOCUMENT_VISIBILITIES).optional(),
 
-    /** パスコード保護時の平文パスコード(未指定時は既存設定を維持)。 */
+    /** パスコード保護時の平文パスコード(未指定時は既存設定を維持。指定には `edit` 権限が必要)。 */
     passcode: passcodeInputSchema
       .max(
         MAX_PASSCODE_LENGTH,
