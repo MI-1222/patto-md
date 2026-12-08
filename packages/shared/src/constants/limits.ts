@@ -8,6 +8,9 @@ export const MAX_SINGLE_FILE_SIZE = 10 * 1024 * 1024;
 /** ドキュメント全体の合計最大ファイルサイズ(バイト単位、30MB)。 */
 export const MAX_TOTAL_FILE_SIZE = 30 * 1024 * 1024;
 
+/** 1 つの文書に紐づけられる添付ファイルの最大件数。 */
+export const MAX_ATTACHMENTS_PER_DOCUMENT = 50;
+
 /** 許可する画像MIMEタイプのリスト。 */
 export const ALLOWED_IMAGE_MIME_TYPES = [
   'image/png',

@@ -381,7 +381,7 @@ describe('POST /api/documents (有効期限プレフィックス整合性バリ�
           contentR2Key: 'exp-7d/uploads/uuid-1/content.md',
           attachments: [
             {
-              id: 'att-1',
+              id: '550e8400-e29b-41d4-a716-446655440000',
               fileName: 'diagram.png',
               fileSize: 1024,
               mimeType: 'image/png',
@@ -463,7 +463,7 @@ describe('POST /api/documents (有効期限プレフィックス整合性バリ�
           contentR2Key: 'exp-7d/uploads/uuid-1/content.md',
           attachments: [
             {
-              id: 'att-1',
+              id: '550e8400-e29b-41d4-a716-446655440000',
               fileName: 'diagram.png',
               fileSize: 1024,
               mimeType: 'image/png',
@@ -954,7 +954,7 @@ describe('PUT /api/documents/:id (移行前旧プレフィックスドキュメ�
           contentR2Key: 'exp-7d/uploads/new-doc/content.md',
           attachments: [
             {
-              id: 'att-1',
+              id: '550e8400-e29b-41d4-a716-446655440000',
               fileName: 'img.png',
               fileSize: 1024,
               mimeType: 'image/png',

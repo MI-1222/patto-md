@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  documentAttachmentCommitSchema,
+  documentCommitRequestSchema,
+  documentUpdateRequestSchema,
   MAX_SINGLE_FILE_SIZE,
+  MAX_TOTAL_FILE_SIZE,
   TURNSTILE_TOKEN_HEADER,
   type UploadSignResponse,
 } from '@patto-md/shared';
@@ -56,10 +61,10 @@ async function acceptsPut(
   return signed.url.searchParams.get('X-Amz-Signature') === signature;
 }
 
-/** 署名発行 API を呼び、ファイルごとの署名付き URL を返す。 */
-async function signFiles(
+/** 署名発行 API を呼び、ファイルごとの発行結果を返す。 */
+async function requestSign(
   files: Array<{ name: string; size: number; type: string }>,
-): Promise<string[]> {
+): Promise<UploadSignResponse['files']> {
   // ボット検証の通信を差し替える。外部へは送らない。
   mock.method(globalThis, 'fetch', async () =>
     Response.json({ success: true }),
@@ -81,7 +86,14 @@ async function signFiles(
   );
   assert.strictEqual(res.status, 200);
   const body = (await res.json()) as UploadSignResponse;
-  return body.files.map((file) => file.uploadUrl);
+  return body.files;
+}
+
+/** 署名発行 API を呼び、ファイルごとの署名付き URL を返す。 */
+async function signFiles(
+  files: Array<{ name: string; size: number; type: string }>,
+): Promise<string[]> {
+  return (await requestSign(files)).map((file) => file.uploadUrl);
 }
 
 /** 署名の対象に含まれるヘッダー名の一覧を返す。 */
@@ -113,6 +125,23 @@ describe('署名付き PUT の条件', () => {
       await acceptsPut(url, { ...declared, 'content-type': 'text/html' }),
       false,
     );
+  });
+
+  // クライアントは、発行された ID を添付の ID としてそのまま登録する。
+  test('発行した ID とキーは、添付の登録の検査に成功。', async () => {
+    const [signed] = await requestSign([
+      { name: 'a.png', size: 1024, type: 'image/png' },
+    ]);
+
+    const result = documentAttachmentCommitSchema.safeParse({
+      id: signed.fileId,
+      fileName: signed.fileName,
+      fileSize: 1024,
+      mimeType: 'image/png',
+      r2Key: signed.r2Key,
+    });
+
+    assert.strictEqual(result.success, true, signed.fileId);
   });
 
   // 本文は置換後の大きさが署名時に分からないため、型だけを縛る。
@@ -159,6 +188,8 @@ let clientNumber = 0;
 async function commitWith(stored: {
   content?: StoredObject;
   image?: StoredObject;
+  /** 添付の申告の型。 */
+  declaredType?: string;
 }): Promise<{ status: number; saved: boolean }> {
   const objects: Record<string, StoredObject> = {
     [contentKey]: stored.content ?? { size: 100, contentType: 'text/markdown' },
@@ -181,10 +212,10 @@ async function commitWith(stored: {
         contentR2Key: contentKey,
         attachments: [
           {
-            id: 'att-1',
+            id: '550e8400-e29b-41d4-a716-446655440000',
             fileName: 'a.png',
             fileSize: 1024,
-            mimeType: 'image/png',
+            mimeType: stored.declaredType ?? 'image/png',
             r2Key: imageKey,
           },
         ],
@@ -253,6 +284,16 @@ describe('登録時の実体との照合', () => {
     }
   });
 
+  // 申告と実体が一致していても、型の検査で拒否する。
+  test('テキストの型の添付は登録を拒否。', async () => {
+    const result = await commitWith({
+      image: { size: 1024, contentType: 'text/plain' },
+      declaredType: 'text/plain',
+    });
+
+    assert.deepStrictEqual(result, { status: 400, saved: false });
+  });
+
   test('上限超過かテキスト以外の本文は登録を拒否。', async () => {
     for (const content of [
       { size: MAX_SINGLE_FILE_SIZE + 1, contentType: 'text/markdown' },
@@ -263,6 +304,95 @@ describe('登録時の実体との照合', () => {
         await commitWith({ content }),
         { status: 400, saved: false },
         JSON.stringify(content),
+      );
+    }
+  });
+});
+
+/** 検査を通る添付 1 件。 */
+const validAttachment = {
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  fileName: 'a.png',
+  fileSize: 1024,
+  mimeType: 'image/png',
+  r2Key: imageKey,
+};
+
+/** 登録と更新の両方のスキーマが、指定の添付一覧を受け付けるかを返す。 */
+function acceptsAttachments(attachments: unknown[]): boolean[] {
+  const base = { title: '検査の確認', contentR2Key: contentKey, attachments };
+  return [
+    documentCommitRequestSchema.safeParse({ ...base, expiration: '7days' })
+      .success,
+    documentUpdateRequestSchema.safeParse(base).success,
+  ];
+}
+
+/** 指定の件数の、ID が重複しない添付一覧を返す。 */
+function attachmentsOf(count: number, fileSize = 1024) {
+  return Array.from({ length: count }, (_, index) => ({
+    ...validAttachment,
+    id: `550e8400-e29b-41d4-a716-${String(index).padStart(12, '0')}`,
+    fileSize,
+  }));
+}
+
+describe('登録と更新の添付の検査', () => {
+  const accepted = [true, true];
+  const rejected = [false, false];
+
+  test('添付は 50 件まで受け付け、51 件は拒否。', () => {
+    assert.deepStrictEqual(acceptsAttachments(attachmentsOf(50)), accepted);
+    assert.deepStrictEqual(acceptsAttachments(attachmentsOf(51)), rejected);
+  });
+
+  test('合計サイズは上限まで受け付け、1 バイトの超過は拒否。', () => {
+    const full = attachmentsOf(
+      MAX_TOTAL_FILE_SIZE / MAX_SINGLE_FILE_SIZE,
+      MAX_SINGLE_FILE_SIZE,
+    );
+
+    assert.deepStrictEqual(acceptsAttachments(full), accepted);
+    assert.deepStrictEqual(
+      acceptsAttachments([...full, { ...validAttachment, fileSize: 1 }]),
+      rejected,
+    );
+  });
+
+  test('添付の型は画像に限定。', () => {
+    for (const mimeType of ALLOWED_IMAGE_MIME_TYPES) {
+      assert.deepStrictEqual(
+        acceptsAttachments([{ ...validAttachment, mimeType }]),
+        accepted,
+        mimeType,
+      );
+    }
+    for (const mimeType of [
+      'text/html',
+      'text/markdown',
+      'text/plain',
+      'image/png; charset=utf-8',
+      'IMAGE/PNG',
+    ]) {
+      assert.deepStrictEqual(
+        acceptsAttachments([{ ...validAttachment, mimeType }]),
+        rejected,
+        mimeType,
+      );
+    }
+  });
+
+  test('UUID の形式でない添付 ID は拒否。', () => {
+    for (const id of [
+      '',
+      'att-1',
+      '550e8400e29b41d4a716446655440000',
+      `${validAttachment.id}0`,
+    ]) {
+      assert.deepStrictEqual(
+        acceptsAttachments([{ ...validAttachment, id }]),
+        rejected,
+        JSON.stringify(id),
       );
     }
   });

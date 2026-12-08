@@ -148,7 +148,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
         contentR2Key: validContentKey,
         attachments: [
           {
-            id: 'att-1',
+            id: '550e8400-e29b-41d4-a716-446655440000',
             fileName: 'image.png',
             fileSize: 1024,
             mimeType: 'image/png',
@@ -184,7 +184,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
 
     test('実体の照合に失敗した更新は 400 となり、保存しないこと。', async () => {
       const attachment = {
-        id: 'att-1',
+        id: '550e8400-e29b-41d4-a716-446655440000',
         fileName: 'image.png',
         fileSize: 1024,
         mimeType: 'image/png',
