@@ -55,6 +55,10 @@ function isSupportedImage(file: File): boolean {
  * ファイルサイズが大幅に縮小されるため、生ファイルとして25MB (`MAX_RAW_IMAGE_FILE_SIZE`) まで許容する。
  * スキップ対象 (SVGやGIF) およびMarkdownファイルは原本のまま保存されるため、10MB (`MAX_SINGLE_FILE_SIZE`) 制限を維持する。
  *
+ * アニメーション WebP と APNG は、中身を読まないと判定できないため、ここでは静止画像と同じく
+ * 25MB まで受け付ける。これらは再エンコードせず原本を保存するため、圧縮後に
+ * `assertCompressedImagesWithinSingleFileLimit` が 10MB の制限で止める。
+ *
  * @param file - 判定対象ファイル。
  * @param isMd - Markdownファイル判定結果。
  * @param isImg - サポート対象画像判定結果。

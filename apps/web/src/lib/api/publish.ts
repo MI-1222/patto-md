@@ -18,6 +18,7 @@ import {
   type ResolvedAsset,
 } from '../markdown';
 import {
+  assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
   type CompressedImageResult,
 } from '../storage';
@@ -167,6 +168,8 @@ export async function executePublishPipeline(
         },
       },
     );
+
+    assertCompressedImagesWithinSingleFileLimit(compressionResults);
 
     for (let i = 0; i < totalAssets; i++) {
       compressedAssetMap.set(

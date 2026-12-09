@@ -3,6 +3,12 @@ import { parseMarkdown } from '../../../lib/markdown/parser';
 import { reconcileAssets } from '../../../lib/markdown/reconcile';
 import type { ParsedFiles, VirtualFile } from '../types';
 import {
+  buildPng,
+  buildWebp,
+  mockCanvasEncodingEnvironment,
+} from '../../../lib/storage/__tests__/imageFixtures';
+import { ImageMetadataError } from '../../../lib/storage/imageMetadata';
+import {
   executePublishPipeline,
   resolveFileMimeType,
   type PublishProgressInfo,
@@ -22,7 +28,7 @@ import type {
  */
 function createVirtualFile(
   relativePath: string,
-  content = 'image-binary',
+  content: BlobPart = buildPng(),
   type = 'image/png',
 ): VirtualFile {
   const fileName = relativePath.split('/').pop() || 'test.png';
@@ -246,6 +252,84 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         allowIncompletePublish: false,
       }),
     ).rejects.toThrow('未解決の画像が存在します。');
+  });
+
+  /**
+   * 画像 1 枚を参照する Markdown の公開パラメータを組み立てる。
+   *
+   * @param fileName - `images/` の下に置く画像のファイル名。
+   * @param content - 画像の中身。
+   * @returns `executePublishPipeline` に渡すパラメータ。
+   */
+  async function preparePublishWithImage(fileName: string, content: BlobPart) {
+    const mdContent = `# 画像\n![画像](images/${fileName})\n`;
+    const assetFiles = new Map<string, VirtualFile>([
+      [`images/${fileName}`, createVirtualFile(`images/${fileName}`, content)],
+    ]);
+    const parseResult = await parseMarkdown(mdContent, {
+      basePath: 'doc.md',
+      fallbackTitle: 'doc',
+    });
+    return {
+      parsedFiles: {
+        markdownFile: {
+          file: new File([mdContent], 'doc.md', { type: 'text/markdown' }),
+          relativePath: 'doc.md',
+          isSizeExceeded: false,
+          isTypeUnsupported: false,
+        },
+        assetFiles,
+        totalSize: 0,
+        isTotalSizeExceeded: false,
+        hasInvalidFiles: false,
+      } satisfies ParsedFiles,
+      reconciliation: reconcileAssets(parseResult.imageRefs, assetFiles),
+      parseResult,
+      markdownContent: mdContent,
+      expiration: '1day' as const,
+    };
+  }
+
+  it.each([
+    {
+      fileName: 'anim.webp',
+      content: buildWebp({ animated: true, frameSize: 11 * 1024 * 1024 }),
+    },
+    {
+      fileName: 'anim.png',
+      content: buildPng({ animated: true, idatSize: 11 * 1024 * 1024 }),
+    },
+  ])(
+    '変換できる環境でも、10MB を超えるアニメーション画像 ($fileName) は再エンコードせず、署名の前にファイル名付きのエラーで中止。',
+    async ({ fileName, content }) => {
+      const { createImageBitmapMock, restore } =
+        mockCanvasEncodingEnvironment();
+      globalThis.fetch = vi.fn();
+      try {
+        const params = await preparePublishWithImage(fileName, content);
+
+        await expect(executePublishPipeline(params)).rejects.toThrow(
+          `画像「${fileName}」のサイズ(11.00MB)が1ファイルの上限(10MB)を超過しています。`,
+        );
+        expect(createImageBitmapMock).not.toHaveBeenCalled();
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  it('原本のメタデータを除去できない画像は、署名の前に ImageMetadataError で中止。', async () => {
+    globalThis.fetch = vi.fn();
+    const params = await preparePublishWithImage('broken.png', 'not-an-image');
+
+    await expect(executePublishPipeline(params)).rejects.toThrow(
+      ImageMetadataError,
+    );
+    await expect(executePublishPipeline(params)).rejects.toThrow(
+      '画像「broken.png」',
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('未解決画像が存在しても、allowIncompletePublishがtrueの場合は公開が成功すること', async () => {
@@ -664,9 +748,13 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           [
             'images/large-photo.png',
             {
-              file: new File([new Uint8Array(200000)], 'large-photo.png', {
-                type: 'image/png',
-              }),
+              file: new File(
+                [buildPng({ idatSize: 200000 })],
+                'large-photo.png',
+                {
+                  type: 'image/png',
+                },
+              ),
               relativePath: 'images/large-photo.png',
               isSizeExceeded: false,
               isTypeUnsupported: false,
