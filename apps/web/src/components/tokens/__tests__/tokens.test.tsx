@@ -541,7 +541,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
   });
 
   describe('ClientSetupGuide コンポーネント', () => {
-    it('トークンが渡された場合に CLI ログインコマンド内に埋め込まれ、コピーできること。', async () => {
+    it('CLI ログインコマンドが接続先 API の URL を含み、PAT を引数に含めずにコピーできること。', async () => {
       const writeTextMock = vi.fn().mockResolvedValue(undefined);
       Object.defineProperty(navigator, 'clipboard', {
         value: {
@@ -551,6 +551,8 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       });
 
       const sampleToken = 'pmd_pat_sample1234567890abcdef1234567890abcdef123';
+      const expectedCommand =
+        'npx @patto-md/cli login --api-url https://api.patto.example.com';
 
       await act(async () => {
         root.render(
@@ -562,9 +564,9 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       });
 
       expect(container.textContent).toContain('外部クライアント設定ガイド');
-      expect(container.textContent).toContain(
-        `npx @patto-md/cli login --token ${sampleToken}`,
-      );
+      expect(container.textContent).toContain(expectedCommand);
+      expect(container.textContent).not.toContain('--token');
+      expect(container.textContent).not.toContain(sampleToken);
 
       const copyBtn = Array.from(container.querySelectorAll('button')).find(
         (b) => b.textContent?.includes('コピー'),
@@ -574,9 +576,47 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         copyBtn?.click();
       });
 
-      expect(writeTextMock).toHaveBeenCalledWith(
-        `npx @patto-md/cli login --token ${sampleToken}`,
+      expect(writeTextMock).toHaveBeenCalledWith(expectedCommand);
+    });
+
+    it('接続先 API の URL の末尾のスラッシュを除いてコマンドへ埋め込むこと。', async () => {
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide apiBaseUrl="https://api.patto.example.com//" />,
+        );
+      });
+
+      expect(container.textContent).toContain(
+        'npx @patto-md/cli login --api-url https://api.patto.example.com',
       );
+      expect(container.textContent).not.toContain(
+        'https://api.patto.example.com/',
+      );
+    });
+
+    it('接続先 API の URL を省略した場合も、解決された URL をコマンドへ埋め込み、PAT を含めないこと。', async () => {
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide token="pmd_pat_sample1234567890abcdef1234567890abcdef123" />,
+        );
+      });
+
+      expect(container.textContent).toMatch(
+        /npx @patto-md\/cli login --api-url https?:\/\/\S+コピー/,
+      );
+      expect(container.textContent).not.toContain('--token');
+      expect(container.textContent).not.toContain('pmd_pat_');
+    });
+
+    it('CLI のタブが、PAT をプロンプトへ入力する手順を案内すること。', async () => {
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide apiBaseUrl="https://api.patto.example.com" />,
+        );
+      });
+
+      expect(container.textContent).toContain('プロンプト');
+      expect(container.textContent).toContain('シェルの履歴');
     });
 
     it('タブを MCP に切り替えると Claude等 向け設定スニペットが表示されること。', async () => {
@@ -608,14 +648,20 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       );
     });
 
-    it('トークン未指定時はプレースホルダーが表示されること。', async () => {
+    it('トークン未指定時の MCP 向けスニペットにプレースホルダーが表示されること。', async () => {
       await act(async () => {
         root.render(<ClientSetupGuide />);
       });
 
-      expect(container.textContent).toContain(
-        'npx @patto-md/cli login --token <YOUR_PAT>',
+      const mcpTabBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.includes('MCP'),
       );
+
+      await act(async () => {
+        mcpTabBtn?.click();
+      });
+
+      expect(container.textContent).toContain('Bearer <YOUR_PAT>');
     });
   });
 });

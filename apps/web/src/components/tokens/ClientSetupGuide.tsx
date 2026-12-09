@@ -4,7 +4,7 @@ import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
 
 /** 外部クライアント設定ガイドの `props` 定義。 */
 export interface ClientSetupGuideProps {
-  /** 設定に埋め込むパーソナルアクセストークン(平文またはプレースホルダー)。 */
+  /** MCP向けの設定スニペットに埋め込むパーソナルアクセストークン(平文またはプレースホルダー)。CLIのコマンドには埋め込まない。 */
   token?: string;
   /** 接続先APIベースURL(省略時は `getApiBaseUrl()` を使用)。 */
   apiBaseUrl?: string;
@@ -15,8 +15,10 @@ export interface ClientSetupGuideProps {
 /**
  * CLIツールおよびMCP(Claude Desktop等) 向けの設定ガイドコンポーネント。
  *
- * 発行されたPATを埋め込んだログインコマンドおよびJSON設定スニペットの
+ * 接続先APIのURLを指定したCLIのログインコマンドと、PATを埋め込んだJSON設定スニペットの
  * ワンクリックコピーUIを提供する。
+ * CLIのコマンドにはPATを含めない。PATはコマンド実行後のプロンプトへ入力させ、
+ * シェルの履歴とプロセス一覧に平文のPATが残らないようにする。
  */
 export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
   token,
@@ -30,8 +32,8 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
   const normalizedApiBase = apiBaseUrl.replace(/\/+$/, '');
   const mcpUrl = `${normalizedApiBase}/api/mcp`;
 
-  /** CLIログインコマンド文字列。 */
-  const cliCommand = `npx @patto-md/cli login --token ${rawToken}`;
+  /** CLIログインコマンド文字列。接続先APIを指定し、PATは引数に含めない。 */
+  const cliCommand = `npx @patto-md/cli login --api-url ${normalizedApiBase}`;
 
   /** MCP(Claude Desktop等) 向けJSON設定スニペット。 */
   const mcpSnippet = `"patto-md": {
@@ -99,7 +101,10 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
         {activeTab === 'cli' && (
           <div className="space-y-2">
             <p className="text-[11px] leading-relaxed text-neutral-400">
-              ターミナルで以下のコマンドを実行すると、ローカル設定ファイルへトークンが保存されます。
+              ターミナルで以下のコマンドを実行し、表示されるプロンプトへ発行したトークンを貼り付けてください。接続を確認できた場合に、ローカル設定ファイルへトークンが保存されます。
+            </p>
+            <p className="text-[11px] leading-relaxed text-neutral-500">
+              トークンはコマンドの引数に含めないため、シェルの履歴やプロセス一覧に残りません。
             </p>
             <div className="relative rounded-lg border border-neutral-800 bg-neutral-900/90 p-3 font-mono text-[11px] text-neutral-200 select-all">
               <pre className="overflow-x-auto pr-20 break-all whitespace-pre-wrap">
