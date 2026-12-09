@@ -7,6 +7,11 @@
  * 拡大表示モーダル、および生コードコピートグル機能を提供する。
  */
 
+import {
+  MERMAID_MODAL_CLOSE_BUTTON_ID,
+  MERMAID_ZOOM_MODAL_ID,
+} from '../viewer/elementIds';
+
 /** メモリ内に保持するSVGキャッシュの最大件数。タイピング時の無制限蓄積を防ぐ。 */
 export const MAX_SVG_CACHE_SIZE = 100;
 
@@ -190,7 +195,7 @@ export function openMermaidModal(
   svgMarkup: string,
   title: string = 'Mermaid ダイアグラム',
 ): void {
-  const existingModal = document.getElementById('mermaid-zoom-modal');
+  const existingModal = document.getElementById(MERMAID_ZOOM_MODAL_ID);
   if (existingModal) {
     existingModal.remove();
   }
@@ -201,7 +206,7 @@ export function openMermaidModal(
 
   /** モーダル外枠オーバーレイ要素。 */
   const modalOverlay = document.createElement('div');
-  modalOverlay.id = 'mermaid-zoom-modal';
+  modalOverlay.id = MERMAID_ZOOM_MODAL_ID;
   modalOverlay.className =
     'fixed inset-0 z-50 flex flex-col bg-neutral-950/85 backdrop-blur-md p-4 sm:p-6 animate-fade-in';
 
@@ -222,7 +227,7 @@ export function openMermaidModal(
   /** モーダル閉じるボタン要素。 */
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.id = 'mermaid-modal-close-btn';
+  closeBtn.id = MERMAID_MODAL_CLOSE_BUTTON_ID;
   closeBtn.className =
     'rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100';
   closeBtn.setAttribute('aria-label', '閉じる');

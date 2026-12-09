@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { executeUpdatePipeline, resolveUpdateExpiration } from '../update';
 import { updateDocument } from '../client';
+import {
+  buildPng,
+  mockCanvasEncodingEnvironment,
+} from '../../storage/__tests__/imageFixtures';
+import { ImageMetadataError } from '../../storage/imageMetadata';
 import type {
   UploadSignResponse,
   DocumentUpdateResponse,
@@ -40,7 +45,7 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
     ];
 
     const newFiles = [
-      new File(['new-binary'], 'new-diagram.png', { type: 'image/png' }),
+      new File([buildPng()], 'new-diagram.png', { type: 'image/png' }),
     ];
 
     const putCalls: { url: string; headers: unknown; body: unknown }[] = [];
@@ -271,6 +276,53 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
       }),
     ).rejects.toThrow('添付ファイルの合計サイズが上限(30MB)を超過しています。');
   });
+
+  it('原本のメタデータを除去できない画像は、署名の前に ImageMetadataError で中止。', async () => {
+    globalThis.fetch = vi.fn();
+
+    await expect(
+      executeUpdatePipeline({
+        documentId: 'slug-test',
+        token: 'token',
+        title: 'タイトル',
+        markdownContent: '# テスト\n![壊れた画像](broken.png)',
+        existingAttachments: [],
+        newFiles: [
+          new File(['not-an-image'], 'broken.png', { type: 'image/png' }),
+        ],
+      }),
+    ).rejects.toThrow(ImageMetadataError);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('変換できる環境でも、10MB を超える APNG は再エンコードせず、署名の前にファイル名付きのエラーで中止。', async () => {
+    const { createImageBitmapMock, restore } = mockCanvasEncodingEnvironment();
+    globalThis.fetch = vi.fn();
+    try {
+      await expect(
+        executeUpdatePipeline({
+          documentId: 'slug-test',
+          token: 'token',
+          title: 'タイトル',
+          markdownContent: '# テスト\n![動き](anim.png)',
+          existingAttachments: [],
+          newFiles: [
+            new File(
+              [buildPng({ animated: true, idatSize: 11 * 1024 * 1024 })],
+              'anim.png',
+              { type: 'image/png' },
+            ),
+          ],
+        }),
+      ).rejects.toThrow(
+        '画像「anim.png」のサイズ(11.00MB)が1ファイルの上限(10MB)を超過しています。',
+      );
+      expect(createImageBitmapMock).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe('updateDocument クライアントAPI関数の検証', () => {
@@ -475,7 +527,7 @@ describe('resolveUpdateExpiration 有効期限判定関数の検証', () => {
       const documentId = 'webp-update-test';
       const token = 'token';
       const newFiles = [
-        new File([new Uint8Array(100000)], 'screen.png', {
+        new File([buildPng({ idatSize: 100000 })], 'screen.png', {
           type: 'image/png',
         }),
       ];

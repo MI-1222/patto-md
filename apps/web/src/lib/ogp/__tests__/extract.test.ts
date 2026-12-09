@@ -47,6 +47,34 @@ describe('OGP 画像URLのサポート判定 (`isSupportedOgpImageUrl`)', () => 
     );
   });
 
+  it('URL として解析できない値を除外。', () => {
+    expect(isSupportedOgpImageUrl('//x:99999999')).toBe(false);
+    expect(isSupportedOgpImageUrl('//[')).toBe(false);
+    expect(isSupportedOgpImageUrl('http://[')).toBe(false);
+    expect(isSupportedOgpImageUrl('https://x:99999999/a.png')).toBe(false);
+  });
+
+  it('`http:` と `https:` 以外のスキームを除外。', () => {
+    expect(isSupportedOgpImageUrl('javascript:alert(1)')).toBe(false);
+    expect(isSupportedOgpImageUrl('ftp://example.com/a.png')).toBe(false);
+    expect(isSupportedOgpImageUrl('file:///tmp/a.png')).toBe(false);
+  });
+
+  it('解析可否は、渡したベース URL で判定。', () => {
+    expect(
+      isSupportedOgpImageUrl('https:x:99999999', 'https://api.patto.md'),
+    ).toBe(true);
+    expect(
+      isSupportedOgpImageUrl('https:x:99999999', 'http://localhost:8787'),
+    ).toBe(false);
+  });
+
+  it('解析できるスキーム相対 URL と相対パスは許可。', () => {
+    expect(isSupportedOgpImageUrl('//cdn.example.com/a.png')).toBe(true);
+    expect(isSupportedOgpImageUrl('images/a.png')).toBe(true);
+    expect(isSupportedOgpImageUrl('HTTPS://EXAMPLE.COM/A.PNG')).toBe(true);
+  });
+
   it('未指定や空文字の場合は除外すること。', () => {
     expect(isSupportedOgpImageUrl('')).toBe(false);
     expect(isSupportedOgpImageUrl('   ')).toBe(false);
@@ -122,6 +150,40 @@ describe('先頭画像抽出処理 (`extractFirstImageUrl`)', () => {
 ![ラスター写真](https://example.com/photo.jpg)
 `;
     expect(extractFirstImageUrl(md)).toBe('https://example.com/photo.jpg');
+  });
+
+  it('解析できない画像 URL は飛ばし、後続の画像を抽出。', () => {
+    const md = `
+![壊れた画像](//x:99999999)
+<img src="//[">
+<img src="https://example.com/valid.png">
+`;
+    expect(extractFirstImageUrl(md)).toBe('https://example.com/valid.png');
+  });
+
+  it('渡したベース URL で解析できない画像 URL は飛ばし、後続の画像を抽出。', () => {
+    const md = '![a](https:x:99999999)\n![b](/api/assets/photo.png)';
+    expect(extractFirstImageUrl(md, [], 'http://localhost:8787')).toBe(
+      '/api/assets/photo.png',
+    );
+    expect(extractFirstImageUrl(md, [], 'https://api.patto.md')).toBe(
+      'https:x:99999999',
+    );
+
+    const html = '<img src="https:x:99999999">\n<img src="/api/assets/b.png">';
+    expect(extractFirstImageUrl(html, [], 'http://localhost:8787')).toBe(
+      '/api/assets/b.png',
+    );
+  });
+
+  it('本文の画像がすべて不適な場合は、添付ファイルの画像を抽出。', () => {
+    const md = '![a](http://[) ![b](javascript:void0)';
+    const attachments = [
+      { r2Key: 'exp-7d/uploads/hero.webp', mimeType: 'image/webp' },
+    ];
+    expect(extractFirstImageUrl(md, attachments)).toBe(
+      '/api/assets/exp-7d/uploads/hero.webp',
+    );
   });
 
   it('本文に画像がない場合、添付ファイル一覧から先頭ラスター画像を抽出すること。', () => {
@@ -271,6 +333,89 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
     expect(ogp.cardType).toBe('summary');
     expect(ogp.imageUrl).toBe('https://patto.md/ogp.jpeg');
     expect(ogp.imageUrl).not.toContain('?v=');
+  });
+
+  it('本文の先頭画像が URL として解析できない場合も例外を投げず、既定の OGP 画像を使う。', () => {
+    const doc: OgpDocumentSource = {
+      id: 'abc123xyz789',
+      title: '不正な画像URLを含むドキュメント',
+      content: '![壊れた画像](//x:99999999)',
+      visibility: 'public',
+      isProtected: false,
+      updatedAt: '2026-11-01T11:00:00.000Z',
+    };
+
+    const ogp = resolveDocumentOgp(doc, defaultOptions);
+
+    expect(ogp.imageUrl).toBe('https://patto.md/ogp.jpeg');
+    expect(ogp.cardType).toBe('summary');
+  });
+
+  it('スキームを含む解析できない画像 URL は、そのまま出力せず既定の OGP 画像を使う。', () => {
+    const doc: OgpDocumentSource = {
+      id: 'abc123xyz789',
+      title: '不正な画像URLを含むドキュメント',
+      content: '<img src="http://[">',
+      visibility: 'public',
+      isProtected: false,
+    };
+
+    const ogp = resolveDocumentOgp(doc, defaultOptions);
+
+    expect(ogp.imageUrl).toBe('https://patto.md/ogp.jpeg');
+    expect(ogp.cardType).toBe('summary');
+  });
+
+  it('アセットのベース URL が http の場合も、そのベースで解析できない画像 URL は既定の OGP 画像にする。', () => {
+    const doc: OgpDocumentSource = {
+      id: 'abc123xyz789',
+      title: '不正な画像URLを含むドキュメント',
+      content: '![壊れた画像](https:x:99999999)',
+      visibility: 'public',
+      isProtected: false,
+    };
+
+    const ogp = resolveDocumentOgp(doc, {
+      currentUrl: 'http://localhost:4321/p/abc123xyz789',
+      assetBaseUrl: 'http://localhost:8787',
+    });
+
+    expect(ogp.imageUrl).toBe('http://localhost:4321/ogp.jpeg');
+    expect(ogp.cardType).toBe('summary');
+  });
+
+  it('`assetBaseUrl` が無い場合は、現在の URL のオリジンを基準に画像 URL の解析可否を判定。', () => {
+    const doc: OgpDocumentSource = {
+      id: 'abc123xyz789',
+      title: '不正な画像URLを含むドキュメント',
+      content: '![壊れた画像](https:x:99999999)',
+      visibility: 'public',
+      isProtected: false,
+    };
+
+    const ogp = resolveDocumentOgp(doc, {
+      currentUrl: 'http://localhost:4321/p/abc123xyz789',
+    });
+
+    expect(ogp.imageUrl).toBe('http://localhost:4321/ogp.jpeg');
+    expect(ogp.cardType).toBe('summary');
+  });
+
+  it('解析できない画像 URL の後ろに有効な画像があれば、それを OGP 画像に使う。', () => {
+    const doc: OgpDocumentSource = {
+      id: 'abc123xyz789',
+      title: '不正な画像URLを含むドキュメント',
+      content: '![壊れた画像](//[)\n![写真](/api/assets/exp-7d/photo.png)',
+      visibility: 'public',
+      isProtected: false,
+    };
+
+    const ogp = resolveDocumentOgp(doc, defaultOptions);
+
+    expect(ogp.imageUrl).toBe(
+      'https://api.patto.md/api/assets/exp-7d/photo.png',
+    );
+    expect(ogp.cardType).toBe('summary_large_image');
   });
 
   it('限定公開 (`unlisted`) の場合、`noindex` を `true` に設定すること。', () => {

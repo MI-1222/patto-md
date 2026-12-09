@@ -332,6 +332,8 @@ export interface FetchDocumentResult {
  * @param baseUrl - 接続先APIのベースURL。未指定時は `getApiBaseUrl()` の戻り値を使用する。
  * @param customFetch - リクエスト送信に使用するカスタム fetch 関数(`Service Binding` 等)。
  * @param options - 認証 `Cookie` または `Bearer` トークンなどの追加オプション。
+ *   `omitCredentials` を指定すると、ブラウザが自動で付ける `Cookie` を送らない。
+ *   閲覧用の `Cookie` やセッションによる認可を除き、`Bearer` トークンだけの有効性を確かめる場合に使う。
  * @returns ドキュメント詳細および `Cache-Control` ヘッダー値を含むオブジェクト。
  */
 export async function fetchDocument(
@@ -341,6 +343,7 @@ export async function fetchDocument(
   options?: {
     cookie?: string | null;
     token?: string | null;
+    omitCredentials?: boolean;
   },
 ): Promise<FetchDocumentResult> {
   /** ドキュメント詳細取得APIのエンドポイントURL。 */
@@ -359,6 +362,7 @@ export async function fetchDocument(
     response = await customFetch(url, {
       method: 'GET',
       headers,
+      ...(options?.omitCredentials ? { credentials: 'omit' as const } : {}),
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

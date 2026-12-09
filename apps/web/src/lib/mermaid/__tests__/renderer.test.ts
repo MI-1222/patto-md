@@ -12,6 +12,11 @@ import {
   getSvgCacheSize,
   MAX_SVG_CACHE_SIZE,
 } from '../renderer';
+import { renderMarkdown } from '../../markdown';
+import {
+  MERMAID_MODAL_CLOSE_BUTTON_ID,
+  MERMAID_ZOOM_MODAL_ID,
+} from '../../viewer/elementIds';
 
 describe('Mermaid描画エンジン (renderMermaidToSvg)', () => {
   it('有効なフローチャート構文からSVGを正常に生成する。', async () => {
@@ -178,19 +183,19 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     const svgContent = '<svg><g></g></svg>';
     openMermaidModal(svgContent, '拡大テスト');
 
-    const modal = document.getElementById('mermaid-zoom-modal');
+    const modal = document.getElementById(MERMAID_ZOOM_MODAL_ID);
     expect(modal).not.toBeNull();
     expect(modal?.innerHTML).toContain('拡大テスト');
     expect(modal?.innerHTML).toContain(svgContent);
     expect(document.body.style.overflow).toBe('hidden');
 
     const closeBtn = modal?.querySelector<HTMLButtonElement>(
-      '#mermaid-modal-close-btn',
+      `#${MERMAID_MODAL_CLOSE_BUTTON_ID}`,
     );
     expect(closeBtn).not.toBeNull();
     closeBtn?.click();
     expect(document.body.style.overflow).toBe('');
-    expect(document.getElementById('mermaid-zoom-modal')).toBeNull();
+    expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).toBeNull();
   });
 
   it('openMermaidModal でダイアグラム外の余白領域をクリックした際にモーダルが閉じること。', () => {
@@ -198,7 +203,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     const svgContent = '<svg><g></g></svg>';
     openMermaidModal(svgContent, '余白テスト');
 
-    const modal = document.getElementById('mermaid-zoom-modal');
+    const modal = document.getElementById(MERMAID_ZOOM_MODAL_ID);
     expect(modal).not.toBeNull();
 
     // 余白領域（modal自身、またはSVG外のdiv要素）をクリック
@@ -208,7 +213,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     outerMargin.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(document.body.style.overflow).toBe('');
-    expect(document.getElementById('mermaid-zoom-modal')).toBeNull();
+    expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).toBeNull();
   });
 
   it('openMermaidModal でSVG内部をクリックした際はモーダルが閉じないこと。', () => {
@@ -216,7 +221,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     const svgContent = '<svg id="diagram-svg"><g id="diagram-rect"></g></svg>';
     openMermaidModal(svgContent, 'SVGテスト');
 
-    const modal = document.getElementById('mermaid-zoom-modal');
+    const modal = document.getElementById(MERMAID_ZOOM_MODAL_ID);
     expect(modal).not.toBeNull();
 
     // ヘッダー内の閉じるボタンSVGではなく、ダイアグラム本体の要素を取得
@@ -225,8 +230,27 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
 
     diagramEl?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-    expect(document.getElementById('mermaid-zoom-modal')).not.toBeNull();
+    expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).not.toBeNull();
     expect(document.body.style.overflow).toBe('hidden');
+  });
+
+  it('openMermaidModal は、モーダルの ID と同じ文字列の見出しが本文にあっても、見出しを DOM から除かない。', async () => {
+    const { html } = await renderMarkdown('# mermaid-zoom-modal');
+    const article = document.createElement('article');
+    article.innerHTML = html;
+    document.body.prepend(article);
+
+    try {
+      const heading = article.querySelector('h1');
+      expect(heading?.id).toBe('mermaid-zoom-modal');
+
+      openMermaidModal('<svg><g></g></svg>', '見出しとの衝突テスト');
+
+      expect(heading?.isConnected).toBe(true);
+    } finally {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      article.remove();
+    }
   });
 
   it('renderMermaidElement で競合する後続リクエストが発生した場合は古い描画結果を破棄すること。', async () => {

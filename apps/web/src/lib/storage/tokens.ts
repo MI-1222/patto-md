@@ -217,6 +217,37 @@ export function removeDocumentTokens(id: string): void {
 }
 
 /**
+ * 指定されたドキュメントの `editToken` と `modifyToken` を破棄する。
+ *
+ * API が無効と判定したトークンを取り除くために使う。
+ * パスコード照合済みの閲覧用トークン(`viewToken`)は有効なため、残す。
+ * 破棄後に保持するトークンが無くなる場合は、レコードごと削除する。
+ *
+ * @param id - 対象のドキュメントID(`slug`)。
+ */
+export function discardCapabilityTokens(id: string): void {
+  if (!id || !SLUG_PATTERN.test(id)) {
+    return;
+  }
+
+  const map = readTokenMap();
+  const existing = map[id];
+  if (!existing || (!existing.editToken && !existing.modifyToken)) {
+    return;
+  }
+
+  if (existing.viewToken) {
+    map[id] = {
+      viewToken: existing.viewToken,
+      savedAt: new Date().toISOString(),
+    };
+  } else {
+    delete map[id];
+  }
+  writeTokenMap(map);
+}
+
+/**
  * 指定されたドキュメントに対して保持している有効な権限ロールを判定する。
  *
  * @param id - ドキュメントID(`slug`)。
