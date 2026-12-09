@@ -21,6 +21,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
     markdownFile = path.join(tempDir, 'sample.md');
 
     process.env.PATTO_CONFIG_PATH = tempConfigFile;
+    process.env.PATTO_API_URL = 'http://localhost:8787';
     delete process.env.PATTO_PAT;
     delete process.env.PATTO_TOKEN;
     delete process.env.PATTO_API_KEY;
@@ -32,6 +33,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
   afterEach(async () => {
     await fs.rm(tempDir, { recursive: true, force: true });
     delete process.env.PATTO_CONFIG_PATH;
+    delete process.env.PATTO_API_URL;
     delete process.env.PATTO_PAT;
     delete process.env.PATTO_TOKEN;
     delete process.env.PATTO_API_KEY;
@@ -59,6 +61,89 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(config.token).toBe(validToken);
       expect(process.exitCode).toBeUndefined();
     });
+
+    it('--api-url と --frontend-url を指定した場合に、接続確認の成功後に設定ファイルへ保存すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          user: {
+            username: 'testuser',
+            provider: 'github',
+            providerUserId: '1',
+            avatarUrl: null,
+          },
+        }),
+      });
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runLogin({
+        token: validToken,
+        apiUrl: 'https://api.example.com',
+        frontendUrl: 'https://web.example.com',
+      });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.example.com/api/auth/me',
+        expect.anything(),
+      );
+      const config = await readConfigFile(tempConfigFile);
+      expect(config).toEqual({
+        token: validToken,
+        apiUrl: 'https://api.example.com',
+        frontendUrl: 'https://web.example.com',
+      });
+    });
+
+    it('接続先 API が未設定の場合に通信も保存もせずエラー終了すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runLogin({ token: validToken });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('接続先 API が設定されていません。'),
+      );
+      expect(logSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('ログインに成功'),
+      );
+      const config = await readConfigFile(tempConfigFile);
+      expect(config.token).toBeUndefined();
+    });
+
+    it.each([
+      [
+        '認証に失敗した',
+        () => vi.fn().mockResolvedValue({ ok: false, status: 401 }),
+      ],
+      ['接続に失敗した', () => vi.fn().mockRejectedValue(new Error('offline'))],
+    ])(
+      '接続確認で%s場合に成功と表示せず、トークンを保存せずエラー終了すること。',
+      async (_label, createFetchMock) => {
+        globalThis.fetch = createFetchMock();
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runLogin({ token: validToken });
+
+        expect(process.exitCode).toBe(1);
+        expect(logSpy).not.toHaveBeenCalledWith(
+          expect.stringContaining('ログインに成功'),
+        );
+        const reported = errSpy.mock.calls.flat().join('\n');
+        expect(reported).toContain('http://localhost:8787');
+        expect(reported).toContain('接続検証に失敗');
+        const config = await readConfigFile(tempConfigFile);
+        expect(config.token).toBeUndefined();
+      },
+    );
 
     it('不正な形式のPATが渡された場合にエラー終了すること。', async () => {
       await runLogin({ token: 'invalid_token' });
@@ -112,6 +197,23 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(logSpy).toHaveBeenCalledWith('未ログイン状態です。');
     });
 
+    it('接続先 API が未設定の場合に PAT を送信せずエラー終了すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runWhoami();
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('接続先 API が設定されていません。'),
+      );
+    });
+
     it('ログイン済みの場合にマスクされたPATと接続状態を表示すること。', async () => {
       await writeConfigFile({ token: validToken }, tempConfigFile);
       globalThis.fetch = vi.fn().mockResolvedValue({
@@ -157,6 +259,24 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         expect.stringContaining(
           'パーソナルアクセストークン(PAT)が設定されていません。',
         ),
+      );
+    });
+
+    it('接続先 API が未設定の場合に PAT も本文も送信せずエラー終了すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      await fs.writeFile(markdownFile, '# サンプル\n\n本文。');
+      const fetchMock = vi.fn().mockRejectedValue(new Error('unreachable'));
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runPublish(markdownFile, { copy: false });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('接続先 API が設定されていません。'),
       );
     });
 

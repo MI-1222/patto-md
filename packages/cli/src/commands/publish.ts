@@ -14,7 +14,7 @@ import {
 import {
   commitDocument,
   requestUploadSign,
-  resolveApiUrl,
+  requireApiUrl,
   resolveFrontendUrl,
   uploadDirectToR2,
 } from '../lib/api-client.ts';
@@ -207,7 +207,14 @@ export async function runPublish(
     return;
   }
 
-  const apiUrl = await resolveApiUrl(options.apiUrl);
+  let apiUrl: string;
+  try {
+    apiUrl = await requireApiUrl(options.apiUrl);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exitCode = 1;
+    return;
+  }
   const frontendUrl = await resolveFrontendUrl(options.frontendUrl, apiUrl);
 
   console.log(
