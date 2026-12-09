@@ -10,7 +10,11 @@ const currentDir = path.dirname(fileURLToPath(import.meta.url));
 describe('patto-md CLI 引数解析 (src/index.ts)', () => {
   it('正しいバージョン情報が設定されていること。', () => {
     const cli = createCli();
-    expect(cli.globalCommand.versionNumber).toBe(CLI_VERSION);
+    const packageJson = JSON.parse(
+      fs.readFileSync(path.join(currentDir, '..', 'package.json'), 'utf8'),
+    ) as { version: string };
+    expect(cli.globalCommand.versionNumber).toBe(packageJson.version);
+    expect(CLI_VERSION).toBe(packageJson.version);
     expect(cli.name).toBe('patto-md');
   });
 

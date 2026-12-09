@@ -1,4 +1,5 @@
 import { cac } from 'cac';
+import { version as packageVersion } from '../package.json';
 import { runLogin } from './commands/login.ts';
 import { runLogout } from './commands/logout.ts';
 import { runPublish } from './commands/publish.ts';
@@ -9,8 +10,8 @@ import type {
   WhoamiCommandOptions,
 } from './types.ts';
 
-/** CLIのバージョン番号。 */
-export const CLI_VERSION = '0.2.2';
+/** CLIのバージョン番号。`package.json` の `version` をビルド時に取り込む。 */
+export const CLI_VERSION: string = packageVersion;
 
 /**
  * patto-md CLI インスタンスを構築する。
