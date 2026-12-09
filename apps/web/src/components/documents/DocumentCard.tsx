@@ -195,7 +195,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
     new Date(doc.expiresAt).getTime() - Date.now() < 1000 * 60 * 60 * 24;
 
   return (
-    <article className="group relative flex flex-col justify-between rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-all duration-200 hover:border-blue-500/40 hover:bg-neutral-900/80 hover:shadow-[0_0_20px_-5px_rgba(59,130,246,0.15)]">
+    <article className="group relative flex flex-col justify-between rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-[background-color,border-color,box-shadow] duration-200 hover:border-blue-500/40 hover:bg-neutral-900/80 hover:shadow-[0_0_20px_-5px_rgba(59,130,246,0.15)]">
       <div className="space-y-3">
         {/* 上段: バッジとアクションボタン群(z-10で前面化) */}
         <div className="relative z-10 flex items-center justify-between gap-2">

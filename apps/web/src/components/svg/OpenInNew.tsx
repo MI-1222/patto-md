@@ -2,6 +2,7 @@ import type { SVGProps } from 'react';
 
 /**
  * 外部リンクや別タブ展開を表すオープンアイコンコンポーネント(React版)。
+ * インタラクティブ時は矢印パーツのみが右上へ微小スライドする。動きを減らす設定 (`prefers-reduced-motion: reduce`) では動かさない。
  */
 interface OpenInNewProps extends SVGProps<SVGSVGElement> {
   /** 親要素のホバー時に矢印パーツを右上へ移動させるかどうか。 */
@@ -34,9 +35,9 @@ export function OpenInNew({
       {/* 右上の矢印パーツ(ホバー時に右上へ微小スライド) */}
       <path
         d="M382-339l-42-43 398-398H519v-60h321v321h-60v-218L382-339Z"
-        className={`transition-transform duration-200 ease-out motion-reduce:transform-none ${
+        className={`duration-200 ease-out motion-safe:transition-transform ${
           interactive
-            ? 'group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 hover:translate-x-0.5 hover:-translate-y-0.5'
+            ? 'motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover/link:translate-x-0.5 motion-safe:group-hover/link:-translate-y-0.5 motion-safe:hover:translate-x-0.5 motion-safe:hover:-translate-y-0.5'
             : ''
         }`}
       />

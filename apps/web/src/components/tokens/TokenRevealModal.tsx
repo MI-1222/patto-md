@@ -110,7 +110,7 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
             <button
               type="button"
               onClick={handleCopy}
-              className={`absolute top-1.5 right-1.5 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition-all ${
+              className={`absolute top-1.5 right-1.5 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors ${
                 isCopied
                   ? 'bg-emerald-600 text-white'
                   : 'bg-neutral-800 text-neutral-200 hover:bg-neutral-700'

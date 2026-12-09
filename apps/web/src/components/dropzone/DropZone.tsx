@@ -54,9 +54,9 @@ export function DropZone({
           handleAreaClick();
         }
       }}
-      className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-all duration-200 sm:p-12 ${
+      className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-[background-color,border-color,box-shadow,scale] duration-200 sm:p-12 ${
         isDragOver
-          ? 'scale-105 border-blue-500 bg-blue-950/20 shadow-lg shadow-blue-950/40'
+          ? 'border-blue-500 bg-blue-950/20 shadow-lg shadow-blue-950/40 motion-safe:scale-105'
           : 'border-neutral-700/80 bg-neutral-900/30 hover:border-neutral-500 hover:bg-neutral-900/60'
       }`}
     >

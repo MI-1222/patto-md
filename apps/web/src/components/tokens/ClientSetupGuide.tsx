@@ -124,7 +124,7 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
               <button
                 type="button"
                 onClick={() => handleCopy(cliCommand, 'cli')}
-                className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-all ${
+                className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
                   copiedKey === 'cli'
                     ? 'bg-emerald-600 text-white'
                     : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
@@ -161,7 +161,7 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
               <button
                 type="button"
                 onClick={() => handleCopy(mcpSnippet, 'mcp')}
-                className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-all ${
+                className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
                   copiedKey === 'mcp'
                     ? 'bg-emerald-600 text-white'
                     : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'

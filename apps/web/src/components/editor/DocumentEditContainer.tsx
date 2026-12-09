@@ -20,6 +20,7 @@ import {
 } from '../../lib/api/update';
 import { renderMarkdown } from '../../lib/markdown';
 import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
+import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { TurnstileWidget } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 
@@ -670,8 +671,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
             <div
-              className="h-full bg-blue-500 transition-all duration-300"
-              style={{ width: `${progressPercent}%` }}
+              className="size-full origin-left bg-blue-500 transition-transform duration-300"
+              style={getProgressBarFillStyle(progressPercent)}
             />
           </div>
         </div>
