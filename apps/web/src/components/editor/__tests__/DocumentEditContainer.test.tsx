@@ -172,6 +172,29 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     expect(container.textContent).toContain('文書を読み込み中');
   });
 
+  it('再取得中の表示は、読み込み中の状態として支援技術へ伝え、回転する印は読み上げの対象から外す。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValue(new Promise(() => {})) as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={maskedDocument}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const status = container.querySelector('[role="status"]');
+    expect(status?.textContent).toContain('文書を読み込み中');
+    expect(
+      status?.querySelector('.animate-spin')?.getAttribute('aria-hidden'),
+    ).toBe('true');
+  });
+
   it('編集トークンが無効で再取得できない場合は、エラーを表示して編集画面を表示しない。', async () => {
     const invalidToken = `pt_edt_${'b'.repeat(43)}`;
     saveDocumentTokens(DOCUMENT_ID, { editToken: invalidToken });
@@ -767,6 +790,49 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
     const params = vi.mocked(executeUpdatePipeline).mock.calls.at(-1)![0];
     expect(params.token).toBe(EDIT_TOKEN);
     expect(params.markdownContent).toBe('編集中の本文');
+  });
+
+  it('保存の失敗で手動入力の画面へ戻した場合は、トークンの入力欄へフォーカスを移し、破棄の案内を入力欄の説明として結び付ける。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: STALE_EDIT_TOKEN });
+    vi.mocked(executeUpdatePipeline).mockRejectedValue(
+      new ApiError(FORBIDDEN_MESSAGE, 403),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderContainer(publicDocument);
+    await typeMarkdown('編集中の本文');
+
+    await clickButton('更新を保存');
+
+    const input = container.querySelector<HTMLInputElement>(
+      '#manual-token-input',
+    );
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    const notice = container.querySelector('[role="alert"]');
+    expect(notice?.id).toBeTruthy();
+    expect(input!.getAttribute('aria-describedby')?.split(' ')).toContain(
+      notice!.id,
+    );
+  });
+
+  it('手動入力のトークンの照合エラーは、入力欄の説明として結び付け、入力欄を不正な状態として示す。', async () => {
+    await renderContainer(maskedDocument);
+    const input = container.querySelector<HTMLInputElement>(
+      '#manual-token-input',
+    );
+    expect(input?.getAttribute('aria-invalid')).not.toBe('true');
+
+    await applyManualToken(STALE_EDIT_TOKEN);
+
+    const describedIds =
+      input!.getAttribute('aria-describedby')?.split(' ') ?? [];
+    const descriptions = describedIds.map(
+      (id) => document.getElementById(id)?.textContent ?? '',
+    );
+    expect(descriptions).toContain(
+      '入力されたトークンは、この文書では無効です。',
+    );
+    expect(input!.getAttribute('aria-invalid')).toBe('true');
   });
 
   it('保存が別の理由の403で失敗した場合も、有効なトークンを破棄せず、編集画面でエラーを表示する。', async () => {

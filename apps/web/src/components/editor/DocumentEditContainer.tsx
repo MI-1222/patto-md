@@ -61,6 +61,12 @@ function isTokenRejectedError(error: unknown): boolean {
 const TOKEN_DISCARDED_NOTICE =
   '保存済みの編集トークンが無効だったため、破棄しました。有効なトークンを入力してください。';
 
+/** トークンの破棄の案内の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
+const MANUAL_TOKEN_NOTICE_ID = 'manual-token-notice';
+
+/** 手動入力のトークンのエラー表示の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
+const MANUAL_TOKEN_ERROR_ID = 'manual-token-error';
+
 /** `DocumentEditContainer` コンポーネントのプロパティ定義。 */
 export interface DocumentEditContainerProps {
   /**
@@ -123,6 +129,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** リアルタイムプレビューDOM要素への参照。 */
   const previewContainerRef = useRef<HTMLDivElement>(null);
+  /** トークンの手動入力欄への参照。 */
+  const manualTokenInputRef = useRef<HTMLInputElement>(null);
 
   /** 未保存変更が存在するかどうかの判定フラグ。 */
   const isDirty =
@@ -137,6 +145,17 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     setHasPermission(permitted);
     setIsAuthChecked(true);
   }, [initialDocument.id]);
+
+  /**
+   * 保存済みのトークンを破棄して手動入力の画面へ切り替えたら、入力欄へフォーカスを移す。
+   * 保存ボタンなどフォーカスを持っていた要素が画面ごと消え、フォーカスが文書の先頭へ落ちるためである。
+   * 入力欄は破棄の案内を `aria-describedby` で参照するため、フォーカスの移動で案内も読み上げられる。
+   */
+  useEffect(() => {
+    if (!hasPermission && tokenNotice) {
+      manualTokenInputRef.current?.focus();
+    }
+  }, [hasPermission, tokenNotice]);
 
   /** 認可のうえで取得した保護文書の実体を、編集の初期状態として反映する。 */
   const applyUnlockedDocument = useCallback((unlocked: DocumentResponse) => {
@@ -494,6 +513,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
         {tokenNotice && (
           <p
+            id={MANUAL_TOKEN_NOTICE_ID}
             role="alert"
             className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/40 p-3 text-sm leading-relaxed text-rose-300"
           >
@@ -509,15 +529,27 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             トークン手動入力
           </label>
           <input
+            ref={manualTokenInputRef}
             id="manual-token-input"
             type="text"
             value={manualToken}
             onChange={(e) => setManualToken(e.target.value)}
             placeholder="pt_edt_... または pt_mod_..."
+            aria-invalid={manualTokenError ? true : undefined}
+            aria-describedby={
+              [
+                tokenNotice ? MANUAL_TOKEN_NOTICE_ID : null,
+                manualTokenError ? MANUAL_TOKEN_ERROR_ID : null,
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder-neutral-500 focus:border-blue-500 focus:outline-none"
           />
           {manualTokenError && (
-            <p className="text-xs text-rose-400">{manualTokenError}</p>
+            <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-rose-400">
+              {manualTokenError}
+            </p>
           )}
           <button
             type="button"
@@ -561,8 +593,14 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             </div>
           </>
         ) : (
-          <div className="flex items-center justify-center gap-3 py-6 text-sm text-neutral-300">
-            <div className="size-5 animate-spin rounded-full border-2 border-neutral-600 border-t-neutral-100" />
+          <div
+            role="status"
+            className="flex items-center justify-center gap-3 py-6 text-sm text-neutral-300"
+          >
+            <div
+              aria-hidden="true"
+              className="size-5 animate-spin rounded-full border-2 border-neutral-600 border-t-neutral-100"
+            />
             <span>文書を読み込み中...</span>
           </div>
         )}
