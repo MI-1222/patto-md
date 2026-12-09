@@ -33,8 +33,19 @@ export const DEFAULT_DOCUMENT_DESCRIPTION =
 /** SVGフォーマットを判定する正規表現。 */
 const SVG_PATTERN = /\.svg(?:[?#]|$)/i;
 
-/** Data URI または Blob URL を判定する正規表現。 */
-const UNSUPPORTED_IMAGE_PROTOCOL_PATTERN = /^(?:data:|blob:)/i;
+/** OGP画像として許可するURLスキーム。 */
+const SUPPORTED_IMAGE_PROTOCOLS: ReadonlySet<string> = new Set([
+  'http:',
+  'https:',
+]);
+
+/**
+ * 画像URLの解析可否を確かめるときに、ベースURLが指定されなかった場合に使う仮のベースURL。
+ *
+ * 解析の成否はベースのスキームで変わる (`https:x:99999999` は、`https:` のベースでは相対パスとして解析に成功し、`http:` のベースでは不正なポートとして失敗する)。
+ * このため、変換に使うベースURLが決まっている場合は、そのベースURLを渡して判定する。
+ */
+const DEFAULT_URL_VALIDATION_BASE = 'https://placeholder.invalid/';
 
 /** Markdown画像構文 (`![alt](url "title")`) の走査用正規表現。 */
 const MARKDOWN_IMAGE_PATTERN =
@@ -45,13 +56,19 @@ const HTML_IMAGE_PATTERN = /<img\b[^>]*?\bsrc=["']([^"']+)["'][^>]*?>/gi;
 
 /**
  * 指定されたURLまたはパスがOGP画像として利用可能か判定する。
- * SVG、Data URI、Blob URLは各種SNSクローラーで非対応のため除外する。
+ *
+ * 次のものは除外する。
+ * - `baseUrl` を基準にURLとして解析できないもの (`//x:99999999` などの範囲外のポート、`//[` などの不正なホスト)。`toAbsoluteUrl` が例外を投げるため
+ * - 解析後のスキームが `http:` と `https:` 以外のもの (Data URI、Blob URL、`javascript:` など)。各種SNSクローラーが取得できないため
+ * - SVG。各種SNSクローラーで非対応のため
  *
  * @param url - 検証対象の画像URLまたはパス。
+ * @param baseUrl - 相対参照の解決に使うベースURL。`toAbsoluteUrl` に渡すものと同じ値を渡す。未指定時は仮の `https:` のベースURL。
  * @returns 利用可能であれば `true`。
  */
 export function isSupportedOgpImageUrl(
   url: string | null | undefined,
+  baseUrl: URL | string = DEFAULT_URL_VALIDATION_BASE,
 ): boolean {
   if (!url || typeof url !== 'string') {
     return false;
@@ -60,7 +77,13 @@ export function isSupportedOgpImageUrl(
   if (trimmed.length === 0) {
     return false;
   }
-  if (UNSUPPORTED_IMAGE_PROTOCOL_PATTERN.test(trimmed)) {
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, baseUrl);
+  } catch {
+    return false;
+  }
+  if (!SUPPORTED_IMAGE_PROTOCOLS.has(parsed.protocol)) {
     return false;
   }
   if (SVG_PATTERN.test(trimmed)) {
@@ -106,17 +129,19 @@ export function isSupportedAttachmentImage(
  *
  * @param content - Markdown本文文字列。
  * @param attachments - 添付ファイル一覧。
+ * @param baseUrl - 本文の画像URLの解析可否の判定に使うベースURL。戻り値を `toAbsoluteUrl` に渡す場合は、同じベースURLを渡す。
  * @returns 抽出された画像URLまたは内部パス。見つからない場合は `null`。
  */
 export function extractFirstImageUrl(
   content?: string | null,
   attachments?: OgpAttachmentItem[],
+  baseUrl?: URL | string,
 ): string | null {
   if (content && typeof content === 'string') {
     const mdMatches = content.matchAll(MARKDOWN_IMAGE_PATTERN);
     for (const match of mdMatches) {
       const rawUrl = match[1]?.trim();
-      if (isSupportedOgpImageUrl(rawUrl)) {
+      if (isSupportedOgpImageUrl(rawUrl, baseUrl)) {
         return rawUrl;
       }
     }
@@ -124,7 +149,7 @@ export function extractFirstImageUrl(
     const htmlMatches = content.matchAll(HTML_IMAGE_PATTERN);
     for (const match of htmlMatches) {
       const rawUrl = match[1]?.trim();
-      if (isSupportedOgpImageUrl(rawUrl)) {
+      if (isSupportedOgpImageUrl(rawUrl, baseUrl)) {
         return rawUrl;
       }
     }
@@ -180,6 +205,9 @@ export function cleanDescription(
  * @param pathOrUrl - 変換対象のパスまたはURL。
  * @param baseUrl - 基準となるベースURL。
  * @returns 完全修飾絶対URL文字列。
+ * `http://` または `https://` で始まる値は、解析せずにそのまま返す。解析できない値 (`http://[` など) でも例外を投げない。
+ *
+ * @throws {TypeError} `http://` と `https://` のどちらでも始まらない値が、`baseUrl` を基準に解析できない場合。`baseUrl` 自体が不正な場合も含む。利用者の入力に由来する値は、先に同じ `baseUrl` を渡した `isSupportedOgpImageUrl` で検査する。
  */
 export function toAbsoluteUrl(
   pathOrUrl: string,
@@ -260,14 +288,20 @@ export function resolveDocumentOgp(
     MAX_DESCRIPTION_LENGTH,
   );
 
+  /** 先頭画像の相対パスを解決するベースURL。解析可否の判定と絶対URLへの変換で同じ値を使う。 */
+  const assetBase = options.assetBaseUrl || origin;
+
   /** 本文または添付ファイルから検出された先頭画像パス。 */
-  const firstImage = extractFirstImageUrl(doc.content, doc.attachments);
+  const firstImage = extractFirstImageUrl(
+    doc.content,
+    doc.attachments,
+    assetBase,
+  );
 
   let imageUrl: string;
   let cardType: 'summary' | 'summary_large_image';
 
   if (firstImage) {
-    const assetBase = options.assetBaseUrl || origin;
     const resolvedImageUrl = toAbsoluteUrl(firstImage, assetBase);
     imageUrl = appendCacheBuster(resolvedImageUrl, doc.updatedAt);
     cardType = 'summary_large_image';
