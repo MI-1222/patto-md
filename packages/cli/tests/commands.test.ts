@@ -228,6 +228,61 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(process.exitCode).toBeUndefined();
     });
 
+    it('Markdown のディレクトリ外の画像は送信せずにエラー終了し、--root の指定方法を案内すること。', async () => {
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      const docsDir = path.join(tempDir, 'docs');
+      await fs.mkdir(docsDir);
+      await fs.writeFile(path.join(tempDir, 'outside.png'), 'outside-content');
+      const nestedMarkdownFile = path.join(docsDir, 'sample.md');
+      await fs.writeFile(nestedMarkdownFile, '![画像](../outside.png)');
+
+      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runPublish(nestedMarkdownFile, { copy: false });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('--root <dir>'),
+      );
+
+      // --root を指定すると検査を通り、署名の要求まで進むこと。
+      await runPublish(nestedMarkdownFile, { root: tempDir, copy: false });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/upload/sign'),
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      ['存在しないパス', './no-such-directory'],
+      ['ファイル', 'sample.md'],
+      ['数値に変換された指定', 0],
+      ['複数の指定', ['a', 'b']],
+    ])('--root が%sの場合に送信せずにエラー終了すること。', async (_, root) => {
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      await fs.writeFile(markdownFile, '# サンプル\n\n本文。');
+
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await runPublish(markdownFile, {
+        root: (root === 'sample.md' ? markdownFile : root) as string,
+        copy: false,
+      });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('--root には存在するディレクトリ'),
+      );
+    });
+
     it('Markdownおよび画像が揃っている場合に一連のダイレクトアップロードとコミットが成功すること。', async () => {
       await writeConfigFile({ token: validToken }, tempConfigFile);
 

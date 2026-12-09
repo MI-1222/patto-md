@@ -70,6 +70,10 @@ export function createCli() {
       '参照画像が存在しない場合でもスキップして公開を継続',
     )
     .option('--allow-incomplete', 'allow-missing のエイリアス')
+    .option(
+      '--root <dir>',
+      '画像の読み込みを許可するディレクトリ(既定は Markdown のディレクトリ)',
+    )
     .action(async (file: string, options: PublishCommandOptions) => {
       await runPublish(file, options);
     });
@@ -101,6 +105,10 @@ export function createCli() {
       '参照画像が存在しない場合でもスキップして公開を継続',
     )
     .option('--allow-incomplete', 'allow-missing のエイリアス')
+    .option(
+      '--root <dir>',
+      '画像の読み込みを許可するディレクトリ(既定は Markdown のディレクトリ)',
+    )
     .action(async (file?: string, options: PublishCommandOptions = {}) => {
       if (file) {
         await runPublish(file, options);

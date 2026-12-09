@@ -48,6 +48,8 @@ describe('patto-md CLI 引数解析 (src/index.ts)', () => {
         'http://localhost:9999',
         '--no-copy',
         '--allow-missing',
+        '--root',
+        '../repo',
       ],
       { run: false },
     );
@@ -63,6 +65,16 @@ describe('patto-md CLI 引数解析 (src/index.ts)', () => {
     expect(parsed.options.apiUrl).toBe('http://localhost:9999');
     expect(parsed.options.copy).toBe(false);
     expect(parsed.options.allowMissing).toBe(true);
+    expect(parsed.options.root).toBe('../repo');
+  });
+
+  it('publish を省略した形式でも --root がパースされること。', () => {
+    const cli = createCli();
+    const parsed = cli.parse(['node', 'patto-md', 'doc.md', '--root', '.'], {
+      run: false,
+    });
+
+    expect(parsed.options.root).toBe('.');
   });
 
   it('login サブコマンドのオプションが正しくパースされること。', () => {
