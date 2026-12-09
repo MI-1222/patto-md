@@ -332,6 +332,28 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       expect(result.cacheControl).toBe('public, max-age=60, s-maxage=300');
     });
 
+    it('`omitCredentials` を指定した場合だけ、資格情報を送らない設定でGETリクエストを送信する。', async () => {
+      const okResponse = {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ id: 'AbCdEf123456' }),
+      } as unknown as Response;
+      globalThis.fetch = vi.fn().mockResolvedValue(okResponse);
+
+      await fetchDocument('AbCdEf123456', 'http://localhost:8787', undefined, {
+        token: 'pt_edt_x',
+        omitCredentials: true,
+      });
+      await fetchDocument('AbCdEf123456', 'http://localhost:8787', undefined, {
+        token: 'pt_edt_x',
+      });
+
+      const calls = vi.mocked(globalThis.fetch).mock.calls;
+      expect((calls[0][1] as RequestInit).credentials).toBe('omit');
+      expect(calls[1][1]).not.toHaveProperty('credentials');
+    });
+
     it('存在しないまたは期限切れドキュメントの場合に404のApiErrorをthrowする。', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: false,
