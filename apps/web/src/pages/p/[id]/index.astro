@@ -12,6 +12,7 @@ import { SLUG_PATTERN } from '@patto-md/shared';
 import {
   fetchDocument,
   getFetcher,
+  resolveDocumentFetchErrorStatus,
   resolveServerApiBaseUrl,
 } from '../../../lib/api';
 import { renderMarkdown } from '../../../lib/markdown';
@@ -43,7 +44,11 @@ try {
   });
 } catch (error) {
   console.error('SSR fetchDocument エラー:', error);
-  return Astro.redirect('/404');
+  // 本文の無い Response を返し、URL を保ったまま 404.astro か 500.astro を描画させる。
+  // ただし astro dev が描画し直すのは 404 だけで、500 は本文の無い応答になる。
+  return new Response(null, {
+    status: resolveDocumentFetchErrorStatus(error),
+  });
 }
 
 const { document: doc, cacheControl } = docData;

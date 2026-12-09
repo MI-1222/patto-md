@@ -371,6 +371,42 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       ).rejects.toThrow('ドキュメントが見つかりません。');
     });
 
+    it.each([404, 500])(
+      'API が %i を返した場合、同じ status の ApiError を投げる。',
+      async (status) => {
+        const customFetch = vi.fn().mockResolvedValue({
+          ok: false,
+          status,
+          headers: new Headers(),
+          json: async () => ({ error: { message: 'エラー' } }),
+        } as unknown as Response);
+
+        const error = await fetchDocument(
+          'NotExist1234',
+          'http://localhost:8787',
+          customFetch,
+        ).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ApiError);
+        expect((error as ApiError).status).toBe(status);
+      },
+    );
+
+    it('API への接続に失敗した場合、status が 0 の ApiError を投げる。', async () => {
+      const customFetch = vi
+        .fn()
+        .mockRejectedValue(new TypeError('fetch failed'));
+
+      const error = await fetchDocument(
+        'NotExist1234',
+        'http://localhost:8787',
+        customFetch,
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(0);
+    });
+
     it('`Cookie` オプションが指定された場合、リクエストヘッダーに `Cookie` を付与して送信する。', async () => {
       const mockDocument = {
         id: 'AbCdEf123456',
