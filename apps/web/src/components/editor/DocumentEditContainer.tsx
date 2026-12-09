@@ -12,6 +12,7 @@ import {
   saveDocumentTokens,
   consumeTokenFromUrlHash,
 } from '../../lib/storage';
+import { fetchDocument } from '../../lib/api';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
@@ -23,7 +24,12 @@ import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 
 /** `DocumentEditContainer` コンポーネントのプロパティ定義。 */
 export interface DocumentEditContainerProps {
-  /** サーバーサイドで取得されたドキュメント初期データ。 */
+  /**
+   * サーバーサイドで取得されたドキュメント初期データ。
+   *
+   * パスコード保護の文書は、サーバーが編集トークンを持たないため、本文と添付が伏せられた状態(`isProtected`)で渡される。
+   * その場合は、クライアントで編集トークンを付けて再取得した実体を、編集の初期状態とする。
+   */
   initialDocument: DocumentResponse;
   /** Cloudflare Turnstile サイトキー。 */
   turnstileSiteKey: string;
@@ -46,6 +52,12 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const [isAuthChecked, setIsAuthChecked] = useState<boolean>(false);
   const [manualToken, setManualToken] = useState<string>('');
   const [manualTokenError, setManualTokenError] = useState<string | null>(null);
+
+  /** 未保存変更の判定の基準となる文書。保護文書では、再取得した実体に置き換わる。 */
+  const [baseDocument, setBaseDocument] =
+    useState<DocumentResponse>(initialDocument);
+  /** 保護文書の再取得に失敗した場合のエラーメッセージ。 */
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [title, setTitle] = useState<string>(initialDocument.title);
   const [markdownContent, setMarkdownContent] = useState<string>(
@@ -71,10 +83,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   /** 未保存変更が存在するかどうかの判定フラグ。 */
   const isDirty =
-    title !== initialDocument.title ||
-    markdownContent !== initialDocument.content ||
+    title !== baseDocument.title ||
+    markdownContent !== baseDocument.content ||
     newFiles.length > 0 ||
-    existingAttachments.length !== initialDocument.attachments.length;
+    existingAttachments.length !== baseDocument.attachments.length;
 
   useEffect(() => {
     consumeTokenFromUrlHash(initialDocument.id);
@@ -82,6 +94,62 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     setHasPermission(permitted);
     setIsAuthChecked(true);
   }, [initialDocument.id]);
+
+  /**
+   * 本文と添付が伏せられた保護文書を、編集トークン付きで再取得して編集の初期状態に置き換える。
+   * 再取得が済むまで編集画面は表示されないため、空の本文と添付なしで保存されることはない。
+   */
+  useEffect(() => {
+    if (!hasPermission || !baseDocument.isProtected) {
+      return;
+    }
+
+    const tokens = getDocumentTokens(initialDocument.id);
+    const token = tokens?.editToken || tokens?.modifyToken;
+    if (!token) {
+      return;
+    }
+
+    let isCancelled = false;
+    void (async () => {
+      try {
+        const { document: unlocked } = await fetchDocument(
+          initialDocument.id,
+          apiBaseUrl,
+          undefined,
+          { token },
+        );
+        if (isCancelled) {
+          return;
+        }
+        if (unlocked.isProtected) {
+          setLoadError(
+            '編集トークンが無効なため、文書の本文を取得できませんでした。',
+          );
+          return;
+        }
+        setBaseDocument(unlocked);
+        setTitle(unlocked.title);
+        setMarkdownContent(unlocked.content);
+        setExistingAttachments(unlocked.attachments);
+        setLoadError(null);
+      } catch (error) {
+        if (isCancelled) {
+          return;
+        }
+        console.error('保護文書の再取得エラー:', error);
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : '文書の本文の取得に失敗しました。',
+        );
+      }
+    })();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [hasPermission, baseDocument.isProtected, initialDocument.id, apiBaseUrl]);
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -344,6 +412,33 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             閲覧画面へ戻る
           </a>
         </div>
+      </div>
+    );
+  }
+
+  if (baseDocument.isProtected) {
+    return (
+      <div className="mx-auto max-w-xl rounded-xl border border-neutral-800 bg-neutral-900/60 p-6 text-neutral-100 shadow-2xl backdrop-blur-sm sm:p-8">
+        {loadError ? (
+          <>
+            <p role="alert" className="text-sm leading-relaxed text-rose-300">
+              {loadError}
+            </p>
+            <div className="mt-6 flex justify-end">
+              <a
+                href={`/p/${initialDocument.id}`}
+                className="rounded-md border border-neutral-700 px-4 py-2 text-sm text-neutral-300 transition-colors hover:bg-neutral-800"
+              >
+                閲覧画面へ戻る
+              </a>
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center justify-center gap-3 py-6 text-sm text-neutral-300">
+            <div className="size-5 animate-spin rounded-full border-2 border-neutral-600 border-t-neutral-100" />
+            <span>文書を読み込み中...</span>
+          </div>
+        )}
       </div>
     );
   }
