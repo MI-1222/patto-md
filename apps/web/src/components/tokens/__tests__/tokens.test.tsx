@@ -552,7 +552,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
 
       const sampleToken = 'pmd_pat_sample1234567890abcdef1234567890abcdef123';
       const expectedCommand =
-        'npx @patto-md/cli login --api-url https://api.patto.example.com';
+        'node packages/cli/bin/patto-md.js login --api-url https://api.patto.example.com';
 
       await act(async () => {
         root.render(
@@ -587,7 +587,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       });
 
       expect(container.textContent).toContain(
-        'npx @patto-md/cli login --api-url https://api.patto.example.com',
+        'node packages/cli/bin/patto-md.js login --api-url https://api.patto.example.com',
       );
       expect(container.textContent).not.toContain(
         'https://api.patto.example.com/',
@@ -602,10 +602,31 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       });
 
       expect(container.textContent).toMatch(
-        /npx @patto-md\/cli login --api-url https?:\/\/\S+コピー/,
+        /node packages\/cli\/bin\/patto-md\.js login --api-url https?:\/\/\S+コピー/,
       );
       expect(container.textContent).not.toContain('--token');
       expect(container.textContent).not.toContain('pmd_pat_');
+    });
+
+    it('CLI のタブが npx を案内せず、手元でのビルド手順を案内すること。', async () => {
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide apiBaseUrl="https://api.patto.example.com" />,
+        );
+      });
+
+      expect(container.textContent).not.toContain('npx');
+      expect(container.textContent).not.toContain('@patto-md/cli login');
+      expect(container.textContent).toContain('npmへ公開していません');
+      expect(container.textContent).toContain(
+        'pnpm install && pnpm --filter "@patto-md/cli..." build',
+      );
+
+      const text = container.textContent ?? '';
+      expect(text.indexOf('pnpm --filter')).toBeGreaterThanOrEqual(0);
+      expect(text.indexOf('pnpm --filter')).toBeLessThan(
+        text.indexOf('node packages/cli/bin/patto-md.js'),
+      );
     });
 
     it('CLI のタブが、PAT をプロンプトへ入力する手順を案内すること。', async () => {
