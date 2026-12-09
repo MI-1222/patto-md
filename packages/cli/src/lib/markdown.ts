@@ -1,6 +1,4 @@
-import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import {
   MAX_SINGLE_FILE_SIZE,
@@ -14,6 +12,9 @@ const MD_IMAGE_REGEX = /!\[([^\]]*)\]\(([^)]+)\)/g;
 
 /** HTML img タグに一致する正規表現。 */
 const HTML_IMAGE_REGEX = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/gi;
+
+/** Markdownファイルの拡張子に一致する正規表現。 */
+const MARKDOWN_EXTENSION_REGEX = /\.(md|markdown)$/i;
 
 /** Markdown先頭の H1 見出しに一致する正規表現。 */
 const FIRST_H1_REGEX = /^\s*#\s+(.+)$/m;
@@ -41,13 +42,33 @@ export function extractTitle(content: string, filePath?: string): string {
 
   if (filePath) {
     const basename = path.basename(filePath);
-    const parsedName = basename.replace(/\.(md|markdown)$/i, '').trim();
+    const parsedName = basename.replace(MARKDOWN_EXTENSION_REGEX, '').trim();
     if (parsedName.length > 0) {
       return parsedName;
     }
   }
 
   return 'Untitled';
+}
+
+/**
+ * 本文として読み込むファイルの実体パスを解決する。
+ *
+ * 指定されたパスがシンボリックリンクの場合は、参照先の拡張子が `.md` か `.markdown` のときに限り受け付ける。
+ * 画像と異なり参照先の場所は制限しない。通常のファイルは拡張子を問わない。
+ *
+ * @param filePath - 利用者が指定した本文ファイルのパス。
+ * @returns 読み込むファイルの実体パス。受け付けないシンボリックリンクの場合は `null`。
+ * @throws ファイルが存在しないなど、パスを解決できない場合。
+ */
+export async function resolveMarkdownSourcePath(
+  filePath: string,
+): Promise<string | null> {
+  const realPath = await fs.realpath(filePath);
+  const isSymbolicLink = (await fs.lstat(filePath)).isSymbolicLink();
+  return isSymbolicLink && !MARKDOWN_EXTENSION_REGEX.test(realPath)
+    ? null
+    : realPath;
 }
 
 /**
@@ -103,6 +124,13 @@ const SYSTEM_RESERVED_PREFIXES = [
   'C:\\ProgramData',
 ];
 
+/**
+ * macOS の一時領域の実体パス。
+ *
+ * `/private` の配下だが、利用者の作業場所になるためシステム領域から除く。
+ */
+const TEMPORARY_DIRECTORY_PREFIXES = ['/private/tmp', '/private/var/folders'];
+
 /** 機密性の高いディレクトリ名一覧。パスセグメントに含まれている場合はアクセスを拒絶する。 */
 const SENSITIVE_DIRECTORY_NAMES = new Set([
   '.ssh',
@@ -113,135 +141,79 @@ const SENSITIVE_DIRECTORY_NAMES = new Set([
   '.git',
 ]);
 
-/**
- * ディレクトリ階層を上位へ遡り、Gitルート(`.git`)またはプロジェクトルート(`package.json`)を探索する。
- *
- * @param startDir - 探索開始ディレクトリ。
- * @returns 検出されたプロジェクトルートの絶対パス。見つからない場合は `null`。
- */
-export function findProjectRoot(startDir: string): string | null {
-  let current = path.resolve(startDir);
-  const root = path.parse(current).root;
+/** 許可されたディレクトリの外にある画像を拒否した理由。 */
+export const OUTSIDE_ROOT_REASON =
+  '許可されたディレクトリの外にあるファイルです。';
 
-  while (current && current !== root) {
-    try {
-      const gitPath = path.join(current, '.git');
-      const pkgPath = path.join(current, 'package.json');
-      if (fsSync.existsSync(gitPath) || fsSync.existsSync(pkgPath)) {
-        return current;
-      }
-    } catch {
-      /* 権限エラー等はスキップして上位を探索 */
-    }
+/** 安全でないパスや拡張子の画像を拒否した理由。 */
+const UNSAFE_PATH_REASON = '安全でないパス、または許可されていない拡張子です。';
 
-    const parent = path.dirname(current);
-    if (parent === current) {
-      break;
-    }
-    current = parent;
-  }
-
-  return null;
+/** パスがプレフィックス自体か、その配下であるかを判定する。 */
+function isSameOrUnder(targetPath: string, prefix: string): boolean {
+  return targetPath === prefix || targetPath.startsWith(`${prefix}${path.sep}`);
 }
 
 /**
- * パスがシステム領域や機密パスに触れておらず、安全なスコープ内に収まっているかを検証する。
+ * パスがディレクトリの配下にあるかを、文字列として判定する。
+ *
+ * シンボリックリンクは解決しないため、両方の引数に実体パスを渡すこと。
+ *
+ * @param targetPath - 判定対象の絶対パス。
+ * @param directory - 境界となるディレクトリの絶対パス。
+ * @returns 配下にある場合は `true`。ディレクトリ自体は含まない。
+ */
+export function isInsideDirectory(
+  targetPath: string,
+  directory: string,
+): boolean {
+  const relative = path.relative(directory, targetPath);
+  return (
+    relative !== '' &&
+    relative !== '..' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+/**
+ * 画像として読み込んでよいパスかを検証する。
  *
  * 検証基準:
- * 1. OSルートそのものでないこと。
+ * 1. 許可されたディレクトリの配下であること。
  * 2. 許可された画像拡張子(MIME)であること。
  * 3. OSのシステム予約パス(`/etc`, `/System`, `C:\Windows` 等)でないこと。
- * 4. 機密ディレクトリセグメント(`.ssh`, `.gnupg`, `.aws` 等)を含まないこと。
- * 5. スコープ境界:
- *    - Gitルートまたはプロジェクトルートが存在する場合、その境界配下に収まっていること。
- *    - プロジェクト外の場合は、基準ディレクトリ(`baseDir`)またはカレントディレクトリ(`cwd`)の配下、
- *      もしくは過度な遡及(ホームディレクトリ外やシステムルート直下)を行っていないこと。
+ * 4. 機密ディレクトリセグメント(`.ssh`, `.gnupg`, `.aws` 等)を含まないこと。大文字と小文字は区別しない。
  *
- * @param resolvedPath - 解決された絶対パス。
- * @param baseDir - 基準ディレクトリ。
+ * ファイルシステムは参照しないため、両方の引数に実体パス(`fs.realpath` の結果)を渡すこと。
+ *
+ * @param resolvedPath - 画像の実体の絶対パス。
+ * @param allowedRoot - 読み込みを許可するディレクトリの実体の絶対パス。
  * @returns 安全と判断される場合は `true`、それ以外は `false`。
  */
-/** ドライブレター(例: C:, D:)を検出する正規表現。 */
-const DRIVE_LETTER_REGEX = /^[a-zA-Z]:/;
-
-export function isSafePath(resolvedPath: string, baseDir: string): boolean {
-  const root = path.parse(resolvedPath).root;
-  if (resolvedPath === root) {
+export function isSafePath(resolvedPath: string, allowedRoot: string): boolean {
+  if (!isInsideDirectory(resolvedPath, allowedRoot)) {
     return false;
   }
 
-  const targetDrive = DRIVE_LETTER_REGEX.exec(resolvedPath)?.[0]?.toUpperCase();
-  const baseDrive = DRIVE_LETTER_REGEX.exec(baseDir)?.[0]?.toUpperCase();
-  if (targetDrive && baseDrive && targetDrive !== baseDrive) {
-    return false;
-  }
-
-  const mimeType = resolveImageMimeType(resolvedPath);
-  if (!mimeType) {
+  if (!resolveImageMimeType(resolvedPath)) {
     return false;
   }
 
   const normalizedPath = path.normalize(resolvedPath);
-  for (const prefix of SYSTEM_RESERVED_PREFIXES) {
-    if (
-      normalizedPath === prefix ||
-      normalizedPath.startsWith(`${prefix}${path.sep}`) ||
-      normalizedPath
-        .toLowerCase()
-        .startsWith(`${prefix.toLowerCase()}${path.sep}`)
-    ) {
-      return false;
-    }
-  }
-
-  const segments = normalizedPath.split(path.sep);
-  for (const segment of segments) {
-    if (SENSITIVE_DIRECTORY_NAMES.has(segment)) {
-      return false;
-    }
-  }
-
-  const cwd = process.cwd();
-  const projectRoot = findProjectRoot(baseDir) ?? findProjectRoot(cwd);
-  const pathModule =
-    targetDrive || baseDrive || process.platform === 'win32'
-      ? path.win32
-      : path;
-
-  if (projectRoot) {
-    const relFromRoot = pathModule.relative(projectRoot, normalizedPath);
-    if (!relFromRoot.startsWith('..') && !pathModule.isAbsolute(relFromRoot)) {
-      return true;
-    }
-  }
-
-  const relFromBase = pathModule.relative(baseDir, normalizedPath);
-  const relFromCwd = pathModule.relative(cwd, normalizedPath);
-
-  const isInsideBase =
-    !relFromBase.startsWith('..') && !pathModule.isAbsolute(relFromBase);
-  const isInsideCwd =
-    !relFromCwd.startsWith('..') && !pathModule.isAbsolute(relFromCwd);
-
-  if (isInsideBase || isInsideCwd) {
-    return true;
-  }
-
-  const homedir = os.homedir();
-  if (homedir) {
-    const relFromHome = pathModule.relative(homedir, normalizedPath);
-    if (relFromHome.startsWith('..') || pathModule.isAbsolute(relFromHome)) {
-      return false;
-    }
-  }
-
-  const parentOfBase = path.dirname(baseDir);
-  const relFromParent = pathModule.relative(parentOfBase, normalizedPath);
-  if (relFromParent.startsWith('..') || pathModule.isAbsolute(relFromParent)) {
+  const lowerPath = normalizedPath.toLowerCase();
+  const isTemporary = TEMPORARY_DIRECTORY_PREFIXES.some((prefix) =>
+    isSameOrUnder(normalizedPath, prefix),
+  );
+  const isSystemReserved = SYSTEM_RESERVED_PREFIXES.some((prefix) =>
+    isSameOrUnder(lowerPath, prefix.toLowerCase()),
+  );
+  if (isSystemReserved && !isTemporary) {
     return false;
   }
 
-  return true;
+  return !lowerPath
+    .split(path.sep)
+    .some((segment) => SENSITIVE_DIRECTORY_NAMES.has(segment));
 }
 
 /** 相対画像パス解析およびローカルファイル実体解決の結果。 */
@@ -257,19 +229,27 @@ export interface ResolvedAssetsResult {
 /**
  * Markdown本文内から相対画像パスを抽出し、ローカルファイル実体を読み込んで検証する。
  *
+ * 参照は、シンボリックリンクを解決した実体パスで検査する。
+ * 許可されたディレクトリの外にある画像は、読み込まずに `invalidPaths` へ記録する。
+ *
  * 同一の実体ファイルへの複数参照(表記ゆれや同一画像の再利用など)は、
- * ローカル絶対パス(`absolutePath`)をキーとして自動的に重複排除され、
+ * 実体の絶対パス(`absolutePath`)をキーとして自動的に重複排除され、
  * アセット実体ごとにユニーク化された上で参照元パス一覧(`originalPaths`)が紐付けられる。
  *
  * @param markdownContent - 解析対象のMarkdown本文。
  * @param markdownFilePath - 対象Markdownファイルのローカル絶対パスまたは相対パス。
+ * @param options - `root` は画像の読み込みを許可するディレクトリ。
+ *   省略時は Markdown ファイルのあるディレクトリ。相対参照の基準は変わらない。
  * @returns 解決結果(正常アセット、欠落パス、不正パス)。
+ * @throws 許可するディレクトリが存在しない場合。
  */
 export async function extractAndResolveAssets(
   markdownContent: string,
   markdownFilePath: string,
+  options: { root?: string } = {},
 ): Promise<ResolvedAssetsResult> {
   const baseDir = path.dirname(path.resolve(markdownFilePath));
+  const allowedRoot = await fs.realpath(options.root ?? baseDir);
   const rawPathSet = new Set<string>();
 
   let mdMatch: RegExpExecArray | null;
@@ -308,22 +288,35 @@ export async function extractAndResolveAssets(
       continue;
     }
 
-    const absolutePath = path.resolve(baseDir, cleanedPath);
+    const requestedPath = path.resolve(baseDir, cleanedPath);
+    if (!resolveImageMimeType(requestedPath)) {
+      invalidPaths.push({ path: rawPath, reason: UNSAFE_PATH_REASON });
+      continue;
+    }
 
-    if (!isSafePath(absolutePath, baseDir)) {
-      invalidPaths.push({
-        path: rawPath,
-        reason: '安全でないパス、または許可されていない拡張子です。',
-      });
+    let absolutePath: string;
+    try {
+      absolutePath = await fs.realpath(requestedPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        missingPaths.push(rawPath);
+      } else {
+        invalidPaths.push({
+          path: rawPath,
+          reason: `ファイル読み込みに失敗しました: ${(error as Error).message}`,
+        });
+      }
+      continue;
+    }
+
+    if (!isInsideDirectory(absolutePath, allowedRoot)) {
+      invalidPaths.push({ path: rawPath, reason: OUTSIDE_ROOT_REASON });
       continue;
     }
 
     const mimeType = resolveImageMimeType(absolutePath);
-    if (!mimeType) {
-      invalidPaths.push({
-        path: rawPath,
-        reason: '対応していない画像フォーマットです。',
-      });
+    if (!mimeType || !isSafePath(absolutePath, allowedRoot)) {
+      invalidPaths.push({ path: rawPath, reason: UNSAFE_PATH_REASON });
       continue;
     }
 

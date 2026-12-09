@@ -86,10 +86,11 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
 
     it('システム予約ディレクトリ配下のパスを拒絶すること。', () => {
       const isWin = process.platform === 'win32';
-      const forbiddenPath = isWin
-        ? 'C:\\Windows\\System32\\logo.png'
-        : '/etc/logo.png';
-      expect(isSafePath(forbiddenPath, tempDir)).toBe(false);
+      const forbiddenDir = isWin ? 'C:\\Windows' : '/etc';
+      // 許可ディレクトリの内側にして、範囲の検査ではなく予約パスの検査で拒否させる。
+      expect(
+        isSafePath(path.join(forbiddenDir, 'logo.png'), forbiddenDir),
+      ).toBe(false);
     });
 
     it('機密ディレクトリ名(.ssh, .git, .env等)を含むパスを拒絶すること。', () => {
@@ -100,25 +101,37 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
       expect(isSafePath(gitTarget, tempDir)).toBe(false);
     });
 
-    it('Gitルートまたはプロジェクトルート配下の別階層の画像を安全と判定すること。', async () => {
-      // tempDir 直下に package.json を配置してプロジェクトルートと見立てる
-      await fs.writeFile(path.join(tempDir, 'package.json'), '{}');
-
-      const docsDir = path.join(tempDir, 'docs', 'deep');
-      const assetsDir = path.join(tempDir, 'assets', 'images');
-      await fs.mkdir(docsDir, { recursive: true });
-      await fs.mkdir(assetsDir, { recursive: true });
-
-      const imgPath = path.join(assetsDir, 'banner.webp');
-      expect(isSafePath(imgPath, docsDir)).toBe(true);
+    it('大文字を交えた機密ディレクトリ名を含むパスを拒絶すること。', () => {
+      const target = path.join(tempDir, '.SSH', 'id_rsa.png');
+      expect(isSafePath(target, tempDir)).toBe(false);
     });
 
-    it('異なるドライブレター間のアクセスを拒絶すること(Windows環境想定)。', () => {
-      // 基準が C: ドライブで、対象が D: ドライブの場合
-      const baseDir = 'C:\\Users\\User\\project';
-      const target = 'D:\\secret\\photo.png';
-      expect(isSafePath(target, baseDir)).toBe(false);
+    it.each(['/private/tmp/patto', '/private/var/folders/xx/yy/T/patto'])(
+      'macOS の一時領域の実体パス (%s) 配下の画像を安全と判定すること。',
+      (dir) => {
+        expect(isSafePath(`${dir}/a.png`, dir)).toBe(true);
+      },
+    );
+
+    it('/private 配下のうち一時領域でないパスを拒絶すること。', () => {
+      const dir = '/private/etc';
+      expect(isSafePath(`${dir}/a.png`, dir)).toBe(false);
     });
+
+    it('名前が .. で始まる許可ディレクトリ内のファイルを安全と判定すること。', () => {
+      expect(isSafePath(path.join(tempDir, '..cover.png'), tempDir)).toBe(true);
+    });
+
+    // POSIX では `\` が区切りにならないため、Windows でのみ検査する。
+    it.runIf(process.platform === 'win32')(
+      '異なるドライブレター間のアクセスを拒絶すること。',
+      () => {
+        // 基準が C: ドライブで、対象が D: ドライブの場合
+        const baseDir = 'C:\\Users\\User\\project';
+        const target = 'D:\\secret\\photo.png';
+        expect(isSafePath(target, baseDir)).toBe(false);
+      },
+    );
   });
 
   describe('extractAndResolveAssets', () => {
@@ -199,6 +212,154 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
       expect(result.missingPaths).toHaveLength(0);
       expect(result.invalidPaths).toHaveLength(0);
       expect(result.assets).toHaveLength(10);
+    });
+  });
+
+  describe('extractAndResolveAssets の許可範囲', () => {
+    let docsDir: string;
+    let docsMarkdownFile: string;
+
+    beforeEach(async () => {
+      docsDir = path.join(tempDir, 'docs');
+      docsMarkdownFile = path.join(docsDir, 'sample.md');
+      await fs.mkdir(docsDir);
+      // 上位をプロジェクトルートにしても、許可範囲は広がらないことを確かめる。
+      await fs.writeFile(path.join(tempDir, 'package.json'), '{}');
+      await fs.writeFile(path.join(tempDir, 'outside.png'), 'outside-content');
+    });
+
+    /** 参照がすべて拒否され、ファイルが読み込まれていないことを検査する。 */
+    async function expectRejected(
+      reference: string,
+      reason: string,
+      options?: { root?: string },
+    ): Promise<void> {
+      const result = await extractAndResolveAssets(
+        `![画像](${reference})`,
+        docsMarkdownFile,
+        options,
+      );
+
+      expect(result.assets).toHaveLength(0);
+      expect(result.missingPaths).toHaveLength(0);
+      expect(result.invalidPaths).toEqual([
+        { path: reference, reason: expect.stringContaining(reason) },
+      ]);
+    }
+
+    it('Markdown のディレクトリより上の画像を拒否すること。', async () => {
+      await expectRejected('../outside.png', '許可されたディレクトリの外');
+    });
+
+    it('絶対パスで指定した範囲外の画像を拒否すること。', async () => {
+      await expectRejected(
+        path.join(tempDir, 'outside.png'),
+        '許可されたディレクトリの外',
+      );
+    });
+
+    it('範囲外を指すシンボリックリンクを拒否すること。', async () => {
+      await fs.symlink('../outside.png', path.join(docsDir, 'link.png'));
+      await expectRejected('./link.png', '許可されたディレクトリの外');
+    });
+
+    it('範囲外を指すディレクトリのシンボリックリンクを経由する参照を拒否すること。', async () => {
+      await fs.symlink('..', path.join(docsDir, 'up'));
+      await expectRejected('./up/outside.png', '許可されたディレクトリの外');
+    });
+
+    it('画像でないファイルを指す画像名のシンボリックリンクを拒否すること。', async () => {
+      await fs.writeFile(path.join(docsDir, 'secret.txt'), 'secret-content');
+      await fs.symlink('secret.txt', path.join(docsDir, 'link.png'));
+      await expectRejected('./link.png', '安全でないパス');
+    });
+
+    it('範囲内を指すシンボリックリンクは、実体と同じアセットにまとめること。', async () => {
+      await fs.writeFile(path.join(docsDir, 'photo.png'), 'photo-content');
+      await fs.symlink('photo.png', path.join(docsDir, 'link.png'));
+
+      const result = await extractAndResolveAssets(
+        '![a](./link.png)\n![b](./photo.png)',
+        docsMarkdownFile,
+      );
+
+      expect(result.invalidPaths).toHaveLength(0);
+      expect(result.assets).toHaveLength(1);
+      expect(result.assets[0]?.fileName).toBe('photo.png');
+      expect(result.assets[0]?.originalPaths).toEqual([
+        './link.png',
+        './photo.png',
+      ]);
+    });
+
+    it('範囲内の機密ディレクトリを指すシンボリックリンクを拒否すること。', async () => {
+      const gitDir = path.join(docsDir, '.git');
+      await fs.mkdir(gitDir);
+      await fs.writeFile(path.join(gitDir, 'leak.png'), 'leak-content');
+      await fs.symlink('.git/leak.png', path.join(docsDir, 'link.png'));
+
+      await expectRejected('./link.png', '安全でないパス');
+    });
+
+    it('Markdown のディレクトリがシンボリックリンクでも、配下の画像を読み込むこと。', async () => {
+      await fs.writeFile(path.join(docsDir, 'photo.png'), 'photo-content');
+      const linkedDir = path.join(tempDir, 'linked-docs');
+      await fs.symlink('docs', linkedDir);
+
+      const result = await extractAndResolveAssets(
+        '![画像](./photo.png)',
+        path.join(linkedDir, 'sample.md'),
+      );
+
+      expect(result.invalidPaths).toHaveLength(0);
+      expect(result.assets).toHaveLength(1);
+    });
+
+    it('root がシンボリックリンクでも、リンク先の配下の画像を読み込むこと。', async () => {
+      const linkedRoot = path.join(tempDir, 'linked-root');
+      await fs.symlink('.', linkedRoot);
+
+      const result = await extractAndResolveAssets(
+        '![画像](../outside.png)',
+        docsMarkdownFile,
+        { root: linkedRoot },
+      );
+
+      expect(result.invalidPaths).toHaveLength(0);
+      expect(result.assets).toHaveLength(1);
+    });
+
+    it('範囲外の存在しないパスは、読み込まずに欠落として記録すること。', async () => {
+      const result = await extractAndResolveAssets(
+        '![画像](../nothing.png)',
+        docsMarkdownFile,
+      );
+
+      expect(result.assets).toHaveLength(0);
+      expect(result.invalidPaths).toHaveLength(0);
+      expect(result.missingPaths).toEqual(['../nothing.png']);
+    });
+
+    it('root を指定した場合は、その配下の上位階層の画像を読み込むこと。', async () => {
+      const result = await extractAndResolveAssets(
+        '![画像](../outside.png)',
+        docsMarkdownFile,
+        { root: tempDir },
+      );
+
+      expect(result.invalidPaths).toHaveLength(0);
+      expect(result.assets).toHaveLength(1);
+      expect(result.assets[0]?.buffer.toString()).toBe('outside-content');
+    });
+
+    it('root を指定した場合も、その外を指すシンボリックリンクを拒否すること。', async () => {
+      const assetsDir = path.join(tempDir, 'assets');
+      await fs.mkdir(assetsDir);
+      await fs.symlink('../outside.png', path.join(assetsDir, 'link.png'));
+
+      await expectRejected('../assets/link.png', '許可されたディレクトリの外', {
+        root: assetsDir,
+      });
     });
   });
 

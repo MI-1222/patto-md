@@ -21,6 +21,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
     markdownFile = path.join(tempDir, 'sample.md');
 
     process.env.PATTO_CONFIG_PATH = tempConfigFile;
+    process.env.PATTO_API_URL = 'http://localhost:8787';
     delete process.env.PATTO_PAT;
     delete process.env.PATTO_TOKEN;
     delete process.env.PATTO_API_KEY;
@@ -32,6 +33,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
   afterEach(async () => {
     await fs.rm(tempDir, { recursive: true, force: true });
     delete process.env.PATTO_CONFIG_PATH;
+    delete process.env.PATTO_API_URL;
     delete process.env.PATTO_PAT;
     delete process.env.PATTO_TOKEN;
     delete process.env.PATTO_API_KEY;
@@ -59,6 +61,89 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(config.token).toBe(validToken);
       expect(process.exitCode).toBeUndefined();
     });
+
+    it('--api-url と --frontend-url を指定した場合に、接続確認の成功後に設定ファイルへ保存すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          user: {
+            username: 'testuser',
+            provider: 'github',
+            providerUserId: '1',
+            avatarUrl: null,
+          },
+        }),
+      });
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runLogin({
+        token: validToken,
+        apiUrl: 'https://api.example.com',
+        frontendUrl: 'https://web.example.com',
+      });
+
+      expect(process.exitCode).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.example.com/api/auth/me',
+        expect.anything(),
+      );
+      const config = await readConfigFile(tempConfigFile);
+      expect(config).toEqual({
+        token: validToken,
+        apiUrl: 'https://api.example.com',
+        frontendUrl: 'https://web.example.com',
+      });
+    });
+
+    it('接続先 API が未設定の場合に通信も保存もせずエラー終了すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runLogin({ token: validToken });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('接続先 API が設定されていません。'),
+      );
+      expect(logSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('ログインに成功'),
+      );
+      const config = await readConfigFile(tempConfigFile);
+      expect(config.token).toBeUndefined();
+    });
+
+    it.each([
+      [
+        '認証に失敗した',
+        () => vi.fn().mockResolvedValue({ ok: false, status: 401 }),
+      ],
+      ['接続に失敗した', () => vi.fn().mockRejectedValue(new Error('offline'))],
+    ])(
+      '接続確認で%s場合に成功と表示せず、トークンを保存せずエラー終了すること。',
+      async (_label, createFetchMock) => {
+        globalThis.fetch = createFetchMock();
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runLogin({ token: validToken });
+
+        expect(process.exitCode).toBe(1);
+        expect(logSpy).not.toHaveBeenCalledWith(
+          expect.stringContaining('ログインに成功'),
+        );
+        const reported = errSpy.mock.calls.flat().join('\n');
+        expect(reported).toContain('http://localhost:8787');
+        expect(reported).toContain('接続検証に失敗');
+        const config = await readConfigFile(tempConfigFile);
+        expect(config.token).toBeUndefined();
+      },
+    );
 
     it('不正な形式のPATが渡された場合にエラー終了すること。', async () => {
       await runLogin({ token: 'invalid_token' });
@@ -112,6 +197,23 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(logSpy).toHaveBeenCalledWith('未ログイン状態です。');
     });
 
+    it('接続先 API が未設定の場合に PAT を送信せずエラー終了すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runWhoami();
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('接続先 API が設定されていません。'),
+      );
+    });
+
     it('ログイン済みの場合にマスクされたPATと接続状態を表示すること。', async () => {
       await writeConfigFile({ token: validToken }, tempConfigFile);
       globalThis.fetch = vi.fn().mockResolvedValue({
@@ -157,6 +259,24 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         expect.stringContaining(
           'パーソナルアクセストークン(PAT)が設定されていません。',
         ),
+      );
+    });
+
+    it('接続先 API が未設定の場合に PAT も本文も送信せずエラー終了すること。', async () => {
+      delete process.env.PATTO_API_URL;
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      await fs.writeFile(markdownFile, '# サンプル\n\n本文。');
+      const fetchMock = vi.fn().mockRejectedValue(new Error('unreachable'));
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runPublish(markdownFile, { copy: false });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('接続先 API が設定されていません。'),
       );
     });
 
@@ -226,6 +346,127 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
 
       await runPublish(markdownFile, { allowMissing: true, copy: false });
       expect(process.exitCode).toBeUndefined();
+    });
+
+    it('Markdown のディレクトリ外の画像は送信せずにエラー終了し、--root の指定方法を案内すること。', async () => {
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      const docsDir = path.join(tempDir, 'docs');
+      await fs.mkdir(docsDir);
+      await fs.writeFile(path.join(tempDir, 'outside.png'), 'outside-content');
+      const nestedMarkdownFile = path.join(docsDir, 'sample.md');
+      await fs.writeFile(nestedMarkdownFile, '![画像](../outside.png)');
+
+      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runPublish(nestedMarkdownFile, { copy: false });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('--root <dir>'),
+      );
+
+      // --root を指定すると検査を通り、署名の要求まで進むこと。
+      await runPublish(nestedMarkdownFile, { root: tempDir, copy: false });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/upload/sign'),
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      ['存在しないパス', './no-such-directory'],
+      ['ファイル', 'sample.md'],
+      ['数値に変換された指定', 0],
+      ['複数の指定', ['a', 'b']],
+    ])('--root が%sの場合に送信せずにエラー終了すること。', async (_, root) => {
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      await fs.writeFile(markdownFile, '# サンプル\n\n本文。');
+
+      const fetchMock = vi.fn();
+      globalThis.fetch = fetchMock;
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await runPublish(markdownFile, {
+        root: (root === 'sample.md' ? markdownFile : root) as string,
+        copy: false,
+      });
+
+      expect(process.exitCode).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('--root には存在するディレクトリ'),
+      );
+    });
+
+    it.each([
+      ['拡張子の無いファイル', 'id_ed25519', 1],
+      ['.md の後に拡張子が続くファイル', 'secret.md.bak', 1],
+      ['.mdx のファイル', 'page.mdx', 1],
+      ['名前の末尾が md のファイル', 'secretmd', 1],
+      ['拡張子の無いファイル (多段のリンク)', 'id_ed25519', 2],
+    ])(
+      '%sを指すシンボリックリンクは、送信せずにエラー終了すること。',
+      async (_, fileName, depth) => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        let linkTarget = path.join(tempDir, fileName);
+        await fs.writeFile(linkTarget, 'secret-content');
+        if (depth === 2) {
+          // 途中のリンクは .md の名前にして、最終的な実体で判定することを確かめる。
+          const middleLink = path.join(tempDir, 'middle.md');
+          await fs.symlink(linkTarget, middleLink);
+          linkTarget = middleLink;
+        }
+        await fs.symlink(linkTarget, markdownFile);
+
+        const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+        globalThis.fetch = fetchMock;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, { copy: false });
+
+        expect(process.exitCode).toBe(1);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledWith(
+          expect.stringContaining('シンボリックリンクの参照先が'),
+        );
+      },
+    );
+
+    it.each([
+      ['.md を指すシンボリックリンク', 'note.md', true],
+      ['大文字の .MARKDOWN を指すシンボリックリンク', 'NOTE.MARKDOWN', true],
+      ['拡張子が .md でない通常のファイル', 'note.txt', false],
+    ])('%sは署名の要求まで進むこと。', async (_, fileName, useSymlink) => {
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      // 参照先は、リンクを置くディレクトリの外にする。
+      const notesDir = path.join(tempDir, 'notes');
+      const docsDir = path.join(tempDir, 'docs');
+      await fs.mkdir(notesDir);
+      await fs.mkdir(docsDir);
+      const sourceFile = path.join(notesDir, fileName);
+      const linkFile = path.join(docsDir, 'sample.md');
+      await fs.writeFile(sourceFile, '# ノート\n\n本文。');
+      if (useSymlink) {
+        await fs.symlink(sourceFile, linkFile);
+      }
+
+      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runPublish(useSymlink ? linkFile : sourceFile, { copy: false });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/upload/sign'),
+        expect.anything(),
+      );
     });
 
     it('Markdownおよび画像が揃っている場合に一連のダイレクトアップロードとコミットが成功すること。', async () => {

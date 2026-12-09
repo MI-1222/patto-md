@@ -16,16 +16,17 @@ import { readConfigFile } from './config.ts';
  * 1. CLIコマンドライン引数 (`--api-url`)
  * 2. 環境変数 (`PATTO_API_URL`)
  * 3. 設定ファイル (`apiUrl`)
- * 4. 既定値 (`http://localhost:8787`)
+ *
+ * 既定値は持たない。トークンを意図しない宛先へ送らないよう、どこにも指定が無い場合は `null` を返す。
  *
  * @param cliApiUrl - コマンドライン引数から渡されたAPI URL。
  * @param customConfigPath - テスト用等の明示的な設定ファイルパス。
- * @returns 解決された正規化済み API ベースURL。
+ * @returns 解決された正規化済み API ベースURL。指定が無い場合は `null`。
  */
 export async function resolveApiUrl(
   cliApiUrl?: string,
   customConfigPath?: string,
-): Promise<string> {
+): Promise<string | null> {
   if (cliApiUrl && cliApiUrl.trim().length > 0) {
     return cliApiUrl.trim().replace(/\/+$/, '');
   }
@@ -42,7 +43,29 @@ export async function resolveApiUrl(
     return config.apiUrl.trim().replace(/\/+$/, '');
   }
 
-  return 'http://localhost:8787';
+  return null;
+}
+
+/**
+ * CLI実行に必要な接続先 API ベースURLを取得する。
+ * 指定が無い場合は、指定方法の案内を含む例外をスローする。
+ *
+ * @param cliApiUrl - コマンドライン引数から渡されたAPI URL。
+ * @param customConfigPath - テスト用等の明示的な設定ファイルパス。
+ * @returns 解決された正規化済み API ベースURL。
+ */
+export async function requireApiUrl(
+  cliApiUrl?: string,
+  customConfigPath?: string,
+): Promise<string> {
+  const apiUrl = await resolveApiUrl(cliApiUrl, customConfigPath);
+  if (!apiUrl) {
+    throw new Error(
+      '接続先 API が設定されていません。' +
+        "--api-url オプション、環境変数 PATTO_API_URL、または 'patto-md login --api-url <url>' で指定してください。",
+    );
+  }
+  return apiUrl;
 }
 
 /**
@@ -60,8 +83,8 @@ export async function resolveApiUrl(
  * @returns 解決された正規化済みフロントエンドベースURL。
  */
 export async function resolveFrontendUrl(
-  cliFrontendUrl?: string,
-  apiUrl: string = 'http://localhost:8787',
+  cliFrontendUrl: string | undefined,
+  apiUrl: string,
   customConfigPath?: string,
 ): Promise<string> {
   if (cliFrontendUrl && cliFrontendUrl.trim().length > 0) {
