@@ -225,6 +225,48 @@ export function scrollToLineElement(
 }
 
 /**
+ * URL のハッシュが指す要素を、本文のコンテナの中から探す。
+ *
+ * HTML 仕様のフラグメントの照合と同じく、ハッシュの先頭の `#` を除いた元の値で先に探し、
+ * 見つからない場合は百分率符号化を解いた値で探す。
+ * 脚注の ID は百分率符号化されたまま (`user-content-fn-%E6%97%A5...`) のため、元の値で一致する。
+ * 符号化として解釈できない値 (`#%` など) は、元の値でのみ探す。
+ * ID はセレクタに埋め込まず、`id` 属性を持つ要素の値と文字列で比べる。
+ * そのため、`"` や `]` を含む値や数字で始まる値でも、セレクタの構文エラーにならない。
+ * 同じ ID の要素が複数ある場合は、文書順で最初の要素を返す。
+ * 編集用トークンのハッシュ (`#edit_token=...`) は対象外とする。
+ *
+ * @param container - ドキュメントのルート要素。
+ * @param hash - URL のハッシュ (例: `#sec-1`)。
+ * @returns 合致した要素。対象外のハッシュや、該当する要素が無い場合は `null`。
+ */
+export function findHashTargetElement(
+  container: HTMLElement,
+  hash: string,
+): HTMLElement | null {
+  if (!hash || hash.length <= 1 || hash.startsWith('#edit_token=')) {
+    return null;
+  }
+
+  const rawId = hash.slice(1);
+  const candidates = Array.from(
+    container.querySelectorAll<HTMLElement>('[id]'),
+  );
+  const rawMatch = candidates.find((el) => el.id === rawId);
+  if (rawMatch) {
+    return rawMatch;
+  }
+
+  let decodedId: string;
+  try {
+    decodedId = decodeURIComponent(rawId);
+  } catch {
+    return null;
+  }
+  return candidates.find((el) => el.id === decodedId) ?? null;
+}
+
+/**
  * ドキュメント閲覧画面用の行番号ディープリンク制御エンジンを初期化する。
  *
  * クリックおよびShift+クリックでの行パーマリンクコピー、
@@ -265,22 +307,14 @@ export function initLineNumbersViewer(
       return;
     }
 
-    if (hash && hash.length > 1 && !hash.startsWith('#edit_token=')) {
-      clearLineHighlights(container);
-      const targetId = decodeURIComponent(hash.slice(1));
-      const targetEl = container.querySelector<HTMLElement>(
-        `[id="${targetId}"]`,
-      );
-      if (targetEl) {
-        targetEl.classList.add('line-highlight');
-        if (shouldScroll) {
-          scrollToLineElement(targetEl);
-        }
-        return;
+    clearLineHighlights(container);
+    const targetEl = findHashTargetElement(container, hash);
+    if (targetEl) {
+      targetEl.classList.add('line-highlight');
+      if (shouldScroll) {
+        scrollToLineElement(targetEl);
       }
     }
-
-    clearLineHighlights(container);
   };
 
   /**
@@ -423,7 +457,9 @@ export function initLineNumbersViewer(
 
   container.addEventListener('click', handleClick);
   container.addEventListener('keydown', handleKeyDown);
-  window.addEventListener('hashchange', () => handleHashChange(true));
+  /** ハッシュの変更時に、スクロールを伴ってハイライトを更新する。解除のため同じ参照を保持する。 */
+  const handleHashChangeEvent = () => handleHashChange(true);
+  window.addEventListener('hashchange', handleHashChangeEvent);
 
   handleHashChange(true);
 
@@ -440,11 +476,8 @@ export function initLineNumbersViewer(
       if (firstElement) {
         scrollToLineElement(firstElement);
       }
-    } else if (hash && hash.length > 1 && !hash.startsWith('#edit_token=')) {
-      const targetId = decodeURIComponent(hash.slice(1));
-      const targetEl = container.querySelector<HTMLElement>(
-        `[id="${targetId}"]`,
-      );
+    } else {
+      const targetEl = findHashTargetElement(container, hash);
       if (targetEl) {
         scrollToLineElement(targetEl);
       }
@@ -456,7 +489,7 @@ export function initLineNumbersViewer(
   return () => {
     container.removeEventListener('click', handleClick);
     container.removeEventListener('keydown', handleKeyDown);
-    window.removeEventListener('hashchange', () => handleHashChange(true));
+    window.removeEventListener('hashchange', handleHashChangeEvent);
     window.removeEventListener('load', handleWindowLoad);
   };
 }
