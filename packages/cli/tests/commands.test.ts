@@ -283,6 +283,72 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       );
     });
 
+    it.each([
+      ['拡張子の無いファイル', 'id_ed25519', 1],
+      ['.md の後に拡張子が続くファイル', 'secret.md.bak', 1],
+      ['.mdx のファイル', 'page.mdx', 1],
+      ['名前の末尾が md のファイル', 'secretmd', 1],
+      ['拡張子の無いファイル (多段のリンク)', 'id_ed25519', 2],
+    ])(
+      '%sを指すシンボリックリンクは、送信せずにエラー終了すること。',
+      async (_, fileName, depth) => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        let linkTarget = path.join(tempDir, fileName);
+        await fs.writeFile(linkTarget, 'secret-content');
+        if (depth === 2) {
+          // 途中のリンクは .md の名前にして、最終的な実体で判定することを確かめる。
+          const middleLink = path.join(tempDir, 'middle.md');
+          await fs.symlink(linkTarget, middleLink);
+          linkTarget = middleLink;
+        }
+        await fs.symlink(linkTarget, markdownFile);
+
+        const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+        globalThis.fetch = fetchMock;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, { copy: false });
+
+        expect(process.exitCode).toBe(1);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledWith(
+          expect.stringContaining('シンボリックリンクの参照先が'),
+        );
+      },
+    );
+
+    it.each([
+      ['.md を指すシンボリックリンク', 'note.md', true],
+      ['大文字の .MARKDOWN を指すシンボリックリンク', 'NOTE.MARKDOWN', true],
+      ['拡張子が .md でない通常のファイル', 'note.txt', false],
+    ])('%sは署名の要求まで進むこと。', async (_, fileName, useSymlink) => {
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+      // 参照先は、リンクを置くディレクトリの外にする。
+      const notesDir = path.join(tempDir, 'notes');
+      const docsDir = path.join(tempDir, 'docs');
+      await fs.mkdir(notesDir);
+      await fs.mkdir(docsDir);
+      const sourceFile = path.join(notesDir, fileName);
+      const linkFile = path.join(docsDir, 'sample.md');
+      await fs.writeFile(sourceFile, '# ノート\n\n本文。');
+      if (useSymlink) {
+        await fs.symlink(sourceFile, linkFile);
+      }
+
+      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+      globalThis.fetch = fetchMock;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runPublish(useSymlink ? linkFile : sourceFile, { copy: false });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/upload/sign'),
+        expect.anything(),
+      );
+    });
+
     it('Markdownおよび画像が揃っている場合に一連のダイレクトアップロードとコミットが成功すること。', async () => {
       await writeConfigFile({ token: validToken }, tempConfigFile);
 

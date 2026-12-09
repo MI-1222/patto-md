@@ -25,6 +25,7 @@ import {
   extractTitle,
   OUTSIDE_ROOT_REASON,
   replaceMarkdownImageUrls,
+  resolveMarkdownSourcePath,
 } from '../lib/markdown.ts';
 import type { PublishCommandOptions } from '../types.ts';
 
@@ -60,7 +61,15 @@ export async function runPublish(
       process.exitCode = 1;
       return;
     }
-    rawMarkdownContent = await fs.readFile(absoluteMarkdownPath, 'utf-8');
+    const sourcePath = await resolveMarkdownSourcePath(absoluteMarkdownPath);
+    if (sourcePath === null) {
+      console.error(
+        `シンボリックリンクの参照先が Markdown ファイル(.md, .markdown)ではありません: ${filePath}`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    rawMarkdownContent = await fs.readFile(sourcePath, 'utf-8');
   } catch (error) {
     console.error(
       `Markdownファイルの読み込みに失敗しました: ${(error as Error).message}`,

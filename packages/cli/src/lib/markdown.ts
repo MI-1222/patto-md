@@ -13,6 +13,9 @@ const MD_IMAGE_REGEX = /!\[([^\]]*)\]\(([^)]+)\)/g;
 /** HTML img タグに一致する正規表現。 */
 const HTML_IMAGE_REGEX = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/gi;
 
+/** Markdownファイルの拡張子に一致する正規表現。 */
+const MARKDOWN_EXTENSION_REGEX = /\.(md|markdown)$/i;
+
 /** Markdown先頭の H1 見出しに一致する正規表現。 */
 const FIRST_H1_REGEX = /^\s*#\s+(.+)$/m;
 
@@ -39,13 +42,33 @@ export function extractTitle(content: string, filePath?: string): string {
 
   if (filePath) {
     const basename = path.basename(filePath);
-    const parsedName = basename.replace(/\.(md|markdown)$/i, '').trim();
+    const parsedName = basename.replace(MARKDOWN_EXTENSION_REGEX, '').trim();
     if (parsedName.length > 0) {
       return parsedName;
     }
   }
 
   return 'Untitled';
+}
+
+/**
+ * 本文として読み込むファイルの実体パスを解決する。
+ *
+ * 指定されたパスがシンボリックリンクの場合は、参照先の拡張子が `.md` か `.markdown` のときに限り受け付ける。
+ * 画像と異なり参照先の場所は制限しない。通常のファイルは拡張子を問わない。
+ *
+ * @param filePath - 利用者が指定した本文ファイルのパス。
+ * @returns 読み込むファイルの実体パス。受け付けないシンボリックリンクの場合は `null`。
+ * @throws ファイルが存在しないなど、パスを解決できない場合。
+ */
+export async function resolveMarkdownSourcePath(
+  filePath: string,
+): Promise<string | null> {
+  const realPath = await fs.realpath(filePath);
+  const isSymbolicLink = (await fs.lstat(filePath)).isSymbolicLink();
+  return isSymbolicLink && !MARKDOWN_EXTENSION_REGEX.test(realPath)
+    ? null
+    : realPath;
 }
 
 /**
