@@ -132,39 +132,23 @@ if (!isProtected && doc.content) {
 
 <script>
   import { renderAllMermaidBlocks } from '../../../lib/mermaid';
+  import { MATH_SOURCE_CLASS, renderAllMathBlocks } from '../../../lib/math';
   import { initLineNumbersViewer } from '../../../lib/viewer/lineNumbers';
-  import { LINE_LINK_TOAST_ID } from '../../../lib/viewer/elementIds';
+  import { createLineLinkToast } from '../../../lib/viewer/lineLinkToast';
 
   const article = document.querySelector('article.prose');
   if (article instanceof HTMLElement) {
-    /** コピー完了通知トーストを表示する。 */
-    const showToast = (message: string) => {
-      let toast = document.getElementById(LINE_LINK_TOAST_ID);
-      if (!toast) {
-        toast = document.createElement('div');
-        toast.id = LINE_LINK_TOAST_ID;
-        toast.className =
-          'fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900/95 px-4 py-2.5 text-xs font-medium text-emerald-400 shadow-2xl backdrop-blur-md transition-all duration-300 translate-y-2 opacity-0 pointer-events-none';
-        document.body.appendChild(toast);
-      }
-      toast.textContent = message;
-      toast.classList.remove('translate-y-2', 'opacity-0');
-      toast.classList.add('translate-y-0', 'opacity-100');
-
-      const toastObj = toast as unknown as { _timer?: number };
-      window.clearTimeout(toastObj._timer);
-      toastObj._timer = window.setTimeout(() => {
-        toast?.classList.remove('translate-y-0', 'opacity-100');
-        toast?.classList.add('translate-y-2', 'opacity-0');
-      }, 2500);
-    };
-
+    const lineLinkToast = createLineLinkToast(document);
     initLineNumbersViewer(article, (message) => {
-      showToast(message);
+      lineLinkToast.show(message);
     });
   }
 
   if (document.querySelector('.mermaid-block')) {
     void renderAllMermaidBlocks();
+  }
+
+  if (document.querySelector(`.${MATH_SOURCE_CLASS}`)) {
+    void renderAllMathBlocks();
   }
 </script>

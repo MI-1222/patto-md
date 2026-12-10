@@ -18,8 +18,14 @@ export const LINE_LINK_TOAST_ID = `${APP_ELEMENT_ID_PREFIX}line-link-toast`;
 /** Mermaid の図を全画面で拡大するモーダルの ID。 */
 export const MERMAID_ZOOM_MODAL_ID = `${APP_ELEMENT_ID_PREFIX}mermaid-zoom-modal`;
 
+/** Mermaid の拡大モーダルの題の ID。`aria-labelledby` から参照する。 */
+export const MERMAID_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}mermaid-modal-title`;
+
 /** Mermaid の拡大モーダルの閉じるボタンの ID。 */
 export const MERMAID_MODAL_CLOSE_BUTTON_ID = `${APP_ELEMENT_ID_PREFIX}mermaid-modal-close-btn`;
+
+/** 閲覧ページの「アカウントに保存」のモーダルの見出しの ID。`aria-labelledby` から参照する。 */
+export const LOGIN_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}login-modal-title`;
 
 /** 通報モーダルの見出しの ID。`aria-labelledby` から参照する。 */
 export const REPORT_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}report-modal-title`;

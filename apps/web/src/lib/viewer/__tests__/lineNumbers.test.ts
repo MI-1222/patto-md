@@ -9,6 +9,7 @@ import {
   clearLineHighlights,
   initLineNumbersViewer,
   findHashTargetElement,
+  scrollToLineElement,
 } from '../lineNumbers';
 
 describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
@@ -141,6 +142,109 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
       clearLineHighlights(container);
       expect(container.querySelectorAll('.line-highlight')).toHaveLength(0);
     });
+
+    describe('点滅の再生し直し', () => {
+      it.each([
+        { label: '同じ行', previous: [7, 7], next: [7, 7], targetId: 'L7' },
+        {
+          label: '先頭が重なる範囲',
+          previous: [7, 7],
+          next: [7, 8],
+          targetId: 'L7',
+        },
+        {
+          label: '後ろだけが重なる範囲',
+          previous: [8, 8],
+          next: [7, 8],
+          targetId: 'L8',
+        },
+      ])(
+        '同じ要素をハイライトし直すと ($label)、クラスを外した状態でスタイルを再計算させてから付け直す。',
+        ({ previous, next, targetId }) => {
+          highlightLines(container, previous[0], previous[1]);
+          const target = container.querySelector(`#${targetId}`);
+          /** `offsetWidth` を読んだ時点で、対象にハイライトのクラスが付いていたか。 */
+          const highlightedAtRead: boolean[] = [];
+          const layoutSpy = vi
+            .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+            .mockImplementation(() => {
+              highlightedAtRead.push(
+                target?.classList.contains('line-highlight') ?? false,
+              );
+              return 0;
+            });
+
+          try {
+            highlightLines(container, next[0], next[1]);
+          } finally {
+            layoutSpy.mockRestore();
+          }
+
+          expect(highlightedAtRead).toContain(false);
+          expect(target?.classList.contains('line-highlight')).toBe(true);
+        },
+      );
+
+      it('前回と重ならない要素だけをハイライトする場合は、スタイルを再計算させない。', () => {
+        highlightLines(container, 7, 7);
+        const layoutSpy = vi
+          .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+          .mockReturnValue(0);
+
+        try {
+          highlightLines(container, 8, 8);
+          expect(layoutSpy).not.toHaveBeenCalled();
+        } finally {
+          layoutSpy.mockRestore();
+        }
+      });
+    });
+  });
+
+  describe('行へのスクロール (`scrollToLineElement`)', () => {
+    /**
+     * `matchMedia` を、動きを減らす設定の有無を返すモックに差し替える。
+     *
+     * @param reduce - `(prefers-reduced-motion: reduce)` に一致させるかどうか。
+     */
+    const mockReducedMotion = (reduce: boolean) =>
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query: string) =>
+          ({
+            matches: reduce && query === '(prefers-reduced-motion: reduce)',
+            media: query,
+          }) as MediaQueryList,
+      );
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('動きを減らす設定では、滑らかにせず (`auto`) スクロールする。', () => {
+      mockReducedMotion(true);
+      const scrollSpy = vi
+        .spyOn(window, 'scrollTo')
+        .mockImplementation(() => {});
+
+      scrollToLineElement(document.createElement('p'));
+
+      expect(scrollSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'auto' }),
+      );
+    });
+
+    it('動きを減らす設定が無ければ、滑らかに (`smooth`) スクロールする。', () => {
+      mockReducedMotion(false);
+      const scrollSpy = vi
+        .spyOn(window, 'scrollTo')
+        .mockImplementation(() => {});
+
+      scrollToLineElement(document.createElement('p'));
+
+      expect(scrollSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'smooth' }),
+      );
+    });
   });
 
   describe('ビューワー初期化 (`initLineNumbersViewer`)', () => {
@@ -244,6 +348,37 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
       );
 
       cleanup();
+    });
+
+    it('同じ見出しのアンカーを再び押すと、クラスを外した状態でスタイルを再計算させてから付け直す。', async () => {
+      const cleanup = initLineNumbersViewer(container);
+      const heading = container.querySelector('#sec-1');
+      const anchor = container.querySelector('.heading-anchor') as HTMLElement;
+      anchor.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(heading?.classList.contains('line-highlight')).toBe(true);
+
+      /** `offsetWidth` を読んだ時点で、見出しにハイライトのクラスが付いていたか。 */
+      const highlightedAtRead: boolean[] = [];
+      const layoutSpy = vi
+        .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+        .mockImplementation(() => {
+          highlightedAtRead.push(
+            heading?.classList.contains('line-highlight') ?? false,
+          );
+          return 0;
+        });
+
+      try {
+        anchor.click();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      } finally {
+        layoutSpy.mockRestore();
+        cleanup();
+      }
+
+      expect(highlightedAtRead).toContain(false);
+      expect(heading?.classList.contains('line-highlight')).toBe(true);
     });
 
     it('見出し選択後に本文アンカーをShift+クリックして複数行範囲リンクを生成できる。', async () => {

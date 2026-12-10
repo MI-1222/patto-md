@@ -121,7 +121,9 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
               </button>
               <button
                 type="button"
-                onClick={() => openMermaidModal(svg)}
+                onClick={(event) =>
+                  openMermaidModal(svg, undefined, event.currentTarget)
+                }
                 className="rounded px-2 py-1 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
               >
                 拡大

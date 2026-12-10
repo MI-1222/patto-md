@@ -1,0 +1,74 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MermaidBlock } from '../MermaidBlock';
+import { MERMAID_MODAL_CLOSE_BUTTON_ID } from '../../../lib/viewer/elementIds';
+
+// React 19 の act 環境フラグを有効化。
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+/**
+ * 「拡大」ボタンが描画されるまで待つ。
+ *
+ * 図の描画は非同期のため、`act` で状態の更新を流しながら探す。
+ */
+async function waitForZoomButton(
+  container: HTMLElement,
+): Promise<HTMLButtonElement> {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const zoomButton = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent === '拡大');
+    if (zoomButton) {
+      return zoomButton;
+    }
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+  throw new Error('「拡大」ボタンの描画を待つ処理がタイムアウトしました。');
+}
+
+describe('MermaidBlock', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    document
+      .getElementById(MERMAID_MODAL_CLOSE_BUTTON_ID)
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('「拡大」ボタンで開いたモーダルを閉じると、そのボタンへフォーカスを戻す。', async () => {
+    await act(async () => {
+      root.render(<MermaidBlock code={'flowchart TD\n  A --> B'} />);
+    });
+    const zoomButton = await waitForZoomButton(container);
+
+    act(() => {
+      zoomButton.click();
+    });
+    expect(document.activeElement?.id).toBe(MERMAID_MODAL_CLOSE_BUTTON_ID);
+
+    act(() => {
+      document
+        .getElementById(MERMAID_MODAL_CLOSE_BUTTON_ID)
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(document.activeElement).toBe(zoomButton);
+  });
+});

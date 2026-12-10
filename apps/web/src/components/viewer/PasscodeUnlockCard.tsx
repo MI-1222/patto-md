@@ -117,7 +117,7 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
           <button
             type="submit"
             disabled={passcode.trim().length === 0 || isVerifying}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-all hover:bg-blue-500 active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-blue-500 enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
           >
             {isVerifying ? (
               <>

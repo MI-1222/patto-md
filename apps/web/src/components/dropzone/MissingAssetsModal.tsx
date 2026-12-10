@@ -71,7 +71,7 @@ export function MissingAssetsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs transition-opacity"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="missing-assets-title"
@@ -154,7 +154,7 @@ export function MissingAssetsModal({
             onDragOver={handleDragOver}
             onDrop={handleDropInternal}
             onClick={handleSelectFilesClick}
-            className={`group flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-all ${
+            className={`group flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
               isDragOver
                 ? 'border-blue-500 bg-blue-950/20'
                 : 'border-neutral-700 bg-neutral-950/50 hover:border-neutral-600 hover:bg-neutral-800/40'

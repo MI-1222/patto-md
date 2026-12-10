@@ -1,6 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import remarkRehype from 'remark-rehype';
 import rehypeSlug from 'rehype-slug';
 import rehypePrism from 'rehype-prism-plus/common';
@@ -8,6 +9,13 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import { visit } from 'unist-util-visit';
 import type { Root as HastRoot, Element } from 'hast';
+import {
+  MATH_CONTAINER_CLASS,
+  MATH_DISPLAY_CLASS,
+  MATH_INLINE_CLASS,
+  MATH_SOURCE_CLASS,
+} from '../math/constants';
+import { remarkPandocMath } from './pandocMath';
 
 /** Markdownレンダリングのオプション定義。 */
 export interface RenderMarkdownOptions {
@@ -198,6 +206,65 @@ function rehypeProtectMermaid() {
   };
 }
 
+/** 要素の `className` プロパティを、文字列の配列として返す。 */
+function getClassList(node: Element): string[] {
+  const rawClassName = node.properties?.className as unknown;
+  if (Array.isArray(rawClassName)) {
+    return rawClassName.map((c) => String(c));
+  }
+  return typeof rawClassName === 'string' ? rawClassName.split(' ') : [];
+}
+
+/** 要素の直下にあるテキストを連結して返す。 */
+function getDirectText(node: Element): string {
+  return node.children
+    .filter((c) => c.type === 'text')
+    .map((c) => (c as { value: string }).value)
+    .join('');
+}
+
+/**
+ * `remark-math` が出力した数式の要素を、ブラウザで描画する前の原文の要素へ置き換える `rehype` プラグイン。
+ *
+ * 行内の数式は `<code class="math-inline math-source">`、別行立ての数式は `<div class="math-display math-source">` にする。
+ * 別行立ての数式を `pre` から外すことで、`rehypePrism` の行の分解と、コード行の行番号の付与を受けないようにする。
+ * 別行立ての数式には元の位置情報を残し、`rehypeAddLineNumbers` が行のアンカーを持つ外側の要素で包む。
+ * 描画はブラウザ側 (`lib/math`) で行い、JavaScript が無い閲覧では原文の LaTeX をそのまま表示する。
+ */
+function rehypeMathSource() {
+  return (tree: HastRoot) => {
+    visit(tree, 'element', (node: Element, index, parent) => {
+      if (
+        node.tagName === 'code' &&
+        getClassList(node).includes('math-inline')
+      ) {
+        node.properties = { className: [MATH_INLINE_CLASS, MATH_SOURCE_CLASS] };
+        return;
+      }
+
+      if (node.tagName !== 'pre' || !parent || typeof index !== 'number') {
+        return;
+      }
+      const codeEl = node.children.find(
+        (c): c is Element => c.type === 'element' && c.tagName === 'code',
+      );
+      if (!codeEl || !getClassList(codeEl).includes('math-display')) {
+        return;
+      }
+
+      /** 別行立ての数式の原文を持つ要素。 */
+      const displayEl: Element = {
+        type: 'element',
+        tagName: 'div',
+        properties: { className: [MATH_DISPLAY_CLASS, MATH_SOURCE_CLASS] },
+        children: [{ type: 'text', value: getDirectText(codeEl) }],
+        position: node.position,
+      };
+      (parent.children as unknown[])[index] = displayEl;
+    });
+  };
+}
+
 /** 一時退避されたMermaid要素を、安全な `<pre class="mermaid"><code>` 構造へ復元する `rehype` プラグイン。 */
 function rehypeRestoreMermaid() {
   return (tree: HastRoot) => {
@@ -251,6 +318,9 @@ const BLOCK_TAGS = new Set([
   'hr',
 ]);
 
+/** 直下のブロックのアンカーを自身が担う親のタグ (箇条書きの項目と引用)。直下の別行立ての数式にはアンカーを付けない。 */
+const NESTED_BLOCK_PARENT_TAGS = new Set(['li', 'blockquote']);
+
 /** 左側にホバーアンカーアイコンを表示するブロックタグ一覧(見出しおよび本文)。 */
 const ANCHOR_BLOCK_TAGS = new Set([
   'h1',
@@ -265,7 +335,7 @@ const ANCHOR_BLOCK_TAGS = new Set([
 ]);
 
 /**
- * Markdown原本の位置情報(`position`)に基づき、ブロック要素・テーブル・コード行へ行番号属性を付与し、
+ * Markdown原本の位置情報(`position`)に基づき、ブロック要素・テーブル・別行立ての数式・コード行へ行番号属性を付与し、
  * 左側アンカーボタンを注入するHAST走査プラグイン。
  */
 function rehypeAddLineNumbers() {
@@ -420,6 +490,93 @@ function rehypeAddLineNumbers() {
         return;
       }
 
+      if (
+        node.tagName === 'div' &&
+        getClassList(node).includes(MATH_DISPLAY_CLASS) &&
+        parent &&
+        typeof index === 'number' &&
+        node.position?.start?.line
+      ) {
+        const startLine = node.position.start.line;
+        const endLine = node.position.end?.line ?? startLine;
+        const lineAttributes = {
+          'data-line-start': String(startLine),
+          'data-line-end': String(endLine),
+          'data-line': String(startLine),
+        };
+
+        /**
+         * 箇条書きの項目 (`li`) と引用 (`blockquote`) の直下の数式は、その中の段落と同じく、親がアンカーを担う。
+         * 数式にもアンカーを付けると、項目の先頭の数式で同じ行のアンカーが 2 つ重なる。
+         */
+        if (
+          parent.type === 'element' &&
+          NESTED_BLOCK_PARENT_TAGS.has(parent.tagName)
+        ) {
+          (parent.children as unknown[])[index] = {
+            type: 'element',
+            tagName: 'div',
+            properties: {
+              className: [MATH_CONTAINER_CLASS],
+              ...lineAttributes,
+            },
+            children: [node],
+          } satisfies Element;
+          return;
+        }
+
+        const lineId = `L${startLine}`;
+        const hasLineId = !usedIds.has(lineId);
+        if (hasLineId) {
+          usedIds.add(lineId);
+        }
+
+        /**
+         * 別行立ての数式を包む要素。
+         *
+         * ブラウザ側の描画は内側の `.math-source` の要素だけを置き換えるため、行番号の属性と行のアンカーは外側に持たせる。
+         * アンカーを数式の要素の中に置くと、描画に使う原文 (`textContent`) に `#` が混ざる。
+         */
+        const mathContainerEl: Element = {
+          type: 'element',
+          tagName: 'div',
+          properties: {
+            className: [MATH_CONTAINER_CLASS, 'line-block'],
+            ...lineAttributes,
+            ...(hasLineId ? { id: lineId } : {}),
+          },
+          children: [
+            {
+              type: 'element',
+              tagName: 'span',
+              properties: {
+                role: 'button',
+                tabIndex: 0,
+                className: ['line-anchor'],
+                'data-line': String(startLine),
+                ariaLabel: `L${startLine}へのパーマリンク`,
+                title: 'クリックで行リンクをコピー (Shift+クリックで範囲選択)',
+              },
+              children: [
+                {
+                  type: 'element',
+                  tagName: 'span',
+                  properties: {
+                    className: ['line-anchor-icon'],
+                    ariaHidden: 'true',
+                  },
+                  children: [{ type: 'text', value: '#' }],
+                },
+              ],
+            },
+            node,
+          ],
+        };
+
+        (parent.children as unknown[])[index] = mathContainerEl;
+        return;
+      }
+
       if (BLOCK_TAGS.has(node.tagName) && node.position?.start?.line) {
         const startLine = node.position.start.line;
         const endLine = node.position.end?.line ?? startLine;
@@ -532,8 +689,11 @@ function rehypeResolveAssetUrls() {
 const markdownProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm)
+  .use(remarkMath)
+  .use(remarkPandocMath)
   .use(remarkRehype, { allowDangerousHtml: false })
   .use(rehypeSlug)
+  .use(rehypeMathSource)
   .use(rehypeProtectMermaid)
   .use(rehypePrism, { ignoreMissing: true })
   .use(rehypeRestoreMermaid)
@@ -549,6 +709,8 @@ const markdownProcessor = unified()
 /**
  * Markdown文字列をHTMLへ変換する。
  * GFM拡張構文、見出しアンカー、コードハイライト、サニタイズ処理を適用する。
+ * 数式 (`$...$`、`$$...$$`) は描画せず、ブラウザ側で描画するための原文の要素として出力する (`lib/math`)。
+ * 数式は Pandoc と同じ規則で区切り、`$5 と $10` のような金額の表記を数式にしない。行を占める `$$` の数式を別行立てにする (`remarkPandocMath`)。
  *
  * @param markdown - レンダリング対象のMarkdown文字列。
  * @param options - アセットURL解決オプション。

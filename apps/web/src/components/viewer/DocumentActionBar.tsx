@@ -1,4 +1,10 @@
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, {
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+} from 'react';
 import type {
   AuthUser,
   DocumentVisibility,
@@ -30,6 +36,12 @@ import {
   type DocumentTokenRole,
 } from '../../lib/storage';
 import { addMyDocumentId } from '../../lib/storage/myDocuments';
+import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
+import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
+import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
+
+/** 通知を表示しておく時間 (ミリ秒)。 */
+const FEEDBACK_DISPLAY_MS = 2000;
 
 /** ドキュメント閲覧アクションバーの `Props` 定義。 */
 export interface DocumentActionBarProps {
@@ -110,6 +122,38 @@ function formatDate(createdAt: string): string {
   }
 }
 
+/** `SwapLabel` の `props` 定義。 */
+interface SwapLabelProps {
+  /** 完了の文言を見せるかどうかの真偽値。 */
+  isDone: boolean;
+  /** 完了前に見せる文言。 */
+  idleLabel: string;
+  /** 完了したときに見せる文言。 */
+  doneLabel: string;
+}
+
+/**
+ * ボタンの文言を、ボタンの幅を変えずに完了の文言と入れ替える。
+ *
+ * 2 つの文言を同じグリッドのセルに重ねて常に置き、見せない方を `invisible` にする。
+ * ボタンの幅は長い方の文言にそろうため、入れ替えても周りのボタンが動かない。
+ * `invisible` (`visibility: hidden`) の文言は支援技術からも外れ、ボタンの名前は見えている文言になる。
+ */
+const SwapLabel: React.FC<SwapLabelProps> = ({
+  isDone,
+  idleLabel,
+  doneLabel,
+}) => (
+  <span className="grid place-items-center">
+    <span className={`col-start-1 row-start-1 ${isDone ? 'invisible' : ''}`}>
+      {idleLabel}
+    </span>
+    <span className={`col-start-1 row-start-1 ${isDone ? '' : 'invisible'}`}>
+      {doneLabel}
+    </span>
+  </span>
+);
+
 /**
  * ドキュメント閲覧用のアクションバーコンポーネント。
  *
@@ -142,6 +186,56 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const [isClaiming, setIsClaiming] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
 
+  /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
+  const claimButtonRef = useRef<HTMLButtonElement>(null);
+  /** ログインのモーダルの `<dialog>` 要素。 */
+  const loginDialogRef = useRef<HTMLDialogElement>(null);
+  /** ログインのモーダルで最初に操作するリンク。開いたときにフォーカスを移す。 */
+  const firstLoginLinkRef = useRef<HTMLAnchorElement>(null);
+
+  /**
+   * ログインのモーダルを描画したら、`showModal()` で開き、最初のリンクへフォーカスを移す。
+   *
+   * モーダルとして開くため、最上位のレイヤーに出て、祖先の `backdrop-filter` の影響を受けない。
+   * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
+   */
+  useEffect(() => {
+    const dialog = loginDialogRef.current;
+    if (!showLoginModal || !dialog) {
+      return;
+    }
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    firstLoginLinkRef.current?.focus();
+  }, [showLoginModal]);
+
+  /**
+   * ログインのモーダルの `close` イベントで、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。
+   *
+   * Esc キー、「キャンセル」、背景のクリックのどれで閉じても、この経路を通る。
+   * Safari はクリックしたボタンへフォーカスを移さず、ブラウザの既定の復帰に頼れないため、明示的に戻す。
+   */
+  const handleLoginDialogClose = useCallback(() => {
+    setShowLoginModal(false);
+    claimButtonRef.current?.focus();
+  }, []);
+
+  /**
+   * ログインのモーダルの背景のクリックで、モーダルを閉じる。
+   *
+   * `<dialog>` は画面全体を覆うため、対象が `<dialog>` 自身のクリックはカードの外側にあたる。
+   * カードの中のクリックでは閉じない。閉じた後の処理は `close` イベントの経路に任せる。
+   */
+  const handleLoginDialogClick = useCallback(
+    (event: React.MouseEvent<HTMLDialogElement>) => {
+      if (event.target === event.currentTarget) {
+        event.currentTarget.close();
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     consumeTokenFromUrlHash(documentId);
     const role = getDocumentTokenRole(documentId);
@@ -153,18 +247,46 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     });
   }, [documentId]);
 
-  /** コピー完了通知メッセージを設定し、2秒後に自動消去する。 */
+  /** 通知を消すタイマーと、同じ文言を入れ直すタイマーを兼ねる。予約は常に 1 つだけ持つ。 */
+  const feedbackTimeout = useResettableTimeout();
+  /**
+   * 表示中、または入れ直しを待っている通知の文言。
+   *
+   * 固定の `triggerFeedback` から、同じ文言の通知し直しかを判定するために持つ。
+   * 入れ直しを待つ間も文言を持ち続け、その間の同じ文言の通知でも、空の時間を置いてから入れ直す。
+   */
+  const feedbackMessageRef = useRef<string | null>(null);
+
+  /**
+   * 通知の文言と対象のボタンを設定し、一定時間の後に消す。
+   *
+   * 表示中に呼び直すと、前の通知を消す予約を取り消し、この呼び出しから数え直す。
+   * 表示中の文言と同じ文言で呼ぶと、文言をいったん空にし、少し後に入れ直す。
+   * 文言が変わらないとライブリージョンの変化にならず、スクリーンリーダーが読み上げ直さない場合があるためである。
+   * 対象のボタンの「コピー完了」の表示は、入れ直すまでの間も続ける。
+   */
   const triggerFeedback = useCallback(
     (target: FeedbackTarget, message: string) => {
-      setFeedbackTarget(target);
-      setFeedbackMessage(message);
+      const hideFeedback = () => {
+        feedbackMessageRef.current = null;
+        setFeedbackTarget(null);
+        setFeedbackMessage(null);
+      };
+      const showMessage = () => {
+        feedbackMessageRef.current = message;
+        setFeedbackMessage(message);
+        feedbackTimeout.schedule(hideFeedback, FEEDBACK_DISPLAY_MS);
+      };
 
-      window.setTimeout(() => {
-        setFeedbackTarget((current) => (current === target ? null : current));
-        setFeedbackMessage((current) => (current === message ? null : current));
-      }, 2000);
+      setFeedbackTarget(target);
+      if (feedbackMessageRef.current === message) {
+        setFeedbackMessage(null);
+        feedbackTimeout.schedule(showMessage, LIVE_REGION_REANNOUNCE_DELAY_MS);
+        return;
+      }
+      showMessage();
     },
-    [],
+    [feedbackTimeout],
   );
 
   /** Markdown本文をクリップボードへコピーし、完了フィードバックを表示する。 */
@@ -294,7 +416,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const hasManagementPermission = isOwner || isEditor;
 
   return (
-    <div className="flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
+    <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2.5 text-xs text-neutral-400">
           <span>公開日: {formattedCreatedDate}</span>
@@ -324,7 +446,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
           {isMounted && hasManagementPermission && (
             <div
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium transition-opacity duration-300 ${
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
                 isOwner
                   ? 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
                   : 'border border-cyan-500/20 bg-cyan-500/10 text-cyan-300'
@@ -356,12 +478,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {feedbackMessage && (
-            <span className="animate-fade-in mr-1 text-xs text-emerald-400">
-              {feedbackMessage}
-            </span>
-          )}
-
           {isMounted && hasManagementPermission && (
             <div className="flex items-center gap-1.5 border-r border-neutral-700/60 pr-2">
               <button
@@ -378,6 +494,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                 <>
                   {!claimedOwner && (
                     <button
+                      ref={claimButtonRef}
                       type="button"
                       onClick={handleClaim}
                       disabled={isClaiming}
@@ -406,11 +523,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                     title="管理権限付きURLをコピー(他端末引き継ぎ用)"
                   >
                     <KeyIcon className="size-3.5 text-amber-400" />
-                    <span>
-                      {feedbackTarget === 'admin-url'
-                        ? 'コピー完了'
-                        : '管理URL'}
-                    </span>
+                    <SwapLabel
+                      isDone={feedbackTarget === 'admin-url'}
+                      idleLabel="管理URL"
+                      doneLabel="コピー完了"
+                    />
                   </button>
 
                   <button
@@ -438,9 +555,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             ) : (
               <CopyIcon className="size-3.5 text-neutral-400" />
             )}
-            <span>
-              {feedbackTarget === 'markdown' ? 'コピー完了' : 'Markdown'}
-            </span>
+            <SwapLabel
+              isDone={feedbackTarget === 'markdown'}
+              idleLabel="Markdown"
+              doneLabel="コピー完了"
+            />
           </button>
 
           <button
@@ -454,7 +573,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             ) : (
               <LinkIcon className="size-3.5 text-neutral-400" />
             )}
-            <span>{feedbackTarget === 'url' ? 'コピー完了' : 'URL共有'}</span>
+            <SwapLabel
+              isDone={feedbackTarget === 'url'}
+              idleLabel="URL共有"
+              doneLabel="コピー完了"
+            />
           </button>
 
           <button
@@ -469,17 +592,48 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         </div>
       </div>
 
+      {/*
+       * 通知のライブリージョン。文言付きの要素を通知の時点で足すと、最初の通知が読み上げられない場合があるため、
+       * 文言の無い状態で常に置き、中の文言だけを出し入れする。
+       * 文言の出し入れでボタンの位置を動かさないよう、ボタンの並びには入れず、アクションバーの下の右端に重ねる。
+       */}
+      <span
+        role="status"
+        className="pointer-events-none absolute top-full right-4 mt-2 sm:right-6"
+      >
+        {feedbackMessage && (
+          <span className="block max-w-xs animate-fade-in rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs font-medium text-emerald-400 shadow-2xl">
+            {feedbackMessage}
+          </span>
+        )}
+      </span>
+
+      {/*
+        閉じた `<dialog>` を隠すブラウザの既定の `display: none` を打ち消さないよう、`flex` は `open:flex` に限る。
+        画面全体を覆うため、既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
+        自身の背景で画面を覆うため、既定の `::backdrop` の半透明の黒は透明にし、重ねて暗くしない。
+      */}
       {showLoginModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <dialog
+          ref={loginDialogRef}
+          aria-labelledby={LOGIN_MODAL_TITLE_ID}
+          onClose={handleLoginDialogClose}
+          onClick={handleLoginDialogClick}
+          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
+        >
           <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-neutral-100">
+            <h2
+              id={LOGIN_MODAL_TITLE_ID}
+              className="text-base font-semibold text-neutral-100"
+            >
               アカウントに保存
-            </h3>
+            </h2>
             <p className="mt-2 text-xs text-neutral-400">
               ドキュメントをアカウントに保存すると、別の端末からでも管理・編集できるようになります。
             </p>
             <div className="mt-5 space-y-2.5">
               <a
+                ref={firstLoginLinkRef}
                 href={`${getApiBaseUrl()}/api/auth/github?return_to=${encodeURIComponent(
                   typeof window !== 'undefined'
                     ? window.location.pathname + window.location.hash
@@ -503,14 +657,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             <div className="mt-4 text-center">
               <button
                 type="button"
-                onClick={() => setShowLoginModal(false)}
+                onClick={() => loginDialogRef.current?.close()}
                 className="text-xs text-neutral-500 hover:text-neutral-300"
               >
                 キャンセル
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

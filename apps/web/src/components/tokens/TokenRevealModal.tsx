@@ -51,7 +51,7 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="reveal-token-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-neutral-700 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center gap-3 border-b border-neutral-800 pb-4">
@@ -110,7 +110,7 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
             <button
               type="button"
               onClick={handleCopy}
-              className={`absolute top-1.5 right-1.5 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition-all ${
+              className={`absolute top-1.5 right-1.5 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors ${
                 isCopied
                   ? 'bg-emerald-600 text-white'
                   : 'bg-neutral-800 text-neutral-200 hover:bg-neutral-700'

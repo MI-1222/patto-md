@@ -109,7 +109,7 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
           <button
             type="button"
             onClick={() => handleTabChange('docs')}
-            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-[color,background-color,box-shadow] ${
               activeTab === 'docs'
                 ? 'bg-neutral-800 text-white shadow-sm'
                 : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'
@@ -121,7 +121,7 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
           <button
             type="button"
             onClick={() => handleTabChange('tokens')}
-            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-[color,background-color,box-shadow] ${
               activeTab === 'tokens'
                 ? 'bg-neutral-800 text-white shadow-sm'
                 : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200'

@@ -11,8 +11,11 @@ import {
 } from '../../../lib/storage';
 import { executeUpdatePipeline } from '../../../lib/api/update';
 import { ApiError } from '../../../lib/api/client';
+import { renderMarkdown } from '../../../lib/markdown';
+import { renderAllMathBlocks } from '../../../lib/math';
 
-// 描画とMermaidの読み込みは、本テストの検査対象外のため差し替える。
+// 描画、Mermaid、数式の描画は、本テストの検査対象外のため差し替える。
+// 数式は、プレビューの要素に対して描画を呼ぶことだけを検査する。
 vi.mock('../../../lib/markdown', async (importOriginal) => {
   const original =
     await importOriginal<typeof import('../../../lib/markdown')>();
@@ -27,6 +30,9 @@ vi.mock('../../../lib/api/update', () => ({
 vi.mock('../../../lib/mermaid', () => ({
   renderAllMermaidBlocks: vi.fn().mockResolvedValue(undefined),
   loadPele: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../../lib/math', () => ({
+  renderAllMathBlocks: vi.fn().mockResolvedValue(undefined),
 }));
 
 // React 19 の act 環境フラグを有効化。
@@ -261,6 +267,44 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    vi.mocked(renderMarkdown).mockResolvedValue({
+      html: '<p><code class="math-inline math-source">x^2</code></p>',
+    });
+    vi.mocked(renderAllMathBlocks).mockClear();
+
+    try {
+      await act(async () => {
+        root.render(
+          <DocumentEditContainer
+            initialDocument={{
+              ...unlockedDocument,
+              visibility: 'public',
+              content: '$x^2$',
+            }}
+            turnstileSiteKey=""
+            apiBaseUrl={API_BASE_URL}
+          />,
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+    } finally {
+      vi.mocked(renderMarkdown).mockResolvedValue({ html: '' });
+    }
+
+    const renderedRoots = vi
+      .mocked(renderAllMathBlocks)
+      .mock.calls.map(([target]) => target as HTMLElement);
+    expect(
+      renderedRoots.some(
+        (target) => target.querySelector('.math-source')?.textContent === 'x^2',
+      ),
+    ).toBe(true);
+  });
+
   it('再取得した文書は未保存の変更とみなさず、保存すると本文と添付を維持して更新する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
 
@@ -294,6 +338,43 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     expect(params.markdownContent).toBe(unlockedDocument.content);
     expect(params.existingAttachments).toEqual(unlockedDocument.attachments);
     expect(params.token).toBe(EDIT_TOKEN);
+  });
+
+  it('保存中の進捗バーの塗りは、公開中の進捗バーと同じ長さと曲線 (ease-out) で伸び縮みする。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    // 保存を終わらせず、進捗バーを表示したままにする。
+    vi.mocked(executeUpdatePipeline).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('更新を保存'),
+    );
+    await act(async () => {
+      saveButton!.click();
+    });
+
+    const progressFill = Array.from(
+      container.querySelectorAll<HTMLElement>('div'),
+    ).find((element) => element.style.transform.startsWith('scaleX('));
+    expect(progressFill).toBeDefined();
+    expect(Array.from(progressFill!.classList)).toEqual(
+      expect.arrayContaining([
+        'transition-transform',
+        'duration-300',
+        'ease-out',
+      ]),
+    );
   });
 
   it('編集トークンが無く共同編集トークンだけを保持する場合は、共同編集トークンで再取得する。', async () => {

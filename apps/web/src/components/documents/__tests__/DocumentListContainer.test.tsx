@@ -1,0 +1,110 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { DocumentListResponse } from '@patto-md/shared';
+import { DocumentListContainer } from '../DocumentListContainer';
+
+// React 19 の act 環境フラグを有効化。
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('ドキュメント一覧のページ送り (`DocumentListContainer`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const originalFetch = globalThis.fetch;
+
+  /** 2 ページ分の文書がある一覧の初期データ。ページ送りの操作部を描画させる。 */
+  const twoPageData: DocumentListResponse = {
+    items: [],
+    total: 13,
+    page: 1,
+    limit: 12,
+    totalPages: 2,
+  };
+
+  /**
+   * `matchMedia` を、動きを減らす設定の有無を返すモックに差し替える。
+   *
+   * @param reduce - `(prefers-reduced-motion: reduce)` に一致させるかどうか。
+   */
+  const mockReducedMotion = (reduce: boolean) =>
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: reduce && query === '(prefers-reduced-motion: reduce)',
+          media: query,
+        }) as MediaQueryList,
+    );
+
+  /**
+   * 一覧を描画して「次へ」を押し、その間の `window.scrollTo` の呼び出しを記録したスパイを返す。
+   *
+   * @returns `window.scrollTo` のスパイ。
+   */
+  const clickNextPage = async () => {
+    const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={twoPageData}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+
+    const nextButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === '次へ',
+    );
+    expect(nextButton).toBeDefined();
+
+    await act(async () => {
+      nextButton?.click();
+    });
+
+    return scrollSpy;
+  };
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({ ...twoPageData, page: 2 }),
+    } as unknown as Response);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    globalThis.fetch = originalFetch;
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('動きを減らす設定では、ページ送りで滑らかにせず (`auto`) 先頭へ戻る。', async () => {
+    mockReducedMotion(true);
+
+    const scrollSpy = await clickNextPage();
+
+    expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+  });
+
+  it('動きを減らす設定が無ければ、ページ送りで滑らかに (`smooth`) 先頭へ戻る。', async () => {
+    mockReducedMotion(false);
+
+    const scrollSpy = await clickNextPage();
+
+    expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+  });
+});

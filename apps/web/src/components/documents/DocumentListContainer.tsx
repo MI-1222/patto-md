@@ -18,6 +18,7 @@ import {
 } from '../../lib/api';
 import { getMyDocumentIds } from '../../lib/storage/myDocuments';
 import { getDocumentTokens } from '../../lib/storage/tokens';
+import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
 import { SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { DocumentCard } from './DocumentCard';
 
@@ -382,7 +383,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       if (newPage === currentPage || newPage < 1) return;
       setCurrentPage(newPage);
       syncUrlState(activeTab, newPage, fixedTab);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: getPreferredScrollBehavior() });
 
       startTransition(() => {
         loadDocuments(activeTab, newPage, myDocumentIds);

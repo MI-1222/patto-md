@@ -15,6 +15,7 @@ import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import type { ParsedFiles, VirtualFile } from './types';
 import type { ReconciliationResult } from '../../lib/markdown';
+import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 
 /**
  * ファイルサイズを人間が読みやすい形式に変換する。
@@ -469,8 +470,8 @@ export function SelectedFileList({
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-800">
                 <div
-                  className="h-full bg-blue-500 transition-all duration-300 ease-out"
-                  style={{ width: `${progressPercent}%` }}
+                  className="size-full origin-left bg-blue-500 transition-transform duration-300 ease-out"
+                  style={getProgressBarFillStyle(progressPercent)}
                 />
               </div>
             </div>
@@ -579,7 +580,7 @@ export function SelectedFileList({
             type="button"
             disabled={!canPublish || isResolving || isPublishing}
             onClick={handlePublish}
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-md transition-all ${
+            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-md transition-[color,background-color,box-shadow,scale] ${
               canPublish && !isResolving && !isPublishing
                 ? 'cursor-pointer bg-blue-600 text-white hover:bg-blue-500 hover:shadow-blue-500/20 active:scale-98'
                 : 'cursor-not-allowed bg-neutral-800 text-neutral-500'
