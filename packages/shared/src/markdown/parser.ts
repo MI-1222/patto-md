@@ -2,12 +2,23 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { Root } from 'mdast';
-import { extractImageReferences, extractDocumentTitle } from './traverse';
-import type { MarkdownParseResult, ParseMarkdownOptions } from './types';
+import type { Node } from 'unist';
+import { remarkDestinationRanges } from './destination.ts';
+import {
+  extractImageReferences,
+  extractDocumentTitle,
+  findNonImageNotations,
+} from './traverse.ts';
+import type {
+  MarkdownParseResult,
+  ParseMarkdownOptions,
+  SourceRange,
+} from './types.ts';
 
 /**
- * ドロップされたMarkdown文字列をMDASTへパースし、ローカル画像参照とタイトルを抽出する。
- * ブラウザのメインスレッドをブロックしないよう非同期関数として提供される。
+ * Markdown の本文を MDAST へ解析し、ローカルの画像の参照とタイトルを抽出する。
+ * 公開済みの画像の配信パスと、画像の記法として扱われない書き方も集める。
+ * 解析は同期的に行う。呼び出し側の互換のため Promise を返す。
  *
  * @param content - Markdown生テキスト文字列。
  * @param options - パス解決およびタイトルフォールバック設定。
@@ -19,14 +30,20 @@ export async function parseMarkdown(
 ): Promise<MarkdownParseResult> {
   try {
     // remark-parse および remark-gfm プラグインを適用したプロセッサを構築する。
-    const processor = unified().use(remarkParse).use(remarkGfm);
+    // リンク先の原文での範囲も記録し、URL の置換に使う。
+    // micromark は先頭の BOM を位置に数えないため、その分を範囲に足す。
+    const destinationRanges = new WeakMap<Node, SourceRange>();
+    const bomLength = content.charCodeAt(0) === 0xfeff ? 1 : 0;
+    const processor = unified()
+      .use(remarkParse)
+      .use(remarkGfm)
+      .use(remarkDestinationRanges(destinationRanges, bomLength));
     const ast = processor.parse(content) as Root;
 
     // ASTノードを走査し、画像参照およびタイトルを抽出する。
-    const { imageRefs, externalImageCount } = extractImageReferences(
-      ast,
-      options.basePath,
-    );
+    const { imageRefs, externalImageCount, hostedAssetUrls } =
+      extractImageReferences(ast, options.basePath, destinationRanges);
+    const nonImageNotations = findNonImageNotations(ast, content, bomLength);
 
     const extractedH1 = extractDocumentTitle(ast);
     const finalTitle = extractedH1 || options.fallbackTitle || null;
@@ -42,6 +59,8 @@ export async function parseMarkdown(
       uniqueAssetPaths,
       title: finalTitle,
       externalImageCount,
+      hostedAssetUrls,
+      nonImageNotations,
     };
   } catch (_error) {
     // 構文解析エラー時のフォールバック処理。
@@ -56,6 +75,8 @@ export async function parseMarkdown(
       uniqueAssetPaths: [],
       title: options.fallbackTitle || null,
       externalImageCount: 0,
+      hostedAssetUrls: [],
+      nonImageNotations: [],
     };
   }
 }

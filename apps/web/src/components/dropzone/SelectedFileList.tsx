@@ -14,8 +14,15 @@ import { PublishSvg } from '../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import type { ParsedFiles, VirtualFile } from './types';
-import type { ReconciliationResult } from '../../lib/markdown';
+import { compareRelativePaths } from './useFileDrop';
+import type {
+  NonImageNotation,
+  NonImageNotationKind,
+  ReconciliationResult,
+  ResolvedAsset,
+} from '../../lib/markdown';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
+import { assessPublishFiles } from '../../lib/api/publishFiles';
 
 /**
  * ファイルサイズを人間が読みやすい形式に変換する。
@@ -43,6 +50,13 @@ const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
   { value: 'never', label: '無期限' },
 ];
 
+/** 画像の記法として扱われない書き方の種類ごとの説明。 */
+const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
+  'html-img': 'HTML の画像は表示されません',
+  'wiki-embed': 'Obsidian の埋め込みは画像になりません',
+  'broken-image': '画像の記法になっていません',
+};
+
 /** 公開範囲の選択肢定義。 */
 const VISIBILITY_OPTIONS: { value: DocumentVisibility; label: string }[] = [
   { value: 'public', label: '全体公開' },
@@ -62,12 +76,31 @@ interface SelectedFileListProps {
   ast: Root | null;
   /** ドキュメントタイトル。 */
   title: string | null;
+  /** 画像のつもりで書かれたが、画像の記法として扱われない書き方。公開は止めずに知らせる。 */
+  nonImageNotations?: NonImageNotation[];
+  /** 公開済みの画像の配信パス (`/api/assets/...`) の参照。アップロードせずにそのまま参照することを知らせる。 */
+  hostedAssetUrls?: string[];
   /** 突合・解析中フラグ。 */
   isResolving: boolean;
   /** 公開準備完了フラグ。 */
   isReadyToPublish: boolean;
   /** 不足画像モーダル表示ハンドラー。 */
   onOpenMissingModal: () => void;
+  /**
+   * 同名のファイルの候補から選んだ画像の選択を取り消すハンドラー。参照のパス (`cleanPath`) を受け取る。
+   * 省略した場合は、選び直す操作を表示しない。
+   */
+  onClearCandidateSelection?: (cleanPath: string) => void;
+  /**
+   * 添付のファイルを外すハンドラー。添付の相対パスを受け取る。
+   * 省略した場合は、外す操作を表示しない。
+   */
+  onRemoveAsset?: (relativePath: string) => void;
+  /**
+   * 本文にする Markdown を選び直すハンドラー。Markdown の相対パスを受け取る。
+   * 省略した場合は、選び直す操作を表示しない。
+   */
+  onSelectMarkdownFile?: (relativePath: string) => void;
   /** リセットハンドラー。 */
   onReset: () => void;
   /** 公開処理の実行中フラグ。 */
@@ -100,9 +133,14 @@ export function SelectedFileList({
   previewUrlMap,
   ast,
   title,
+  nonImageNotations = [],
+  hostedAssetUrls = [],
   isResolving,
   isReadyToPublish: _isReadyToPublish,
   onOpenMissingModal,
+  onClearCandidateSelection,
+  onRemoveAsset,
+  onSelectMarkdownFile,
   onReset,
   isPublishing = false,
   progressMessage = '',
@@ -110,16 +148,44 @@ export function SelectedFileList({
   publishErrorMessage = null,
   onPublishClick,
 }: SelectedFileListProps) {
-  const {
-    markdownFile,
-    assetFiles,
-    totalSize,
-    isTotalSizeExceeded,
-    hasInvalidFiles,
-  } = parsedFiles;
+  const { markdownFile, otherMarkdownFiles, assetFiles, totalSize } =
+    parsedFiles;
+  /** 本文の候補の Markdown (相対パスの順)。 */
+  const markdownCandidates = [
+    ...(markdownFile ? [markdownFile] : []),
+    ...otherMarkdownFiles,
+  ].sort(compareRelativePaths);
+  /** アップロードするファイル、除外するファイル、公開を止める問題の判定。 */
+  const fileAssessment = assessPublishFiles(parsedFiles, reconciliation);
+  const hasBlockingIssues = fileAssessment.hasBlockingIssues;
+  /**
+   * 利用者が直すべきファイルの問題があるかどうか。
+   * 照合が古いことは、照合のやり直しで解消するため含めない (公開は `hasBlockingIssues` で止める)。
+   */
+  const hasFileErrors =
+    fileAssessment.isMarkdownSizeExceeded ||
+    fileAssessment.isUploadTotalSizeExceeded ||
+    fileAssessment.unsupportedReferencedAssets.length > 0 ||
+    fileAssessment.oversizedReferencedAssets.length > 0;
+  /** 形式やサイズに問題があるが、本文から参照されないため除外するファイルの数。 */
+  const excludedProblemCount = fileAssessment.excludedAssets.filter(
+    (asset) => asset.isTypeUnsupported || asset.isSizeExceeded,
+  ).length;
 
   const [activeTab, setActiveTab] = useState<'files' | 'preview'>('files');
-  const [allowIncompletePublish, setAllowIncompletePublish] = useState(false);
+  /**
+   * リンク切れのまま公開することに同意したときの、未解決の画像のパス (`cleanPath`) の集合。同意していない場合は `null`。
+   * 同意の後に、この集合に無い画像が未解決になったら、その画像には同意していないため同意を外す。
+   * 未解決が 0 件になった場合と、本文を選び直した場合も外す。
+   */
+  const [consentedMissingPaths, setConsentedMissingPaths] =
+    useState<ReadonlySet<string> | null>(null);
+  /** 同意を行った本文の Markdown。本文が変わったら、同じパスが未解決でも同意を外す。 */
+  const [consentMarkdownFile, setConsentMarkdownFile] = useState(markdownFile);
+  if (consentMarkdownFile !== markdownFile) {
+    setConsentMarkdownFile(markdownFile);
+    setConsentedMissingPaths(null);
+  }
   const [expiration, setExpiration] = useState<ExpirationPreset>('7days');
   const [visibility, setVisibility] = useState<DocumentVisibility>('public');
   const [passcode, setPasscode] = useState('');
@@ -129,9 +195,42 @@ export function SelectedFileList({
 
   const assetList = Array.from(assetFiles.values());
   const missingCount = reconciliation?.missing.length || 0;
-  const missingPaths = new Set(
-    reconciliation?.missing.map((m) => m.cleanPath) || [],
-  );
+  if (
+    consentedMissingPaths !== null &&
+    reconciliation !== null &&
+    (reconciliation.missing.length === 0 ||
+      reconciliation.missing.some(
+        (asset) => !consentedMissingPaths.has(asset.cleanPath),
+      ))
+  ) {
+    setConsentedMissingPaths(null);
+  }
+  const allowIncompletePublish = consentedMissingPaths !== null;
+  /** 同名のファイルが複数あって決まらない未解決の画像があるかどうか。 */
+  const hasAmbiguousMissing =
+    reconciliation?.missing.some(
+      (asset) => asset.reason === 'ambiguous_basename',
+    ) ?? false;
+  /** 添付の相対パスから、照合で採用した解決済みの画像を引く表。 */
+  const resolvedByRelativePath = new Map<string, ResolvedAsset>();
+  /** 添付の相対パスから、ファイル名だけの一致で採用した参照のパスを引く表。 */
+  const basenameMatchesByRelativePath = new Map<string, string[]>();
+  /** 添付の相対パスから、利用者が候補から選んで採用した参照のパスを引く表。 */
+  const selectedMatchesByRelativePath = new Map<string, string[]>();
+  for (const asset of reconciliation?.resolved.values() ?? []) {
+    resolvedByRelativePath.set(asset.relativePath, asset);
+    const matches =
+      asset.matchType === 'basename'
+        ? basenameMatchesByRelativePath
+        : asset.matchType === 'selected'
+          ? selectedMatchesByRelativePath
+          : null;
+    if (matches) {
+      const cleanPaths = matches.get(asset.relativePath) ?? [];
+      cleanPaths.push(asset.cleanPath);
+      matches.set(asset.relativePath, cleanPaths);
+    }
+  }
 
   /** パスコード保護設定時の入力値バリデーション。 */
   const isPasscodeValid =
@@ -141,7 +240,7 @@ export function SelectedFileList({
   /** ファイル構成要件(Markdown存在、制約違反なし、画像突合完了または未解決許容)の充足判定。 */
   const isFilesReady =
     markdownFile !== null &&
-    !hasInvalidFiles &&
+    !hasBlockingIssues &&
     reconciliation !== null &&
     (reconciliation.isComplete || allowIncompletePublish);
 
@@ -179,17 +278,26 @@ export function SelectedFileList({
             受け付けたドキュメント
           </h2>
           <p className="mt-0.5 text-xs text-neutral-400">
-            合計: {assetList.length + (markdownFile ? 1 : 0)} 件 (
-            <span
-              className={
-                isTotalSizeExceeded
-                  ? 'font-bold text-red-400'
-                  : 'text-neutral-300'
-              }
-            >
-              {formatFileSize(totalSize)}
-            </span>
-            )
+            合計: {assetList.length + markdownCandidates.length} 件 (
+            {formatFileSize(totalSize)})
+            {reconciliation && (
+              <>
+                {' '}
+                • アップロード:{' '}
+                {fileAssessment.uploadAssets.length + (markdownFile ? 1 : 0)} 件
+                (
+                <span
+                  className={
+                    fileAssessment.isUploadTotalSizeExceeded
+                      ? 'font-bold text-red-400'
+                      : 'text-neutral-300'
+                  }
+                >
+                  圧縮前 {formatFileSize(fileAssessment.uploadTotalSize)}
+                </span>
+                )
+              </>
+            )}
           </p>
         </div>
 
@@ -235,24 +343,38 @@ export function SelectedFileList({
       </div>
 
       {/* 制約違反エラー警告表示 */}
-      {hasInvalidFiles && (
+      {hasFileErrors && (
         <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
           <p className="font-semibold">一部のファイルに問題があります。</p>
           <ul className="mt-1 list-inside list-disc space-y-0.5 text-red-400/90">
-            {isTotalSizeExceeded && (
-              <li>全体の合計サイズが上限を超過しています。</li>
+            {fileAssessment.isUploadTotalSizeExceeded && (
+              <li>
+                アップロードするファイルの合計サイズが上限(30MB)を超過しています。
+              </li>
             )}
-            {markdownFile?.isSizeExceeded && (
+            {fileAssessment.isMarkdownSizeExceeded && (
               <li>Markdownファイルのサイズが上限(10MB)を超過しています。</li>
             )}
-            {assetList.some((f) => f.isSizeExceeded) && (
-              <li>単一ファイルサイズの上限を超過している画像があります。</li>
+            {fileAssessment.oversizedReferencedAssets.length > 0 && (
+              <li>
+                本文から参照されている画像に、単一ファイルサイズの上限を超過しているものがあります。
+              </li>
             )}
-            {assetList.some((f) => f.isTypeUnsupported) && (
-              <li>サポートされていない形式のファイルが含まれています。</li>
+            {fileAssessment.unsupportedReferencedAssets.length > 0 && (
+              <li>
+                本文から参照されているファイルに、対応していない形式のものがあります。
+              </li>
             )}
           </ul>
         </div>
+      )}
+
+      {/* 本文から参照されないため除外する、問題のあるファイルの案内 */}
+      {excludedProblemCount > 0 && !isResolving && (
+        <p className="text-xs text-neutral-400">
+          非対応の形式またはサイズ超過のファイルが {excludedProblemCount}{' '}
+          件ありますが、本文から参照されていないため公開から除外します。
+        </p>
       )}
 
       {/* 未解決画像アラートバナー */}
@@ -265,7 +387,9 @@ export function SelectedFileList({
                 未解決の画像が {missingCount} 件あります。
               </p>
               <p className="mt-0.5 text-amber-400/80">
-                ドキュメント内で参照されている画像が見つかりません。追加ドロップで補うことができます。
+                {hasAmbiguousMissing
+                  ? '同じ名前の画像が複数あります。使う画像を選んでください。見つからない画像は追加ドロップで補うことができます。'
+                  : 'ドキュメント内で参照されている画像が見つかりません。追加ドロップで補うことができます。'}
               </p>
             </div>
           </div>
@@ -277,6 +401,53 @@ export function SelectedFileList({
           >
             不足画像を追加する
           </button>
+        </div>
+      )}
+
+      {/* 画像の記法として扱われない書き方の案内 */}
+      {nonImageNotations.length > 0 && (
+        <div
+          data-non-image-notations
+          className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300"
+        >
+          <p className="font-semibold">
+            画像として扱われない書き方が {nonImageNotations.length} 件あります。
+          </p>
+          <p className="mt-0.5 text-amber-400/80">
+            公開はできますが、これらは画像として表示されません。画像は
+            ![代替テキスト](パス)
+            の形で書いてください。パスに空白を含む場合は、パスを &lt; と &gt;
+            で囲んでください。
+          </p>
+          <ul className="mt-1.5 list-inside list-disc space-y-0.5 break-all">
+            {nonImageNotations.map((notation, index) => (
+              <li key={index}>
+                {`${notation.line} 行目: `}
+                <code className="font-mono">{notation.text}</code> (
+                {NON_IMAGE_NOTATION_LABELS[notation.kind]})
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* 公開済みの画像の参照の案内 */}
+      {hostedAssetUrls.length > 0 && (
+        <div
+          data-hosted-asset-urls
+          className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 text-xs text-neutral-300"
+        >
+          <p className="font-semibold">
+            公開済みの画像を {hostedAssetUrls.length} 件参照しています。
+          </p>
+          <p className="mt-0.5 text-neutral-400">
+            これらの画像はアップロードせず、公開済みの画像をそのまま参照します。元の文書の削除、有効期限の切れ、有効期限の延長などで、表示されなくなることがあります。
+          </p>
+          <ul className="mt-1.5 list-inside list-disc space-y-0.5 font-mono break-all">
+            {hostedAssetUrls.map((url) => (
+              <li key={url}>{url}</li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -316,6 +487,35 @@ export function SelectedFileList({
                 が含まれていません。Markdownファイルをドロップしてください。
               </div>
             )}
+            {markdownFile &&
+              markdownCandidates.length > 1 &&
+              onSelectMarkdownFile && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <label
+                    htmlFor="markdown-file-select"
+                    className="text-neutral-400"
+                  >
+                    Markdown が {markdownCandidates.length}{' '}
+                    件あります。本文にするファイル:
+                  </label>
+                  <select
+                    id="markdown-file-select"
+                    disabled={isPublishing}
+                    value={markdownFile.relativePath}
+                    onChange={(e) => onSelectMarkdownFile(e.target.value)}
+                    className="max-w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 font-mono text-xs text-neutral-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {markdownCandidates.map((candidate) => (
+                      <option
+                        key={candidate.relativePath}
+                        value={candidate.relativePath}
+                      >
+                        {candidate.relativePath}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
           </div>
 
           {/* 添付アセット一覧 */}
@@ -335,13 +535,21 @@ export function SelectedFileList({
 
               <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                 {assetList.map((asset: VirtualFile) => {
-                  const resolvedAsset = reconciliation?.resolved.get(
+                  const resolvedAsset = resolvedByRelativePath.get(
                     asset.relativePath,
                   );
                   const isResolved = Boolean(resolvedAsset);
-                  const blobUrl = previewUrlMap.get(asset.relativePath);
+                  const blobUrl = resolvedAsset
+                    ? previewUrlMap.get(resolvedAsset.cleanPath)
+                    : undefined;
                   const isUnused = reconciliation?.unused.some(
                     (u) => u.relativePath === asset.relativePath,
+                  );
+                  const basenameMatches = basenameMatchesByRelativePath.get(
+                    asset.relativePath,
+                  );
+                  const selectedMatches = selectedMatchesByRelativePath.get(
+                    asset.relativePath,
                   );
 
                   return (
@@ -375,6 +583,30 @@ export function SelectedFileList({
                                 <span>解決済み</span>
                               </span>
                             )}
+                            {basenameMatches && (
+                              <span
+                                data-match="basename"
+                                title={`本文の参照: ${basenameMatches.join(', ')}`}
+                                className="text-amber-400"
+                              >
+                                ファイル名で一致
+                                <span className="sr-only">
+                                  {` (本文の参照: ${basenameMatches.join(', ')})`}
+                                </span>
+                              </span>
+                            )}
+                            {selectedMatches && (
+                              <span
+                                data-match="selected"
+                                title={`本文の参照: ${selectedMatches.join(', ')}`}
+                                className="text-sky-400"
+                              >
+                                候補から選択
+                                <span className="sr-only">
+                                  {` (本文の参照: ${selectedMatches.join(', ')})`}
+                                </span>
+                              </span>
+                            )}
                             {isUnused && (
                               <span className="text-neutral-500">
                                 (本文未参照・除外)
@@ -385,13 +617,51 @@ export function SelectedFileList({
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2 pl-2">
+                        {selectedMatches && onClearCandidateSelection && (
+                          <button
+                            type="button"
+                            disabled={isPublishing}
+                            onClick={() => {
+                              for (const cleanPath of selectedMatches) {
+                                onClearCandidateSelection(cleanPath);
+                              }
+                            }}
+                            aria-label={`${asset.relativePath} の選択を取り消して候補を選び直す`}
+                            className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            候補を選び直す
+                          </button>
+                        )}
+                        {onRemoveAsset && (
+                          <button
+                            type="button"
+                            disabled={isPublishing}
+                            onClick={() => onRemoveAsset(asset.relativePath)}
+                            aria-label={`${asset.relativePath} を外す`}
+                            className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            外す
+                          </button>
+                        )}
                         {asset.isSizeExceeded && (
-                          <span className="rounded bg-red-900/60 px-1.5 py-0.5 text-[10px] text-red-300">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] ${
+                              isUnused
+                                ? 'bg-neutral-800 text-neutral-400'
+                                : 'bg-red-900/60 text-red-300'
+                            }`}
+                          >
                             サイズ超過
                           </span>
                         )}
                         {asset.isTypeUnsupported && (
-                          <span className="rounded bg-amber-900/60 px-1.5 py-0.5 text-[10px] text-amber-300">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] ${
+                              isUnused
+                                ? 'bg-neutral-800 text-neutral-400'
+                                : 'bg-amber-900/60 text-amber-300'
+                            }`}
+                          >
                             非対応形式
                           </span>
                         )}
@@ -408,20 +678,28 @@ export function SelectedFileList({
         <MarkdownPreview
           title={title}
           ast={ast}
+          reconciliation={reconciliation}
           previewUrlMap={previewUrlMap}
-          missingPaths={missingPaths}
         />
       )}
 
       {/* 未解決画像が存在する場合のエスケープハッチ */}
-      {missingCount > 0 && !hasInvalidFiles && (
+      {missingCount > 0 && !hasFileErrors && (
         <div className="flex items-center gap-2.5 rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 text-xs text-neutral-300">
           <input
             id="allow-incomplete"
             type="checkbox"
-            disabled={isPublishing}
+            disabled={isPublishing || isResolving}
             checked={allowIncompletePublish}
-            onChange={(e) => setAllowIncompletePublish(e.target.checked)}
+            onChange={(e) =>
+              setConsentedMissingPaths(
+                e.target.checked
+                  ? new Set(
+                      reconciliation?.missing.map((asset) => asset.cleanPath),
+                    )
+                  : null,
+              )
+            }
             className="size-4 rounded border-neutral-700 bg-neutral-800 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           />
           <label
@@ -481,7 +759,7 @@ export function SelectedFileList({
                 ? 'Markdownファイルをドロップしてください。'
                 : missingCount > 0 && !allowIncompletePublish
                   ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、そのまま公開にチェックを入れてください。`
-                  : hasInvalidFiles
+                  : hasFileErrors
                     ? 'ファイルエラーを解消してください。'
                     : !isPasscodeValid
                       ? 'パスコードは4〜32文字で入力してください。'

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SelectedFileList } from '../SelectedFileList';
-import type { ParsedFiles } from '../types';
+import type { ParsedFiles, VirtualFile } from '../types';
+import { parseMarkdown, reconcileAssets } from '../../../lib/markdown';
 
 vi.mock('../../turnstile', () => ({
   TurnstileWidget: () => null,
@@ -22,9 +23,8 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
   const emptyFiles: ParsedFiles = {
     markdownFile: null,
     assetFiles: new Map(),
+    otherMarkdownFiles: [],
     totalSize: 0,
-    isTotalSizeExceeded: false,
-    hasInvalidFiles: false,
   };
 
   beforeEach(() => {
@@ -102,5 +102,324 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
       notice!.compareDocumentPosition(visibilitySelect!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+});
+
+describe('公開前のプレビューと添付の一覧 (照合の結果での表示)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  /** 指定の相対パスの仮想ファイルを作る。 */
+  const createVirtualFile = (
+    relativePath: string,
+    content: string,
+    type: string,
+  ): VirtualFile => ({
+    file: new File([content], relativePath.split('/').pop()!, { type }),
+    relativePath,
+    isSizeExceeded: false,
+    isTypeUnsupported: false,
+  });
+
+  /**
+   * Markdown と画像を照合し、`useMarkdownReconcile` と同じ形のプレビュー用 URL の表を添えて一覧を描画する。
+   * プレビュー用 URL は `blob:` に画像の相対パスを付けた値とする。
+   */
+  const renderReconciled = async (
+    markdownPath: string,
+    markdown: string,
+    assetPaths: string[],
+  ) => {
+    const markdownFile = createVirtualFile(
+      markdownPath,
+      markdown,
+      'text/markdown',
+    );
+    const assetFiles = new Map(
+      assetPaths.map((path) => [
+        path,
+        createVirtualFile(path, 'png', 'image/png'),
+      ]),
+    );
+    const parsed = await parseMarkdown(markdown, { basePath: markdownPath });
+    const reconciliation = reconcileAssets(parsed.imageRefs, assetFiles);
+    const previewUrlMap = new Map(
+      Array.from(reconciliation.resolved.entries()).map(([key, asset]) => [
+        key,
+        `blob:${asset.relativePath}`,
+      ]),
+    );
+
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={{
+            markdownFile,
+            assetFiles,
+            otherMarkdownFiles: [],
+            totalSize: 0,
+          }}
+          reconciliation={reconciliation}
+          previewUrlMap={previewUrlMap}
+          ast={parsed.ast}
+          title={parsed.title}
+          isResolving={false}
+          isReadyToPublish={reconciliation.isComplete}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+        />,
+      );
+    });
+    return reconciliation;
+  };
+
+  /** タブを切り替える。 */
+  const clickTab = async (label: string) => {
+    const tab = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === label,
+    );
+    expect(tab).toBeDefined();
+    await act(async () => {
+      tab!.click();
+    });
+  };
+
+  /** 添付の一覧で、指定の相対パスの行を返す。 */
+  const findAssetRow = (relativePath: string) =>
+    Array.from(container.querySelectorAll('p')).find(
+      (element) => element.textContent === relativePath,
+    )?.parentElement?.parentElement ?? null;
+
+  it.each([
+    {
+      name: 'フォルダのドロップ',
+      markdownPath: 'notes/readme.md',
+      markdown: '![図](img/a.png)\n',
+      assetPath: 'notes/img/a.png',
+    },
+    {
+      name: '親フォルダへの参照 (`../`)',
+      markdownPath: 'docs/sub/readme.md',
+      markdown: '![図](../img/a.png)\n',
+      assetPath: 'docs/img/a.png',
+    },
+    {
+      name: 'パーセントエンコード (`%20`)',
+      markdownPath: 'readme.md',
+      markdown: '![図](my%20img.png)\n',
+      assetPath: 'my img.png',
+    },
+    {
+      name: 'NFD のファイル名',
+      markdownPath: 'readme.md',
+      markdown: `![図](${'が.png'.normalize('NFC')})\n`,
+      assetPath: 'が.png'.normalize('NFD'),
+    },
+    {
+      name: '末尾一致',
+      markdownPath: 'readme.md',
+      markdown: '![図](img/a.png)\n',
+      assetPath: 'project/img/a.png',
+    },
+    {
+      name: 'ベース名の一致',
+      markdownPath: 'readme.md',
+      markdown: '![図](assets/a.png)\n',
+      assetPath: 'a.png',
+    },
+    {
+      name: '参照形式の画像',
+      markdownPath: 'notes/readme.md',
+      markdown: '![図][r]\n\n[r]: img/a.png\n',
+      assetPath: 'notes/img/a.png',
+    },
+  ])(
+    '$nameで解決した画像を、一覧とプレビューに表示する。',
+    async ({ markdownPath, markdown, assetPath }) => {
+      const reconciliation = await renderReconciled(markdownPath, markdown, [
+        assetPath,
+      ]);
+      expect(reconciliation.isComplete).toBe(true);
+
+      const row = findAssetRow(assetPath);
+      expect(row).not.toBeNull();
+      expect(row!.textContent).toContain('解決済み');
+      expect(row!.querySelector('img')?.getAttribute('src')).toBe(
+        `blob:${assetPath}`,
+      );
+
+      await clickTab('プレビュー');
+      expect(container.textContent).not.toContain('未解決画像');
+      const images = Array.from(container.querySelectorAll('article img'));
+      expect(images.map((image) => image.getAttribute('src'))).toEqual([
+        `blob:${assetPath}`,
+      ]);
+    },
+  );
+
+  it('ファイル名だけで一致した画像には、本文の参照とともにファイル名で一致したことを表示する。', async () => {
+    await renderReconciled('notes/readme.md', '![図](img/a.png)\n', [
+      'other/a.png',
+    ]);
+
+    const label = findAssetRow('other/a.png')?.querySelector(
+      '[data-match="basename"]',
+    );
+    expect(label?.textContent).toBe(
+      'ファイル名で一致 (本文の参照: notes/img/a.png)',
+    );
+    expect(label?.getAttribute('title')).toBe('本文の参照: notes/img/a.png');
+  });
+
+  it('パスで一致した画像には、ファイル名で一致したことを表示しない。', async () => {
+    await renderReconciled('notes/readme.md', '![図](img/a.png)\n', [
+      'notes/img/a.png',
+    ]);
+
+    expect(
+      findAssetRow('notes/img/a.png')?.querySelector('[data-match]'),
+    ).toBeNull();
+  });
+
+  it('見つからない画像は、プレビューで照合のパスとともに未解決と表示する。', async () => {
+    await renderReconciled('notes/readme.md', '![図](img/none.png)\n', []);
+
+    await clickTab('プレビュー');
+    expect(container.textContent).toContain('未解決画像: notes/img/none.png');
+    expect(container.querySelectorAll('article img')).toHaveLength(0);
+  });
+
+  it('外部の画像は、未解決とせずにそのまま表示する。', async () => {
+    await renderReconciled(
+      'readme.md',
+      '![図](https://example.com/a.png)\n\n![図][r]\n\n![図](data:image/png;base64,AA==)\n\n[r]: https://example.com/b.png\n',
+      [],
+    );
+
+    await clickTab('プレビュー');
+    expect(container.textContent).not.toContain('未解決画像');
+    const images = Array.from(container.querySelectorAll('article img'));
+    expect(images.map((image) => image.getAttribute('src'))).toEqual([
+      'https://example.com/a.png',
+      'https://example.com/b.png',
+      'data:image/png;base64,AA==',
+    ]);
+  });
+
+  it('同じファイルを、パスの違う参照と参照形式の複数の画像から使う場合も、すべて表示する。', async () => {
+    await renderReconciled(
+      'notes/readme.md',
+      '![a](img/a.png)\n\n![b](./img/a.png?v=1)\n\n![c][r]\n\n![d][r]\n\n[r]: img/a.png\n',
+      ['notes/img/a.png'],
+    );
+
+    await clickTab('プレビュー');
+    expect(container.textContent).not.toContain('未解決画像');
+    const images = Array.from(container.querySelectorAll('article img'));
+    expect(images.map((image) => image.getAttribute('src'))).toEqual(
+      Array(4).fill('blob:notes/img/a.png'),
+    );
+  });
+
+  it('ページ内のアンカーと空の URL の画像は、表示せずに未解決と示す。', async () => {
+    await renderReconciled('readme.md', '![a](#frag)\n\n![b](< >)\n', []);
+
+    await clickTab('プレビュー');
+    expect(container.querySelectorAll('article img')).toHaveLength(0);
+    expect(container.textContent).toContain('未解決画像: #frag');
+  });
+
+  it('照合の後に採用した画像を外し、照合をやり直す前は、ファイルの問題として示さず、同意の欄も残す。', async () => {
+    const reconciliation = await renderReconciled(
+      'notes/readme.md',
+      '![図](img/a.png)\n\n![無い](img/none.png)\n',
+      ['notes/img/a.png'],
+    );
+
+    // 添付を外した直後の、照合の結果だけが古い状態を描画する。
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={{
+            markdownFile: {
+              file: new File(['md'], 'readme.md', { type: 'text/markdown' }),
+              relativePath: 'notes/readme.md',
+              isSizeExceeded: false,
+              isTypeUnsupported: false,
+            },
+            assetFiles: new Map(),
+            otherMarkdownFiles: [],
+            totalSize: 0,
+          }}
+          reconciliation={reconciliation}
+          previewUrlMap={new Map()}
+          ast={null}
+          title={null}
+          isResolving={false}
+          isReadyToPublish={false}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+        />,
+      );
+    });
+
+    expect(container.textContent).not.toContain(
+      '一部のファイルに問題があります。',
+    );
+    expect(container.textContent).not.toContain(
+      'ファイルエラーを解消してください。',
+    );
+    expect(container.querySelector('#allow-incomplete')).not.toBeNull();
+  });
+
+  it('照合が古い間も、照合のやり直しで解消しない本文のサイズ超過は、ファイルの問題として示す。', async () => {
+    const reconciliation = await renderReconciled(
+      'notes/readme.md',
+      '![図](img/a.png)\n',
+      ['notes/img/a.png'],
+    );
+
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={{
+            markdownFile: {
+              file: new File(['md'], 'readme.md', { type: 'text/markdown' }),
+              relativePath: 'notes/readme.md',
+              isSizeExceeded: true,
+              isTypeUnsupported: false,
+            },
+            assetFiles: new Map(),
+            otherMarkdownFiles: [],
+            totalSize: 0,
+          }}
+          reconciliation={reconciliation}
+          previewUrlMap={new Map()}
+          ast={null}
+          title={null}
+          isResolving={false}
+          isReadyToPublish={false}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain(
+      'Markdownファイルのサイズが上限(10MB)を超過しています。',
+    );
   });
 });

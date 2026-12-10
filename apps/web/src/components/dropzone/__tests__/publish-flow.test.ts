@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { parseMarkdown } from '../../../lib/markdown/parser';
+import { parseMarkdown } from '@patto-md/shared/markdown';
 import { reconcileAssets } from '../../../lib/markdown/reconcile';
 import type { ParsedFiles, VirtualFile } from '../types';
 import {
@@ -70,14 +70,20 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       ['images/arch.png', createVirtualFile('images/arch.png')],
       ['sub/detail.png', createVirtualFile('sub/detail.png')],
       ['extra.png', createVirtualFile('extra.png')],
+      [
+        'memo.pdf',
+        {
+          ...createVirtualFile('memo.pdf', 'pdf', 'application/pdf'),
+          isTypeUnsupported: true,
+        },
+      ],
     ]);
 
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles,
+      otherMarkdownFiles: [],
       totalSize: 5000,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent, {
@@ -87,9 +93,11 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
 
     const reconciliation = reconcileAssets(parseResult.imageRefs, assetFiles);
     expect(reconciliation.isComplete).toBe(true);
-    expect(reconciliation.unused.length).toBe(1);
+    expect(reconciliation.unused.length).toBe(2);
 
     const putCalls: { url: string; headers: unknown; body: unknown }[] = [];
+    /** 署名を求めたファイルの名前。 */
+    const signedNames: string[] = [];
 
     globalThis.fetch = vi
       .fn()
@@ -98,6 +106,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           const body = JSON.parse(init?.body as string) as {
             files: { name: string; size: number; type: string }[];
           };
+          signedNames.push(...body.files.map((f) => f.name));
 
           const response: UploadSignResponse = {
             files: body.files.map((f, i) => ({
@@ -171,6 +180,10 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     expect(commitResult.id).toBe('testSlug123');
     expect(commitResult.url).toBe('/p/testSlug123');
     expect(commitResult.title).toBe('システム仕様書');
+    // 本文から参照されないファイルは、非対応の形式でも公開を止めず、署名も求めない。
+    expect(signedNames).toHaveLength(3);
+    expect(signedNames.some((name) => name.includes('memo'))).toBe(false);
+    expect(signedNames.some((name) => name.includes('extra'))).toBe(false);
 
     expect(progressLogs.some((p) => p.stage === 'optimizing')).toBe(true);
     expect(progressLogs.some((p) => p.stage === 'signing')).toBe(true);
@@ -233,9 +246,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles: new Map(),
+      otherMarkdownFiles: [],
       totalSize: 100,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent);
@@ -252,6 +264,71 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         allowIncompletePublish: false,
       }),
     ).rejects.toThrow('未解決の画像が存在します。');
+  });
+
+  it('本文から参照される画像が非対応の形式の場合は、署名を求めずに公開を中止。', async () => {
+    const mdContent = '# テスト\n![写真](photo.heic)\n';
+    const heic: VirtualFile = {
+      file: new File(['heic'], 'photo.heic', { type: 'image/heic' }),
+      relativePath: 'photo.heic',
+      isSizeExceeded: false,
+      isTypeUnsupported: true,
+    };
+    const assetFiles = new Map([[heic.relativePath, heic]]);
+    const parseResult = await parseMarkdown(mdContent);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      executePublishPipeline({
+        parsedFiles: {
+          markdownFile: {
+            file: new File([mdContent], 'test.md', { type: 'text/markdown' }),
+            relativePath: 'test.md',
+            isSizeExceeded: false,
+            isTypeUnsupported: false,
+          },
+          assetFiles,
+          otherMarkdownFiles: [],
+          totalSize: 0,
+        },
+        reconciliation: reconcileAssets(parseResult.imageRefs, assetFiles),
+        parseResult,
+        markdownContent: mdContent,
+        expiration: '1day',
+      }),
+    ).rejects.toThrow('制約違反のファイルが含まれています。');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('照合の後に採用した画像を外した場合は、署名を求めずに、照合が古いことを示して公開を中止。', async () => {
+    const mdContent = '# テスト\n![図](a.png)\n';
+    const asset = createVirtualFile('a.png');
+    const parseResult = await parseMarkdown(mdContent);
+    const reconciliation = reconcileAssets(parseResult.imageRefs, [asset]);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      executePublishPipeline({
+        parsedFiles: {
+          markdownFile: {
+            file: new File([mdContent], 'test.md', { type: 'text/markdown' }),
+            relativePath: 'test.md',
+            isSizeExceeded: false,
+            isTypeUnsupported: false,
+          },
+          assetFiles: new Map(),
+          otherMarkdownFiles: [],
+          totalSize: 0,
+        },
+        reconciliation,
+        parseResult,
+        markdownContent: mdContent,
+        expiration: '1day',
+      }),
+    ).rejects.toThrow('ファイルの照合が最新ではありません。');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   /**
@@ -279,9 +356,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           isTypeUnsupported: false,
         },
         assetFiles,
+        otherMarkdownFiles: [],
         totalSize: 0,
-        isTotalSizeExceeded: false,
-        hasInvalidFiles: false,
       } satisfies ParsedFiles,
       reconciliation: reconcileAssets(parseResult.imageRefs, assetFiles),
       parseResult,
@@ -352,9 +428,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles,
+      otherMarkdownFiles: [],
       totalSize: 500,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent);
@@ -419,6 +494,78 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     expect(result.id).toBe('partialSlug');
   });
 
+  it('公開済みの画像 (/api/assets/...) の参照は、未解決にせず、アップロードもせずにそのまま公開する。', async () => {
+    const mdContent = '# 再公開\n\n![公開済み](/api/assets/doc/old.png)\n';
+    const parsedFiles: ParsedFiles = {
+      markdownFile: {
+        file: new File([mdContent], 'doc.md', { type: 'text/markdown' }),
+        relativePath: 'doc.md',
+        isSizeExceeded: false,
+        isTypeUnsupported: false,
+      },
+      otherMarkdownFiles: [],
+      assetFiles: new Map(),
+      totalSize: mdContent.length,
+    };
+    const parseResult = await parseMarkdown(mdContent);
+    const reconciliation = reconcileAssets(parseResult.imageRefs, new Map());
+    expect(reconciliation.isComplete).toBe(true);
+
+    /** 署名を求めたファイルの名前。 */
+    const signedNames: string[] = [];
+    /** アップロードした本文。 */
+    let uploadedMarkdown: string | null = null;
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          const body = JSON.parse(init?.body as string) as {
+            files: { name: string }[];
+          };
+          signedNames.push(...body.files.map((file) => file.name));
+          return new Response(
+            JSON.stringify({
+              files: [
+                {
+                  fileId: 'uuid-md',
+                  fileName: 'doc.md',
+                  r2Key: 'temp/uploads/uuid-md/doc.md',
+                  uploadUrl: 'https://r2.example.com/put-md',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.startsWith('https://r2.example.com/put-')) {
+          uploadedMarkdown = await (init?.body as Blob).text();
+          return new Response(null, { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            id: 'hostedSlug',
+            url: '/p/hostedSlug',
+            title: '再公開',
+            expiresAt: null,
+            createdAt: '2026-12-11T00:00:00.000Z',
+          }),
+          { status: 201 },
+        );
+      });
+
+    await executePublishPipeline({
+      parsedFiles,
+      reconciliation,
+      parseResult,
+      markdownContent: mdContent,
+      expiration: 'never',
+      baseUrl: 'http://localhost:8787',
+    });
+
+    expect(signedNames).toEqual(['doc.md']);
+    expect(uploadedMarkdown).toBe(mdContent);
+  });
+
   it('R2アップロードが失敗した場合、コミットAPIを呼ばずに例外を投げること', async () => {
     const mdContent = '# エラー検証';
     const markdownVirtualFile: VirtualFile = {
@@ -431,9 +578,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles: new Map(),
+      otherMarkdownFiles: [],
       totalSize: 100,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent);
@@ -541,9 +687,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       const parsedFiles: ParsedFiles = {
         markdownFile: markdownVirtualFile,
         assetFiles,
+        otherMarkdownFiles: [],
         totalSize: 100,
-        isTotalSizeExceeded: false,
-        hasInvalidFiles: false,
       };
 
       const parseResult = await parseMarkdown(mdContent);
@@ -628,9 +773,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       const parsedFiles: ParsedFiles = {
         markdownFile: markdownVirtualFile,
         assetFiles: new Map(),
+        otherMarkdownFiles: [],
         totalSize: markdownVirtualFile.file.size,
-        isTotalSizeExceeded: false,
-        hasInvalidFiles: false,
       };
 
       const parseResult = await parseMarkdown(mdContent, {
@@ -765,9 +909,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         const parsedFiles: ParsedFiles = {
           markdownFile: markdownVirtualFile,
           assetFiles,
+          otherMarkdownFiles: [],
           totalSize: 200000,
-          isTotalSizeExceeded: false,
-          hasInvalidFiles: false,
         };
 
         const parseResult = await parseMarkdown(mdContent);

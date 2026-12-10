@@ -19,16 +19,20 @@ export interface VirtualFile {
 
 /** 分類済みファイル群インターフェース。 */
 export interface ParsedFiles {
-  /** 主Markdownファイル(複数ドロップされた場合は最初のMarkdown)。 */
+  /**
+   * 本文にする Markdown ファイル。
+   * Markdown が複数ある場合は、浅い階層のものを初期値にし、利用者が `otherMarkdownFiles` から選び直せる。
+   */
   markdownFile: VirtualFile | null;
+  /** 本文の候補のうち、本文にしていない Markdown ファイル。添付としては扱わない。 */
+  otherMarkdownFiles: VirtualFile[];
   /** 添付アセットファイルマップ(キー: 相対パス)。 */
   assetFiles: Map<string, VirtualFile>;
-  /** 全ファイルの合計サイズ(バイト単位)。 */
+  /**
+   * 受け付けた全ファイルの合計サイズ(バイト単位)。
+   * 本文から参照されないファイルも含む。公開できるかの判定は `assessPublishFiles` で、アップロードする分だけで行う。
+   */
   totalSize: number;
-  /** 合計ファイルサイズ制約エラーの有無。 */
-  isTotalSizeExceeded: boolean;
-  /** 無効なファイルが含まれているかどうかのフラグ。 */
-  hasInvalidFiles: boolean;
 }
 
 /** ドロップゾーンのインタラクション状態型。 */

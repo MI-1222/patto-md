@@ -739,6 +739,64 @@ describe('MCP publish_document ツール', () => {
       r2Text.includes(`/api/assets/${attachment.r2_key}`),
       true,
     );
+    // 画像と本文が突き合うため、警告を添えない。
+    assert.strictEqual(json.result.content[0]!.text.includes('警告'), false);
+  });
+
+  test('本文から参照されない画像と、渡されていない画像を、応答の警告で知らせる。', async () => {
+    const sampleImageBase64 =
+      Buffer.from('FakeImageDataPNG').toString('base64');
+
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 12,
+        method: 'tools/call',
+        params: {
+          name: 'publish_document',
+          arguments: {
+            title: '画像の食い違い',
+            content:
+              '# 図\n\n![構成](images/arch.png)\n\n[元画像](other.png)\n',
+            images: [
+              {
+                path: 'other.png',
+                base64Data: sampleImageBase64,
+                mimeType: 'image/png',
+              },
+            ],
+          },
+        },
+      }),
+    });
+
+    assert.strictEqual(res.status, 200);
+    const json = (await res.json()) as {
+      result: {
+        content: Array<{ type: string; text: string }>;
+        isError?: boolean;
+      };
+    };
+    assert.strictEqual(json.result.isError, undefined);
+    const text = json.result.content[0]!.text;
+    assert.match(
+      text,
+      /本文の画像の記法 \(!\[説明\]\(パス\)\) から参照されていません。.*HTML の <img> は置換しない.*: other\.png/,
+    );
+    assert.match(text, /images で渡されていません。.*: images\/arch\.png/);
+
+    // 画像でないリンクのリンク先は置換しない。
+    const doc = mockDb._docStore[mockDb._docStore.length - 1];
+    const r2Text = await (await mockR2.get(doc.content_r2_key))!.text();
+    assert.strictEqual(
+      r2Text,
+      '# 図\n\n![構成](images/arch.png)\n\n[元画像](other.png)\n',
+    );
   });
 
   test('`documents:write` スコープを持たないトークンではエラーになること。', async () => {

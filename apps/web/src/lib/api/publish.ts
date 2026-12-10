@@ -15,7 +15,6 @@ import {
   extractDescription,
   type MarkdownParseResult,
   type ReconciliationResult,
-  type ResolvedAsset,
 } from '../markdown';
 import {
   assertCompressedImagesWithinSingleFileLimit,
@@ -23,6 +22,7 @@ import {
   type CompressedImageResult,
 } from '../storage';
 import type { ParsedFiles } from '../../components/dropzone/types';
+import { assessPublishFiles } from './publishFiles';
 
 /** パイプライン進行進捗情報の定義。 */
 export interface PublishProgressInfo {
@@ -111,33 +111,33 @@ export async function executePublishPipeline(
     onProgress,
   } = params;
 
-  const { markdownFile, hasInvalidFiles } = parsedFiles;
+  const { markdownFile } = parsedFiles;
 
   if (!markdownFile) {
     throw new Error('Markdownファイルが指定されていません。');
-  }
-
-  if (hasInvalidFiles) {
-    throw new Error('制約違反のファイルが含まれています。');
   }
 
   if (!reconciliation) {
     throw new Error('ファイル突合が完了していません。');
   }
 
+  // 本文から参照されないファイルはアップロードしないため、形式やサイズに問題があっても止めない。
+  const fileAssessment = assessPublishFiles(parsedFiles, reconciliation);
+  if (fileAssessment.isReconciliationStale) {
+    throw new Error(
+      'ファイルの照合が最新ではありません。もう一度お試しください。',
+    );
+  }
+  if (fileAssessment.hasBlockingIssues) {
+    throw new Error('制約違反のファイルが含まれています。');
+  }
+
   if (!reconciliation.isComplete && !allowIncompletePublish) {
     throw new Error('未解決の画像が存在します。');
   }
 
-  const uniqueResolvedAssets: ResolvedAsset[] = [];
-  const seenRelativePaths = new Set<string>();
-
-  for (const asset of reconciliation.resolved.values()) {
-    if (!seenRelativePaths.has(asset.relativePath)) {
-      seenRelativePaths.add(asset.relativePath);
-      uniqueResolvedAssets.push(asset);
-    }
-  }
+  /** アップロードする添付 (判定と同じ一覧。同じファイルは 1 つにまとめてある)。 */
+  const uniqueResolvedAssets = fileAssessment.uploadResolvedAssets;
 
   const totalAssets = uniqueResolvedAssets.length;
   /** 解決済み画像アセットの圧縮・最適化結果マップ。 */

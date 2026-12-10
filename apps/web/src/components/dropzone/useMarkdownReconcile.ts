@@ -7,6 +7,7 @@ import {
   type MarkdownParseResult,
   type ReconciliationResult,
 } from '../../lib/markdown';
+import { assessPublishFiles } from '../../lib/api/publishFiles';
 
 /**
  * Markdown解析および仮想ファイルマップ突合の統合フック戻り値の型定義。
@@ -22,7 +23,10 @@ export interface UseMarkdownReconcileReturn {
   previewUrlMap: Map<string, string>;
   /** プレビュー用URLが注入されたMarkdown文字列。 */
   previewMarkdown: string;
-  /** パースおよび突合処理中かどうかの真偽値。 */
+  /**
+   * パースおよび突合処理中かどうかの真偽値。
+   * 本文、添付、選択が変わってから、それらの照合の結果が出るまでの間は、前の結果を返しつつ真を返す。
+   */
   isResolving: boolean;
   /** すべての参照画像が過不足なく解決されたかどうかの真偽値。 */
   isReadyToPublish: boolean;
@@ -33,10 +37,13 @@ export interface UseMarkdownReconcileReturn {
  * プレビュー用URLのライフサイクルを安全に管理するカスタムフック。
  *
  * @param parsedFiles - 分類済みファイル群(Markdownおよび添付アセット)。
+ * @param selections - 利用者が候補から選んだファイルの表 (キー: `cleanPath`、値: `relativePath`)。
+ *   同じ内容の表を描画のたびに作り直すと照合をやり直すため、状態として保持した表を渡す。
  * @returns 突合状態およびプレビュー用データ。
  */
 export function useMarkdownReconcile(
   parsedFiles: ParsedFiles,
+  selections?: ReadonlyMap<string, string>,
 ): UseMarkdownReconcileReturn {
   const { markdownFile, assetFiles } = parsedFiles;
 
@@ -51,6 +58,15 @@ export function useMarkdownReconcile(
   );
   const [previewMarkdown, setPreviewMarkdown] = useState<string>('');
   const [isResolving, setIsResolving] = useState<boolean>(false);
+  /**
+   * 今の結果 (または照合の失敗) を求めた元の本文、添付、選択。
+   * effect の中で解決中の状態にするまでの間も、元が今の入力と違えば解決中として扱う。
+   */
+  const [resultSource, setResultSource] = useState<{
+    markdownFile: ParsedFiles['markdownFile'];
+    assetFiles: ParsedFiles['assetFiles'];
+    selections: ReadonlyMap<string, string> | undefined;
+  } | null>(null);
 
   // 発行済みのBlob URLを追跡・解放するためのRef。
   const activeBlobUrlsRef = useRef<Set<string>>(new Set());
@@ -72,19 +88,25 @@ export function useMarkdownReconcile(
   useEffect(() => {
     let isCancelled = false;
 
-    if (!markdownFile) {
+    /** 解析と照合の結果を消し、発行済みの全Blob URLを解放する。 */
+    const clearResults = () => {
       setParseResult(null);
       setMarkdownContent('');
       setReconciliation(null);
       setPreviewUrlMap(new Map());
       setPreviewMarkdown('');
 
-      // 発行済みの全Blob URLを解放する。
       for (const url of activeBlobUrlsRef.current) {
         URL.revokeObjectURL(url);
       }
       activeBlobUrlsRef.current.clear();
       fileToUrlCacheRef.current.clear();
+    };
+
+    if (!markdownFile) {
+      clearResults();
+      // 解決中に本文が無くなった場合も、解決中の表示を戻す。
+      setIsResolving(false);
       return;
     }
 
@@ -105,7 +127,9 @@ export function useMarkdownReconcile(
         }
 
         // 仮想ファイルマップとの突合処理。
-        const recon = reconcileAssets(parsed.imageRefs, assetFiles);
+        const recon = reconcileAssets(parsed.imageRefs, assetFiles, {
+          selections,
+        });
         if (isCancelled) {
           return;
         }
@@ -153,10 +177,12 @@ export function useMarkdownReconcile(
         setReconciliation(recon);
         setPreviewUrlMap(nextUrlMap);
         setPreviewMarkdown(replacedMd);
+        setResultSource({ markdownFile, assetFiles, selections });
       } catch (_err) {
-        // パースエラーなどの異常系処理。
+        // 読み込みやパースの失敗。前の本文の結果を残さない。
         if (!isCancelled) {
-          setReconciliation(null);
+          clearResults();
+          setResultSource({ markdownFile, assetFiles, selections });
         }
       } finally {
         if (!isCancelled) {
@@ -170,12 +196,21 @@ export function useMarkdownReconcile(
     return () => {
       isCancelled = true;
     };
-  }, [markdownFile, assetFiles]);
+  }, [markdownFile, assetFiles, selections]);
+
+  /** 今の結果が、今の本文、添付、選択から求めたものでないかどうか。 */
+  const isResultOutdated =
+    markdownFile !== null &&
+    (resultSource === null ||
+      resultSource.markdownFile !== markdownFile ||
+      resultSource.assetFiles !== assetFiles ||
+      resultSource.selections !== selections);
 
   const isReadyToPublish =
+    !isResultOutdated &&
     markdownFile !== null &&
-    !parsedFiles.hasInvalidFiles &&
     reconciliation !== null &&
+    !assessPublishFiles(parsedFiles, reconciliation).hasBlockingIssues &&
     reconciliation.isComplete;
 
   return {
@@ -184,7 +219,7 @@ export function useMarkdownReconcile(
     reconciliation,
     previewUrlMap,
     previewMarkdown,
-    isResolving,
+    isResolving: isResolving || isResultOutdated,
     isReadyToPublish,
   };
 }

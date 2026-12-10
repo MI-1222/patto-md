@@ -64,7 +64,7 @@ export function DropZone({
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".md,.markdown,text/markdown,text/plain,image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+        accept=".md,.markdown,text/markdown,image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
         onChange={onFileInputChange}
         className="hidden"
         aria-label="Markdownまたは添付ファイルを選択"

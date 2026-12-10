@@ -1,5 +1,8 @@
 import type { Root } from 'mdast';
-import type { ExtractedImageRef } from './types';
+import {
+  normalizeMatchKey,
+  type ExtractedImageRef,
+} from '@patto-md/shared/markdown';
 import type { VirtualFile } from '../../components/dropzone/types';
 
 /**
@@ -12,8 +15,11 @@ export interface ResolvedAsset {
   file: File;
   /** 仮想ファイル上の登録相対パス。 */
   relativePath: string;
-  /** 照合の一致種別。 */
-  matchType: 'exact' | 'suffix' | 'case-insensitive' | 'basename';
+  /**
+   * 照合の一致種別。
+   * `basename` はファイル名だけで一致したもの、`selected` は利用者が候補から選んだもの。
+   */
+  matchType: 'exact' | 'suffix' | 'case-insensitive' | 'basename' | 'selected';
   /** 当該画像を参照しているASTノード情報群。 */
   refs: ExtractedImageRef[];
 }
@@ -40,6 +46,19 @@ export interface UnusedAsset {
   relativePath: string;
   /** ファイル実体。 */
   file: File;
+}
+
+/**
+ * 照合の追加の指定。
+ */
+export interface ReconcileOptions {
+  /**
+   * 利用者が選んだ候補の表 (キー: 参照のパス `cleanPath`、値: 採用するファイルの `relativePath`)。
+   * 同名のファイルが複数あって決まらない参照だけに使い、パスやファイル名だけで決まる参照には使わない。
+   * キーと値は、参照のパスと同じ規則 (NFC への正規化、`\` から `/` への置き換え、前後の空白の除去) で正規化して突き合わせる。
+   * 値のファイルが同名の候補に無い選択は無視する。
+   */
+  selections?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -75,16 +94,6 @@ export function getBasename(path: string): string {
 }
 
 /**
- * 文字列をNFC正規化し、`Windows` パス区切りを統一する。
- *
- * @param str - 対象の文字列。
- * @returns 正規化済みの文字列。
- */
-function normalizeString(str: string): string {
-  return str.normalize('NFC').replace(/\\/g, '/').trim();
-}
-
-/**
  * Markdown ASTから抽出された画像参照群と、ドロップされた仮想ファイルマップを突合する。
  * 優先順位:
  * 1. 完全相対パス一致
@@ -92,13 +101,18 @@ function normalizeString(str: string): string {
  * 3. 大文字小文字無視一致
  * 4. ファイル名(ベース名)単体一致(同名が1件の場合のみ救済)
  *
+ * 同名のファイルが複数ある場合は、利用者が候補から選んだファイル (`options.selections`) で解決する。
+ * 選択が無い場合や、選んだファイルが候補に無い場合は、曖昧として未解決にする。
+ *
  * @param imageRefs - AST走査で抽出された画像参照リスト。
  * @param assetFiles - ドロップされた添付アセットファイルマップまたは配列。
+ * @param options - 利用者が選んだ候補などの追加の指定。
  * @returns 突合判定結果。
  */
 export function reconcileAssets(
   imageRefs: ExtractedImageRef[],
   assetFiles: Map<string, VirtualFile> | VirtualFile[],
+  options: ReconcileOptions = {},
 ): ReconciliationResult {
   const fileList: VirtualFile[] =
     assetFiles instanceof Map ? Array.from(assetFiles.values()) : assetFiles;
@@ -109,7 +123,7 @@ export function reconcileAssets(
   const basenameMap = new Map<string, VirtualFile[]>();
 
   for (const item of fileList) {
-    const normPath = normalizeString(item.relativePath);
+    const normPath = normalizeMatchKey(item.relativePath);
     exactMap.set(normPath, item);
 
     const lowerPath = normPath.toLowerCase();
@@ -117,7 +131,7 @@ export function reconcileAssets(
     existingLower.push(item);
     caseInsensitiveMap.set(lowerPath, existingLower);
 
-    const baseName = normalizeString(
+    const baseName = normalizeMatchKey(
       getBasename(item.relativePath),
     ).toLowerCase();
     const existingBase = basenameMap.get(baseName) || [];
@@ -125,10 +139,19 @@ export function reconcileAssets(
     basenameMap.set(baseName, existingBase);
   }
 
+  /** 選択の表 (キーと値を正規化したもの)。 */
+  const selections = new Map<string, string>();
+  for (const [cleanPath, relativePath] of options.selections ?? []) {
+    selections.set(
+      normalizeMatchKey(cleanPath),
+      normalizeMatchKey(relativePath),
+    );
+  }
+
   // 2. `cleanPath` ごとに参照ノードをグループ化する。
   const refsByCleanPath = new Map<string, ExtractedImageRef[]>();
   for (const ref of imageRefs) {
-    const normCleanPath = normalizeString(ref.cleanPath);
+    const normCleanPath = normalizeMatchKey(ref.cleanPath);
     const group = refsByCleanPath.get(normCleanPath) || [];
     group.push(ref);
     refsByCleanPath.set(normCleanPath, group);
@@ -150,7 +173,7 @@ export function reconcileAssets(
         matchType: 'exact',
         refs,
       });
-      usedRelativePaths.add(normalizeString(match.relativePath));
+      usedRelativePaths.add(normalizeMatchKey(match.relativePath));
       continue;
     }
 
@@ -171,7 +194,7 @@ export function reconcileAssets(
         matchType: 'suffix',
         refs,
       });
-      usedRelativePaths.add(normalizeString(match.relativePath));
+      usedRelativePaths.add(normalizeMatchKey(match.relativePath));
       continue;
     }
 
@@ -187,12 +210,12 @@ export function reconcileAssets(
         matchType: 'case-insensitive',
         refs,
       });
-      usedRelativePaths.add(normalizeString(match.relativePath));
+      usedRelativePaths.add(normalizeMatchKey(match.relativePath));
       continue;
     }
 
     // 優先度4: ファイル名(ベース名)単体一致。
-    const baseName = normalizeString(getBasename(cleanPath)).toLowerCase();
+    const baseName = normalizeMatchKey(getBasename(cleanPath)).toLowerCase();
     const baseCandidates = basenameMap.get(baseName) || [];
 
     if (baseCandidates.length === 1) {
@@ -204,12 +227,30 @@ export function reconcileAssets(
         matchType: 'basename',
         refs,
       });
-      usedRelativePaths.add(normalizeString(match.relativePath));
+      usedRelativePaths.add(normalizeMatchKey(match.relativePath));
       continue;
     }
 
     if (baseCandidates.length > 1) {
-      // 同名ファイルが複数存在するため衝突(曖昧)として未解決扱いにする。
+      // 同名ファイルが複数ある場合は、利用者が候補から選んだファイルを使う。
+      const selectedPath = selections.get(cleanPath);
+      const selected = baseCandidates.find(
+        (candidate) =>
+          normalizeMatchKey(candidate.relativePath) === selectedPath,
+      );
+      if (selected) {
+        resolved.set(cleanPath, {
+          cleanPath,
+          file: selected.file,
+          relativePath: selected.relativePath,
+          matchType: 'selected',
+          refs,
+        });
+        usedRelativePaths.add(normalizeMatchKey(selected.relativePath));
+        continue;
+      }
+
+      // 選択が無いため、衝突(曖昧)として未解決扱いにする。
       missing.push({
         cleanPath,
         refs,
@@ -230,7 +271,7 @@ export function reconcileAssets(
   // 4. 一度も参照されなかった余剰ファイルの抽出。
   const unused: UnusedAsset[] = [];
   for (const item of fileList) {
-    const norm = normalizeString(item.relativePath);
+    const norm = normalizeMatchKey(item.relativePath);
     if (!usedRelativePaths.has(norm)) {
       unused.push({
         relativePath: item.relativePath,
@@ -273,7 +314,7 @@ export function cloneAstWithPreviewUrls(
     if (n.type === 'image' || n.type === 'definition') {
       const currentUrl = typeof n.url === 'string' ? n.url : '';
       // クエリやハッシュを除いたパスで照合する。
-      const cleanKey = normalizeString(
+      const cleanKey = normalizeMatchKey(
         currentUrl.split(/[?#]/)[0].replace(/^(\.\/|\/)+/, ''),
       );
       const replacementUrl =
@@ -293,165 +334,4 @@ export function cloneAstWithPreviewUrls(
 
   walk(cloned);
   return cloned;
-}
-
-/**
- * 正規表現特殊文字をエスケープする。
- *
- * @param str - エスケープ対象文字列。
- * @returns エスケープ後の文字列。
- */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * 画像やリンク定義の記述から、URL の記述が始まりうる位置を求める。
- *
- * 最初の `[` に対応する `]` の直後を返す。`![alt](url)` の alt や `[label]: url` のラベルに
- * URL と同じ文字列が含まれていても、URL の側だけを置換の対象にするために使う。
- * 角括弧の入れ子とバックスラッシュによるエスケープを考慮する。対応する `]` が見つからない場合は `0` を返す。
- *
- * @param nodeText - 画像ノードまたは定義ノードの記述範囲の生テキスト。
- * @returns URL の検索を始める位置。
- */
-function findDestinationSearchStart(nodeText: string): number {
-  const openIndex = nodeText.indexOf('[');
-  if (openIndex === -1) {
-    return 0;
-  }
-
-  let depth = 0;
-  for (let index = openIndex; index < nodeText.length; index++) {
-    const char = nodeText[index];
-    if (char === '\\') {
-      index++;
-      continue;
-    }
-    if (char === '[') {
-      depth++;
-    } else if (char === ']') {
-      depth--;
-      if (depth === 0) {
-        return index + 1;
-      }
-    }
-  }
-  return 0;
-}
-
-/** 置換作業対象のノードスライス情報インターフェース。 */
-interface ReplacementTask {
-  startOffset: number;
-  endOffset: number;
-  targetUrl: string;
-  replacementUrl: string;
-}
-
-/**
- * Markdown生テキスト内の画像URL文字列を安全に置換する。
- * ASTノードの位置情報(`position` の `start/end offset`)に基づき、ノードの記述範囲内のみを後方から順にスライス置換する。
- * 本文テキストやコードブロック内の同名文字列(例: `"icon.png"`)への誤置換を防ぐ。
- * オフセットが取得できない場合は、Markdown画像構文に絞った正規表現置換でフォールバックする。
- *
- * @param content - 原本Markdown生テキスト。
- * @param imageRefs - 抽出された画像参照情報一覧。
- * @param urlMap - 置換先URLマップ(キー: `cleanPath`)。
- * @returns 画像URLが置換されたMarkdownテキスト。
- */
-export function replaceMarkdownImageUrls(
-  content: string,
-  imageRefs: ExtractedImageRef[],
-  urlMap: Map<string, string>,
-): string {
-  if (imageRefs.length === 0) {
-    return content;
-  }
-
-  // 1. オフセット情報を持つ置換タスクを抽出する。
-  const tasks: ReplacementTask[] = [];
-  const processedNodePositions = new Set<string>();
-  const fallbackRefs: ExtractedImageRef[] = [];
-
-  for (const ref of imageRefs) {
-    const replacement = urlMap.get(normalizeString(ref.cleanPath));
-    if (!replacement) {
-      continue;
-    }
-
-    const newUrl = `${replacement}${ref.queryParams}`;
-    const targetUrl = ref.rawUrl;
-
-    // `position` の `start/end offset` を確認。
-    // `definition` ノードの場合は `ref.node.position`、標準画像の場合は `ref.position` を利用する。
-    const pos = ref.node.position || ref.position;
-
-    if (
-      pos?.start?.offset !== undefined &&
-      pos?.end?.offset !== undefined &&
-      pos.start.offset >= 0 &&
-      pos.end.offset <= content.length &&
-      pos.start.offset < pos.end.offset
-    ) {
-      const posKey = `${pos.start.offset}-${pos.end.offset}`;
-      if (!processedNodePositions.has(posKey)) {
-        processedNodePositions.add(posKey);
-        tasks.push({
-          startOffset: pos.start.offset,
-          endOffset: pos.end.offset,
-          targetUrl,
-          replacementUrl: newUrl,
-        });
-      }
-    } else {
-      fallbackRefs.push(ref);
-    }
-  }
-
-  let result = content;
-
-  // 2. オフセットが存在するノードは、末尾(オフセットの降順)からスライス置換する。
-  // 後方から置換することで、前方ノードの文字インデックスのずれを防止する。
-  tasks.sort((a, b) => b.startOffset - a.startOffset);
-
-  for (const task of tasks) {
-    const nodeText = result.slice(task.startOffset, task.endOffset);
-    const targetIndex = nodeText.indexOf(
-      task.targetUrl,
-      findDestinationSearchStart(nodeText),
-    );
-    if (targetIndex !== -1) {
-      const beforeTarget = nodeText.slice(0, targetIndex);
-      const afterTarget = nodeText.slice(targetIndex + task.targetUrl.length);
-      const updatedNodeText = `${beforeTarget}${task.replacementUrl}${afterTarget}`;
-
-      result = `${result.slice(0, task.startOffset)}${updatedNodeText}${result.slice(task.endOffset)}`;
-    }
-  }
-
-  // 3. オフセット情報が欠落しているノードに対する安全なフォールバック正規表現置換。
-  for (const ref of fallbackRefs) {
-    const replacement = urlMap.get(normalizeString(ref.cleanPath));
-    if (!replacement) {
-      continue;
-    }
-    const newUrl = `${replacement}${ref.queryParams}`;
-    const escapedTarget = escapeRegex(ref.rawUrl);
-
-    // インライン画像構文: `![alt](rawUrl)`
-    const inlineImageRegex = new RegExp(
-      `(!\\[[^\\]]*\\]\\(\\s*)${escapedTarget}(\\s*(?:\\"[^\\"]*\\"|'[^']*')?\\))`,
-      'g',
-    );
-    result = result.replace(inlineImageRegex, `$1${newUrl}$2`);
-
-    // 参照形式リンク定義構文: `[id]: rawUrl`
-    const definitionRegex = new RegExp(
-      `(^\\s*\\[[^\\]]+\\]:\\s*)${escapedTarget}(\\s*(?:\\"[^\\"]*\\"|'[^']*')?$)`,
-      'gm',
-    );
-    result = result.replace(definitionRegex, `$1${newUrl}$2`);
-  }
-
-  return result;
 }

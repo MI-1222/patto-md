@@ -1,10 +1,11 @@
 /**
- * ブラウザ環境向けのパス正規化およびURL判定ユーティリティ。
- * Node.js組み込みモジュールに依存せず、Pure TypeScriptで動作する。
+ * 画像の参照のパスの正規化と、URL の判定のユーティリティ。
+ * Node.js の組み込みモジュールに依存せず、ブラウザ、Node.js、Workers のいずれでも動く。
  */
 
 /**
  * 外部URLや特殊スキーム(http, https, data, blob, mailto等)であるかを判定する。
+ * Windows のドライブレター付きの絶対パス (`C:\...`) は、スキームに似るが外部とみなさない。
  *
  * @param url - 判定対象のURL文字列。
  * @returns 外部リソースまたはスキップ対象の場合はtrue。
@@ -20,8 +21,43 @@ export function isExternalUrl(url: string): boolean {
     return true;
   }
 
+  // Windows のドライブレター付きの絶対パス (`C:\...`、`C:/...`) は、スキームではなくローカルのパスとして扱う。
+  if (/^[a-z]:[\\/]/i.test(trimmed)) {
+    return false;
+  }
+
   // 一般的なURIスキーム構文(http:, https:, data:, blob:, mailto: 等)の検出。
   return /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+}
+
+/** 公開済みの画像の配信パスの接頭辞。公開と更新の処理は、本文の画像の参照をこの形に置き換える。 */
+export const HOSTED_ASSET_PATH_PREFIX = '/api/assets/';
+
+/**
+ * 公開済みの画像の配信パス (`/api/assets/...`) であるかを判定する。
+ * 公開した文書をダウンロードした Markdown に現れる。ローカルのファイルとしては照合しない。
+ * キーの無いもの (`/api/assets/` だけのもの) は配信パスとみなさない。
+ *
+ * @param url - 判定対象のURL文字列。
+ * @returns 配信パスの場合は true。
+ */
+export function isHostedAssetUrl(url: string): boolean {
+  const trimmed = url.trim();
+  return (
+    trimmed.startsWith(HOSTED_ASSET_PATH_PREFIX) &&
+    /^[^/?#\s]/.test(trimmed.slice(HOSTED_ASSET_PATH_PREFIX.length))
+  );
+}
+
+/**
+ * 照合のキーにするため、パスを NFC に正規化し、`\` を `/` に置き換え、前後の空白を除く。
+ * macOS のファイル名 (NFD) と、本文に書いた名前 (NFC) の差を吸収する。
+ *
+ * @param path - 対象のパス。
+ * @returns 正規化したパス。
+ */
+export function normalizeMatchKey(path: string): string {
+  return path.normalize('NFC').replace(/\\/g, '/').trim();
 }
 
 /**
@@ -91,10 +127,10 @@ export function resolveBaseDirectory(filePath: string): string {
 }
 
 /**
- * 画像の相対参照パスを正規化し、仮想ファイルマップとの照合用パスを生成する。
+ * 画像の相対参照パスを正規化し、照合に使うパスを生成する。
  *
  * @param rawUrl - Markdown内に記述された画像URL文字列(例: "./images/photo%201.png?v=1")。
- * @param baseFilePath - ドロップされたMarkdownファイル自体の相対パス(例: "notes/doc.md")。
+ * @param baseFilePath - 本文の Markdown ファイルの相対パス(例: "notes/doc.md")。
  * @returns 正規化済み相対パスと分離されたクエリパラメータ。
  */
 export function normalizeRelativePath(

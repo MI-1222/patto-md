@@ -38,6 +38,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { Hono, type Context } from 'hono';
 import {
   processAndUploadMcpImages,
+  formatImageWarnings,
   replaceMarkdownAssetPaths,
   resolvePublicUrl,
   rollbackUploadedR2Objects,
@@ -326,7 +327,8 @@ mcpRouter.post('/', async (c) => {
         uploadedImageKeys = uploadResult.data.uploadedR2Keys;
       }
 
-      const finalMarkdown = replaceMarkdownAssetPaths(content, pathMappings);
+      const replacement = replaceMarkdownAssetPaths(content, pathMappings);
+      const finalMarkdown = replacement.content;
 
       if (exceedsStoredContentLimit(finalMarkdown)) {
         await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
@@ -423,8 +425,9 @@ mcpRouter.post('/', async (c) => {
               images.length > 0 ? `- 添付画像数: ${images.length}件` : null,
               '',
               'このパーマリンクを共有することでWebブラウザから閲覧可能です。',
+              ...formatImageWarnings(replacement),
             ]
-              .filter(Boolean)
+              .filter((line) => line !== null)
               .join('\n'),
           },
         ],
@@ -581,7 +584,8 @@ mcpRouter.post('/', async (c) => {
         uploadedImageKeys = uploadResult.data.uploadedR2Keys;
       }
 
-      const finalMarkdown = replaceMarkdownAssetPaths(content, pathMappings);
+      const replacement = replaceMarkdownAssetPaths(content, pathMappings);
+      const finalMarkdown = replacement.content;
 
       if (exceedsStoredContentLimit(finalMarkdown)) {
         await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
@@ -761,6 +765,7 @@ mcpRouter.post('/', async (c) => {
               `- タイトル: ${nextTitle}`,
               `- 公開URL: ${publicUrl}`,
               `- 更新日時: ${updatedAt}`,
+              ...formatImageWarnings(replacement),
             ].join('\n'),
           },
         ],

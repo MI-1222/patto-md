@@ -17,15 +17,28 @@
     "./utils/pat": "./src/utils/pat.ts",
     "./utils/mime": "./src/utils/mime.ts",
     "./utils/asset": "./src/utils/asset.ts",
+    "./markdown": "./src/markdown/index.ts",
+    "./markdown/scan": "./src/markdown/scan.ts",
+    "./markdown/replace": "./src/markdown/replace.ts",
+    "./markdown/path": "./src/markdown/path.ts",
+    "./markdown/testing": "./src/markdown/testing/imageNotationCases.ts",
     "./*": "./src/*"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "devDependencies": {
-    "typescript": "^5.7.3"
+    "@types/mdast": "^4.0.4",
+    "@types/unist": "^3.0.3",
+    "typescript": "^5.7.3",
+    "vitest": "^5.0.5"
   },
   "dependencies": {
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.1.0",
     "zod": "^4.6.7"
   }
 }

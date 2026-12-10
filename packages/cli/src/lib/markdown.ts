@@ -4,14 +4,16 @@ import {
   MAX_SINGLE_FILE_SIZE,
   type AllowedImageMimeType,
 } from '@patto-md/shared';
+import {
+  parseMarkdown,
+  replaceMarkdownImageUrls as replaceImageDestinations,
+  safeDecodeUri,
+  splitUrl,
+  type ExtractedImageRef,
+  type NonImageNotation,
+} from '@patto-md/shared/markdown';
 import type { LocalAssetItem } from '../types.ts';
 import { resolveImageMimeType } from './mime.ts';
-
-/** Markdown画像記法に一致する正規表現。 */
-const MD_IMAGE_REGEX = /!\[([^\]]*)\]\(([^)]+)\)/g;
-
-/** HTML img タグに一致する正規表現。 */
-const HTML_IMAGE_REGEX = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/gi;
 
 /** Markdownファイルの拡張子に一致する正規表現。 */
 const MARKDOWN_EXTENSION_REGEX = /\.(md|markdown)$/i;
@@ -72,38 +74,19 @@ export async function resolveMarkdownSourcePath(
 }
 
 /**
- * 文字列が外部URLまたはインライン画像(Data URI)であるかを判定する。
+ * 画像の参照の URL から、ファイルシステムで探すパスを求める。
  *
- * @param url - 判定対象のURL文字列。
- * @returns 外部URLまたはインラインデータの場合は `true`。
- */
-export function isExternalOrInlineUrl(url: string): boolean {
-  const trimmed = url.trim();
-  return (
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('//') ||
-    trimmed.startsWith('data:')
-  );
-}
-
-/**
- * 画像パスから前後の空白、Markdownタイトル属性、クエリパラメータ、フラグメントを除去し、URLデコードを行う。
+ * クエリとハッシュを除き、パーセントエンコードを解き、区切りの `\` を `/` にそろえる。
+ * Web の照合 (`normalizeRelativePath`) と違い、`..` や先頭の `/` は解決しない。
+ * 呼び出し側が Markdown ファイルのディレクトリから解決し、許可するディレクトリの外を拒否する。
  *
- * @param rawPath - 元のパス文字列。
- * @returns クリーンアップ済みの相対パス。
+ * @param rawUrl - 画像の参照の URL (エスケープと文字参照を解いた値)。
+ * @returns ファイルシステムで探すパス。空の場合は空文字。
  */
-export function cleanRelativePath(rawPath: string): string {
-  const withoutTitle = rawPath
-    .trim()
-    .split(/\s+["'][^"']*["']$/)[0]
+function toLocalPath(rawUrl: string): string {
+  return safeDecodeUri(splitUrl(rawUrl.trim()).pathname)
+    .replace(/\\/g, '/')
     .trim();
-  const clean = withoutTitle.split(/[?#]/)[0];
-  try {
-    return decodeURIComponent(clean);
-  } catch {
-    return clean;
-  }
 }
 
 /** OSのシステム領域および予約パスのプレフィックス一覧。 */
@@ -224,10 +207,19 @@ export interface ResolvedAssetsResult {
   missingPaths: string[];
   /** 容量上限やパストラバーサルなどの理由で拒絶された不正パス一覧。 */
   invalidPaths: Array<{ path: string; reason: string }>;
+  /** 本文の画像の参照。URL の置換 (`replaceMarkdownImageUrls`) に渡す。 */
+  imageRefs: ExtractedImageRef[];
+  /** 画像のつもりで書かれたが、画像の記法として扱われない書き方 (`<img>` など)。読み込まない。 */
+  nonImageNotations: NonImageNotation[];
+  /** 公開済みの画像の配信パス (`/api/assets/...`) の参照。読み込まず、本文のまま残す。 */
+  hostedAssetUrls: string[];
 }
 
 /**
- * Markdown本文内から相対画像パスを抽出し、ローカルファイル実体を読み込んで検証する。
+ * Markdown本文内から画像の参照を抽出し、ローカルファイル実体を読み込んで検証する。
+ *
+ * 画像の参照は、Web と同じ解析 (`parseMarkdown`) で、画像の記法 (インラインと参照形式) から抽出する。
+ * コードの中の例、画像でないリンク、外部の URL、公開済みの画像の配信パス、HTML の `<img>` は読み込まない。
  *
  * 参照は、シンボリックリンクを解決した実体パスで検査する。
  * 許可されたディレクトリの外にある画像は、読み込まずに `invalidPaths` へ記録する。
@@ -240,7 +232,7 @@ export interface ResolvedAssetsResult {
  * @param markdownFilePath - 対象Markdownファイルのローカル絶対パスまたは相対パス。
  * @param options - `root` は画像の読み込みを許可するディレクトリ。
  *   省略時は Markdown ファイルのあるディレクトリ。相対参照の基準は変わらない。
- * @returns 解決結果(正常アセット、欠落パス、不正パス)。
+ * @returns 解決結果 (正常アセット、欠落パス、不正パス、置換に使う画像の参照、画像にならない書き方、公開済みの画像の参照)。
  * @throws 許可するディレクトリが存在しない場合。
  */
 export async function extractAndResolveAssets(
@@ -250,25 +242,8 @@ export async function extractAndResolveAssets(
 ): Promise<ResolvedAssetsResult> {
   const baseDir = path.dirname(path.resolve(markdownFilePath));
   const allowedRoot = await fs.realpath(options.root ?? baseDir);
-  const rawPathSet = new Set<string>();
-
-  let mdMatch: RegExpExecArray | null;
-  const mdRegex = new RegExp(MD_IMAGE_REGEX.source, MD_IMAGE_REGEX.flags);
-  while ((mdMatch = mdRegex.exec(markdownContent)) !== null) {
-    const rawPath = mdMatch[2];
-    if (rawPath && !isExternalOrInlineUrl(rawPath)) {
-      rawPathSet.add(rawPath.trim());
-    }
-  }
-
-  let htmlMatch: RegExpExecArray | null;
-  const htmlRegex = new RegExp(HTML_IMAGE_REGEX.source, HTML_IMAGE_REGEX.flags);
-  while ((htmlMatch = htmlRegex.exec(markdownContent)) !== null) {
-    const rawPath = htmlMatch[1];
-    if (rawPath && !isExternalOrInlineUrl(rawPath)) {
-      rawPathSet.add(rawPath.trim());
-    }
-  }
+  const parsed = await parseMarkdown(markdownContent);
+  const rawPathSet = new Set(parsed.imageRefs.map((ref) => ref.rawUrl.trim()));
 
   const candidateMap = new Map<
     string,
@@ -283,7 +258,7 @@ export async function extractAndResolveAssets(
   const invalidPaths: Array<{ path: string; reason: string }> = [];
 
   for (const rawPath of rawPathSet) {
-    const cleanedPath = cleanRelativePath(rawPath);
+    const cleanedPath = toLocalPath(rawPath);
     if (!cleanedPath) {
       continue;
     }
@@ -396,75 +371,39 @@ export async function extractAndResolveAssets(
     assets,
     missingPaths,
     invalidPaths,
+    imageRefs: parsed.imageRefs,
+    nonImageNotations: parsed.nonImageNotations,
+    hostedAssetUrls: parsed.hostedAssetUrls,
   };
 }
 
-/** 正規表現用の特殊文字をエスケープする。 */
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
- * Markdown本文内の相対画像パスを、永続アセットURL (`/api/assets/${r2Key}`) に置換する。
+ * Markdown本文内の画像の URL を、永続アセットURL (`/api/assets/${r2Key}`) に置換する。
  *
- * 本文中の平文テキストへの誤爆や多重置換を防止するため、
- * Markdown画像記法 (`![alt](path)`) および HTML属性 (`src="path"`) のコンテキストに限定して置換を行う。
- * また、部分一致による干渉を防ぐため、パス長の降順でソートして適用する。
+ * 解析時に記録した画像のリンク先の範囲だけを書き換える (`@patto-md/shared/markdown` の置換を使う)。
+ * alt、本文、コード、画像でないリンク、HTML の `<img>` は書き換えない。
+ * 元の URL のクエリとハッシュは、置換先の末尾に付け直す。
  *
- * @param markdownContent - 元のMarkdown本文。
- * @param pathMapping - 元の相対画像パスと永続アセットURLのマッピング (`Map<originalPath, permanentUrl>`)。
+ * @param markdownContent - 元のMarkdown本文 (`imageRefs` を抽出したときと同じ文字列)。
+ * @param imageRefs - 本文の画像の参照 (`extractAndResolveAssets` の結果)。
+ * @param pathMapping - 参照の URL (`LocalAssetItem.originalPaths` の値) から永続アセットURLへの表。
  * @returns 置換後のMarkdown本文。
  */
 export function replaceMarkdownImageUrls(
   markdownContent: string,
-  pathMapping: Map<string, string>,
+  imageRefs: readonly ExtractedImageRef[],
+  pathMapping: ReadonlyMap<string, string>,
 ): string {
-  if (!markdownContent || pathMapping.size === 0) {
-    return markdownContent;
-  }
-
-  let result = markdownContent;
-
-  const sortedEntries = Array.from(pathMapping.entries()).sort(
-    (a, b) => b[0].length - a[0].length,
-  );
-
-  for (const [originalPath, permanentUrl] of sortedEntries) {
-    const trimmed = originalPath.trim();
-    if (!trimmed) {
-      continue;
+  // 共有の置換は照合のパス (`cleanPath`) で置換先を引く。
+  // CLI は参照の URL ごとにファイルを解決するため、参照ごとに固有のキーを付けて引き直す。
+  const urlMap = new Map<string, string>();
+  const keyedRefs = imageRefs.map((ref, index) => {
+    const key = String(index);
+    const url = pathMapping.get(ref.rawUrl.trim());
+    if (url) {
+      urlMap.set(key, url);
     }
-
-    const withoutDotSlash = trimmed.startsWith('./')
-      ? trimmed.slice(2)
-      : trimmed;
-    const withDotSlash = trimmed.startsWith('./') ? trimmed : `./${trimmed}`;
-
-    const variants = Array.from(
-      new Set([trimmed, withoutDotSlash, withDotSlash, encodeURI(trimmed)]),
-    );
-
-    for (const variant of variants) {
-      const escaped = escapeRegExp(variant);
-
-      const mdRegex = new RegExp(
-        `(!\\[[^\\]]*\\]\\()\\s*${escaped}(?:(\\s+["'][^"']*["']))?\\s*(\\))`,
-        'g',
-      );
-      result = result.replace(
-        mdRegex,
-        (_match, prefix: string, title = '', suffix: string) => {
-          return `${prefix}${permanentUrl}${title}${suffix}`;
-        },
-      );
-
-      const attrRegex = new RegExp(
-        `((?:\\bsrc=["']))\\s*${escaped}\\s*(["'])`,
-        'gi',
-      );
-      result = result.replace(attrRegex, `$1${permanentUrl}$2`);
-    }
-  }
-
-  return result;
+    return { ...ref, cleanPath: key };
+  });
+  return replaceImageDestinations(markdownContent, keyedRefs, urlMap);
 }

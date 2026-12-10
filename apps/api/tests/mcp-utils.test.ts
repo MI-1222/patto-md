@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
   decodeBase64Image,
+  formatImageWarnings,
   processAndUploadMcpImages,
   replaceMarkdownAssetPaths,
   resolveMcpImageMimeType,
@@ -10,6 +11,10 @@ import {
   sanitizeMcpFileName,
 } from '../src/lib/mcp.ts';
 import { isValidR2Key } from '../src/lib/r2.ts';
+import {
+  IMAGE_NOTATION_ASSET_URLS,
+  IMAGE_NOTATION_CASES,
+} from '@patto-md/shared/markdown/testing';
 
 describe('MCP ファイル名サニタイズ (`sanitizeMcpFileName`)', () => {
   test('通常のファイル名がそのまま保持されること。', () => {
@@ -53,39 +58,156 @@ describe('MCP Base64 デコード (`decodeBase64Image`)', () => {
 });
 
 describe('MCP Markdown アセットパス置換 (`replaceMarkdownAssetPaths`)', () => {
-  test('Markdown 画像記法および HTML `<img>` タグ内のパスが `/api/assets/` へ置換されること。', () => {
-    const markdown = `# Architecture
-![構成図](./images/arch.png)
-説明文です。
-<img src="images/arch.png" alt="Arch" />
-別画像: ![サブ](sub.png)
-`;
-    const mappings = [
-      {
-        originalPath: './images/arch.png',
-        r2Key: 'exp-7d/uploads/uuid-1/arch.png',
-      },
-      {
-        originalPath: 'sub.png',
-        r2Key: 'exp-7d/uploads/uuid-2/sub.png',
-      },
-    ];
+  /** 事例表の置換先の URL から、画像の対応を作る。 */
+  const caseMappings = Array.from(IMAGE_NOTATION_ASSET_URLS, ([path, url]) => ({
+    originalPath: path,
+    r2Key: url.slice('/api/assets/'.length),
+  }));
 
-    const result = replaceMarkdownAssetPaths(markdown, mappings);
+  for (const { name, source, replaced } of IMAGE_NOTATION_CASES) {
+    test(`${name} の画像の URL を、事例表のとおりに置換する。`, () => {
+      assert.strictEqual(
+        replaceMarkdownAssetPaths(source, caseMappings).content,
+        replaced,
+      );
+    });
+  }
+
+  test('path の ./ の有無によらず、本文の画像の参照と突き合わせる。', () => {
+    const result = replaceMarkdownAssetPaths(
+      '![構成図](images/arch.png)\n\n![サブ](./sub.png)\n',
+      [
+        {
+          originalPath: './images/arch.png',
+          r2Key: 'exp-7d/uploads/u1/arch.png',
+        },
+        { originalPath: 'sub.png', r2Key: 'exp-7d/uploads/u2/sub.png' },
+      ],
+    );
 
     assert.strictEqual(
-      result.includes('![構成図](/api/assets/exp-7d/uploads/uuid-1/arch.png)'),
-      true,
+      result.content,
+      '![構成図](/api/assets/exp-7d/uploads/u1/arch.png)\n\n![サブ](/api/assets/exp-7d/uploads/u2/sub.png)\n',
+    );
+    assert.deepStrictEqual(result.unreferencedPaths, []);
+    assert.deepStrictEqual(result.missingPaths, []);
+  });
+
+  test('画像の記法の外 (リンク、本文の括弧と引用符、HTML の <img>) は置換しない。', () => {
+    const source =
+      '[元画像](a.png) と (a.png) と "a.png"\n\n<img src="a.png">\n\n`![a](a.png)`\n';
+
+    const result = replaceMarkdownAssetPaths(source, [
+      { originalPath: 'a.png', r2Key: 'exp-7d/uploads/u/a.png' },
+    ]);
+
+    assert.strictEqual(result.content, source);
+    assert.deepStrictEqual(result.unreferencedPaths, ['a.png']);
+  });
+
+  test('ファイル名の無い path (./) は、本文の括弧や引用符を置換しない。', () => {
+    const source = '() と "" と ![a](a.png)\n';
+
+    const result = replaceMarkdownAssetPaths(source, [
+      { originalPath: './', r2Key: 'exp-7d/uploads/u/image.png' },
+    ]);
+
+    assert.strictEqual(result.content, source);
+    assert.deepStrictEqual(result.unreferencedPaths, ['./']);
+    assert.deepStrictEqual(result.missingPaths, ['a.png']);
+  });
+
+  test('本文から参照されない画像と、本文が参照するが渡されていない画像を返す。', () => {
+    const result = replaceMarkdownAssetPaths(
+      '![a](a.png) ![b][r] ![c](c.png) ![外部](https://example.com/x.png) ![公開済み](/api/assets/k/y.png)\n\n[r]: img/b.png\n',
+      [
+        { originalPath: 'a.png', r2Key: 'k/a.png' },
+        { originalPath: './a.png', r2Key: 'k/a2.png' },
+        { originalPath: 'unused.png', r2Key: 'k/unused.png' },
+      ],
+    );
+
+    assert.strictEqual(
+      result.content,
+      '![a](/api/assets/k/a.png) ![b][r] ![c](c.png) ![外部](https://example.com/x.png) ![公開済み](/api/assets/k/y.png)\n\n[r]: img/b.png\n',
+    );
+    assert.deepStrictEqual(result.unreferencedPaths, ['unused.png']);
+    assert.deepStrictEqual(result.duplicatePaths, ['./a.png']);
+    assert.deepStrictEqual(result.missingPaths, ['img/b.png', 'c.png']);
+  });
+
+  test('渡されていない画像は、NFC と NFD の違いを除いて 1 回だけ返す。', () => {
+    const nfc = 'が.png';
+    const nfd = nfc.normalize('NFD');
+
+    const result = replaceMarkdownAssetPaths(`![a](${nfc}) ![b](${nfd})\n`, []);
+
+    assert.deepStrictEqual(result.missingPaths, [nfc]);
+  });
+});
+
+describe('MCP 画像の警告 (`formatImageWarnings`)', () => {
+  test('参照されない画像、重複した画像、渡されていない画像を、それぞれ 1 行で示す。', () => {
+    assert.deepStrictEqual(
+      formatImageWarnings({
+        unreferencedPaths: ['x.png', 'y.png'],
+        duplicatePaths: ['./z.png'],
+        missingPaths: ['img/b.png'],
+      }),
+      [
+        '',
+        '警告:',
+        '- 次の画像は本文の画像の記法 (![説明](パス)) から参照されていません。添付として保存しましたが、本文には表示されません。HTML の <img> は置換しないため、画像の記法で書き、path を本文のパスと同じにしてください: x.png, y.png',
+        '- 次の画像は、先に渡した画像と同じパスのため使いませんでした。添付として保存しましたが、本文には表示されません: ./z.png',
+        '- 本文が参照する次の画像は、images で渡されていません。本文には表示されません: img/b.png',
+      ],
+    );
+  });
+
+  test('パスが 20 件を超える場合は、先頭の 20 件と残りの件数を示す。', () => {
+    const paths = Array.from({ length: 25 }, (_, index) => `p${index}.png`);
+
+    const lines = formatImageWarnings({
+      unreferencedPaths: [],
+      duplicatePaths: [],
+      missingPaths: paths,
+    });
+
+    assert.strictEqual(
+      lines[2],
+      `- 本文が参照する次の画像は、images で渡されていません。本文には表示されません: ${paths.slice(0, 20).join(', ')}、ほか 5 件`,
+    );
+  });
+
+  test('パスがちょうど 20 件の場合は残りの件数を示さず、21 件の場合は 1 件と示す。', () => {
+    const paths = Array.from({ length: 21 }, (_, index) => `p${index}.png`);
+    const format = (missingPaths: string[]) =>
+      formatImageWarnings({
+        unreferencedPaths: [],
+        duplicatePaths: [],
+        missingPaths,
+      })[2];
+    const prefix =
+      '- 本文が参照する次の画像は、images で渡されていません。本文には表示されません: ';
+
+    assert.strictEqual(
+      format(paths.slice(0, 20)),
+      `${prefix}${paths.slice(0, 20).join(', ')}`,
     );
     assert.strictEqual(
-      result.includes(
-        '<img src="/api/assets/exp-7d/uploads/uuid-1/arch.png" alt="Arch" />',
-      ),
-      true,
+      format(paths),
+      `${prefix}${paths.slice(0, 20).join(', ')}、ほか 1 件`,
     );
-    assert.strictEqual(
-      result.includes('![サブ](/api/assets/exp-7d/uploads/uuid-2/sub.png)'),
-      true,
+  });
+
+  test('警告が無い場合は、行を足さない。', () => {
+    assert.deepStrictEqual(
+      formatImageWarnings({
+        unreferencedPaths: [],
+        duplicatePaths: [],
+        missingPaths: [],
+      }),
+      [],
     );
   });
 });

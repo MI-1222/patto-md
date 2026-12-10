@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseMarkdown } from '../parser';
-import {
-  reconcileAssets,
-  cloneAstWithPreviewUrls,
-  replaceMarkdownImageUrls,
-} from '../reconcile';
+import { parseMarkdown } from '@patto-md/shared/markdown';
+import { reconcileAssets, cloneAstWithPreviewUrls } from '../reconcile';
 import type { VirtualFile } from '../../../components/dropzone/types';
 
 /** テスト用ダミー `File` オブジェクト生成ヘルパー。 */
@@ -228,91 +224,141 @@ describe('cloneAstWithPreviewUrls (ASTプレビュー用URL置換)', () => {
   });
 });
 
-describe('replaceMarkdownImageUrls (Markdown生テキストURL置換)', () => {
-  it('Markdown内の画像URLを正しくプレビューURLに置換できること', async () => {
-    const md = 'はじめに ![アイコン](assets/icon.png?v=2) おわり';
-    const parsed = await parseMarkdown(md);
+describe('reconcileAssets の候補の選択', () => {
+  it('同名のファイルが複数ある参照は、選んだ候補で解決し、選ばなかった候補を未参照にする。', async () => {
+    const parsed = await parseMarkdown('![グラフ](assets/chart.png)');
+    const assetFiles = [
+      createVirtualFile('dirA/chart.png'),
+      createVirtualFile('dirB/chart.png'),
+    ];
 
-    const urlMap = new Map<string, string>([
-      ['assets/icon.png', 'blob:http://localhost/blob-id'],
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['assets/chart.png', 'dirB/chart.png']]),
+    });
+
+    expect(result.isComplete).toBe(true);
+    const resolved = result.resolved.get('assets/chart.png')!;
+    expect(resolved.matchType).toBe('selected');
+    expect(resolved.relativePath).toBe('dirB/chart.png');
+    expect(result.unused.map((asset) => asset.relativePath)).toEqual([
+      'dirA/chart.png',
     ]);
-
-    const replaced = replaceMarkdownImageUrls(md, parsed.imageRefs, urlMap);
-
-    expect(replaced).toBe(
-      'はじめに ![アイコン](blob:http://localhost/blob-id?v=2) おわり',
-    );
   });
 
-  it('本文テキストやコードブロック内の同名文字列を誤置換しないこと', async () => {
-    const md = `
-ファイル名 icon.png の説明文。
-\`\`\`bash
-cp icon.png backup-icon.png
-\`\`\`
-実際の画像: ![アイコン](icon.png)
-末尾テキスト。
-`;
-    const parsed = await parseMarkdown(md);
+  it('モーダルで足したファイル名だけのファイルも候補に加わり、選ぶと解決する。', async () => {
+    const parsed = await parseMarkdown('![図](img/x.png)', {
+      basePath: 'notes/readme.md',
+    });
+    const dropped = [
+      createVirtualFile('a/x.png'),
+      createVirtualFile('b/x.png'),
+      createVirtualFile('x.png'),
+    ];
 
-    const urlMap = new Map<string, string>([
-      ['icon.png', 'blob:http://localhost/blob-icon'],
+    const before = reconcileAssets(parsed.imageRefs, dropped);
+    expect(before.missing).toHaveLength(1);
+    expect(before.missing[0].reason).toBe('ambiguous_basename');
+    expect(before.missing[0].candidatePaths).toEqual([
+      'a/x.png',
+      'b/x.png',
+      'x.png',
     ]);
 
-    const replaced = replaceMarkdownImageUrls(md, parsed.imageRefs, urlMap);
-
-    // 本文テキストの `"icon.png"` が誤置換されていないことを確認。
-    expect(replaced).toContain('ファイル名 icon.png の説明文。');
-    // コードブロック内の `"cp icon.png backup-icon.png"` が維持されていることを確認。
-    expect(replaced).toContain('cp icon.png backup-icon.png');
-    // 画像リンク構文のみ置換されていることを確認。
-    expect(replaced).toContain(
-      '実際の画像: ![アイコン](blob:http://localhost/blob-icon)',
-    );
+    const after = reconcileAssets(parsed.imageRefs, dropped, {
+      selections: new Map([[before.missing[0].cleanPath, 'x.png']]),
+    });
+    expect(after.isComplete).toBe(true);
+    expect(after.resolved.get('notes/img/x.png')?.relativePath).toBe('x.png');
   });
 
-  it('alt にパスと同じ文字列を含む画像で、alt を残して URL を置換する。', async () => {
-    const md = [
-      '![icon.png](icon.png)',
-      '',
-      '![icon.png の図](icon.png "icon.png")',
-      '',
-    ].join('\n');
-    const parsed = await parseMarkdown(md);
+  it('選択のキーは、参照のパスと同じく NFC に正規化して突き合わせる。', async () => {
+    const nfcPath = 'が.png'.normalize('NFC');
+    const parsed = await parseMarkdown(`![図](${nfcPath})`);
+    const assetFiles = [
+      createVirtualFile('a/が.png'),
+      createVirtualFile('b/が.png'),
+    ];
 
-    const urlMap = new Map<string, string>([
-      ['icon.png', '/api/assets/exp-7d/uploads/u/icon.png'],
-    ]);
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['が.png'.normalize('NFD'), 'a/が.png']]),
+    });
 
-    const replaced = replaceMarkdownImageUrls(md, parsed.imageRefs, urlMap);
+    expect(result.isComplete).toBe(true);
+    expect(result.resolved.get(nfcPath)?.relativePath).toBe('a/が.png');
+  });
 
-    expect(replaced).toBe(
+  it('パスが一致するファイルがある参照には、選択を使わない。', async () => {
+    const parsed = await parseMarkdown('![図](image.png)');
+    const assetFiles = [
+      createVirtualFile('image.png'),
+      createVirtualFile('b/image.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['image.png', 'b/image.png']]),
+    });
+
+    const resolved = result.resolved.get('image.png')!;
+    expect(resolved.matchType).toBe('exact');
+    expect(resolved.relativePath).toBe('image.png');
+  });
+
+  it('末尾一致で 1 つに決まる参照には、同名の別のファイルを選んでいても選択を使わない。', async () => {
+    const parsed = await parseMarkdown('![図](img/x.png)');
+    const result = reconcileAssets(
+      parsed.imageRefs,
       [
-        '![icon.png](/api/assets/exp-7d/uploads/u/icon.png)',
-        '',
-        '![icon.png の図](/api/assets/exp-7d/uploads/u/icon.png "icon.png")',
-        '',
-      ].join('\n'),
+        createVirtualFile('project/img/x.png'),
+        createVirtualFile('other/x.png'),
+      ],
+      { selections: new Map([['img/x.png', 'other/x.png']]) },
     );
+
+    expect(result.resolved.get('img/x.png')).toMatchObject({
+      matchType: 'suffix',
+      relativePath: 'project/img/x.png',
+    });
   });
 
-  it('参照の定義のラベルがパスと同じ場合も、ラベルを残して URL を置換する。', async () => {
-    const md = ['![図][icon.png]', '', '[icon.png]: icon.png', ''].join('\n');
-    const parsed = await parseMarkdown(md);
-
-    const urlMap = new Map<string, string>([
-      ['icon.png', '/api/assets/exp-7d/uploads/u/icon.png'],
-    ]);
-
-    const replaced = replaceMarkdownImageUrls(md, parsed.imageRefs, urlMap);
-
-    expect(replaced).toBe(
-      [
-        '![図][icon.png]',
-        '',
-        '[icon.png]: /api/assets/exp-7d/uploads/u/icon.png',
-        '',
-      ].join('\n'),
+  it('ファイル名だけの一致で 1 つに決まる参照には、選択を使わない。', async () => {
+    const parsed = await parseMarkdown('![図](img/x.png)');
+    const result = reconcileAssets(
+      parsed.imageRefs,
+      [createVirtualFile('other/x.png')],
+      { selections: new Map([['img/x.png', 'other/x.png']]) },
     );
+
+    expect(result.resolved.get('img/x.png')?.matchType).toBe('basename');
+  });
+
+  it('選んだファイルが同名の候補に含まれない場合は、選択を無視する。', async () => {
+    const parsed = await parseMarkdown('![グラフ](assets/chart.png)');
+    const assetFiles = [
+      createVirtualFile('dirA/chart.png'),
+      createVirtualFile('dirB/chart.png'),
+      createVirtualFile('other.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['assets/chart.png', 'other.png']]),
+    });
+
+    expect(result.isComplete).toBe(false);
+    expect(result.missing[0].reason).toBe('ambiguous_basename');
+  });
+
+  it('選んだファイルが一覧に無い場合は、選択を無視して通常の照合を行う。', async () => {
+    const parsed = await parseMarkdown('![グラフ](assets/chart.png)');
+    const assetFiles = [
+      createVirtualFile('dirA/chart.png'),
+      createVirtualFile('dirB/chart.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['assets/chart.png', 'dirC/chart.png']]),
+    });
+
+    expect(result.isComplete).toBe(false);
+    expect(result.missing[0].reason).toBe('ambiguous_basename');
   });
 });
