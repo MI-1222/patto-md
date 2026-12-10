@@ -246,9 +246,15 @@ code[class*='language-'] {
   border-left-color: #60a5fa;
 }
 
-/* ディープリンク選択時のハイライトアニメーション。 */
-.line-highlight {
-  background-color: rgba(59, 130, 246, 0.15) !important;
+/*
+ * ディープリンク選択時のハイライトと点滅。
+ * 点滅 (`line-pulse`) は背景色を動かすため、ハイライトの規則の背景色には `!important` を付けない。
+ * 作成者の `!important` はアニメーションより優先され、付けると点滅が表示されない。
+ * コード行は `.code-line.line-highlight` の詳細度と記述順で、変更行 (`inserted`、`deleted`) とホバーの背景色に勝たせる。
+ */
+.line-highlight,
+.code-line.line-highlight {
+  background-color: rgba(59, 130, 246, 0.15);
   border-left-color: #3b82f6 !important;
   animation: line-pulse 1.2s ease-out 1;
 }
@@ -303,7 +309,7 @@ h3.line-highlight,
 h4.line-highlight,
 h5.line-highlight,
 h6.line-highlight {
-  background-color: rgba(59, 130, 246, 0.1) !important;
+  background-color: rgba(59, 130, 246, 0.1);
   box-shadow: inset 3px 0 0 #3b82f6;
   padding-left: 0.5rem;
   margin-left: -0.5rem;
@@ -312,16 +318,14 @@ h6.line-highlight {
 
 /* テーブルコンテナに対するハイライト表示。 */
 .table-container.line-highlight {
-  background-color: rgba(59, 130, 246, 0.08) !important;
+  background-color: rgba(59, 130, 246, 0.08);
   border-left-color: #3b82f6 !important;
 }
 
+/* 終わりの値は指定せず、要素ごとのハイライトの背景色へ戻す。 */
 @keyframes line-pulse {
-  0% {
+  from {
     background-color: rgba(59, 130, 246, 0.35);
-  }
-  100% {
-    background-color: rgba(59, 130, 246, 0.15);
   }
 }
 

@@ -174,16 +174,14 @@ export function highlightLines(
   startLine: number,
   endLine: number,
 ): HTMLElement | null {
-  clearLineHighlights(container);
+  const previouslyHighlighted = clearLineHighlights(container);
 
   const elements = findLineElements(container, startLine, endLine);
   if (elements.length === 0) {
     return null;
   }
 
-  for (const el of elements) {
-    el.classList.add('line-highlight');
-  }
+  addLineHighlights(elements, previouslyHighlighted);
 
   return elements[0] ?? null;
 }
@@ -192,15 +190,44 @@ export function highlightLines(
  * コンテナ内のすべての要素からハイライトクラスを除去する。
  *
  * @param container - ドキュメントのルート要素。
+ * @returns クラスを外した要素の配列。
  */
-export function clearLineHighlights(container: HTMLElement): void {
+export function clearLineHighlights(container: HTMLElement): Element[] {
   if (!container) {
-    return;
+    return [];
   }
-  const highlighted = container.querySelectorAll('.line-highlight');
+  const highlighted = Array.from(container.querySelectorAll('.line-highlight'));
   highlighted.forEach((el) => {
     el.classList.remove('line-highlight');
   });
+  return highlighted;
+}
+
+/**
+ * 要素にハイライトクラスを付与し、点滅 (`line-pulse`) を最初から再生させる。
+ *
+ * 直前までハイライトしていた要素を含む場合は、クラスを外した状態をスタイルに反映させてから付け直す。
+ * 外すことと付けることを同じ処理の中で行うだけでは、間にスタイルの再計算が挟まらず、アニメーションが再生されないためである。
+ * 前回と重ならない場合は、不要な再計算を避けるため、そのまま付与する。
+ *
+ * @param elements - ハイライトする要素。
+ * @param previouslyHighlighted - 直前の `clearLineHighlights` でクラスを外した要素。
+ */
+function addLineHighlights(
+  elements: HTMLElement[],
+  previouslyHighlighted: Element[],
+): void {
+  const isRehighlighting = elements.some((element) =>
+    previouslyHighlighted.includes(element),
+  );
+  if (isRehighlighting) {
+    // 値は使わず、読み取りによってスタイルとレイアウトの再計算を強制する。
+    void elements[0]?.offsetWidth;
+  }
+
+  for (const element of elements) {
+    element.classList.add('line-highlight');
+  }
 }
 
 /**
@@ -311,10 +338,10 @@ export function initLineNumbersViewer(
       return;
     }
 
-    clearLineHighlights(container);
+    const previouslyHighlighted = clearLineHighlights(container);
     const targetEl = findHashTargetElement(container, hash);
     if (targetEl) {
-      targetEl.classList.add('line-highlight');
+      addLineHighlights([targetEl], previouslyHighlighted);
       if (shouldScroll) {
         scrollToLineElement(targetEl);
       }

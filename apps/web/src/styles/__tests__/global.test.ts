@@ -1,0 +1,210 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * 検査する `global.css` の内容。
+ *
+ * Vitest は CSS の import (`?raw` を含む) を空の文字列に置き換えるため、ファイルから直接読む。
+ */
+const globalCss = readFileSync(
+  new URL('../global.css', import.meta.url),
+  'utf8',
+);
+
+/**
+ * CSS の文字列からコメントを取り除く。
+ *
+ * @param css - CSS の文字列。
+ * @returns コメントを除いた文字列。
+ */
+function stripComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/**
+ * 指定した名前の `@keyframes` で動かすプロパティの名前を集める。
+ *
+ * @param css - コメントを除いた CSS の文字列。
+ * @param name - `@keyframes` の名前。
+ * @returns プロパティの名前の集合。`@keyframes` が無い場合は空の集合。
+ */
+function collectAnimatedProperties(css: string, name: string): Set<string> {
+  const keyframesPattern = new RegExp(
+    `@keyframes\\s+${name}\\s*\\{((?:[^{}]*\\{[^{}]*\\})*)[^{}]*\\}`,
+  );
+  const body = keyframesPattern.exec(css)?.[1] ?? '';
+  const properties = new Set<string>();
+  for (const match of body.matchAll(/([a-z-]+)\s*:/g)) {
+    properties.add(match[1]);
+  }
+  return properties;
+}
+
+/** CSS の規則 1 つ分のセレクタと宣言。 */
+interface CssRule {
+  /** セレクタの一覧 (`,` で区切ったもの)。 */
+  selectors: string[];
+  /** 宣言の一覧 (`;` で区切ったもの)。 */
+  declarations: string[];
+}
+
+/**
+ * 規則を記述順に集める。`@keyframes` の中は対象外とする。
+ *
+ * `@media` などの入れ子の中の規則も、外側の規則と同じ一覧に記述順で並べる。
+ *
+ * @param css - コメントを除いた CSS の文字列。
+ * @returns 規則の一覧。
+ */
+function collectRules(css: string): CssRule[] {
+  const withoutKeyframes = css.replace(
+    /@keyframes\s+[\w-]+\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g,
+    '',
+  );
+  const rules: CssRule[] = [];
+  for (const match of withoutKeyframes.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = match[1]
+      .split(',')
+      .map((selector) => selector.trim())
+      .filter((selector) => selector.length > 0);
+    const declarations = match[2]
+      .split(';')
+      .map((declaration) => declaration.trim())
+      .filter((declaration) => declaration.length > 0);
+    rules.push({ selectors, declarations });
+  }
+  return rules;
+}
+
+/**
+ * 規則が指定のプロパティを宣言しているかを判定する。
+ *
+ * @param rule - 規則。
+ * @param property - プロパティの名前。
+ * @returns 宣言していれば `true`。
+ */
+function declaresProperty(rule: CssRule, property: string): boolean {
+  return rule.declarations.some(
+    (declaration) => declaration.split(':')[0].trim() === property,
+  );
+}
+
+/**
+ * 指定した名前で始まる at ルール (`@media (prefers-reduced-motion: reduce)` など) の中身を、括弧の対応で切り出す。
+ *
+ * @param css - コメントを除いた CSS の文字列。
+ * @param prelude - at ルールの頭の文字列。
+ * @returns at ルールごとの中身の一覧。
+ */
+function collectAtRuleBodies(css: string, prelude: RegExp): string[] {
+  const bodies: string[] = [];
+  for (const match of css.matchAll(new RegExp(prelude.source, 'g'))) {
+    const start = css.indexOf('{', match.index);
+    let depth = 0;
+    for (let index = start; index < css.length; index += 1) {
+      if (css[index] === '{') {
+        depth += 1;
+      } else if (css[index] === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          bodies.push(css.slice(start + 1, index));
+          break;
+        }
+      }
+    }
+  }
+  return bodies;
+}
+
+describe('全体のスタイル (`global.css`)', () => {
+  describe('行のハイライトの点滅 (`line-pulse`)', () => {
+    const css = stripComments(globalCss);
+
+    it('点滅で動かすプロパティに、ハイライトの規則が `!important` を付けない。', () => {
+      // 作成者の `!important` はアニメーションより優先されるため、付けると点滅が表示されない。
+      const animatedProperties = collectAnimatedProperties(css, 'line-pulse');
+      expect(animatedProperties.size).toBeGreaterThan(0);
+
+      const rules = collectRules(css).filter((rule) =>
+        rule.selectors.some((selector) =>
+          /\.line-highlight(?![\w-])/.test(selector),
+        ),
+      );
+      expect(
+        rules.some((rule) =>
+          rule.declarations.some(
+            (declaration) =>
+              declaration.startsWith('animation') &&
+              declaration.includes('line-pulse'),
+          ),
+        ),
+      ).toBe(true);
+
+      const conflicts = rules.flatMap((rule) =>
+        rule.declarations
+          .filter((declaration) => {
+            const property = declaration.split(':')[0].trim();
+            return (
+              animatedProperties.has(property) &&
+              declaration.includes('!important')
+            );
+          })
+          .map(
+            (declaration) => `${rule.selectors.join(', ')} { ${declaration} }`,
+          ),
+      );
+      expect(conflicts).toEqual([]);
+    });
+
+    it('コード行のハイライトの背景色は、コード行の他の背景色の規則より後に置く。', () => {
+      // `!important` を使わないため、同じ詳細度の `.code-line:hover` や `.code-line.inserted` には記述順で勝つ。
+      const rules = collectRules(css);
+      const highlightIndex = rules.findLastIndex(
+        (rule) =>
+          rule.selectors.includes('.code-line.line-highlight') &&
+          declaresProperty(rule, 'background-color'),
+      );
+      expect(highlightIndex).toBeGreaterThanOrEqual(0);
+
+      const competingIndexes = rules.flatMap((rule, index) =>
+        declaresProperty(rule, 'background-color') &&
+        rule.selectors.some(
+          (selector) =>
+            selector.includes('.code-line') &&
+            !selector.includes('line-highlight'),
+        )
+          ? [index]
+          : [],
+      );
+      expect(competingIndexes.length).toBeGreaterThan(0);
+      expect(
+        competingIndexes.filter((index) => index > highlightIndex),
+      ).toEqual([]);
+    });
+
+    it('点滅は始まりの値だけを持ち、要素ごとのハイライトの背景色へ戻る。', () => {
+      const keyframes =
+        /@keyframes\s+line-pulse\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/.exec(css);
+      expect(keyframes).not.toBeNull();
+      const selectors = Array.from(
+        (keyframes?.[1] ?? '').matchAll(/([^{}]+)\{/g),
+        (match) => match[1].trim(),
+      );
+      expect(selectors).toEqual(['from']);
+    });
+
+    it('動きを減らす設定でも、ハイライトの点滅を止めない。', () => {
+      // 背景色の変化だけで移動を伴わないため、止める必要は無い。
+      const reducedMotionBodies = collectAtRuleBodies(
+        css,
+        /@media[^{]*prefers-reduced-motion/,
+      );
+      expect(
+        reducedMotionBodies.filter(
+          (body) =>
+            body.includes('line-highlight') || body.includes('line-pulse'),
+        ),
+      ).toEqual([]);
+    });
+  });
+});
