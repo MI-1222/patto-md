@@ -37,6 +37,11 @@ import {
 } from '../../lib/storage';
 import { addMyDocumentId } from '../../lib/storage/myDocuments';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
+import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
+import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
+
+/** 通知を表示しておく時間 (ミリ秒)。 */
+const FEEDBACK_DISPLAY_MS = 2000;
 
 /** ドキュメント閲覧アクションバーの `Props` 定義。 */
 export interface DocumentActionBarProps {
@@ -195,18 +200,46 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     });
   }, [documentId]);
 
-  /** コピー完了通知メッセージを設定し、2秒後に自動消去する。 */
+  /** 通知を消すタイマーと、同じ文言を入れ直すタイマーを兼ねる。予約は常に 1 つだけ持つ。 */
+  const feedbackTimeout = useResettableTimeout();
+  /**
+   * 表示中、または入れ直しを待っている通知の文言。
+   *
+   * 固定の `triggerFeedback` から、同じ文言の通知し直しかを判定するために持つ。
+   * 入れ直しを待つ間も文言を持ち続け、その間の同じ文言の通知でも、空の時間を置いてから入れ直す。
+   */
+  const feedbackMessageRef = useRef<string | null>(null);
+
+  /**
+   * 通知の文言と対象のボタンを設定し、一定時間の後に消す。
+   *
+   * 表示中に呼び直すと、前の通知を消す予約を取り消し、この呼び出しから数え直す。
+   * 表示中の文言と同じ文言で呼ぶと、文言をいったん空にし、少し後に入れ直す。
+   * 文言が変わらないとライブリージョンの変化にならず、スクリーンリーダーが読み上げ直さない場合があるためである。
+   * 対象のボタンの「コピー完了」の表示は、入れ直すまでの間も続ける。
+   */
   const triggerFeedback = useCallback(
     (target: FeedbackTarget, message: string) => {
-      setFeedbackTarget(target);
-      setFeedbackMessage(message);
+      const hideFeedback = () => {
+        feedbackMessageRef.current = null;
+        setFeedbackTarget(null);
+        setFeedbackMessage(null);
+      };
+      const showMessage = () => {
+        feedbackMessageRef.current = message;
+        setFeedbackMessage(message);
+        feedbackTimeout.schedule(hideFeedback, FEEDBACK_DISPLAY_MS);
+      };
 
-      window.setTimeout(() => {
-        setFeedbackTarget((current) => (current === target ? null : current));
-        setFeedbackMessage((current) => (current === message ? null : current));
-      }, 2000);
+      setFeedbackTarget(target);
+      if (feedbackMessageRef.current === message) {
+        setFeedbackMessage(null);
+        feedbackTimeout.schedule(showMessage, LIVE_REGION_REANNOUNCE_DELAY_MS);
+        return;
+      }
+      showMessage();
     },
-    [],
+    [feedbackTimeout],
   );
 
   /** Markdown本文をクリップボードへコピーし、完了フィードバックを表示する。 */

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { DocumentActionBar } from '../DocumentActionBar';
 import { saveDocumentTokens } from '../../../lib/storage';
 import { APP_ELEMENT_ID_PREFIX } from '../../../lib/viewer/elementIds';
+import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../../lib/ui/liveRegion';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -222,6 +223,174 @@ describe('DocumentActionBar の描画', () => {
 
       expect(findStatusRegion()).toBe(statusRegion);
       expect(statusRegion?.textContent).toBe('');
+    });
+
+    it('表示中に押し直すと、1 回目のタイマーでは消さず、押し直した時点から数え直す。', async () => {
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+      await renderWithTokens({});
+      const statusRegion = findStatusRegion();
+      // 表示中はボタンの文言が「コピー完了」に変わるため、文言ではなく title で探す。
+      const copyButton = container.querySelector<HTMLButtonElement>(
+        'button[title="Markdown本文をクリップボードにコピー"]',
+      );
+      expect(copyButton).not.toBeNull();
+
+      vi.useFakeTimers();
+      await act(async () => {
+        copyButton?.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(1500);
+      });
+      await act(async () => {
+        copyButton?.click();
+      });
+
+      // 1 回目のタイマーの期限 (最初の押下から 2 秒) を過ぎても、2 回目の通知は残る。
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(statusRegion?.textContent).toBe('Markdownをコピーしました。');
+      expect(copyButton?.textContent).toBe('コピー完了');
+
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(statusRegion?.textContent).toBe('');
+      expect(copyButton?.textContent).toBe('Markdown');
+    });
+
+    it('表示中に同じ文言で通知し直すと、文言をいったん空にしてから入れ直す。', async () => {
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+      await renderWithTokens({});
+      const statusRegion = findStatusRegion();
+      const copyButton = container.querySelector<HTMLButtonElement>(
+        'button[title="Markdown本文をクリップボードにコピー"]',
+      );
+
+      vi.useFakeTimers();
+      await act(async () => {
+        copyButton?.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      await act(async () => {
+        copyButton?.click();
+      });
+
+      // 文言が変わらないとライブリージョンの変化にならず、読み上げ直されない場合がある。
+      expect(findStatusRegion()).toBe(statusRegion);
+      expect(statusRegion?.textContent).toBe('');
+
+      // 空の間も、ボタンの「コピー完了」は続ける。
+      await act(async () => {
+        vi.advanceTimersByTime(LIVE_REGION_REANNOUNCE_DELAY_MS - 1);
+      });
+      expect(statusRegion?.textContent).toBe('');
+      expect(copyButton?.textContent).toBe('コピー完了');
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(statusRegion?.textContent).toBe('Markdownをコピーしました。');
+
+      // 入れ直した時点から、表示しておく時間を数える。
+      await act(async () => {
+        vi.advanceTimersByTime(1999);
+      });
+      expect(statusRegion?.textContent).toBe('Markdownをコピーしました。');
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(statusRegion?.textContent).toBe('');
+      expect(copyButton?.textContent).toBe('Markdown');
+    });
+
+    it('表示中に別の文言で通知すると、空の時間を置かずに差し替える。', async () => {
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+      await renderWithTokens({});
+      const statusRegion = findStatusRegion();
+      const markdownButton = container.querySelector<HTMLButtonElement>(
+        'button[title="Markdown本文をクリップボードにコピー"]',
+      );
+      const urlButton = container.querySelector<HTMLButtonElement>(
+        'button[title="共有リンクURLをコピー(ハッシュなし)"]',
+      );
+      expect(urlButton).not.toBeNull();
+
+      vi.useFakeTimers();
+      await act(async () => {
+        markdownButton?.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      await act(async () => {
+        urlButton?.click();
+      });
+
+      expect(statusRegion?.textContent).toBe('URLをコピーしました。');
+      expect(markdownButton?.textContent).toBe('Markdown');
+      expect(urlButton?.textContent).toBe('コピー完了');
+
+      // 1 回目の通知のタイマーでは消さない。
+      await act(async () => {
+        vi.advanceTimersByTime(1999);
+      });
+      expect(statusRegion?.textContent).toBe('URLをコピーしました。');
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(statusRegion?.textContent).toBe('');
+      expect(urlButton?.textContent).toBe('URL共有');
+    });
+
+    it('入れ直す前に同じ文言でもう一度通知すると、最後の通知から数え直し、空の時間を置いてから入れ直す。', async () => {
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+      await renderWithTokens({});
+      const statusRegion = findStatusRegion();
+      const copyButton = container.querySelector<HTMLButtonElement>(
+        'button[title="Markdown本文をクリップボードにコピー"]',
+      );
+
+      vi.useFakeTimers();
+      await act(async () => {
+        copyButton?.click();
+      });
+      await act(async () => {
+        copyButton?.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(LIVE_REGION_REANNOUNCE_DELAY_MS / 2);
+      });
+      await act(async () => {
+        copyButton?.click();
+      });
+
+      expect(statusRegion?.textContent).toBe('');
+      await act(async () => {
+        vi.advanceTimersByTime(LIVE_REGION_REANNOUNCE_DELAY_MS - 1);
+      });
+      expect(statusRegion?.textContent).toBe('');
+      expect(copyButton?.textContent).toBe('コピー完了');
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(statusRegion?.textContent).toBe('Markdownをコピーしました。');
     });
   });
 
