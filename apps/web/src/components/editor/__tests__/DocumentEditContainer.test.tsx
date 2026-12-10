@@ -267,6 +267,41 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('添付の「末尾に挿入」を押すと、画像の記法を本文の末尾に足す。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{
+            ...unlockedDocument,
+            visibility: 'public',
+            content: '公開の本文',
+          }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const insertButton = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent?.trim() === '末尾に挿入');
+    expect(insertButton).toBeDefined();
+
+    await act(async () => {
+      insertButton!.click();
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      '#markdown-editor-textarea',
+    );
+    expect(textarea?.value).toBe(
+      '公開の本文\n\n![figure.png](/api/assets/key-a)\n',
+    );
+  });
+
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     vi.mocked(renderMarkdown).mockResolvedValue({

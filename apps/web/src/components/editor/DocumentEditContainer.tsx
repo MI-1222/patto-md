@@ -780,7 +780,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                         onClick={() => handleInsertImageLink(file.name, false)}
                         className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700"
                       >
-                        本文に挿入
+                        末尾に挿入
                       </button>
                       <button
                         type="button"
@@ -824,7 +824,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                         }
                         className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700"
                       >
-                        本文に挿入
+                        末尾に挿入
                       </button>
                       <button
                         type="button"
