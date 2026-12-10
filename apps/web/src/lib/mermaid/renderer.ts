@@ -9,6 +9,7 @@
 
 import {
   MERMAID_MODAL_CLOSE_BUTTON_ID,
+  MERMAID_MODAL_TITLE_ID,
   MERMAID_ZOOM_MODAL_ID,
 } from '../viewer/elementIds';
 
@@ -185,30 +186,56 @@ async function copyToClipboard(
   }
 }
 
+/** 開いている拡大モーダルを閉じる関数。開いていなければ `null`。 */
+let closeActiveMermaidModal: (() => void) | null = null;
+
 /**
- * 全画面拡大モーダルをDOMに作成・表示する。
+ * 全画面の拡大モーダルを `<dialog>` 要素で作り、`showModal()` で開く。
+ *
+ * モーダルとして開くため、フォーカスはモーダルの中に留まり、背後の要素は操作できない。
+ * Esc キーではブラウザが閉じ、閉じるボタンと図の外の余白のクリックでも閉じる。
+ * 開いたときは閉じるボタンへフォーカスを移し、閉じたときは `opener` へ戻す。
+ * 開いている間は背景のスクロールを止め、閉じたら開く前の設定に戻す。
+ * 開いている間に再び呼ぶと、前のモーダルを閉じてから開く。
  *
  * @param svgMarkup - モーダル内に表示するSVGマークアップ文字列。
- * @param title - モーダルヘッダーに表示するタイトル。
+ * @param title - モーダルの題。`aria-labelledby` でモーダルの名前になる。
+ * @param opener - 閉じた後にフォーカスを戻す要素。省略時は、開く前にフォーカスのあった要素。
+ *   Safari はクリックしたボタンへフォーカスを移さないため、開いたボタンを渡す。
  */
 export function openMermaidModal(
   svgMarkup: string,
   title: string = 'Mermaid ダイアグラム',
+  opener?: HTMLElement,
 ): void {
+  closeActiveMermaidModal?.();
   const existingModal = document.getElementById(MERMAID_ZOOM_MODAL_ID);
   if (existingModal) {
     existingModal.remove();
   }
 
+  /** 閉じた後にフォーカスを戻す要素。 */
+  const returnFocusTarget =
+    opener ??
+    (document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null);
+
   /** モーダル展開前の元の `body` スクロール設定。 */
   const originalOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
 
-  /** モーダル外枠オーバーレイ要素。 */
-  const modalOverlay = document.createElement('div');
-  modalOverlay.id = MERMAID_ZOOM_MODAL_ID;
-  modalOverlay.className =
-    'fixed inset-0 z-50 flex flex-col bg-neutral-950/85 backdrop-blur-md p-4 sm:p-6 animate-fade-in';
+  /**
+   * モーダルの外枠の要素。
+   *
+   * 閉じた `<dialog>` を隠すブラウザの既定の `display: none` を打ち消さないよう、`flex` は開いている間に限る。
+   * 既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
+   */
+  const modalDialog = document.createElement('dialog');
+  modalDialog.id = MERMAID_ZOOM_MODAL_ID;
+  modalDialog.setAttribute('aria-labelledby', MERMAID_MODAL_TITLE_ID);
+  modalDialog.className =
+    'fixed inset-0 z-50 size-full max-h-none max-w-none flex-col bg-neutral-950/85 text-inherit backdrop-blur-md p-4 sm:p-6 animate-fade-in open:flex';
 
   /** モーダルヘッダー領域要素。 */
   const header = document.createElement('div');
@@ -218,11 +245,13 @@ export function openMermaidModal(
   /** タイトル表示コンテナ要素。 */
   const titleWrapper = document.createElement('div');
   titleWrapper.className = 'flex items-center gap-2';
-  const titleSpan = document.createElement('span');
-  titleSpan.className =
+  /** モーダルの題の要素。モーダルの名前として `aria-labelledby` から参照する。 */
+  const titleHeading = document.createElement('h2');
+  titleHeading.id = MERMAID_MODAL_TITLE_ID;
+  titleHeading.className =
     'text-xs font-semibold uppercase tracking-wider text-neutral-400';
-  titleSpan.textContent = title;
-  titleWrapper.appendChild(titleSpan);
+  titleHeading.textContent = title;
+  titleWrapper.appendChild(titleHeading);
 
   /** モーダル閉じるボタン要素。 */
   const closeBtn = document.createElement('button');
@@ -239,7 +268,7 @@ export function openMermaidModal(
 
   header.appendChild(titleWrapper);
   header.appendChild(closeBtn);
-  modalOverlay.appendChild(header);
+  modalDialog.appendChild(header);
 
   /** SVGコンテンツ領域要素。 */
   const contentArea = document.createElement('div');
@@ -250,25 +279,34 @@ export function openMermaidModal(
     'max-w-none max-h-none overflow-auto p-2 sm:p-6 [&>svg]:max-w-none [&>svg]:h-auto';
   svgWrapper.innerHTML = svgMarkup;
   contentArea.appendChild(svgWrapper);
-  modalOverlay.appendChild(contentArea);
+  modalDialog.appendChild(contentArea);
 
-  document.body.appendChild(modalOverlay);
+  /** 閉じる処理を済ませたか。閉じる経路が重なっても、後始末を 1 回に限る。 */
+  let isClosed = false;
 
-  /** モーダルおよびイベントリスナーを破棄し、背景スクロールを復元するクリーンアップ関数。 */
-  const cleanup = () => {
-    modalOverlay.remove();
-    document.body.style.overflow = originalOverflow;
-    document.removeEventListener('keydown', handleKeyDown);
-  };
-
-  /** `Escape` キー押下時にモーダルを閉じるハンドラー。 */
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      cleanup();
+  /**
+   * モーダルを閉じて DOM から除き、背景のスクロールとフォーカスを戻す。
+   *
+   * Esc キーで閉じた場合は、ブラウザが `close` イベントを送った後に呼ばれる。
+   */
+  const closeModal = () => {
+    if (isClosed) {
+      return;
     }
+    isClosed = true;
+    if (closeActiveMermaidModal === closeModal) {
+      closeActiveMermaidModal = null;
+    }
+    modalDialog.removeEventListener('close', closeModal);
+    if (modalDialog.open) {
+      modalDialog.close();
+    }
+    modalDialog.remove();
+    document.body.style.overflow = originalOverflow;
+    returnFocusTarget?.focus();
   };
 
-  closeBtn.addEventListener('click', cleanup);
+  closeBtn.addEventListener('click', closeModal);
 
   /** ダイアグラム本体(SVG要素)およびヘッダー領域以外の余白クリック時にモーダルを閉じるハンドラー。 */
   const handleOverlayClick = (e: MouseEvent) => {
@@ -276,12 +314,16 @@ export function openMermaidModal(
     if (!target || header.contains(target) || target.closest('svg')) {
       return;
     }
-    cleanup();
+    closeModal();
   };
 
-  modalOverlay.addEventListener('click', handleOverlayClick);
+  modalDialog.addEventListener('click', handleOverlayClick);
+  modalDialog.addEventListener('close', closeModal);
 
-  document.addEventListener('keydown', handleKeyDown);
+  document.body.appendChild(modalDialog);
+  modalDialog.showModal();
+  closeBtn.focus();
+  closeActiveMermaidModal = closeModal;
 }
 
 /** 各要素の描画リクエスト競合を検知・制御するためのインクリメンタルシーケンス番号。 */
@@ -386,7 +428,13 @@ export async function renderMermaidElement(
     zoomBtn.className =
       'rounded px-2 py-1 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200';
     zoomBtn.textContent = '拡大';
-    zoomBtn.addEventListener('click', () => openMermaidModal(svg));
+    zoomBtn.addEventListener('click', (event) =>
+      openMermaidModal(
+        svg,
+        undefined,
+        event.currentTarget as HTMLButtonElement,
+      ),
+    );
     rightActions.appendChild(zoomBtn);
   }
 
