@@ -389,3 +389,86 @@ h6.line-highlight {
   max-height: 7.5rem;
   opacity: 0.6;
 }
+
+/*
+ * 数式 (`lib/math`)。
+ * 描画後の MathML の細部は `lib/math/temml.css` が整える。ここでは本文の中での配置と、描画前と失敗の表示を定める。
+ * 描画前 (`.math-source`) と描画に失敗した数式 (`.math-error`) は、原文の LaTeX を等幅の文字で表示する。
+ * 失敗は、波線と枠の色、`title` の理由で示す。
+ */
+/* 別行立ての数式を包む要素。表と同じく、行番号の属性と行のアンカーを持つ。 */
+.math-container {
+  margin-top: 1.25em;
+  margin-bottom: 1.25em;
+  border-radius: 0.25rem;
+}
+
+/* 数式の高さによらず、アンカーを数式の上下の中央に置く。 */
+.math-container > .line-anchor {
+  top: 50%;
+  margin-top: -0.625rem;
+}
+
+/* モバイルのアンカーの高さ (1.125rem) の半分。同じ詳細度の上の規則に記述順で勝たせるため、その後に置く。 */
+@media (max-width: 640px) {
+  .math-container > .line-anchor {
+    margin-top: -0.5625rem;
+  }
+}
+
+/* 段落のハイライトと同じく、左の線の分だけ外側へ広げ、数式の幅 (縮める計算の基準) を変えない。 */
+.math-container.line-highlight {
+  background-color: rgba(59, 130, 246, 0.1);
+  box-shadow: inset 3px 0 0 #3b82f6;
+  padding-left: 0.5rem;
+  margin-left: -0.5rem;
+}
+
+.math-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/*
+ * 行内の数式は、Temml が 2 項演算子と関係演算子の後ろで折り返す。
+ * 大きな分数のように区切る位置の無い部分が本文の幅を超える場合は、本文の外へはみ出させず、数式の中を横にスクロールさせる。
+ * Chromium では `math` が `inline-flex` (`temml.css`) のため、幅の上限とスクロールが効く。
+ */
+.math-inline math {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/*
+ * 数式のフォントは本文のゴシック体より字面が小さく、別行立てで独立すると小さく見えるため、描画後の MathML だけを大きくする。
+ * 描画前と失敗時の原文は `div.math-display` の文字のため、この規則の対象にならない。
+ */
+.math-display math {
+  font-size: 1.2em;
+}
+
+.math-display.math-source,
+.math-display.math-error {
+  padding: 1rem;
+  border: 1px solid #27272a;
+  border-radius: 0.5rem;
+  background-color: #121215;
+  color: #a1a1aa;
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
+    'Courier New', monospace;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.math-error {
+  cursor: help;
+  text-decoration: underline wavy #f87171;
+  text-underline-offset: 0.25em;
+}
+
+.math-display.math-error {
+  border-color: #7f1d1d;
+}

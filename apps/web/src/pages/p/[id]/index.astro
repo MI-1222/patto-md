@@ -132,6 +132,7 @@ if (!isProtected && doc.content) {
 
 <script>
   import { renderAllMermaidBlocks } from '../../../lib/mermaid';
+  import { MATH_SOURCE_CLASS, renderAllMathBlocks } from '../../../lib/math';
   import { initLineNumbersViewer } from '../../../lib/viewer/lineNumbers';
   import { createLineLinkToast } from '../../../lib/viewer/lineLinkToast';
 
@@ -145,5 +146,9 @@ if (!isProtected && doc.content) {
 
   if (document.querySelector('.mermaid-block')) {
     void renderAllMermaidBlocks();
+  }
+
+  if (document.querySelector(`.${MATH_SOURCE_CLASS}`)) {
+    void renderAllMathBlocks();
   }
 </script>

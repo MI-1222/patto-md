@@ -20,6 +20,7 @@ import {
 } from '../../lib/api/update';
 import { renderMarkdown } from '../../lib/markdown';
 import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
+import { renderAllMathBlocks } from '../../lib/math';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { TurnstileWidget } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
@@ -271,6 +272,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   useEffect(() => {
     if (previewContainerRef.current) {
       void renderAllMermaidBlocks(previewContainerRef.current);
+      void renderAllMathBlocks(previewContainerRef.current);
     }
   }, [previewHtml, activeTab]);
 

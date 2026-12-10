@@ -11,8 +11,11 @@ import {
 } from '../../../lib/storage';
 import { executeUpdatePipeline } from '../../../lib/api/update';
 import { ApiError } from '../../../lib/api/client';
+import { renderMarkdown } from '../../../lib/markdown';
+import { renderAllMathBlocks } from '../../../lib/math';
 
-// 描画とMermaidの読み込みは、本テストの検査対象外のため差し替える。
+// 描画、Mermaid、数式の描画は、本テストの検査対象外のため差し替える。
+// 数式は、プレビューの要素に対して描画を呼ぶことだけを検査する。
 vi.mock('../../../lib/markdown', async (importOriginal) => {
   const original =
     await importOriginal<typeof import('../../../lib/markdown')>();
@@ -27,6 +30,9 @@ vi.mock('../../../lib/api/update', () => ({
 vi.mock('../../../lib/mermaid', () => ({
   renderAllMermaidBlocks: vi.fn().mockResolvedValue(undefined),
   loadPele: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../../lib/math', () => ({
+  renderAllMathBlocks: vi.fn().mockResolvedValue(undefined),
 }));
 
 // React 19 の act 環境フラグを有効化。
@@ -259,6 +265,44 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     );
     expect(textarea?.value).toBe('公開の本文');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    vi.mocked(renderMarkdown).mockResolvedValue({
+      html: '<p><code class="math-inline math-source">x^2</code></p>',
+    });
+    vi.mocked(renderAllMathBlocks).mockClear();
+
+    try {
+      await act(async () => {
+        root.render(
+          <DocumentEditContainer
+            initialDocument={{
+              ...unlockedDocument,
+              visibility: 'public',
+              content: '$x^2$',
+            }}
+            turnstileSiteKey=""
+            apiBaseUrl={API_BASE_URL}
+          />,
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+    } finally {
+      vi.mocked(renderMarkdown).mockResolvedValue({ html: '' });
+    }
+
+    const renderedRoots = vi
+      .mocked(renderAllMathBlocks)
+      .mock.calls.map(([target]) => target as HTMLElement);
+    expect(
+      renderedRoots.some(
+        (target) => target.querySelector('.math-source')?.textContent === 'x^2',
+      ),
+    ).toBe(true);
   });
 
   it('再取得した文書は未保存の変更とみなさず、保存すると本文と添付を維持して更新する。', async () => {

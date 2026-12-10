@@ -208,3 +208,63 @@ describe('全体のスタイル (`global.css`)', () => {
     });
   });
 });
+
+describe('数式のスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  it('別行立ての数式は、描画後の MathML の文字を本文より大きくする。', () => {
+    // 数式のフォントは本文のゴシック体より字面が小さく、別行立てで独立すると小さく見える。
+    // 描画前と失敗時の原文 (`div.math-display` の文字) には効かせないよう、`math` の要素に指定する。
+    const fontSizes = collectRules(css)
+      .filter((rule) => rule.selectors.includes('.math-display math'))
+      .flatMap((rule) =>
+        rule.declarations
+          .map((declaration) => /^font-size:\s*([\d.]+)em$/.exec(declaration))
+          .filter((match): match is RegExpExecArray => match !== null)
+          .map((match) => Number(match[1])),
+      );
+
+    expect(fontSizes).toHaveLength(1);
+    expect(fontSizes[0]).toBeGreaterThan(1);
+  });
+
+  it('行内の数式は、本文の幅を上限とし、超える分を横のスクロールにする。', () => {
+    // 区切る位置の無い長い式が、本文の外へはみ出して読めなくなるのを防ぐ。
+    const declarations = collectRules(css)
+      .filter((rule) => rule.selectors.includes('.math-inline math'))
+      .flatMap((rule) => rule.declarations);
+
+    expect(declarations).toContain('max-width: 100%');
+    expect(declarations).toContain('overflow-x: auto');
+  });
+
+  it('モバイルの別行立ての数式のアンカーの位置は、基本の規則より後に置く。', () => {
+    // 同じ詳細度のため、`@media` の規則が先にあると、後の基本の規則に上書きされて効かない。
+    const selector = '.math-container > .line-anchor';
+    const mobileBodies = collectAtRuleBodies(
+      css,
+      /@media\s*\(max-width:\s*640px\)/,
+    ).filter((body) => body.includes(selector));
+    expect(mobileBodies).toHaveLength(1);
+    const mobileDeclarations = collectRules(mobileBodies[0]).find((rule) =>
+      rule.selectors.includes(selector),
+    )?.declarations;
+    expect(mobileDeclarations).toBeDefined();
+
+    const rules = collectRules(css);
+    const mobileIndex = rules.findIndex(
+      (rule) =>
+        rule.selectors.includes(selector) &&
+        rule.declarations.join(';') === mobileDeclarations?.join(';'),
+    );
+    const baseIndexes = rules.flatMap((rule, index) =>
+      index !== mobileIndex &&
+      rule.selectors.includes(selector) &&
+      declaresProperty(rule, 'margin-top')
+        ? [index]
+        : [],
+    );
+    expect(baseIndexes.length).toBeGreaterThan(0);
+    expect(baseIndexes.filter((index) => index > mobileIndex)).toEqual([]);
+  });
+});
