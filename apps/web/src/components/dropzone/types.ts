@@ -19,8 +19,13 @@ export interface VirtualFile {
 
 /** 分類済みファイル群インターフェース。 */
 export interface ParsedFiles {
-  /** 主Markdownファイル(複数ドロップされた場合は最初のMarkdown)。 */
+  /**
+   * 本文にする Markdown ファイル。
+   * Markdown が複数ある場合は、浅い階層のものを初期値にし、利用者が `otherMarkdownFiles` から選び直せる。
+   */
   markdownFile: VirtualFile | null;
+  /** 本文の候補のうち、本文にしていない Markdown ファイル。添付としては扱わない。 */
+  otherMarkdownFiles: VirtualFile[];
   /** 添付アセットファイルマップ(キー: 相対パス)。 */
   assetFiles: Map<string, VirtualFile>;
   /**

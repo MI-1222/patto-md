@@ -25,6 +25,7 @@ export function DropZoneContainer() {
     handleAppendDrop,
     handleAppendFileInputChange,
     removeAssetFile,
+    selectMarkdownFile,
     resetFiles,
   } = useFileDrop();
 
@@ -128,6 +129,8 @@ export function DropZoneContainer() {
             previewUrlMap={previewUrlMap}
             ast={parseResult?.ast || null}
             title={parseResult?.title || null}
+            nonImageNotations={parseResult?.nonImageNotations ?? []}
+            hostedAssetUrls={parseResult?.hostedAssetUrls ?? []}
             isResolving={isResolving}
             isReadyToPublish={isReadyToPublish}
             isPublishing={isPublishing}
@@ -137,6 +140,7 @@ export function DropZoneContainer() {
             onOpenMissingModal={() => setIsMissingModalOpen(true)}
             onClearCandidateSelection={handleClearCandidateSelection}
             onRemoveAsset={handleRemoveAsset}
+            onSelectMarkdownFile={selectMarkdownFile}
             onReset={handleReset}
             onPublishClick={async ({
               expiration,

@@ -197,4 +197,124 @@ describe('Markdown AST解析パイプライン', () => {
       expect(result.uniqueAssetPaths).toHaveLength(0);
     });
   });
+
+  describe('公開済みの画像と、画像の記法にならない書き方', () => {
+    it('公開済みの画像 (/api/assets/...) は照合の対象にせず、重複を除いて返す。', async () => {
+      const markdown = [
+        '![a](/api/assets/doc/a.png)',
+        '',
+        '![b][ref]',
+        '',
+        '![a の再掲]( /api/assets/doc/a.png )',
+        '',
+        '![c](img/c.png)',
+        '',
+        '[ref]: /api/assets/doc/b.png',
+        '',
+      ].join('\n');
+
+      const result = await parseMarkdown(markdown);
+
+      expect(result.imageRefs.map((ref) => ref.cleanPath)).toEqual([
+        'img/c.png',
+      ]);
+      expect(result.hostedAssetUrls).toEqual([
+        '/api/assets/doc/a.png',
+        '/api/assets/doc/b.png',
+      ]);
+      expect(result.externalImageCount).toBe(0);
+    });
+
+    it('HTML の <img>、Obsidian の ![[...]]、画像の記法にならない ![...](...) を、本文の順に行番号付きで返す。', async () => {
+      const markdown = [
+        '# 題',
+        '',
+        '<img src="a.png" alt="a">',
+        '',
+        '本文 ![[b.png]] と ![[c.png|300]]',
+        '',
+        '![空白](my image.png)',
+        '',
+        '文中の <img src="d.png"> も',
+        '',
+      ].join('\n');
+
+      const result = await parseMarkdown(markdown);
+
+      expect(result.nonImageNotations).toEqual([
+        { kind: 'html-img', text: '<img src="a.png" alt="a">', line: 3 },
+        { kind: 'wiki-embed', text: '![[b.png]]', line: 5 },
+        { kind: 'wiki-embed', text: '![[c.png|300]]', line: 5 },
+        { kind: 'broken-image', text: '![空白](my image.png)', line: 7 },
+        { kind: 'html-img', text: '<img src="d.png">', line: 9 },
+      ]);
+      expect(result.imageRefs).toEqual([]);
+    });
+
+    it('コードの中の書き方と、画像の記法として成り立つ書き方は返さない。', async () => {
+      const markdown = [
+        '`![[a.png]]` と `<img src="a.png">`',
+        '',
+        '```',
+        '<img src="b.png">',
+        '![x](a b.png)',
+        '```',
+        '',
+        '![山括弧](<my image.png>)',
+        '',
+        '![題名付き](a.png "題名")',
+        '',
+      ].join('\n');
+
+      const result = await parseMarkdown(markdown);
+
+      expect(result.nonImageNotations).toEqual([]);
+      expect(result.imageRefs.map((ref) => ref.cleanPath)).toEqual([
+        'my image.png',
+        'a.png',
+      ]);
+    });
+
+    it('エスケープした書き方と、HTML のコメントの中の <img> は返さない。返す書き方は原文のまま、原文の行で示す。', async () => {
+      const markdown = [
+        '\\![x](a b.png) と !\\[x](a b.png) と !\\[\\[a.png\\]\\]',
+        '',
+        '<!-- <img src="old.png"> -->',
+        '',
+        'a&#10;b ![x](a\\_b c.png)',
+        '',
+      ].join('\n');
+
+      const result = await parseMarkdown(markdown);
+
+      expect(result.nonImageNotations).toEqual([
+        { kind: 'broken-image', text: '![x](a\\_b c.png)', line: 5 },
+      ]);
+    });
+
+    it('属性の値に > を含む <img> も、タグの終わりまで示す。', async () => {
+      const result = await parseMarkdown('<img alt="a>b" src="c.png">\n');
+
+      expect(result.nonImageNotations).toEqual([
+        { kind: 'html-img', text: '<img alt="a>b" src="c.png">', line: 1 },
+      ]);
+    });
+
+    it('先頭に BOM がある本文でも、原文のまま示す。', async () => {
+      const result = await parseMarkdown('\uFEFF![[a.png]]\n');
+
+      expect(result.nonImageNotations).toEqual([
+        { kind: 'wiki-embed', text: '![[a.png]]', line: 1 },
+      ]);
+    });
+
+    it('キーの無い /api/assets/ は、公開済みの画像とみなさない。', async () => {
+      const result = await parseMarkdown('![x](/api/assets/)\n');
+
+      expect(result.hostedAssetUrls).toEqual([]);
+      expect(result.imageRefs.map((ref) => ref.cleanPath)).toEqual([
+        'api/assets',
+      ]);
+    });
+  });
 });

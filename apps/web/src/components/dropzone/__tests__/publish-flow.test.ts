@@ -82,6 +82,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles,
+      otherMarkdownFiles: [],
       totalSize: 5000,
     };
 
@@ -245,6 +246,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles: new Map(),
+      otherMarkdownFiles: [],
       totalSize: 100,
     };
 
@@ -287,6 +289,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
             isTypeUnsupported: false,
           },
           assetFiles,
+          otherMarkdownFiles: [],
           totalSize: 0,
         },
         reconciliation: reconcileAssets(parseResult.imageRefs, assetFiles),
@@ -316,6 +319,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
             isTypeUnsupported: false,
           },
           assetFiles: new Map(),
+          otherMarkdownFiles: [],
           totalSize: 0,
         },
         reconciliation,
@@ -352,6 +356,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           isTypeUnsupported: false,
         },
         assetFiles,
+        otherMarkdownFiles: [],
         totalSize: 0,
       } satisfies ParsedFiles,
       reconciliation: reconcileAssets(parseResult.imageRefs, assetFiles),
@@ -423,6 +428,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles,
+      otherMarkdownFiles: [],
       totalSize: 500,
     };
 
@@ -488,6 +494,78 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     expect(result.id).toBe('partialSlug');
   });
 
+  it('公開済みの画像 (/api/assets/...) の参照は、未解決にせず、アップロードもせずにそのまま公開する。', async () => {
+    const mdContent = '# 再公開\n\n![公開済み](/api/assets/doc/old.png)\n';
+    const parsedFiles: ParsedFiles = {
+      markdownFile: {
+        file: new File([mdContent], 'doc.md', { type: 'text/markdown' }),
+        relativePath: 'doc.md',
+        isSizeExceeded: false,
+        isTypeUnsupported: false,
+      },
+      otherMarkdownFiles: [],
+      assetFiles: new Map(),
+      totalSize: mdContent.length,
+    };
+    const parseResult = await parseMarkdown(mdContent);
+    const reconciliation = reconcileAssets(parseResult.imageRefs, new Map());
+    expect(reconciliation.isComplete).toBe(true);
+
+    /** 署名を求めたファイルの名前。 */
+    const signedNames: string[] = [];
+    /** アップロードした本文。 */
+    let uploadedMarkdown: string | null = null;
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          const body = JSON.parse(init?.body as string) as {
+            files: { name: string }[];
+          };
+          signedNames.push(...body.files.map((file) => file.name));
+          return new Response(
+            JSON.stringify({
+              files: [
+                {
+                  fileId: 'uuid-md',
+                  fileName: 'doc.md',
+                  r2Key: 'temp/uploads/uuid-md/doc.md',
+                  uploadUrl: 'https://r2.example.com/put-md',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.startsWith('https://r2.example.com/put-')) {
+          uploadedMarkdown = await (init?.body as Blob).text();
+          return new Response(null, { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            id: 'hostedSlug',
+            url: '/p/hostedSlug',
+            title: '再公開',
+            expiresAt: null,
+            createdAt: '2026-12-11T00:00:00.000Z',
+          }),
+          { status: 201 },
+        );
+      });
+
+    await executePublishPipeline({
+      parsedFiles,
+      reconciliation,
+      parseResult,
+      markdownContent: mdContent,
+      expiration: 'never',
+      baseUrl: 'http://localhost:8787',
+    });
+
+    expect(signedNames).toEqual(['doc.md']);
+    expect(uploadedMarkdown).toBe(mdContent);
+  });
+
   it('R2アップロードが失敗した場合、コミットAPIを呼ばずに例外を投げること', async () => {
     const mdContent = '# エラー検証';
     const markdownVirtualFile: VirtualFile = {
@@ -500,6 +578,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles: new Map(),
+      otherMarkdownFiles: [],
       totalSize: 100,
     };
 
@@ -608,6 +687,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       const parsedFiles: ParsedFiles = {
         markdownFile: markdownVirtualFile,
         assetFiles,
+        otherMarkdownFiles: [],
         totalSize: 100,
       };
 
@@ -693,6 +773,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       const parsedFiles: ParsedFiles = {
         markdownFile: markdownVirtualFile,
         assetFiles: new Map(),
+        otherMarkdownFiles: [],
         totalSize: markdownVirtualFile.file.size,
       };
 
@@ -828,6 +909,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         const parsedFiles: ParsedFiles = {
           markdownFile: markdownVirtualFile,
           assetFiles,
+          otherMarkdownFiles: [],
           totalSize: 200000,
         };
 

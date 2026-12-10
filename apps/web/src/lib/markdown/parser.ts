@@ -4,7 +4,11 @@ import remarkGfm from 'remark-gfm';
 import type { Root } from 'mdast';
 import type { Node } from 'unist';
 import { remarkDestinationRanges } from './destination';
-import { extractImageReferences, extractDocumentTitle } from './traverse';
+import {
+  extractImageReferences,
+  extractDocumentTitle,
+  findNonImageNotations,
+} from './traverse';
 import type {
   MarkdownParseResult,
   ParseMarkdownOptions,
@@ -13,6 +17,7 @@ import type {
 
 /**
  * ドロップされたMarkdown文字列をMDASTへパースし、ローカル画像参照とタイトルを抽出する。
+ * 公開済みの画像の配信パスと、画像の記法として扱われない書き方も集める。
  * ブラウザのメインスレッドをブロックしないよう非同期関数として提供される。
  *
  * @param content - Markdown生テキスト文字列。
@@ -36,11 +41,9 @@ export async function parseMarkdown(
     const ast = processor.parse(content) as Root;
 
     // ASTノードを走査し、画像参照およびタイトルを抽出する。
-    const { imageRefs, externalImageCount } = extractImageReferences(
-      ast,
-      options.basePath,
-      destinationRanges,
-    );
+    const { imageRefs, externalImageCount, hostedAssetUrls } =
+      extractImageReferences(ast, options.basePath, destinationRanges);
+    const nonImageNotations = findNonImageNotations(ast, content, bomLength);
 
     const extractedH1 = extractDocumentTitle(ast);
     const finalTitle = extractedH1 || options.fallbackTitle || null;
@@ -56,6 +59,8 @@ export async function parseMarkdown(
       uniqueAssetPaths,
       title: finalTitle,
       externalImageCount,
+      hostedAssetUrls,
+      nonImageNotations,
     };
   } catch (_error) {
     // 構文解析エラー時のフォールバック処理。
@@ -70,6 +75,8 @@ export async function parseMarkdown(
       uniqueAssetPaths: [],
       title: options.fallbackTitle || null,
       externalImageCount: 0,
+      hostedAssetUrls: [],
+      nonImageNotations: [],
     };
   }
 }

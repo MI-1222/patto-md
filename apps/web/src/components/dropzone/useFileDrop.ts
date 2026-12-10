@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   MAX_SINGLE_FILE_SIZE,
   ALLOWED_IMAGE_MIME_TYPES,
-  ALLOWED_TEXT_MIME_TYPES,
 } from '@patto-md/shared';
 import {
   shouldSkipCompression,
@@ -10,8 +9,13 @@ import {
 } from '../../lib/storage';
 import type { VirtualFile, ParsedFiles, DropZoneStatus } from './types';
 
+/** Markdown とみなす MIME タイプ。 */
+const MARKDOWN_MIME_TYPES = ['text/markdown'];
+
 /**
  * ファイルがMarkdown形式であるかを判定する。
+ * 拡張子 (`.md`、`.markdown`) か MIME タイプで判定する。`.txt` (`text/plain`) はメモ書きであることが多いため、
+ * 本文の候補にしない。
  *
  * @param file - 判定対象ファイル。
  * @returns Markdownファイルの場合はtrue。
@@ -21,10 +25,37 @@ function isMarkdownFile(file: File): boolean {
   return (
     extension === 'md' ||
     extension === 'markdown' ||
-    ALLOWED_TEXT_MIME_TYPES.includes(
-      file.type as (typeof ALLOWED_TEXT_MIME_TYPES)[number],
-    )
+    MARKDOWN_MIME_TYPES.includes(file.type)
   );
+}
+
+/**
+ * 仮想ファイルを相対パスの順 (UTF-16 のコード単位の順) に並べるための比較関数。
+ *
+ * @param a - 比べるファイル。
+ * @param b - 比べるファイル。
+ * @returns `a` を先にする場合は負の数。
+ */
+export function compareRelativePaths(a: VirtualFile, b: VirtualFile): number {
+  return a.relativePath < b.relativePath
+    ? -1
+    : a.relativePath > b.relativePath
+      ? 1
+      : 0;
+}
+
+/**
+ * 本文にする Markdown を決める順に並べるための比較関数。
+ * 浅い階層のファイルを先にし、同じ階層では相対パスの順にする。
+ *
+ * @param a - 比べる Markdown。
+ * @param b - 比べる Markdown。
+ * @returns `a` を先にする場合は負の数。
+ */
+function compareMarkdownPriority(a: VirtualFile, b: VirtualFile): number {
+  const depthDifference =
+    a.relativePath.split('/').length - b.relativePath.split('/').length;
+  return depthDifference !== 0 ? depthDifference : compareRelativePaths(a, b);
 }
 
 /**
@@ -68,21 +99,30 @@ function toVirtualFile(item: { file: File; relativePath: string }): {
 }
 
 /**
- * 本文と添付の合計サイズ (バイト) を求める。
+ * 受け付けたファイル (本文、本文にしていない Markdown、添付) の合計サイズ (バイト) を求める。
  *
- * @param markdownFile - 本文のファイル。
- * @param assetFiles - 添付のファイル。
+ * @param files - 受け付けたファイル (`totalSize` を除く)。
  * @returns 合計サイズ。
  */
-function sumFileSizes(
-  markdownFile: VirtualFile | null,
-  assetFiles: Map<string, VirtualFile>,
-): number {
-  let total = markdownFile ? markdownFile.file.size : 0;
-  for (const asset of assetFiles.values()) {
+function sumFileSizes(files: Omit<ParsedFiles, 'totalSize'>): number {
+  let total = files.markdownFile ? files.markdownFile.file.size : 0;
+  for (const markdown of files.otherMarkdownFiles) {
+    total += markdown.file.size;
+  }
+  for (const asset of files.assetFiles.values()) {
     total += asset.file.size;
   }
   return total;
+}
+
+/**
+ * 受け付けたファイルに合計サイズを添える。
+ *
+ * @param files - 受け付けたファイル (`totalSize` を除く)。
+ * @returns 合計サイズを添えたファイル群。
+ */
+function withTotalSize(files: Omit<ParsedFiles, 'totalSize'>): ParsedFiles {
+  return { ...files, totalSize: sumFileSizes(files) };
 }
 
 /**
@@ -288,6 +328,7 @@ export function useFileDrop() {
   const [status, setStatus] = useState<DropZoneStatus>('idle');
   const [parsedFiles, setParsedFiles] = useState<ParsedFiles>({
     markdownFile: null,
+    otherMarkdownFiles: [],
     assetFiles: new Map(),
     totalSize: 0,
   });
@@ -298,6 +339,8 @@ export function useFileDrop() {
    * 抽出された生ファイル群をパース・新規分類する。
    * 隠しファイルは読み込まない。形式やサイズに問題があるファイルも一覧に残し、
    * 公開を止めるかは照合の後に `assessPublishFiles` で判定する。
+   * Markdown が複数ある場合は、浅い階層のもの (同じ階層では相対パスの順で先のもの) を本文にし、
+   * ほかは本文の候補として残す。
    */
   const processRawFiles = useCallback(
     (rawFiles: Array<{ file: File; relativePath: string }>) => {
@@ -310,23 +353,27 @@ export function useFileDrop() {
         return;
       }
 
-      let primaryMarkdown: VirtualFile | null = null;
+      const markdownFiles: VirtualFile[] = [];
       const assetMap = new Map<string, VirtualFile>();
 
       for (const item of visibleFiles) {
         const { virtualFile, isMd } = toVirtualFile(item);
-        if (isMd && !primaryMarkdown) {
-          primaryMarkdown = virtualFile;
+        if (isMd) {
+          markdownFiles.push(virtualFile);
         } else {
           assetMap.set(item.relativePath, virtualFile);
         }
       }
 
-      setParsedFiles({
-        markdownFile: primaryMarkdown,
-        assetFiles: assetMap,
-        totalSize: sumFileSizes(primaryMarkdown, assetMap),
-      });
+      const [primaryMarkdown = null, ...otherMarkdownFiles] =
+        markdownFiles.sort(compareMarkdownPriority);
+      setParsedFiles(
+        withTotalSize({
+          markdownFile: primaryMarkdown,
+          otherMarkdownFiles,
+          assetFiles: assetMap,
+        }),
+      );
 
       setStatus('ready');
     },
@@ -335,6 +382,8 @@ export function useFileDrop() {
 
   /**
    * 既存のファイルを保持したまま、追加ドロップされたファイル群をマージする。
+   * 追加した Markdown は本文の候補に加え、本文は変えない。本文が無い場合は、`processRawFiles` と同じ順で本文を決める。
+   * 既にある Markdown と同じ相対パスの Markdown は、足したファイルで置き換える (本文も置き換える)。
    *
    * @param additionalRawFiles - 追加された生ファイル一覧。
    */
@@ -349,22 +398,41 @@ export function useFileDrop() {
 
       setParsedFiles((prev) => {
         let primaryMarkdown = prev.markdownFile;
+        const markdownByPath = new Map(
+          prev.otherMarkdownFiles.map((markdown) => [
+            markdown.relativePath,
+            markdown,
+          ]),
+        );
         const nextAssetMap = new Map(prev.assetFiles);
 
         for (const item of visibleFiles) {
           const { virtualFile, isMd } = toVirtualFile(item);
-          if (isMd && !primaryMarkdown) {
-            primaryMarkdown = virtualFile;
-          } else if (!isMd) {
+          if (!isMd) {
             nextAssetMap.set(item.relativePath, virtualFile);
+          } else if (item.relativePath === primaryMarkdown?.relativePath) {
+            primaryMarkdown = virtualFile;
+          } else {
+            markdownByPath.set(item.relativePath, virtualFile);
           }
         }
 
-        return {
-          markdownFile: primaryMarkdown,
+        const candidates = Array.from(markdownByPath.values());
+        if (primaryMarkdown) {
+          return withTotalSize({
+            markdownFile: primaryMarkdown,
+            otherMarkdownFiles: candidates,
+            assetFiles: nextAssetMap,
+          });
+        }
+        const [firstMarkdown = null, ...otherMarkdownFiles] = candidates.sort(
+          compareMarkdownPriority,
+        );
+        return withTotalSize({
+          markdownFile: firstMarkdown,
+          otherMarkdownFiles,
           assetFiles: nextAssetMap,
-          totalSize: sumFileSizes(primaryMarkdown, nextAssetMap),
-        };
+        });
       });
 
       setStatus('ready');
@@ -384,10 +452,36 @@ export function useFileDrop() {
       }
       const nextAssetMap = new Map(prev.assetFiles);
       nextAssetMap.delete(relativePath);
-      return {
+      return withTotalSize({
         markdownFile: prev.markdownFile,
+        otherMarkdownFiles: prev.otherMarkdownFiles,
         assetFiles: nextAssetMap,
-        totalSize: sumFileSizes(prev.markdownFile, nextAssetMap),
+      });
+    });
+  }, []);
+
+  /**
+   * 本文にする Markdown を、本文の候補から選び直す。それまでの本文は候補に戻す。
+   *
+   * @param relativePath - 本文にする Markdown の相対パス。候補に無い場合は何もしない。
+   */
+  const selectMarkdownFile = useCallback((relativePath: string) => {
+    setParsedFiles((prev) => {
+      const selected = prev.otherMarkdownFiles.find(
+        (markdown) => markdown.relativePath === relativePath,
+      );
+      if (!selected) {
+        return prev;
+      }
+      return {
+        ...prev,
+        markdownFile: selected,
+        otherMarkdownFiles: [
+          ...prev.otherMarkdownFiles.filter(
+            (markdown) => markdown !== selected,
+          ),
+          ...(prev.markdownFile ? [prev.markdownFile] : []),
+        ],
       };
     });
   }, []);
@@ -500,6 +594,7 @@ export function useFileDrop() {
   const resetFiles = useCallback(() => {
     setParsedFiles({
       markdownFile: null,
+      otherMarkdownFiles: [],
       assetFiles: new Map(),
       totalSize: 0,
     });
@@ -518,6 +613,7 @@ export function useFileDrop() {
     handleAppendFileInputChange,
     appendRawFiles,
     removeAssetFile,
+    selectMarkdownFile,
     resetFiles,
   };
 }

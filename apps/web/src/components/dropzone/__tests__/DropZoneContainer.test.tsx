@@ -454,4 +454,198 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
     await waitForText('未解決の画像が 1 件あります。');
     expect(checkbox()!.checked).toBe(false);
   });
+
+  /** 本文にする Markdown の選択欄。 */
+  const markdownSelect = () =>
+    container.querySelector<HTMLSelectElement>('#markdown-file-select');
+
+  it('Markdown が複数あると、浅い階層のものを本文にし、選び直すと本文と照合を切り替える。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile('notes/sub/deep.md', '# 深い\n', 'text/markdown'),
+      createFile('notes/b.md', '# B\n\n![b](img/b.png)\n', 'text/markdown'),
+      createFile('notes/a.md', '# A\n', 'text/markdown'),
+      createFile('notes/img/b.png', 'b', 'image/png'),
+    ]);
+    await waitForText('タイトル: "A"');
+
+    expect(markdownSelect()?.value).toBe('notes/a.md');
+    expect(
+      Array.from(markdownSelect()?.options ?? []).map((option) => option.value),
+    ).toEqual(['notes/a.md', 'notes/b.md', 'notes/sub/deep.md']);
+    // 本文の候補の Markdown は、添付として扱わない。
+    expect(findAssetRow('notes/b.md')).toBeNull();
+    expect(findAssetRow('notes/img/b.png')?.textContent).toContain(
+      '本文未参照・除外',
+    );
+
+    await act(async () => {
+      markdownSelect()!.value = 'notes/b.md';
+      markdownSelect()!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForText('タイトル: "B"');
+
+    expect(markdownSelect()?.value).toBe('notes/b.md');
+    expect(findAssetRow('notes/img/b.png')?.textContent).toContain('解決済み');
+    expect(findAssetRow('notes/a.md')).toBeNull();
+  });
+
+  it('追加で足した Markdown は本文を変えずに候補に加え、本文が 1 つだけなら選択欄を出さない。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([createFile('notes/a.md', '# A\n', 'text/markdown')]);
+    await waitForText('タイトル: "A"');
+    expect(markdownSelect()).toBeNull();
+
+    await selectFiles([createFile('other.md', '# 他\n', 'text/markdown')]);
+
+    await vi.waitFor(() => {
+      expect(
+        Array.from(markdownSelect()?.options ?? []).map(
+          (option) => option.value,
+        ),
+      ).toEqual(['notes/a.md', 'other.md']);
+    });
+    expect(markdownSelect()?.value).toBe('notes/a.md');
+    expect(container.textContent).toContain('タイトル: "A"');
+  });
+
+  it('本文を選び直すと、リンク切れのまま公開する同意と、候補の選択を外す。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile('notes/a.md', '# A\n\n![図](image.png)\n', 'text/markdown'),
+      createFile('notes/b.md', '# B\n\n![図](image.png)\n', 'text/markdown'),
+      createFile('notes/x/image.png', 'x', 'image/png'),
+      createFile('notes/y/image.png', 'y', 'image/png'),
+    ]);
+    await waitForText('未解決の画像が 1 件あります。');
+
+    const checkbox = () =>
+      container.querySelector<HTMLInputElement>('#allow-incomplete');
+    await act(async () => {
+      checkbox()!.click();
+    });
+    expect(checkbox()!.checked).toBe(true);
+
+    await act(async () => {
+      markdownSelect()!.value = 'notes/b.md';
+      markdownSelect()!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForText('タイトル: "B"');
+
+    expect(checkbox()!.checked).toBe(false);
+
+    // B で候補を選んでから A に戻すと、B で選んだ候補は使わない。
+    await clickButton((button) => button.textContent === '不足画像を追加する');
+    await clickButton(
+      (button) =>
+        button.getAttribute('aria-label') ===
+        'notes/image.png の画像に notes/y/image.png を使う',
+    );
+    await waitForText('未解決の画像が 1 件あります。', false);
+    await act(async () => {
+      markdownSelect()!.value = 'notes/a.md';
+      markdownSelect()!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForText('タイトル: "A"');
+    await waitForText('未解決の画像が 1 件あります。');
+  });
+
+  it('本文と同じ相対パスの Markdown を追加で足すと、本文を足したファイルに置き換える。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([createFile('notes/a.md', '# 古い\n', 'text/markdown')]);
+    await waitForText('タイトル: "古い"');
+
+    await selectFiles([
+      createFile('notes/a.md', '# 新しい\n', 'text/markdown'),
+    ]);
+
+    await waitForText('タイトル: "新しい"');
+    expect(markdownSelect()).toBeNull();
+  });
+
+  it('.txt は本文にせず、本文から参照されなければ除外して公開を止めない。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile('notes/memo.txt', 'メモ', 'text/plain'),
+      createFile('notes/doc.md', '# 文書\n', 'text/markdown'),
+    ]);
+    await waitForText('タイトル: "文書"');
+
+    expect(markdownSelect()).toBeNull();
+    expect(findAssetRow('notes/memo.txt')?.textContent).toContain(
+      '本文未参照・除外',
+    );
+    expect(container.textContent).not.toContain(
+      '一部のファイルに問題があります。',
+    );
+  });
+
+  it('.txt だけを選んだ場合は、Markdown が無いことを示す。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([createFile('memo.txt', '# メモ\n', 'text/plain')]);
+
+    await waitForText('Markdownファイル (.md) が含まれていません。');
+  });
+
+  it('画像の記法にならない書き方と公開済みの画像の参照は、公開を止めずに知らせる。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile(
+        'notes/doc.md',
+        [
+          '# 文書',
+          '',
+          '<img src="a.png">',
+          '',
+          '![[b.png]]',
+          '',
+          '![空白](my image.png)',
+          '',
+          '![公開済み](/api/assets/doc/h.png)',
+          '',
+        ].join('\n'),
+        'text/markdown',
+      ),
+    ]);
+    await waitForText('タイトル: "文書"');
+
+    const notations = container.querySelector('[data-non-image-notations]');
+    expect(
+      Array.from(notations?.querySelectorAll('li') ?? []).map(
+        (item) => item.textContent,
+      ),
+    ).toEqual([
+      '3 行目: <img src="a.png"> (HTML の画像は表示されません)',
+      '5 行目: ![[b.png]] (Obsidian の埋め込みは画像になりません)',
+      '7 行目: ![空白](my image.png) (画像の記法になっていません)',
+    ]);
+    expect(
+      container.querySelector('[data-hosted-asset-urls]')?.textContent,
+    ).toContain('/api/assets/doc/h.png');
+    expect(container.textContent).not.toContain('未解決の画像が');
+    expect(container.textContent).toContain(
+      'ボット検証(認証)を行っています...',
+    );
+
+    // プレビューでは、公開済みの画像を未解決とせずに表示する。
+    await clickButton((button) => button.textContent === 'プレビュー');
+    expect(
+      container.querySelector('img[src="/api/assets/doc/h.png"]'),
+    ).not.toBeNull();
+    expect(container.textContent).not.toContain('未解決画像:');
+  });
 });

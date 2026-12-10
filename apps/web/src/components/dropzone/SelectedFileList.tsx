@@ -14,7 +14,13 @@ import { PublishSvg } from '../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import type { ParsedFiles, VirtualFile } from './types';
-import type { ReconciliationResult, ResolvedAsset } from '../../lib/markdown';
+import { compareRelativePaths } from './useFileDrop';
+import type {
+  NonImageNotation,
+  NonImageNotationKind,
+  ReconciliationResult,
+  ResolvedAsset,
+} from '../../lib/markdown';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { assessPublishFiles } from '../../lib/api/publishFiles';
 
@@ -44,6 +50,13 @@ const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
   { value: 'never', label: '無期限' },
 ];
 
+/** 画像の記法として扱われない書き方の種類ごとの説明。 */
+const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
+  'html-img': 'HTML の画像は表示されません',
+  'wiki-embed': 'Obsidian の埋め込みは画像になりません',
+  'broken-image': '画像の記法になっていません',
+};
+
 /** 公開範囲の選択肢定義。 */
 const VISIBILITY_OPTIONS: { value: DocumentVisibility; label: string }[] = [
   { value: 'public', label: '全体公開' },
@@ -63,6 +76,10 @@ interface SelectedFileListProps {
   ast: Root | null;
   /** ドキュメントタイトル。 */
   title: string | null;
+  /** 画像のつもりで書かれたが、画像の記法として扱われない書き方。公開は止めずに知らせる。 */
+  nonImageNotations?: NonImageNotation[];
+  /** 公開済みの画像の配信パス (`/api/assets/...`) の参照。アップロードせずにそのまま参照することを知らせる。 */
+  hostedAssetUrls?: string[];
   /** 突合・解析中フラグ。 */
   isResolving: boolean;
   /** 公開準備完了フラグ。 */
@@ -79,6 +96,11 @@ interface SelectedFileListProps {
    * 省略した場合は、外す操作を表示しない。
    */
   onRemoveAsset?: (relativePath: string) => void;
+  /**
+   * 本文にする Markdown を選び直すハンドラー。Markdown の相対パスを受け取る。
+   * 省略した場合は、選び直す操作を表示しない。
+   */
+  onSelectMarkdownFile?: (relativePath: string) => void;
   /** リセットハンドラー。 */
   onReset: () => void;
   /** 公開処理の実行中フラグ。 */
@@ -111,11 +133,14 @@ export function SelectedFileList({
   previewUrlMap,
   ast,
   title,
+  nonImageNotations = [],
+  hostedAssetUrls = [],
   isResolving,
   isReadyToPublish: _isReadyToPublish,
   onOpenMissingModal,
   onClearCandidateSelection,
   onRemoveAsset,
+  onSelectMarkdownFile,
   onReset,
   isPublishing = false,
   progressMessage = '',
@@ -123,7 +148,13 @@ export function SelectedFileList({
   publishErrorMessage = null,
   onPublishClick,
 }: SelectedFileListProps) {
-  const { markdownFile, assetFiles, totalSize } = parsedFiles;
+  const { markdownFile, otherMarkdownFiles, assetFiles, totalSize } =
+    parsedFiles;
+  /** 本文の候補の Markdown (相対パスの順)。 */
+  const markdownCandidates = [
+    ...(markdownFile ? [markdownFile] : []),
+    ...otherMarkdownFiles,
+  ].sort(compareRelativePaths);
   /** アップロードするファイル、除外するファイル、公開を止める問題の判定。 */
   const fileAssessment = assessPublishFiles(parsedFiles, reconciliation);
   const hasBlockingIssues = fileAssessment.hasBlockingIssues;
@@ -145,10 +176,16 @@ export function SelectedFileList({
   /**
    * リンク切れのまま公開することに同意したときの、未解決の画像のパス (`cleanPath`) の集合。同意していない場合は `null`。
    * 同意の後に、この集合に無い画像が未解決になったら、その画像には同意していないため同意を外す。
-   * 未解決が 0 件になった場合も、同意の欄が見えないまま同意が残らないように外す。
+   * 未解決が 0 件になった場合と、本文を選び直した場合も外す。
    */
   const [consentedMissingPaths, setConsentedMissingPaths] =
     useState<ReadonlySet<string> | null>(null);
+  /** 同意を行った本文の Markdown。本文が変わったら、同じパスが未解決でも同意を外す。 */
+  const [consentMarkdownFile, setConsentMarkdownFile] = useState(markdownFile);
+  if (consentMarkdownFile !== markdownFile) {
+    setConsentMarkdownFile(markdownFile);
+    setConsentedMissingPaths(null);
+  }
   const [expiration, setExpiration] = useState<ExpirationPreset>('7days');
   const [visibility, setVisibility] = useState<DocumentVisibility>('public');
   const [passcode, setPasscode] = useState('');
@@ -241,7 +278,7 @@ export function SelectedFileList({
             受け付けたドキュメント
           </h2>
           <p className="mt-0.5 text-xs text-neutral-400">
-            合計: {assetList.length + (markdownFile ? 1 : 0)} 件 (
+            合計: {assetList.length + markdownCandidates.length} 件 (
             {formatFileSize(totalSize)})
             {reconciliation && (
               <>
@@ -367,6 +404,53 @@ export function SelectedFileList({
         </div>
       )}
 
+      {/* 画像の記法として扱われない書き方の案内 */}
+      {nonImageNotations.length > 0 && (
+        <div
+          data-non-image-notations
+          className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300"
+        >
+          <p className="font-semibold">
+            画像として扱われない書き方が {nonImageNotations.length} 件あります。
+          </p>
+          <p className="mt-0.5 text-amber-400/80">
+            公開はできますが、これらは画像として表示されません。画像は
+            ![代替テキスト](パス)
+            の形で書いてください。パスに空白を含む場合は、パスを &lt; と &gt;
+            で囲んでください。
+          </p>
+          <ul className="mt-1.5 list-inside list-disc space-y-0.5 break-all">
+            {nonImageNotations.map((notation, index) => (
+              <li key={index}>
+                {`${notation.line} 行目: `}
+                <code className="font-mono">{notation.text}</code> (
+                {NON_IMAGE_NOTATION_LABELS[notation.kind]})
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* 公開済みの画像の参照の案内 */}
+      {hostedAssetUrls.length > 0 && (
+        <div
+          data-hosted-asset-urls
+          className="rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 text-xs text-neutral-300"
+        >
+          <p className="font-semibold">
+            公開済みの画像を {hostedAssetUrls.length} 件参照しています。
+          </p>
+          <p className="mt-0.5 text-neutral-400">
+            これらの画像はアップロードせず、公開済みの画像をそのまま参照します。元の文書の削除、有効期限の切れ、有効期限の延長などで、表示されなくなることがあります。
+          </p>
+          <ul className="mt-1.5 list-inside list-disc space-y-0.5 font-mono break-all">
+            {hostedAssetUrls.map((url) => (
+              <li key={url}>{url}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* タブコンテンツ */}
       {activeTab === 'files' ? (
         <div className="space-y-6">
@@ -403,6 +487,35 @@ export function SelectedFileList({
                 が含まれていません。Markdownファイルをドロップしてください。
               </div>
             )}
+            {markdownFile &&
+              markdownCandidates.length > 1 &&
+              onSelectMarkdownFile && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <label
+                    htmlFor="markdown-file-select"
+                    className="text-neutral-400"
+                  >
+                    Markdown が {markdownCandidates.length}{' '}
+                    件あります。本文にするファイル:
+                  </label>
+                  <select
+                    id="markdown-file-select"
+                    disabled={isPublishing}
+                    value={markdownFile.relativePath}
+                    onChange={(e) => onSelectMarkdownFile(e.target.value)}
+                    className="max-w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 font-mono text-xs text-neutral-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {markdownCandidates.map((candidate) => (
+                      <option
+                        key={candidate.relativePath}
+                        value={candidate.relativePath}
+                      >
+                        {candidate.relativePath}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
           </div>
 
           {/* 添付アセット一覧 */}
@@ -576,7 +689,7 @@ export function SelectedFileList({
           <input
             id="allow-incomplete"
             type="checkbox"
-            disabled={isPublishing}
+            disabled={isPublishing || isResolving}
             checked={allowIncompletePublish}
             onChange={(e) =>
               setConsentedMissingPaths(

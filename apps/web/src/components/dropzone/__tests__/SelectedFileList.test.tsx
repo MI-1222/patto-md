@@ -23,6 +23,7 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
   const emptyFiles: ParsedFiles = {
     markdownFile: null,
     assetFiles: new Map(),
+    otherMarkdownFiles: [],
     totalSize: 0,
   };
 
@@ -168,6 +169,7 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
           parsedFiles={{
             markdownFile,
             assetFiles,
+            otherMarkdownFiles: [],
             totalSize: 0,
           }}
           reconciliation={reconciliation}
@@ -359,6 +361,7 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
               isTypeUnsupported: false,
             },
             assetFiles: new Map(),
+            otherMarkdownFiles: [],
             totalSize: 0,
           }}
           reconciliation={reconciliation}
@@ -400,6 +403,7 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
               isTypeUnsupported: false,
             },
             assetFiles: new Map(),
+            otherMarkdownFiles: [],
             totalSize: 0,
           }}
           reconciliation={reconciliation}

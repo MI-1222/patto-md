@@ -49,6 +49,7 @@ async function assess(
       isSizeExceeded: markdownOptions.isSizeExceeded,
     }),
     assetFiles: new Map(assets.map((asset) => [asset.relativePath, asset])),
+    otherMarkdownFiles: [],
     totalSize: 0,
   };
   const parsed = await parseMarkdown(markdown, {
@@ -168,6 +169,7 @@ describe('assessPublishFiles 公開するファイルの判定', () => {
           type: 'text/markdown',
         }),
         assetFiles: new Map([[asset.relativePath, asset]]),
+        otherMarkdownFiles: [],
         totalSize: 0,
       },
       null,
@@ -189,7 +191,12 @@ describe('assessPublishFiles 公開するファイルの判定', () => {
     });
 
     const removed = assessPublishFiles(
-      { markdownFile, assetFiles: new Map(), totalSize: 0 },
+      {
+        markdownFile,
+        assetFiles: new Map(),
+        otherMarkdownFiles: [],
+        totalSize: 0,
+      },
       reconciliation,
     );
     expect(removed.isReconciliationStale).toBe(true);
@@ -200,6 +207,7 @@ describe('assessPublishFiles 公開するファイルの判定', () => {
       {
         markdownFile,
         assetFiles: new Map([[replaced.relativePath, replaced]]),
+        otherMarkdownFiles: [],
         totalSize: 0,
       },
       reconciliation,
@@ -211,6 +219,7 @@ describe('assessPublishFiles 公開するファイルの判定', () => {
       {
         markdownFile,
         assetFiles: new Map([[figure.relativePath, figure]]),
+        otherMarkdownFiles: [],
         totalSize: 0,
       },
       reconciliation,

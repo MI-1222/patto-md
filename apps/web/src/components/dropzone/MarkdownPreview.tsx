@@ -5,6 +5,7 @@ import { MermaidBlock } from '../mermaid';
 import {
   collectDefinitions,
   isExternalUrl,
+  isHostedAssetUrl,
   type ReconciliationResult,
 } from '../../lib/markdown';
 
@@ -74,12 +75,16 @@ function buildImageSources(
  *
  * `isExternalUrl` は、空の URL とページ内のアンカー (`#...`) も照合の対象外として扱う。
  * これらは画像として読み込めないため、表示せずに未解決として示す。
+ * 公開済みの画像の配信パス (`/api/assets/...`) は、Web が同じオリジンで中継するため、そのまま表示する。
  *
  * @param url - 画像の URL。
- * @returns 外部の画像 (`https:`、`data:`、プロトコル相対など) として表示する場合は true。
+ * @returns 外部の画像 (`https:`、`data:`、プロトコル相対など) か公開済みの画像として表示する場合は true。
  */
-function isDisplayableExternalUrl(url: string): boolean {
+function isDisplayableUnreconciledUrl(url: string): boolean {
   const trimmed = url.trim();
+  if (isHostedAssetUrl(trimmed)) {
+    return true;
+  }
   return trimmed !== '' && !trimmed.startsWith('#') && isExternalUrl(trimmed);
 }
 
@@ -98,7 +103,7 @@ function renderImage(
 ): React.ReactNode {
   const src = source
     ? source.url
-    : isDisplayableExternalUrl(image.url)
+    : isDisplayableUnreconciledUrl(image.url)
       ? image.url
       : '';
 

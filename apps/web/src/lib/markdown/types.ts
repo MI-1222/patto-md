@@ -43,6 +43,33 @@ export interface MarkdownParseResult {
   title: string | null;
   /** スキップされた外部URL画像参照の件数。 */
   externalImageCount: number;
+  /**
+   * 公開済みの画像の配信パス (`/api/assets/...`) の参照。
+   * 前後の空白を除いた URL で、重複を除く。インラインの画像を本文の順に並べ、参照形式の画像は後に続く。
+   * ローカルのファイルとしては照合せず、公開した後もこの URL のまま参照する。
+   */
+  hostedAssetUrls: string[];
+  /** 画像のつもりで書かれたが、画像の記法として扱われない書き方 (本文の順)。 */
+  nonImageNotations: NonImageNotation[];
+}
+
+/**
+ * 画像の記法として扱われない書き方の種類。
+ *
+ * - `html-img`: HTML の `<img>`。閲覧ページは生の HTML を描画しない。
+ * - `wiki-embed`: Obsidian などの埋め込み `![[...]]`。
+ * - `broken-image`: `![...](...)` の形だが、画像の記法として成り立たないもの (パスに空白をそのまま含むなど)。
+ */
+export type NonImageNotationKind = 'html-img' | 'wiki-embed' | 'broken-image';
+
+/** 画像の記法として扱われない書き方の 1 件。 */
+export interface NonImageNotation {
+  /** 書き方の種類。 */
+  kind: NonImageNotationKind;
+  /** 該当する原文の書き方 (例: `![[a.png]]`)。 */
+  text: string;
+  /** 書き方が現れる原文の行 (1 始まり)。 */
+  line: number;
 }
 
 /** Markdown解析オプションインターフェース。 */

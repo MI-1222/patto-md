@@ -24,6 +24,25 @@ export function isExternalUrl(url: string): boolean {
   return /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
 }
 
+/** 公開済みの画像の配信パスの接頭辞。公開と更新の処理は、本文の画像の参照をこの形に置き換える。 */
+export const HOSTED_ASSET_PATH_PREFIX = '/api/assets/';
+
+/**
+ * 公開済みの画像の配信パス (`/api/assets/...`) であるかを判定する。
+ * 公開した文書をダウンロードした Markdown に現れる。ローカルのファイルとしては照合しない。
+ * キーの無いもの (`/api/assets/` だけのもの) は配信パスとみなさない。
+ *
+ * @param url - 判定対象のURL文字列。
+ * @returns 配信パスの場合は true。
+ */
+export function isHostedAssetUrl(url: string): boolean {
+  const trimmed = url.trim();
+  return (
+    trimmed.startsWith(HOSTED_ASSET_PATH_PREFIX) &&
+    /^[^/?#\s]/.test(trimmed.slice(HOSTED_ASSET_PATH_PREFIX.length))
+  );
+}
+
 /**
  * URL文字列をパス部分とクエリ・ハッシュ部分に分離する。
  *

@@ -462,7 +462,11 @@ describe('serializeMarkdownDestination (リンク先の書き出し)', () => {
 
     for (const source of sources) {
       const parsed = await parseMarkdown(source);
-      expect(parsed.imageRefs.map((ref) => ref.rawUrl)).toEqual([url]);
+      // 公開済みの画像の配信パスは、照合の対象ではなく `hostedAssetUrls` に入る。
+      expect([
+        ...parsed.imageRefs.map((ref) => ref.rawUrl),
+        ...parsed.hostedAssetUrls,
+      ]).toEqual([url]);
     }
   });
 });

@@ -10,6 +10,8 @@ import {
   mockCanvasEncodingEnvironment,
 } from '../../storage/__tests__/imageFixtures';
 import { ImageMetadataError } from '../../storage/imageMetadata';
+import type { Image } from 'mdast';
+import { visit } from 'unist-util-visit';
 import { parseMarkdown } from '../../markdown';
 import { buildImageMarkdown } from '../../../components/editor/imageMarkdown';
 import type {
@@ -427,11 +429,15 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
 
       // 追加した画像 1 件と本文に署名を求める。
       expect(signedCount).toBe(2);
+      // 置き換えた参照は公開済みの画像の配信パスになり、照合の対象から外れるため、構文木の画像を見る。
       const parsed = await parseMarkdown(uploadedMarkdown ?? '');
-      expect(parsed.imageRefs.map((ref) => ref.alt)).toEqual([fileName]);
-      expect(parsed.imageRefs[0].rawUrl).toMatch(
-        /^\/api\/assets\/temp\/uploads\/sign-1\//,
-      );
+      const images: Image[] = [];
+      visit(parsed.ast, 'image', (node: Image) => {
+        images.push(node);
+      });
+      expect(images.map((image) => image.alt)).toEqual([fileName]);
+      expect(images[0].url).toMatch(/^\/api\/assets\/temp\/uploads\/sign-1\//);
+      expect(parsed.hostedAssetUrls).toEqual([images[0].url]);
     },
   );
 
