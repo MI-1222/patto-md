@@ -13,6 +13,26 @@ import { isExternalUrl, normalizeRelativePath } from './path';
 import type { ExtractedImageRef, SourceRange } from './types';
 
 /**
+ * 構文木から参照の定義を集める。
+ *
+ * 同じラベルの定義が複数ある場合は、CommonMark と描画 (`mdast-util-to-hast`) と同じく先の定義を使う。
+ * 画像の抽出と公開前のプレビューは、同じ定義のノードを引くためにこの関数を共有する。
+ *
+ * @param ast - MDAST構文木のルートノード。
+ * @returns 小文字にしたラベル (`identifier`) から定義のノードを引く表。
+ */
+export function collectDefinitions(ast: Root): Map<string, Definition> {
+  const definitions = new Map<string, Definition>();
+  visit(ast, 'definition', (node: Definition) => {
+    const identifier = node.identifier?.toLowerCase();
+    if (identifier && !definitions.has(identifier)) {
+      definitions.set(identifier, node);
+    }
+  });
+  return definitions;
+}
+
+/**
  * MDASTから画像参照ノードを走査・抽出し、正規化された参照情報一覧を生成する。
  * 同じラベルの参照の定義が複数ある場合は、CommonMark と同じく先の定義を使う。
  *
@@ -30,13 +50,7 @@ export function extractImageReferences(
   let externalImageCount = 0;
 
   // 参照形式リンク([ref]: url)の定義ノードを収集する。先の定義を優先する。
-  const definitionMap = new Map<string, Definition>();
-  visit(ast, 'definition', (node: Definition) => {
-    const identifier = node.identifier?.toLowerCase();
-    if (identifier && !definitionMap.has(identifier)) {
-      definitionMap.set(identifier, node);
-    }
-  });
+  const definitionMap = collectDefinitions(ast);
 
   // 標準画像ノード(![alt](url))の走査。
   visit(ast, 'image', (node: Image) => {

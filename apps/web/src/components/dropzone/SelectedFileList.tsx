@@ -14,7 +14,7 @@ import { PublishSvg } from '../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import type { ParsedFiles, VirtualFile } from './types';
-import type { ReconciliationResult } from '../../lib/markdown';
+import type { ReconciliationResult, ResolvedAsset } from '../../lib/markdown';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 
 /**
@@ -129,9 +129,11 @@ export function SelectedFileList({
 
   const assetList = Array.from(assetFiles.values());
   const missingCount = reconciliation?.missing.length || 0;
-  const missingPaths = new Set(
-    reconciliation?.missing.map((m) => m.cleanPath) || [],
-  );
+  /** 添付の相対パスから、照合で採用した解決済みの画像を引く表。 */
+  const resolvedByRelativePath = new Map<string, ResolvedAsset>();
+  for (const asset of reconciliation?.resolved.values() ?? []) {
+    resolvedByRelativePath.set(asset.relativePath, asset);
+  }
 
   /** パスコード保護設定時の入力値バリデーション。 */
   const isPasscodeValid =
@@ -335,11 +337,13 @@ export function SelectedFileList({
 
               <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
                 {assetList.map((asset: VirtualFile) => {
-                  const resolvedAsset = reconciliation?.resolved.get(
+                  const resolvedAsset = resolvedByRelativePath.get(
                     asset.relativePath,
                   );
                   const isResolved = Boolean(resolvedAsset);
-                  const blobUrl = previewUrlMap.get(asset.relativePath);
+                  const blobUrl = resolvedAsset
+                    ? previewUrlMap.get(resolvedAsset.cleanPath)
+                    : undefined;
                   const isUnused = reconciliation?.unused.some(
                     (u) => u.relativePath === asset.relativePath,
                   );
@@ -408,8 +412,8 @@ export function SelectedFileList({
         <MarkdownPreview
           title={title}
           ast={ast}
+          reconciliation={reconciliation}
           previewUrlMap={previewUrlMap}
-          missingPaths={missingPaths}
         />
       )}
 
