@@ -296,6 +296,43 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     expect(params.token).toBe(EDIT_TOKEN);
   });
 
+  it('保存中の進捗バーの塗りは、公開中の進捗バーと同じ長さと曲線 (ease-out) で伸び縮みする。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    // 保存を終わらせず、進捗バーを表示したままにする。
+    vi.mocked(executeUpdatePipeline).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('更新を保存'),
+    );
+    await act(async () => {
+      saveButton!.click();
+    });
+
+    const progressFill = Array.from(
+      container.querySelectorAll<HTMLElement>('div'),
+    ).find((element) => element.style.transform.startsWith('scaleX('));
+    expect(progressFill).toBeDefined();
+    expect(Array.from(progressFill!.classList)).toEqual(
+      expect.arrayContaining([
+        'transition-transform',
+        'duration-300',
+        'ease-out',
+      ]),
+    );
+  });
+
   it('編集トークンが無く共同編集トークンだけを保持する場合は、共同編集トークンで再取得する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { modifyToken: MODIFY_TOKEN });
     const fetchMock = createFetchMock(MODIFY_TOKEN);

@@ -671,7 +671,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
             <div
-              className="size-full origin-left bg-blue-500 transition-transform duration-300"
+              className="size-full origin-left bg-blue-500 transition-transform duration-300 ease-out"
               style={getProgressBarFillStyle(progressPercent)}
             />
           </div>
