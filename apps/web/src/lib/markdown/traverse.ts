@@ -7,29 +7,34 @@ import type {
   Text,
   InlineCode,
 } from 'mdast';
+import type { Node } from 'unist';
 import { visit, EXIT } from 'unist-util-visit';
 import { isExternalUrl, normalizeRelativePath } from './path';
-import type { ExtractedImageRef } from './types';
+import type { ExtractedImageRef, SourceRange } from './types';
 
 /**
  * MDASTから画像参照ノードを走査・抽出し、正規化された参照情報一覧を生成する。
+ * 同じラベルの参照の定義が複数ある場合は、CommonMark と同じく先の定義を使う。
  *
  * @param ast - MDAST構文木のルートノード。
  * @param baseFilePath - Markdownファイル自体の相対パス(基準ディレクトリ解決用)。
+ * @param destinationRanges - ノードからリンク先の原文での範囲を引く表 (`remarkDestinationRanges` が作る)。省略時は範囲を記録しない。
  * @returns 抽出された画像参照リストおよび外部URL参照の件数。
  */
 export function extractImageReferences(
   ast: Root,
   baseFilePath = '',
+  destinationRanges?: WeakMap<Node, SourceRange>,
 ): { imageRefs: ExtractedImageRef[]; externalImageCount: number } {
   const imageRefs: ExtractedImageRef[] = [];
   let externalImageCount = 0;
 
-  // 参照形式リンク([ref]: url)の定義ノードを収集する。
+  // 参照形式リンク([ref]: url)の定義ノードを収集する。先の定義を優先する。
   const definitionMap = new Map<string, Definition>();
   visit(ast, 'definition', (node: Definition) => {
-    if (node.identifier) {
-      definitionMap.set(node.identifier.toLowerCase(), node);
+    const identifier = node.identifier?.toLowerCase();
+    if (identifier && !definitionMap.has(identifier)) {
+      definitionMap.set(identifier, node);
     }
   });
 
@@ -59,13 +64,14 @@ export function extractImageReferences(
         title: node.title || null,
         node,
         position: node.position,
+        destinationRange: destinationRanges?.get(node),
       });
     }
   });
 
   // 参照形式画像ノード(![alt][ref])の走査。
   // 同一の定義リンクが複数箇所で使用されている場合でも、登場箇所(position/alt)ごとに抽出情報を記録する。
-  // 各参照情報のnodeプロパティは共通のdefNodeを参照するため、Step 1.10でのURL置換時は重複を排除して一括置換可能。
+  // 各参照情報のnodeプロパティは共通のdefNodeを参照するため、URL置換時は重複を排除して一括置換できる。
   visit(ast, 'imageReference', (node: ImageReference) => {
     const identifier = node.identifier?.toLowerCase();
     if (!identifier) {
@@ -96,6 +102,7 @@ export function extractImageReferences(
         title: defNode.title || null,
         node: defNode,
         position: node.position,
+        destinationRange: destinationRanges?.get(defNode),
       });
     }
   });

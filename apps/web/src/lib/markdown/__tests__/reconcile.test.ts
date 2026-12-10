@@ -4,6 +4,7 @@ import {
   reconcileAssets,
   cloneAstWithPreviewUrls,
   replaceMarkdownImageUrls,
+  serializeMarkdownDestination,
 } from '../reconcile';
 import type { VirtualFile } from '../../../components/dropzone/types';
 
@@ -314,5 +315,164 @@ cp icon.png backup-icon.png
         '',
       ].join('\n'),
     );
+  });
+
+  /** 置換先の URL。キーは照合のキー (`cleanPath`)。 */
+  const assetUrls = new Map<string, string>([
+    ['img/a_b.png', '/api/assets/k/a_b.png'],
+    ['a&b.png', '/api/assets/k/a_b.png'],
+    ['my img.png', '/api/assets/k/my_img.png'],
+    ['a.png', '/api/assets/k/a.png'],
+    ['first.png', '/api/assets/k/first.png'],
+    ['second.png', '/api/assets/k/second.png'],
+    ['a(1).png', '/api/assets/k/a_1_.png'],
+  ]);
+
+  it.each([
+    {
+      name: 'エスケープを含むパス',
+      source: '![図](img/a\\_b.png)\n',
+      expected: '![図](/api/assets/k/a_b.png)\n',
+    },
+    {
+      name: '文字参照を含むパス',
+      source: '![図](a&amp;b.png)\n',
+      expected: '![図](/api/assets/k/a_b.png)\n',
+    },
+    {
+      name: '山括弧で囲んだ空白を含むパス',
+      source: '![図](<my img.png>)\n',
+      expected: '![図](/api/assets/k/my_img.png)\n',
+    },
+    {
+      name: '山括弧と title',
+      source: "![図](<my img.png> 'タイトル')\n",
+      expected: "![図](/api/assets/k/my_img.png 'タイトル')\n",
+    },
+    {
+      name: 'title 付きの画像',
+      source: '![図](a.png "a.png の図")\n',
+      expected: '![図](/api/assets/k/a.png "a.png の図")\n',
+    },
+    {
+      name: 'エスケープした丸括弧を含むパス',
+      source: '![図](a\\(1\\).png)\n',
+      expected: '![図](/api/assets/k/a_1_.png)\n',
+    },
+    {
+      name: '対になる丸括弧を含むパス',
+      source: '![図](a(1).png)\n',
+      expected: '![図](/api/assets/k/a_1_.png)\n',
+    },
+    {
+      name: '参照形式の画像',
+      source: '![図][r]\n\n[r]: a.png "図"\n',
+      expected: '![図][r]\n\n[r]: /api/assets/k/a.png "図"\n',
+    },
+    {
+      name: '次の行に書いた参照の定義の URL',
+      source: '![図][r]\n\n[r]:\n  <my img.png>\n',
+      expected: '![図][r]\n\n[r]:\n  /api/assets/k/my_img.png\n',
+    },
+    {
+      name: '同じラベルの定義の重複 (先の定義を置換する)',
+      source: '![図][r]\n\n[r]: first.png\n[r]: second.png\n',
+      expected: '![図][r]\n\n[r]: /api/assets/k/first.png\n[r]: second.png\n',
+    },
+    {
+      name: 'リンクの中の画像 (リンク先は置換しない)',
+      source: '[![a.png](a.png)](a.png)\n',
+      expected: '[![a.png](/api/assets/k/a.png)](a.png)\n',
+    },
+    {
+      name: '表の中の画像',
+      source: '| 図 |\n| :-- |\n| ![a](a.png) |\n',
+      expected: '| 図 |\n| :-- |\n| ![a](/api/assets/k/a.png) |\n',
+    },
+    {
+      name: '表の中で `|` を含むクエリ',
+      source: '| 図 |\n| :-- |\n| ![a](a.png?q=1\\|2) |\n',
+      expected: '| 図 |\n| :-- |\n| ![a](/api/assets/k/a.png?q=1\\|2) |\n',
+    },
+    {
+      name: '改行が CRLF の参照の定義',
+      source: '![図][r]\r\n\r\n[r]:\r\n  a.png "図"\r\n',
+      expected: '![図][r]\r\n\r\n[r]:\r\n  /api/assets/k/a.png "図"\r\n',
+    },
+    {
+      name: 'BOM で始まる本文',
+      source: '\uFEFF![図](a.png)\n\n![図][r]\n\n[r]: a.png\n',
+      expected:
+        '\uFEFF![図](/api/assets/k/a.png)\n\n![図][r]\n\n[r]: /api/assets/k/a.png\n',
+    },
+    {
+      name: 'クエリとハッシュの保持',
+      source: '![図](a.png?v=1#top)\n',
+      expected: '![図](/api/assets/k/a.png?v=1#top)\n',
+    },
+  ])('$name の URL を置換する。', async ({ source, expected }) => {
+    const parsed = await parseMarkdown(source);
+
+    const replaced = replaceMarkdownImageUrls(
+      source,
+      parsed.imageRefs,
+      assetUrls,
+    );
+
+    expect(replaced).toBe(expected);
+  });
+
+  it('置換先の URL に空白を含む場合は、山括弧で囲んで画像の記法を保つ。', async () => {
+    const source = '![図](a.png?q=x%20y)\n';
+    const parsed = await parseMarkdown(source);
+
+    const replaced = replaceMarkdownImageUrls(
+      source,
+      parsed.imageRefs,
+      new Map([['a.png', 'blob:http://localhost/id 1']]),
+    );
+
+    expect(replaced).toBe('![図](<blob:http://localhost/id 1?q=x%20y>)\n');
+    const reparsed = await parseMarkdown(replaced);
+    expect(reparsed.imageRefs).toHaveLength(0);
+    expect(reparsed.externalImageCount).toBe(1);
+  });
+});
+
+describe('serializeMarkdownDestination (リンク先の書き出し)', () => {
+  it.each([
+    '/api/assets/k/a.png',
+    'a b.png',
+    'a(1).png',
+    'a)b.png',
+    'a<b>.png',
+    'a\\_b.png',
+    'a&amp;b.png',
+    'a&b.png?x=1&y=2',
+    '日本語 ファイル.png',
+    'a\tb.png',
+    'a|b.png',
+  ])('%s を書き出して解析し直すと、元の URL に戻る。', async (url) => {
+    const destination = serializeMarkdownDestination(url);
+    const sources = [
+      `![図](${destination})`,
+      `![図][r]\n\n[r]: ${destination}`,
+      `| 図 |\n| :-- |\n| ![図](${destination}) |`,
+    ];
+
+    for (const source of sources) {
+      const parsed = await parseMarkdown(source);
+      expect(parsed.imageRefs.map((ref) => ref.rawUrl)).toEqual([url]);
+    }
+  });
+});
+
+describe('extractImageReferences (参照の定義の重複)', () => {
+  it('同じラベルの定義が複数ある場合は、CommonMark と同じく先の定義で照合する。', async () => {
+    const parsed = await parseMarkdown(
+      '![図][r]\n\n[r]: first.png\n[r]: second.png\n',
+    );
+
+    expect(parsed.imageRefs.map((ref) => ref.cleanPath)).toEqual(['first.png']);
   });
 });

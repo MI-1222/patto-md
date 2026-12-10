@@ -296,67 +296,43 @@ export function cloneAstWithPreviewUrls(
 }
 
 /**
- * 正規表現特殊文字をエスケープする。
+ * URL を、Markdown のリンク先 (destination) として元の値に戻る形に書き直す。
  *
- * @param str - エスケープ対象文字列。
- * @returns エスケープ後の文字列。
+ * 空白や制御文字を含む場合は山括弧 (`<...>`) で囲む。それ以外は括弧をエスケープして裸のまま書く。
+ * どちらの形でも、バックスラッシュ、山括弧、`|` をエスケープし、文字参照として読まれうる `&` を `&amp;` にする。
+ * `|` は、表のセルの中で列の区切りとして読まれないようにエスケープする (表の外でも元の値に戻る)。
+ * 改行は山括弧の中に書けないため、パーセントエンコードする。
+ *
+ * @param url - 書き出す URL (エスケープや文字参照を解いた値)。
+ * @returns リンク先の記述。
  */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function serializeMarkdownDestination(url: string): string {
+  const escaped = url
+    .replace(/\\/g, '\\\\')
+    .replace(/[<>|]/g, '\\$&')
+    .replace(/&(?=#\d+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)/g, '&amp;')
+    .replace(/\r/g, '%0D')
+    .replace(/\n/g, '%0A');
+
+  // 空白、制御文字、空の URL は、山括弧で囲まないとリンク先として読まれない。
+  if (escaped.length === 0 || /[\s\u0000-\u001f\u007f]/.test(escaped)) {
+    return `<${escaped}>`;
+  }
+  return escaped.replace(/[()]/g, '\\$&');
 }
 
 /**
- * 画像やリンク定義の記述から、URL の記述が始まりうる位置を求める。
+ * Markdown生テキスト内の画像URL文字列を置換する。
  *
- * 最初の `[` に対応する `]` の直後を返す。`![alt](url)` の alt や `[label]: url` のラベルに
- * URL と同じ文字列が含まれていても、URL の側だけを置換の対象にするために使う。
- * 角括弧の入れ子とバックスラッシュによるエスケープを考慮する。対応する `]` が見つからない場合は `0` を返す。
+ * 解析時に記録したリンク先の原文での範囲 (`destinationRange`) だけを、後方から順に書き換える。
+ * 山括弧、title、エスケープ、文字参照を含む書き方でも、範囲はトークンから求めるため一致の検索に頼らない。
+ * alt、本文、コードの中の同じ文字列や、画像ではないリンクのリンク先は書き換えない。
+ * 参照形式の画像は、参照の定義のリンク先を書き換える。複数の画像が同じ定義を参照する場合は 1 回だけ書き換える。
+ * 範囲を持たない参照 (`parseMarkdown` 以外で作った参照) は書き換えない。
  *
- * @param nodeText - 画像ノードまたは定義ノードの記述範囲の生テキスト。
- * @returns URL の検索を始める位置。
- */
-function findDestinationSearchStart(nodeText: string): number {
-  const openIndex = nodeText.indexOf('[');
-  if (openIndex === -1) {
-    return 0;
-  }
-
-  let depth = 0;
-  for (let index = openIndex; index < nodeText.length; index++) {
-    const char = nodeText[index];
-    if (char === '\\') {
-      index++;
-      continue;
-    }
-    if (char === '[') {
-      depth++;
-    } else if (char === ']') {
-      depth--;
-      if (depth === 0) {
-        return index + 1;
-      }
-    }
-  }
-  return 0;
-}
-
-/** 置換作業対象のノードスライス情報インターフェース。 */
-interface ReplacementTask {
-  startOffset: number;
-  endOffset: number;
-  targetUrl: string;
-  replacementUrl: string;
-}
-
-/**
- * Markdown生テキスト内の画像URL文字列を安全に置換する。
- * ASTノードの位置情報(`position` の `start/end offset`)に基づき、ノードの記述範囲内のみを後方から順にスライス置換する。
- * 本文テキストやコードブロック内の同名文字列(例: `"icon.png"`)への誤置換を防ぐ。
- * オフセットが取得できない場合は、Markdown画像構文に絞った正規表現置換でフォールバックする。
- *
- * @param content - 原本Markdown生テキスト。
+ * @param content - 原本Markdown生テキスト (`imageRefs` を抽出したときと同じ文字列)。
  * @param imageRefs - 抽出された画像参照情報一覧。
- * @param urlMap - 置換先URLマップ(キー: `cleanPath`)。
+ * @param urlMap - 置換先URLマップ(キー: `cleanPath`)。元の URL のクエリとハッシュは置換先の末尾に付け直す。
  * @returns 画像URLが置換されたMarkdownテキスト。
  */
 export function replaceMarkdownImageUrls(
@@ -364,93 +340,37 @@ export function replaceMarkdownImageUrls(
   imageRefs: ExtractedImageRef[],
   urlMap: Map<string, string>,
 ): string {
-  if (imageRefs.length === 0) {
-    return content;
-  }
-
-  // 1. オフセット情報を持つ置換タスクを抽出する。
-  const tasks: ReplacementTask[] = [];
-  const processedNodePositions = new Set<string>();
-  const fallbackRefs: ExtractedImageRef[] = [];
+  /** 書き換える範囲と、その位置に書くリンク先。キーは範囲の開始位置。 */
+  const replacements = new Map<number, { end: number; destination: string }>();
 
   for (const ref of imageRefs) {
     const replacement = urlMap.get(normalizeString(ref.cleanPath));
-    if (!replacement) {
-      continue;
-    }
-
-    const newUrl = `${replacement}${ref.queryParams}`;
-    const targetUrl = ref.rawUrl;
-
-    // `position` の `start/end offset` を確認。
-    // `definition` ノードの場合は `ref.node.position`、標準画像の場合は `ref.position` を利用する。
-    const pos = ref.node.position || ref.position;
-
+    const range = ref.destinationRange;
     if (
-      pos?.start?.offset !== undefined &&
-      pos?.end?.offset !== undefined &&
-      pos.start.offset >= 0 &&
-      pos.end.offset <= content.length &&
-      pos.start.offset < pos.end.offset
+      !replacement ||
+      !range ||
+      range.start < 0 ||
+      range.end > content.length ||
+      range.start >= range.end ||
+      replacements.has(range.start)
     ) {
-      const posKey = `${pos.start.offset}-${pos.end.offset}`;
-      if (!processedNodePositions.has(posKey)) {
-        processedNodePositions.add(posKey);
-        tasks.push({
-          startOffset: pos.start.offset,
-          endOffset: pos.end.offset,
-          targetUrl,
-          replacementUrl: newUrl,
-        });
-      }
-    } else {
-      fallbackRefs.push(ref);
-    }
-  }
-
-  let result = content;
-
-  // 2. オフセットが存在するノードは、末尾(オフセットの降順)からスライス置換する。
-  // 後方から置換することで、前方ノードの文字インデックスのずれを防止する。
-  tasks.sort((a, b) => b.startOffset - a.startOffset);
-
-  for (const task of tasks) {
-    const nodeText = result.slice(task.startOffset, task.endOffset);
-    const targetIndex = nodeText.indexOf(
-      task.targetUrl,
-      findDestinationSearchStart(nodeText),
-    );
-    if (targetIndex !== -1) {
-      const beforeTarget = nodeText.slice(0, targetIndex);
-      const afterTarget = nodeText.slice(targetIndex + task.targetUrl.length);
-      const updatedNodeText = `${beforeTarget}${task.replacementUrl}${afterTarget}`;
-
-      result = `${result.slice(0, task.startOffset)}${updatedNodeText}${result.slice(task.endOffset)}`;
-    }
-  }
-
-  // 3. オフセット情報が欠落しているノードに対する安全なフォールバック正規表現置換。
-  for (const ref of fallbackRefs) {
-    const replacement = urlMap.get(normalizeString(ref.cleanPath));
-    if (!replacement) {
       continue;
     }
-    const newUrl = `${replacement}${ref.queryParams}`;
-    const escapedTarget = escapeRegex(ref.rawUrl);
 
-    // インライン画像構文: `![alt](rawUrl)`
-    const inlineImageRegex = new RegExp(
-      `(!\\[[^\\]]*\\]\\(\\s*)${escapedTarget}(\\s*(?:\\"[^\\"]*\\"|'[^']*')?\\))`,
-      'g',
-    );
-    result = result.replace(inlineImageRegex, `$1${newUrl}$2`);
+    replacements.set(range.start, {
+      end: range.end,
+      destination: serializeMarkdownDestination(
+        `${replacement}${ref.queryParams}`,
+      ),
+    });
+  }
 
-    // 参照形式リンク定義構文: `[id]: rawUrl`
-    const definitionRegex = new RegExp(
-      `(^\\s*\\[[^\\]]+\\]:\\s*)${escapedTarget}(\\s*(?:\\"[^\\"]*\\"|'[^']*')?$)`,
-      'gm',
-    );
-    result = result.replace(definitionRegex, `$1${newUrl}$2`);
+  // 後方から書き換え、前方の範囲の位置がずれないようにする。
+  let result = content;
+  const starts = Array.from(replacements.keys()).sort((a, b) => b - a);
+  for (const start of starts) {
+    const { end, destination } = replacements.get(start)!;
+    result = `${result.slice(0, start)}${destination}${result.slice(end)}`;
   }
 
   return result;

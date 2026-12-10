@@ -1,6 +1,12 @@
 import type { Root, Image, Definition } from 'mdast';
 import type { Position } from 'unist';
 
+/** 原文の中の範囲 (UTF-16 のオフセット。`end` は含まない)。 */
+export interface SourceRange {
+  start: number;
+  end: number;
+}
+
 /** 抽出された単一の画像参照情報インターフェース。 */
 export interface ExtractedImageRef {
   /** Markdown内の生URL記述(例: "./assets/foo.png?v=1#hash")。 */
@@ -17,6 +23,12 @@ export interface ExtractedImageRef {
   node: Image | Definition;
   /** ソースコード上の位置情報。 */
   position?: Position;
+  /**
+   * `node` のリンク先の、原文での範囲 (山括弧を含み、title を含まない)。
+   * 参照形式の画像では、参照の定義の側の範囲を指す。URL の置換に使う。
+   * `position` の offset と違い、先頭の BOM を含めた原文の文字列での位置である。
+   */
+  destinationRange?: SourceRange;
 }
 
 /** Markdown AST解析パイプラインの解析結果インターフェース。 */

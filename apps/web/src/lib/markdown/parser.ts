@@ -2,8 +2,14 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { Root } from 'mdast';
+import type { Node } from 'unist';
+import { remarkDestinationRanges } from './destination';
 import { extractImageReferences, extractDocumentTitle } from './traverse';
-import type { MarkdownParseResult, ParseMarkdownOptions } from './types';
+import type {
+  MarkdownParseResult,
+  ParseMarkdownOptions,
+  SourceRange,
+} from './types';
 
 /**
  * ドロップされたMarkdown文字列をMDASTへパースし、ローカル画像参照とタイトルを抽出する。
@@ -19,13 +25,21 @@ export async function parseMarkdown(
 ): Promise<MarkdownParseResult> {
   try {
     // remark-parse および remark-gfm プラグインを適用したプロセッサを構築する。
-    const processor = unified().use(remarkParse).use(remarkGfm);
+    // リンク先の原文での範囲も記録し、URL の置換に使う。
+    // micromark は先頭の BOM を位置に数えないため、その分を範囲に足す。
+    const destinationRanges = new WeakMap<Node, SourceRange>();
+    const bomLength = content.charCodeAt(0) === 0xfeff ? 1 : 0;
+    const processor = unified()
+      .use(remarkParse)
+      .use(remarkGfm)
+      .use(remarkDestinationRanges(destinationRanges, bomLength));
     const ast = processor.parse(content) as Root;
 
     // ASTノードを走査し、画像参照およびタイトルを抽出する。
     const { imageRefs, externalImageCount } = extractImageReferences(
       ast,
       options.basePath,
+      destinationRanges,
     );
 
     const extractedH1 = extractDocumentTitle(ast);
