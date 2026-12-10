@@ -374,10 +374,13 @@ describe('MCP の画像パスを置換した後の本文の上限', () => {
    * 画像を添えて呼び出し、置換後の大きさが上限ちょうどと 1 バイト超過になる本文で検査する。
    *
    * 置換で増えるバイト数は、保存先の接頭辞で変わるため、短い本文を 1 回保存して測る。
+   *
+   * @param retiredKeys - 成功した呼び出しが削除するキー。更新では切り替えた旧本文のキー。
    */
   async function assertReplacedLimit(
     { putKeys, putBodies, deletedKeys }: ReturnType<typeof createTestApp>,
     call: (content: string) => ReturnType<typeof callTool>,
+    retiredKeys: string[],
   ) {
     const probe = '![](a)';
     assert.equal((await call(probe)).isError, false);
@@ -389,7 +392,9 @@ describe('MCP の画像パスを置換した後の本文の上限', () => {
     const rest = ONE_MIB - growth - Buffer.byteLength(probe);
     const exactLimit = `${probe}${'あ'.repeat(Math.floor(rest / 3))}${'a'.repeat(rest % 3)}`;
 
+    // 更新の probe は旧本文を削除するため、削除の記録も空にする。
     putKeys.length = 0;
+    deletedKeys.length = 0;
     const rejected = await call(`${exactLimit}a`);
     assert.equal(rejected.isError, true);
     assert.match(rejected.text, /置換した後の本文は最大1MiBまでです/);
@@ -402,19 +407,22 @@ describe('MCP の画像パスを置換した後の本文の上限', () => {
     assert.equal((await call(exactLimit)).isError, false);
     const accepted = putBodies.get(putKeys.find(isContentKey) ?? '');
     assert.equal(Buffer.byteLength(String(accepted)), ONE_MIB);
-    assert.equal(deletedKeys.length, 0);
+    assert.deepEqual(deletedKeys, retiredKeys);
   }
 
   test('publish_document は超過した本文を保存せず、画像を削除すること。', async () => {
     const { token, record } = await createToken('github:replaced-publish');
     const context = createTestApp([record]);
 
-    await assertReplacedLimit(context, (content) =>
-      callTool(context.app, token, 'publish_document', {
-        title: 't',
-        content,
-        images,
-      }),
+    await assertReplacedLimit(
+      context,
+      (content) =>
+        callTool(context.app, token, 'publish_document', {
+          title: 't',
+          content,
+          images,
+        }),
+      [],
     );
   });
 
@@ -423,12 +431,15 @@ describe('MCP の画像パスを置換した後の本文の上限', () => {
     const doc = await createProtectedDocument('REPLACEdoc01');
     const context = createTestApp([record], [doc]);
 
-    await assertReplacedLimit(context, (content) =>
-      callTool(context.app, token, 'update_document', {
-        id: doc.id,
-        content,
-        images,
-      }),
+    await assertReplacedLimit(
+      context,
+      (content) =>
+        callTool(context.app, token, 'update_document', {
+          id: doc.id,
+          content,
+          images,
+        }),
+      [doc.content_r2_key],
     );
   });
 });

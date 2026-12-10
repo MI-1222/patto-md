@@ -47,12 +47,17 @@ import {
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
+  createUniqueR2Key,
   getExpirationPrefix,
   getR2Text,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
-import { createDocument, SlugCollisionError } from '../lib/document-store.ts';
+import {
+  createDocument,
+  findReferencedR2Keys,
+  SlugCollisionError,
+} from '../lib/document-store.ts';
 import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
 import {
   checkRateLimit,
@@ -73,6 +78,33 @@ export const mcpRouter = new Hono<AppEnv>();
  */
 function exceedsStoredContentLimit(markdown: string): boolean {
   return Buffer.byteLength(markdown, 'utf8') > MAX_MCP_CONTENT_BYTES;
+}
+
+/**
+ * D1 の更新が例外を返した後に、文書が指定の本文キーを指しているかを読み直す。
+ *
+ * 例外は、更新が確定した後に届くこともある。確定していれば、そのキーの本文は公開中であり削除できない。
+ *
+ * @param db - D1 のバインディング。
+ * @param documentId - 文書 ID。
+ * @param contentKey - 更新で書き込んだ本文キー。
+ * @returns 指していれば true、指していなければ false、読み直しに失敗した場合は null。
+ */
+async function confirmContentKey(
+  db: D1Database,
+  documentId: string,
+  contentKey: string,
+): Promise<boolean | null> {
+  try {
+    const current = await db
+      .prepare('SELECT content_r2_key FROM documents WHERE id = ?')
+      .bind(documentId)
+      .first<{ content_r2_key: string }>();
+    return current?.content_r2_key === contentKey;
+  } catch (error) {
+    console.error('MCP D1 更新後の読み直しエラー:', error);
+    return null;
+  }
 }
 
 /** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
@@ -494,6 +526,32 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
+      const nextTitle = title !== undefined ? title : doc.title;
+      const nextDescription =
+        description !== undefined ? description || null : doc.description;
+      const nextVisibility =
+        visibility !== undefined ? visibility : doc.visibility;
+
+      let nextPasscodeHash = doc.passcode_hash;
+      if (visibility === 'protected' && passcode) {
+        nextPasscodeHash = await hashPasscode(passcode);
+      } else if (visibility && visibility !== 'protected') {
+        nextPasscodeHash = null;
+      }
+
+      // 拒否する要求で画像や本文を保存しないように、保存より前に検査する。
+      if (nextVisibility === 'protected' && !nextPasscodeHash) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '公開範囲を protected に設定する場合は、パスコードの指定が必須です。',
+            },
+          ],
+        };
+      }
+
       const expectedPrefix = resolveDocumentExpectedPrefix(doc);
       let pathMappings: AssetPathMapping[] = [];
       let newAttachments: ProcessedMcpAttachmentRecord[] = [];
@@ -533,13 +591,20 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
+      // 公開中の本文は D1 の更新が確定するまで書き換えない。
+      // 新しいキーへ保存し、D1 で参照を切り替える。
+      const oldContentKey = doc.content_r2_key;
+      const newContentKey = createUniqueR2Key(oldContentKey, expectedPrefix);
+      /** 失敗した場合に削除する、この要求で保存したキー。 */
+      const storedKeys = [...uploadedImageKeys, newContentKey];
+
       try {
-        await c.env.BUCKET.put(doc.content_r2_key, finalMarkdown, {
+        await c.env.BUCKET.put(newContentKey, finalMarkdown, {
           httpMetadata: { contentType: 'text/markdown; charset=utf-8' },
         });
       } catch (error) {
         console.error('MCP 本文更新エラー:', error);
-        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+        await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
         return {
           isError: true,
           content: [
@@ -548,49 +613,37 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
-      const nextTitle = title !== undefined ? title : doc.title;
-      const nextDescription =
-        description !== undefined ? description || null : doc.description;
-      const nextVisibility =
-        visibility !== undefined ? visibility : doc.visibility;
-
-      let nextPasscodeHash = doc.passcode_hash;
-      if (visibility === 'protected' && passcode) {
-        nextPasscodeHash = await hashPasscode(passcode);
-      } else if (visibility && visibility !== 'protected') {
-        nextPasscodeHash = null;
-      }
-
-      if (nextVisibility === 'protected' && !nextPasscodeHash) {
-        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: '公開範囲を protected に設定する場合は、パスコードの指定が必須です。',
-            },
-          ],
-        };
-      }
-
       const updatedAt = new Date().toISOString();
+
+      // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
+      // 有効期限の延長などが付け替えた本文のキーを、古い読み取りで上書きしないためである。
+      // 文書の更新は `updated_at` を変えるため、batch の最後に置く。
+      const unchanged = {
+        sql: `EXISTS (
+          SELECT 1 FROM documents
+          WHERE id = ? AND updated_at = ? AND status = ?
+        )`,
+        params: [id, doc.updated_at, doc.status],
+      };
 
       const updateDocStatement = c.env.DB.prepare(
         `UPDATE documents SET
           title = ?,
           description = ?,
+          content_r2_key = ?,
           visibility = ?,
           passcode_hash = ?,
           updated_at = ?
-        WHERE id = ?`,
+        WHERE id = ? AND ${unchanged.sql}`,
       ).bind(
         nextTitle,
         nextDescription,
+        newContentKey,
         nextVisibility,
         nextPasscodeHash,
         updatedAt,
         id,
+        ...unchanged.params,
       );
 
       const existingAttachments = await c.env.DB.prepare(
@@ -607,7 +660,9 @@ mcpRouter.post('/', async (c) => {
       }
 
       const deleteUnusedStatements = unusedAttachmentIds.map((attId) =>
-        c.env.DB.prepare('DELETE FROM attachments WHERE id = ?').bind(attId),
+        c.env.DB.prepare(
+          `DELETE FROM attachments WHERE id = ? AND ${unchanged.sql}`,
+        ).bind(attId, ...unchanged.params),
       );
 
       const attachmentStatements = newAttachments.map((att) => {
@@ -620,7 +675,8 @@ mcpRouter.post('/', async (c) => {
             mime_type,
             r2_key,
             created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ) SELECT ?, ?, ?, ?, ?, ?, ?
+          WHERE ${unchanged.sql}`,
         ).bind(
           att.id,
           id,
@@ -629,24 +685,68 @@ mcpRouter.post('/', async (c) => {
           att.mimeType,
           att.r2Key,
           updatedAt,
+          ...unchanged.params,
         );
       });
 
       try {
-        await c.env.DB.batch([
-          updateDocStatement,
+        const batchResults = await c.env.DB.batch([
           ...deleteUnusedStatements,
           ...attachmentStatements,
+          updateDocStatement,
         ]);
+        if (batchResults.at(-1)?.meta.changes === 0) {
+          await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: '他の操作と競合したため、更新を中止しました。再度お試しください。',
+              },
+            ],
+          };
+        }
       } catch (error) {
         console.error('MCP D1 更新エラー:', error);
-        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
-        return {
-          isError: true,
-          content: [
-            { type: 'text', text: 'ドキュメント情報の更新に失敗しました。' },
-          ],
-        };
+        const committed = await confirmContentKey(c.env.DB, id, newContentKey);
+        if (committed === false) {
+          // 確定した後に別の操作が本文を差し替えた場合は、その操作が画像を引き継いでいる。
+          // 参照の無いキーだけを削除し、参照を確かめられなければ削除しない。
+          try {
+            const referenced = await findReferencedR2Keys(c.env.DB, storedKeys);
+            await rollbackUploadedR2Objects(
+              c.env.BUCKET,
+              storedKeys.filter((key) => !referenced.has(key)),
+            );
+          } catch (referenceError) {
+            console.warn(
+              '保存したキーの参照の確認に失敗しました。',
+              referenceError,
+            );
+          }
+        }
+        if (committed !== true) {
+          return {
+            isError: true,
+            content: [
+              { type: 'text', text: 'ドキュメント情報の更新に失敗しました。' },
+            ],
+          };
+        }
+      }
+
+      // 更新は D1 で確定しているため、旧本文の削除の失敗は記録に留める。
+      // 削除に失敗した旧本文は、有効期限の無い文書では残り続ける。
+      try {
+        const referenced = await findReferencedR2Keys(c.env.DB, [
+          oldContentKey,
+        ]);
+        if (!referenced.has(oldContentKey)) {
+          await c.env.BUCKET.delete(oldContentKey);
+        }
+      } catch (error) {
+        console.warn('旧本文の削除に失敗しました。', error);
       }
 
       const publicUrl = resolvePublicUrl(c.req.url, c.env.FRONTEND_ORIGIN, id);
