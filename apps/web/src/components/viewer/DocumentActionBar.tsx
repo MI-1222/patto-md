@@ -1,4 +1,10 @@
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, {
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+} from 'react';
 import type {
   AuthUser,
   DocumentVisibility,
@@ -30,6 +36,7 @@ import {
   type DocumentTokenRole,
 } from '../../lib/storage';
 import { addMyDocumentId } from '../../lib/storage/myDocuments';
+import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
 
 /** ドキュメント閲覧アクションバーの `Props` 定義。 */
 export interface DocumentActionBarProps {
@@ -141,6 +148,41 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   );
   const [isClaiming, setIsClaiming] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
+
+  /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
+  const claimButtonRef = useRef<HTMLButtonElement>(null);
+  /** ログインのモーダルの `<dialog>` 要素。 */
+  const loginDialogRef = useRef<HTMLDialogElement>(null);
+  /** ログインのモーダルで最初に操作するリンク。開いたときにフォーカスを移す。 */
+  const firstLoginLinkRef = useRef<HTMLAnchorElement>(null);
+
+  /**
+   * ログインのモーダルを描画したら、`showModal()` で開き、最初のリンクへフォーカスを移す。
+   *
+   * モーダルとして開くため、最上位のレイヤーに出て、祖先の `backdrop-filter` の影響を受けない。
+   * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
+   */
+  useEffect(() => {
+    const dialog = loginDialogRef.current;
+    if (!showLoginModal || !dialog) {
+      return;
+    }
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    firstLoginLinkRef.current?.focus();
+  }, [showLoginModal]);
+
+  /**
+   * ログインのモーダルの `close` イベントで、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。
+   *
+   * Esc キーと「キャンセル」のどちらで閉じても、この経路を通る。
+   * Safari はクリックしたボタンへフォーカスを移さず、ブラウザの既定の復帰に頼れないため、明示的に戻す。
+   */
+  const handleLoginDialogClose = useCallback(() => {
+    setShowLoginModal(false);
+    claimButtonRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     consumeTokenFromUrlHash(documentId);
@@ -378,6 +420,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                 <>
                   {!claimedOwner && (
                     <button
+                      ref={claimButtonRef}
                       type="button"
                       onClick={handleClaim}
                       disabled={isClaiming}
@@ -469,17 +512,30 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         </div>
       </div>
 
+      {/*
+        閉じた `<dialog>` を隠すブラウザの既定の `display: none` を打ち消さないよう、`flex` は `open:flex` に限る。
+        画面全体を覆うため、既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
+      */}
       {showLoginModal && (
-        <div className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <dialog
+          ref={loginDialogRef}
+          aria-labelledby={LOGIN_MODAL_TITLE_ID}
+          onClose={handleLoginDialogClose}
+          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm open:flex"
+        >
           <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-neutral-100">
+            <h2
+              id={LOGIN_MODAL_TITLE_ID}
+              className="text-base font-semibold text-neutral-100"
+            >
               アカウントに保存
-            </h3>
+            </h2>
             <p className="mt-2 text-xs text-neutral-400">
               ドキュメントをアカウントに保存すると、別の端末からでも管理・編集できるようになります。
             </p>
             <div className="mt-5 space-y-2.5">
               <a
+                ref={firstLoginLinkRef}
                 href={`${getApiBaseUrl()}/api/auth/github?return_to=${encodeURIComponent(
                   typeof window !== 'undefined'
                     ? window.location.pathname + window.location.hash
@@ -503,14 +559,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             <div className="mt-4 text-center">
               <button
                 type="button"
-                onClick={() => setShowLoginModal(false)}
+                onClick={() => loginDialogRef.current?.close()}
                 className="text-xs text-neutral-500 hover:text-neutral-300"
               >
                 キャンセル
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

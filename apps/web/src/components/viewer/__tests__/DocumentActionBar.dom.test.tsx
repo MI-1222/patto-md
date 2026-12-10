@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { DocumentActionBar } from '../DocumentActionBar';
 import { saveDocumentTokens } from '../../../lib/storage';
+import { APP_ELEMENT_ID_PREFIX } from '../../../lib/viewer/elementIds';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -96,7 +97,12 @@ describe('DocumentActionBar の描画', () => {
     },
   );
 
-  it('未ログインで「アカウント保存」を押すと、ログインのモーダルの外側の要素が不透明度のフェードで現れる。', async () => {
+  /**
+   * 作成者のトークンを保存して未ログインで描画し、「アカウント保存」を押してログインのモーダルを開く。
+   *
+   * @returns 押した「アカウント保存」のボタン。
+   */
+  async function openLoginModal(): Promise<HTMLButtonElement> {
     await renderWithTokens({ editToken: EDIT_TOKEN });
 
     const claimButton = Array.from(container.querySelectorAll('button')).find(
@@ -106,14 +112,90 @@ describe('DocumentActionBar の描画', () => {
     await act(async () => {
       claimButton?.click();
     });
+    return claimButton as HTMLButtonElement;
+  }
 
-    const heading = Array.from(container.querySelectorAll('h3')).find(
-      (element) => element.textContent?.includes('アカウントに保存'),
+  /**
+   * ログインのモーダルの「キャンセル」のボタンを探す。
+   *
+   * @returns 「キャンセル」のボタン。見つからなければ `undefined`。
+   */
+  function findCancelButton(): HTMLButtonElement | undefined {
+    return Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'キャンセル',
     );
+  }
+
+  it('未ログインで「アカウント保存」を押すと、ログインのモーダルの外側の要素が不透明度のフェードで現れる。', async () => {
+    await openLoginModal();
+
+    const heading = Array.from(
+      container.querySelectorAll('h1, h2, h3, h4, h5, h6'),
+    ).find((element) => element.textContent?.includes('アカウントに保存'));
     expect(heading).toBeDefined();
-    // 画面全体を覆う外側の要素は、見出しの祖先で唯一 `fixed` を持つ。
+    // 画面全体を覆う外側の要素は、見出しの祖先で唯一 `fixed` を持ち、`<dialog>` そのものである。
     const overlay = heading?.closest('.fixed');
-    expect(overlay).not.toBeNull();
+    expect(overlay).toBeInstanceOf(HTMLDialogElement);
     expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+  });
+
+  describe('ログインのモーダルの役割とフォーカス', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('ログインのモーダルは、dialog 要素を showModal で開き、見出しを aria-labelledby で指す。', async () => {
+      const showModalSpy = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+
+      await openLoginModal();
+
+      const modal = container.querySelector('dialog');
+      expect(modal).toBeInstanceOf(HTMLDialogElement);
+      expect(showModalSpy).toHaveBeenCalledTimes(1);
+      expect(modal?.open).toBe(true);
+      // 接頭辞なしの `flex` は、`showModal()` の前の描画で閉じた `<dialog>` を表示させてしまう。
+      expect(modal?.classList.contains('open:flex')).toBe(true);
+      expect(modal?.classList.contains('flex')).toBe(false);
+
+      const labelledBy = modal?.getAttribute('aria-labelledby') ?? '';
+      expect(labelledBy.startsWith(APP_ELEMENT_ID_PREFIX)).toBe(true);
+      const heading = document.getElementById(labelledBy);
+      expect(heading?.textContent).toBe('アカウントに保存');
+      expect(modal?.contains(heading)).toBe(true);
+    });
+
+    it('ログインのモーダルを開くと、最初のログインのリンクへフォーカスを移す。', async () => {
+      await openLoginModal();
+
+      const firstLink = container.querySelector('dialog a');
+      expect(firstLink?.textContent).toContain('GitHub');
+      expect(document.activeElement).toBe(firstLink);
+    });
+
+    it('「キャンセル」で閉じると、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。', async () => {
+      const claimButton = await openLoginModal();
+
+      await act(async () => {
+        findCancelButton()?.click();
+      });
+
+      expect(container.querySelector('dialog')).toBeNull();
+      expect(findCancelButton()).toBeUndefined();
+      expect(document.activeElement).toBe(claimButton);
+    });
+
+    // happy-dom の dialog は Esc キーで閉じないため、Esc キーで閉じた後と同じ close イベントを close() で起こす。
+    it('「キャンセル」を経ずに dialog が閉じられても、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。', async () => {
+      const claimButton = await openLoginModal();
+      const modal = container.querySelector('dialog');
+      expect(modal).toBeInstanceOf(HTMLDialogElement);
+
+      await act(async () => {
+        modal?.close();
+      });
+
+      expect(container.querySelector('dialog')).toBeNull();
+      expect(document.activeElement).toBe(claimButton);
+    });
   });
 });
