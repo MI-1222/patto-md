@@ -81,4 +81,27 @@ describe('PasscodeUnlockCard 解錠画面', () => {
     expect(container.textContent).toContain('解除して閲覧する');
     expect(container.textContent).toContain('保護された文書');
   });
+
+  it('送信ボタンの押下時の縮小は、押せる状態のときに限る。', async () => {
+    await renderCard();
+
+    // Chromium は無効のボタンにも :active を当てるため、
+    // 押下の縮小には enabled の修飾を重ねる必要がある。
+    const submitButton = container.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    );
+    expect(submitButton).not.toBeNull();
+    expect(submitButton?.disabled).toBe(true);
+    const pressScaleClasses = Array.from(submitButton?.classList ?? []).filter(
+      (className) => {
+        const variants = className.split(':');
+        const utility = variants.pop() ?? '';
+        return utility.startsWith('scale-') && variants.includes('active');
+      },
+    );
+    expect(pressScaleClasses.length).toBeGreaterThan(0);
+    for (const className of pressScaleClasses) {
+      expect(className.split(':')).toContain('enabled');
+    }
+  });
 });
