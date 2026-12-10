@@ -1,7 +1,7 @@
 /**
  * MCP (Model Context Protocol) 連携用ユーティリティ群。
  *
- * Markdown 本文内の画像相対パス置換、Base64 画像デコード、
+ * Markdown 本文内の画像のパスの置換、Base64 画像デコード、
  * およびファイル名のサニタイズ処理を提供する。
  */
 
@@ -13,6 +13,12 @@ import {
   resolveImageMimeType,
   type AllowedImageMimeType,
 } from '@patto-md/shared';
+import {
+  normalizeMatchKey,
+  normalizeRelativePath,
+} from '@patto-md/shared/markdown/path';
+import { replaceMarkdownImageUrls } from '@patto-md/shared/markdown/replace';
+import { scanImageReferences } from '@patto-md/shared/markdown/scan';
 import { resolveFrontendOrigin } from './origin.ts';
 
 /** Markdown 内アセットパス置換マッピング情報。 */
@@ -77,64 +83,122 @@ export function decodeBase64Image(base64Data: string): Uint8Array {
   return Buffer.from(cleanBase64, 'base64');
 }
 
-/**
- * 正規表現用の特殊文字をエスケープする。
- *
- * @param str - エスケープ対象の文字列。
- * @returns 正規表現で安全に使用できるエスケープ済み文字列。
- */
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** 本文の画像のパスの置換の結果。 */
+export interface AssetPathReplacementResult {
+  /** 画像の URL を置換した本文。 */
+  content: string;
+  /** 渡された画像のうち、本文から参照されないもの (`originalPath` の値、渡された順)。 */
+  unreferencedPaths: string[];
+  /** 渡された画像のうち、先の画像と照合のパスが同じため使わなかったもの (`originalPath` の値、渡された順)。 */
+  duplicatePaths: string[];
+  /** 本文が参照するが、渡されていない画像のパス (照合のパス、本文の順、重複を除く)。 */
+  missingPaths: string[];
 }
 
 /**
- * Markdown 本文内の画像相対パスを永続アセット配信 URL(`/api/assets/${r2Key}`)へ一括置換する。
+ * Markdown 本文の画像の参照を、永続アセット配信 URL (`/api/assets/${r2Key}`) に置換する。
  *
- * 各パスについて `./` プレフィックスの有無や URL エンコードの差異を吸収した検索パターンを作成し、
- * Markdown 画像/リンク記法(`![alt](path)`)の丸括弧内および HTML `<img>` タグ(`src="path"`)等の
- * クォートで囲まれた属性値の双方を正規表現で走査して置換する。
+ * 画像の参照は remark を使わない軽い走査 (`scanImageReferences`) で探す。Workers の CPU 時間を抑えるためである。
+ * 画像の記法 (インラインと参照形式) のリンク先だけを書き換え、title、クエリ、ハッシュを保つ。
+ * 置換先の URL は、空白などを含む場合に限り山括弧で囲む。
+ * リンク、本文、コード、HTML の `<img>` の中の同じ文字列は書き換えない。
+ *
+ * 画像の `originalPath` と本文の参照は、`./` の有無やエスケープを除いた照合のパス (`cleanPath`) で突き合わせる。
+ * ファイル名の無いパス (`./` など) は、どの参照とも突き合わせない。
+ * 同じ照合のパスの画像が複数ある場合は、先の画像を使い、後の画像を `duplicatePaths` で返す。
  *
  * @param markdownContent - 元の Markdown 本文。
- * @param mappings - 相対パスと R2 キーの対応配列。
- * @returns 置換完了後の Markdown 本文。
+ * @param mappings - 画像のパスと R2 キーの対応。
+ * @returns 置換した本文と、突き合わなかった画像と参照。
  */
 export function replaceMarkdownAssetPaths(
   markdownContent: string,
   mappings: AssetPathMapping[],
-): string {
-  if (!markdownContent || mappings.length === 0) {
-    return markdownContent;
-  }
+): AssetPathReplacementResult {
+  const { imageRefs } = scanImageReferences(markdownContent);
 
-  let result = markdownContent;
-
+  /** 照合のパスから置換先の URL を引く表。 */
+  const urlMap = new Map<string, string>();
+  const referencedKeys = new Set(
+    imageRefs.map((ref) => normalizeMatchKey(ref.cleanPath)),
+  );
+  const unreferencedPaths: string[] = [];
+  const duplicatePaths: string[] = [];
   for (const mapping of mappings) {
-    const original = mapping.originalPath.trim();
-    if (!original) {
-      continue;
-    }
-
-    const assetUrl = `/api/assets/${mapping.r2Key}`;
-    const withoutDotSlash = original.startsWith('./')
-      ? original.slice(2)
-      : original;
-    const withDotSlash = original.startsWith('./') ? original : `./${original}`;
-
-    const variants = Array.from(
-      new Set([original, withoutDotSlash, withDotSlash, encodeURI(original)]),
+    const key = normalizeMatchKey(
+      normalizeRelativePath(mapping.originalPath).cleanPath,
     );
-
-    for (const variant of variants) {
-      const escaped = escapeRegExp(variant);
-      const mdRegex = new RegExp(`(\\()\\s*${escaped}\\s*(\\))`, 'g');
-      result = result.replace(mdRegex, `$1${assetUrl}$2`);
-
-      const attrRegex = new RegExp(`(["'])\\s*${escaped}\\s*(["'])`, 'g');
-      result = result.replace(attrRegex, `$1${assetUrl}$2`);
+    if (!key || !referencedKeys.has(key)) {
+      unreferencedPaths.push(mapping.originalPath);
+    } else if (urlMap.has(key)) {
+      duplicatePaths.push(mapping.originalPath);
+    } else {
+      urlMap.set(key, `/api/assets/${mapping.r2Key}`);
     }
   }
 
-  return result;
+  /** 渡されていない画像 (キー: 照合のパスを正規化した値、値: 照合のパス)。 */
+  const missingPaths = new Map<string, string>();
+  for (const ref of imageRefs) {
+    const key = normalizeMatchKey(ref.cleanPath);
+    if (!urlMap.has(key) && !missingPaths.has(key)) {
+      missingPaths.set(key, ref.cleanPath);
+    }
+  }
+
+  return {
+    content: replaceMarkdownImageUrls(markdownContent, imageRefs, urlMap),
+    unreferencedPaths,
+    duplicatePaths,
+    missingPaths: Array.from(missingPaths.values()),
+  };
+}
+
+/** 警告の 1 行に示すパスの件数の上限。 */
+const WARNING_PATH_LIMIT = 20;
+
+/**
+ * 警告に示すパスの一覧を作る。上限を超える分は件数だけを示す。
+ *
+ * @param paths - パスの一覧。
+ * @returns `, ` でつないだパスの一覧。
+ */
+function formatWarningPaths(paths: readonly string[]): string {
+  const shown = paths.slice(0, WARNING_PATH_LIMIT).join(', ');
+  const rest = paths.length - WARNING_PATH_LIMIT;
+  return rest > 0 ? `${shown}、ほか ${rest} 件` : shown;
+}
+
+/**
+ * 画像のパスの置換の結果から、MCP の応答に添える警告の行を作る。
+ * 1 行に示すパスは先頭の 20 件までとし、残りは件数だけを示す。
+ *
+ * @param result - 置換の結果。
+ * @returns 警告の行 (先頭の空行と見出しを含む)。警告が無い場合は空の配列。
+ */
+export function formatImageWarnings(
+  result: Pick<
+    AssetPathReplacementResult,
+    'unreferencedPaths' | 'duplicatePaths' | 'missingPaths'
+  >,
+): string[] {
+  const lines: string[] = [];
+  if (result.unreferencedPaths.length > 0) {
+    lines.push(
+      `- 次の画像は本文の画像の記法 (![説明](パス)) から参照されていません。添付として保存しましたが、本文には表示されません。HTML の <img> は置換しないため、画像の記法で書き、path を本文のパスと同じにしてください: ${formatWarningPaths(result.unreferencedPaths)}`,
+    );
+  }
+  if (result.duplicatePaths.length > 0) {
+    lines.push(
+      `- 次の画像は、先に渡した画像と同じパスのため使いませんでした。添付として保存しましたが、本文には表示されません: ${formatWarningPaths(result.duplicatePaths)}`,
+    );
+  }
+  if (result.missingPaths.length > 0) {
+    lines.push(
+      `- 本文が参照する次の画像は、images で渡されていません。本文には表示されません: ${formatWarningPaths(result.missingPaths)}`,
+    );
+  }
+  return lines.length > 0 ? ['', '警告:', ...lines] : [];
 }
 
 /**

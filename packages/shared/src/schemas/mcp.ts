@@ -28,12 +28,14 @@ const mcpContentSchema = z
 
 /** MCP 経由でアップロードされる添付画像アイテムのバリデーションスキーマ。 */
 export const mcpImageItemSchema = z.object({
-  /** Markdown 本文内で参照されている相対パスまたはファイル名(例: `./images/arch.png`, `arch.png`)。 */
+  /** Markdown 本文の画像の記法で参照している相対パス(例: `./images/arch.png`, `arch.png`)。本文の参照と、`./` の有無やエスケープを除いて突き合わせる。 */
   path: z
     .string()
     .min(1, '画像パスの指定が必要です。')
     .max(255, '画像パスは255文字以内で指定してください。')
-    .describe('Markdown 本文内の相対パス(例: `./images/arch.png`)'),
+    .describe(
+      'Markdown 本文の画像の記法 (`![説明](パス)`) に書いた相対パス(例: `./images/arch.png`)。HTML の `<img>` は置換しない',
+    ),
 
   /**
    * 画像データの Base64 文字列。

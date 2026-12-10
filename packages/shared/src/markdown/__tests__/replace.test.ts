@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseMarkdown } from '../parser.ts';
+import { scanImageReferences } from '../scan.ts';
 import {
   replaceMarkdownImageUrls,
   serializeMarkdownDestination,
@@ -118,5 +119,24 @@ describe('serializeMarkdownDestination (リンク先の書き出し)', () => {
         ...parsed.hostedAssetUrls,
       ]).toEqual([url]);
     }
+  });
+});
+
+describe('replaceMarkdownImageUrls (処理時間)', () => {
+  it('画像が多い 1 MiB の本文も、短い時間で置換する。', () => {
+    const source = '![図](a.png)\n'.repeat(Math.ceil(1_048_576 / 14));
+    const imageRefs = scanImageReferences(source).imageRefs;
+
+    const startedAt = performance.now();
+    const replaced = replaceMarkdownImageUrls(
+      source,
+      imageRefs,
+      new Map([['a.png', '/api/assets/k/a.png']]),
+    );
+    const elapsed = performance.now() - startedAt;
+
+    expect(replaced.startsWith('![図](/api/assets/k/a.png)\n')).toBe(true);
+    expect(replaced.endsWith('![図](/api/assets/k/a.png)\n')).toBe(true);
+    expect(elapsed).toBeLessThan(500);
   });
 });

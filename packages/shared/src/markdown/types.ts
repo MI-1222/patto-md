@@ -31,6 +31,15 @@ export interface ExtractedImageRef {
   destinationRange?: SourceRange;
 }
 
+/**
+ * URL の置換に使う、画像の参照の情報 (`ExtractedImageRef` の一部)。
+ * remark を使わない走査 (`scanImageReferences`) は、構文木のノードを持たないこの形で返す。
+ */
+export type ImageDestinationRef = Pick<
+  ExtractedImageRef,
+  'rawUrl' | 'cleanPath' | 'queryParams' | 'destinationRange'
+>;
+
 /** Markdown AST解析パイプラインの解析結果インターフェース。 */
 export interface MarkdownParseResult {
   /** 生成されたMDAST構文木のルートノード。 */

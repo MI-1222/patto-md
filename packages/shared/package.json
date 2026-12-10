@@ -18,6 +18,9 @@
     "./utils/mime": "./src/utils/mime.ts",
     "./utils/asset": "./src/utils/asset.ts",
     "./markdown": "./src/markdown/index.ts",
+    "./markdown/scan": "./src/markdown/scan.ts",
+    "./markdown/replace": "./src/markdown/replace.ts",
+    "./markdown/path": "./src/markdown/path.ts",
     "./markdown/testing": "./src/markdown/testing/imageNotationCases.ts",
     "./*": "./src/*"
   },

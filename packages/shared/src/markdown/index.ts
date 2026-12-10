@@ -12,3 +12,4 @@ export * from './path.ts';
 export * from './traverse.ts';
 export * from './parser.ts';
 export * from './replace.ts';
+export * from './scan.ts';

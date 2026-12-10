@@ -1,5 +1,5 @@
 import { normalizeMatchKey } from './path.ts';
-import type { ExtractedImageRef } from './types.ts';
+import type { ImageDestinationRef } from './types.ts';
 
 /**
  * URL を、Markdown のリンク先 (destination) として元の値に戻る形に書き直す。
@@ -30,11 +30,11 @@ export function serializeMarkdownDestination(url: string): string {
 /**
  * Markdown生テキスト内の画像URL文字列を置換する。
  *
- * 解析時に記録したリンク先の原文での範囲 (`destinationRange`) だけを、後方から順に書き換える。
+ * 解析時に記録したリンク先の原文での範囲 (`destinationRange`) だけを書き換える。
  * 山括弧、title、エスケープ、文字参照を含む書き方でも、範囲はトークンから求めるため一致の検索に頼らない。
  * alt、本文、コードの中の同じ文字列や、画像ではないリンクのリンク先は書き換えない。
  * 参照形式の画像は、参照の定義のリンク先を書き換える。複数の画像が同じ定義を参照する場合は 1 回だけ書き換える。
- * 範囲を持たない参照 (`parseMarkdown` 以外で作った参照) は書き換えない。
+ * 範囲を持たない参照 (`parseMarkdown` と `scanImageReferences` 以外で作った参照) は書き換えない。
  *
  * @param content - 原本Markdown生テキスト (`imageRefs` を抽出したときと同じ文字列)。
  * @param imageRefs - 抽出された画像参照情報一覧。
@@ -43,7 +43,7 @@ export function serializeMarkdownDestination(url: string): string {
  */
 export function replaceMarkdownImageUrls(
   content: string,
-  imageRefs: readonly ExtractedImageRef[],
+  imageRefs: readonly ImageDestinationRef[],
   urlMap: ReadonlyMap<string, string>,
 ): string {
   /** 書き換える範囲と、その位置に書くリンク先。キーは範囲の開始位置。 */
@@ -71,13 +71,20 @@ export function replaceMarkdownImageUrls(
     });
   }
 
-  // 後方から書き換え、前方の範囲の位置がずれないようにする。
-  let result = content;
-  const starts = Array.from(replacements.keys()).sort((a, b) => b - a);
+  // 前方から、変えない部分と書き換えた部分を順につなぐ。
+  // 範囲ごとに本文全体を作り直すと、画像の数と本文の長さの積に比例した時間がかかる。
+  const parts: string[] = [];
+  let cursor = 0;
+  const starts = Array.from(replacements.keys()).sort((a, b) => a - b);
   for (const start of starts) {
     const { end, destination } = replacements.get(start)!;
-    result = `${result.slice(0, start)}${destination}${result.slice(end)}`;
+    if (start < cursor) {
+      continue;
+    }
+    parts.push(content.slice(cursor, start), destination);
+    cursor = end;
   }
+  parts.push(content.slice(cursor));
 
-  return result;
+  return parts.join('');
 }
