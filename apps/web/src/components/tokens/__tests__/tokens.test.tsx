@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { TokenList } from '../TokenList';
 import { TokenCreateModal } from '../TokenCreateModal';
 import { TokenRevealModal } from '../TokenRevealModal';
-import { ClientSetupGuide } from '../ClientSetupGuide';
+import { CLI_INSTALL_COMMAND, ClientSetupGuide } from '../ClientSetupGuide';
 import { UserTokensContainer } from '../UserTokensContainer';
 import type {
   AuthUser,
@@ -578,7 +578,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
 
       const sampleToken = 'pmd_pat_sample1234567890abcdef1234567890abcdef123';
       const expectedCommand =
-        'node packages/cli/bin/patto-md.js login --api-url https://api.patto.example.com';
+        'patto-md login --api-url https://api.patto.example.com';
 
       await act(async () => {
         root.render(
@@ -613,7 +613,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       });
 
       expect(container.textContent).toContain(
-        'node packages/cli/bin/patto-md.js login --api-url https://api.patto.example.com',
+        'patto-md login --api-url https://api.patto.example.com',
       );
       expect(container.textContent).not.toContain(
         'https://api.patto.example.com/',
@@ -628,30 +628,31 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       });
 
       expect(container.textContent).toMatch(
-        /node packages\/cli\/bin\/patto-md\.js login --api-url https?:\/\/\S+コピー/,
+        /patto-md login --api-url https?:\/\/\S+コピー/,
       );
       expect(container.textContent).not.toContain('--token');
       expect(container.textContent).not.toContain('pmd_pat_');
     });
 
-    it('CLI のタブが npx を案内せず、手元でのビルド手順を案内すること。', async () => {
+    it('CLI のタブが npx を案内せず、Release の tgz からのインストール手順を案内すること。', async () => {
       await act(async () => {
         root.render(
           <ClientSetupGuide apiBaseUrl="https://api.patto.example.com" />,
         );
       });
 
-      expect(container.textContent).not.toContain('npx');
-      expect(container.textContent).not.toContain('@patto-md/cli login');
-      expect(container.textContent).toContain('npmへ公開していません');
-      expect(container.textContent).toContain(
-        'pnpm install && pnpm --filter "@patto-md/cli..." build',
-      );
-
+      const installCommand =
+        'npm install -g https://github.com/MI-1222/patto-md/releases/latest/download/patto-md-cli.tgz';
       const text = container.textContent ?? '';
-      expect(text.indexOf('pnpm --filter')).toBeGreaterThanOrEqual(0);
-      expect(text.indexOf('pnpm --filter')).toBeLessThan(
-        text.indexOf('node packages/cli/bin/patto-md.js'),
+
+      expect(CLI_INSTALL_COMMAND).toBe(installCommand);
+      expect(text).not.toContain('npx');
+      expect(text).not.toContain('@patto-md/cli');
+      expect(text).toContain('npmへ公開していません');
+      expect(text).toContain('Node.js 18以降');
+      expect(text).toContain(installCommand);
+      expect(text.indexOf(installCommand)).toBeLessThan(
+        text.indexOf('patto-md login --api-url'),
       );
     });
 

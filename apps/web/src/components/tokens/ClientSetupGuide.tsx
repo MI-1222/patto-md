@@ -13,11 +13,18 @@ export interface ClientSetupGuideProps {
 }
 
 /**
+ * 最新のReleaseに添付したCLIのtgzからインストールするコマンド文字列。
+ * tgzは依存をすべてバンドルしており、npmのレジストリからの依存の取得を伴わない。
+ */
+export const CLI_INSTALL_COMMAND =
+  'npm install -g https://github.com/MI-1222/patto-md/releases/latest/download/patto-md-cli.tgz';
+
+/**
  * CLIツールおよびMCP(Claude Desktop等) 向けの設定ガイドコンポーネント。
  *
  * 接続先APIのURLを指定したCLIのログインコマンドと、PATを埋め込んだJSON設定スニペットの
  * ワンクリックコピーUIを提供する。
- * CLIはnpmへ公開していないため、リポジトリで手元にビルドしたCLIを実行する手順を案内する。
+ * CLIはnpmへ公開していないため、GitHubのReleaseに添付したtgzからインストールする手順を案内する。
  * CLIのコマンドにはPATを含めない。PATはコマンド実行後のプロンプトへ入力させ、
  * シェルの履歴とプロセス一覧に平文のPATが残らないようにする。
  */
@@ -33,12 +40,8 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
   const normalizedApiBase = apiBaseUrl.replace(/\/+$/, '');
   const mcpUrl = `${normalizedApiBase}/api/mcp`;
 
-  /** 手元でCLIをビルドするコマンド文字列。リポジトリのルートで実行する。 */
-  const cliBuildCommand =
-    'pnpm install && pnpm --filter "@patto-md/cli..." build';
-
-  /** CLIログインコマンド文字列。ビルド済みのCLIを実行し、接続先APIを指定する。PATは引数に含めない。 */
-  const cliCommand = `node packages/cli/bin/patto-md.js login --api-url ${normalizedApiBase}`;
+  /** CLIログインコマンド文字列。インストールしたCLIを実行し、接続先APIを指定する。PATは引数に含めない。 */
+  const cliCommand = `patto-md login --api-url ${normalizedApiBase}`;
 
   /** MCP(Claude Desktop等) 向けJSON設定スニペット。 */
   const mcpSnippet = `"patto-md": {
@@ -106,13 +109,14 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
         {activeTab === 'cli' && (
           <div className="space-y-2">
             <p className="text-[11px] leading-relaxed text-neutral-400">
-              CLIはnpmへ公開していません。patto-mdのリポジトリを取得し、ルートで次のコマンドを実行してビルドしてください。
+              CLIはnpmへ公開していません。GitHubのReleaseで配布しているパッケージを、次のコマンドでインストールしてください。Node.js
+              18以降が必要です。
             </p>
             <pre className="overflow-x-auto rounded-lg border border-neutral-800 bg-neutral-900/90 p-3 font-mono text-[11px] break-all whitespace-pre-wrap text-neutral-200">
-              {cliBuildCommand}
+              {CLI_INSTALL_COMMAND}
             </pre>
             <p className="text-[11px] leading-relaxed text-neutral-400">
-              ビルドの後、同じディレクトリで以下のコマンドを実行し、表示されるプロンプトへ発行したトークンを貼り付けてください。接続を確認できた場合に、ローカル設定ファイルへトークンが保存されます。
+              インストールの後、以下のコマンドを実行し、表示されるプロンプトへ発行したトークンを貼り付けてください。接続を確認できた場合に、ローカル設定ファイルへトークンが保存されます。
             </p>
             <p className="text-[11px] leading-relaxed text-neutral-500">
               トークンはコマンドの引数に含めないため、シェルの履歴やプロセス一覧に残りません。
