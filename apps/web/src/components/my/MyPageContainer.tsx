@@ -13,7 +13,10 @@ export interface MyPageContainerProps {
   initialData: DocumentListResponse;
   /** APIベースURL。 */
   apiBaseUrl?: string;
-  /** SSR側で解決された初期ログインユーザー情報(任意)。 */
+  /**
+   * SSR側で解決された初期ログインユーザー情報(任意)。
+   * SSRで解決できなかった場合は `undefined` とし、文書一覧とトークン管理にクライアント側での取得を任せる。
+   */
   initialUser?: AuthUser | null;
 }
 

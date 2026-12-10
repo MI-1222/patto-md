@@ -11,6 +11,8 @@ export default defineConfig({
   output: 'server',
   adapter: cloudflare({
     imageService: 'compile',
+    // Vitest の Vite サーバーは HTTP サーバーを持たず、ローカルの Workers ランタイムが破棄されずに残るため、テストの実行中は起動しない。
+    platformProxy: { enabled: process.env.VITEST !== 'true' },
   }),
   integrations: [react()],
   vite: {

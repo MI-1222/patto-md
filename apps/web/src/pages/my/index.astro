@@ -19,11 +19,18 @@ const apiBaseUrl = resolveServerApiBaseUrl(Astro.locals);
 /** サーバーサイド実行時に解決されたFetcher(Service Binding優先)。 */
 const fetcher = getFetcher(Astro.locals);
 
-/** SSR時に解決を試みるセッションユーザー情報。 */
-let initialUser: AuthUser | null = null;
+/**
+ * SSR時に解決を試みるセッションユーザー情報。
+ *
+ * セッションのCookieはAPIのホストに発行されるため、APIとWebのホストが異なる構成では、
+ * Webへのリクエストに含まれずSSRでは解決できない。
+ * 解決できなかった場合は未ログインと確定せず `undefined` とし、クライアント側での再取得に委ねる。
+ */
+let initialUser: AuthUser | undefined;
 try {
   const cookieHeader = Astro.request.headers.get('cookie') || undefined;
-  initialUser = await fetchCurrentUser(apiBaseUrl, fetcher, cookieHeader);
+  initialUser =
+    (await fetchCurrentUser(apiBaseUrl, fetcher, cookieHeader)) ?? undefined;
 } catch (error) {
   console.error('SSRにおけるユーザー認証セッション解決でエラーが発生。', error);
 }
