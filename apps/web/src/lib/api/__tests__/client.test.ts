@@ -81,6 +81,8 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ files: items }),
+          // 別のオリジンの API へも、登録の要求と同じくセッションの Cookie を送る。
+          credentials: 'include',
         }),
       );
       expect(result).toEqual(mockResponse);
@@ -124,6 +126,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
             'x-turnstile-token': 'dummy-turnstile-token',
           },
           body: JSON.stringify({ files: items }),
+          credentials: 'include',
         },
       );
       expect(result).toEqual(mockResponse);
@@ -190,6 +193,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
             files: items,
             expiration: '1day',
           }),
+          credentials: 'include',
         },
       );
       expect(result).toEqual(mockResponse);
@@ -266,6 +270,8 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          // ログイン中の公開を所有者に結び付けるため、別のオリジンの API へもセッションの Cookie を送る。
+          credentials: 'include',
         }),
       );
       expect(result).toEqual(mockResponse);

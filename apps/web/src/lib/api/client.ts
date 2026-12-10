@@ -149,6 +149,8 @@ export async function requestUploadSign(
         files,
         ...(expiration ? { expiration } : {}),
       }),
+      // API は別のオリジンにあるため、登録の要求と同じく、セッションの Cookie を明示して送る。
+      credentials: 'include',
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -235,6 +237,8 @@ export async function commitDocument(
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      // API は別のオリジンにあるため、ログイン中の公開を所有者に結び付けるようにセッションの Cookie を送る。
+      credentials: 'include',
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
