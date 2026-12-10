@@ -594,15 +594,61 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expect(container.textContent).not.toContain('--token');
       expect(container.textContent).not.toContain(sampleToken);
 
-      const copyBtn = Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent?.includes('コピー'),
+      const copyBtn = container.querySelector<HTMLButtonElement>(
+        'button[title="ログインコマンドをコピー"]',
       );
+      expect(copyBtn).not.toBeNull();
 
       await act(async () => {
         copyBtn?.click();
       });
 
       expect(writeTextMock).toHaveBeenCalledWith(expectedCommand);
+    });
+
+    it('インストールのコマンドをコピーでき、押したボタンだけがコピー完了の表示になること。', async () => {
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: writeTextMock,
+        },
+        configurable: true,
+      });
+
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide apiBaseUrl="https://api.patto.example.com" />,
+        );
+      });
+
+      const installCopyBtn = container.querySelector<HTMLButtonElement>(
+        'button[title="インストールコマンドをコピー"]',
+      );
+      const loginCopyBtn = container.querySelector<HTMLButtonElement>(
+        'button[title="ログインコマンドをコピー"]',
+      );
+      expect(installCopyBtn).not.toBeNull();
+      expect(loginCopyBtn).not.toBeNull();
+
+      await act(async () => {
+        installCopyBtn?.click();
+      });
+
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+      expect(writeTextMock).toHaveBeenCalledWith(CLI_INSTALL_COMMAND);
+      expect(installCopyBtn?.textContent).toBe('コピー完了');
+      expect(loginCopyBtn?.textContent).toBe('コピー');
+
+      // 別のボタンを押すと、前に押したボタンの表示は「コピー」へ戻る。
+      await act(async () => {
+        loginCopyBtn?.click();
+      });
+
+      expect(writeTextMock).toHaveBeenLastCalledWith(
+        'patto-md login --api-url https://api.patto.example.com',
+      );
+      expect(installCopyBtn?.textContent).toBe('コピー');
+      expect(loginCopyBtn?.textContent).toBe('コピー完了');
     });
 
     it('接続先 API の URL の末尾のスラッシュを除いてコマンドへ埋め込むこと。', async () => {
@@ -694,6 +740,51 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expect(container.textContent).toContain(
         `"Authorization": "Bearer ${sampleToken}"`,
       );
+    });
+
+    it('MCP 向けスニペットのコピーボタンが、表示中のスニペットをコピーすること。', async () => {
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: writeTextMock,
+        },
+        configurable: true,
+      });
+      const sampleToken = 'pmd_pat_sample1234567890abcdef1234567890abcdef123';
+
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide
+            token={sampleToken}
+            apiBaseUrl="https://api.patto.example.com"
+          />,
+        );
+      });
+
+      const mcpTabBtn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.includes('MCP'),
+      );
+
+      await act(async () => {
+        mcpTabBtn?.click();
+      });
+
+      const copyBtn = container.querySelector<HTMLButtonElement>(
+        'button[title="設定スニペットをコピー"]',
+      );
+      expect(copyBtn).not.toBeNull();
+
+      await act(async () => {
+        copyBtn?.click();
+      });
+
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+      const copied = writeTextMock.mock.calls[0]?.[0] as string;
+      expect(copied).toContain(
+        '"url": "https://api.patto.example.com/api/mcp"',
+      );
+      expect(copied).toContain(`"Authorization": "Bearer ${sampleToken}"`);
+      expect(copyBtn?.textContent).toBe('コピー完了');
     });
 
     it('トークン未指定時の MCP 向けスニペットにプレースホルダーが表示されること。', async () => {
