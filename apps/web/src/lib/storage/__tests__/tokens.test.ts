@@ -4,6 +4,7 @@ import {
   getDocumentTokens,
   saveDocumentTokens,
   removeDocumentTokens,
+  discardCapabilityTokens,
   getDocumentTokenRole,
   hasEditPermission,
   hasModifyPermission,
@@ -214,6 +215,49 @@ describe('クライアント側トークン管理 (`tokens`)', () => {
     expect(keys.length).toBe(100);
     expect(parsed['slug00000000']).toBeUndefined();
     expect(parsed['slugnew99999']).toBeDefined();
+  });
+
+  describe('`discardCapabilityTokens` (無効なトークンの破棄)', () => {
+    it('編集トークンと共同編集トークンの双方を破棄し、レコードが空になれば削除すること。', () => {
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+      saveDocumentTokens(validSlug, { modifyToken: validModifyToken });
+
+      discardCapabilityTokens(validSlug);
+
+      expect(getDocumentTokens(validSlug)).toBeNull();
+      expect(getDocumentTokenRole(validSlug)).toBeNull();
+    });
+
+    it('パスコード照合済みの閲覧トークンは残すこと。', () => {
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+      savePasscodeViewToken(validSlug, 'header.payload.signature');
+
+      discardCapabilityTokens(validSlug);
+
+      const stored = getDocumentTokens(validSlug);
+      expect(stored?.editToken).toBeUndefined();
+      expect(stored?.modifyToken).toBeUndefined();
+      expect(stored?.viewToken).toBe('header.payload.signature');
+    });
+
+    it('ほかの文書のトークンには影響しないこと。', () => {
+      const otherSlug = 'zzz999yyy888';
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+      saveDocumentTokens(otherSlug, { modifyToken: validModifyToken });
+
+      discardCapabilityTokens(validSlug);
+
+      expect(getDocumentTokens(otherSlug)?.modifyToken).toBe(validModifyToken);
+    });
+
+    it('未保存の文書と不正なIDでは何も起きないこと。', () => {
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+
+      expect(() => discardCapabilityTokens('zzz999yyy888')).not.toThrow();
+      expect(() => discardCapabilityTokens('../invalid')).not.toThrow();
+
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+    });
   });
 
   describe('`consumeTokenFromUrlHash` (URLハッシュ自動サニタイズ)', () => {

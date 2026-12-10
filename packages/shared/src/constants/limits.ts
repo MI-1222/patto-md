@@ -8,6 +8,9 @@ export const MAX_SINGLE_FILE_SIZE = 10 * 1024 * 1024;
 /** ドキュメント全体の合計最大ファイルサイズ(バイト単位、30MB)。 */
 export const MAX_TOTAL_FILE_SIZE = 30 * 1024 * 1024;
 
+/** 1 つの文書に紐づけられる添付ファイルの最大件数。 */
+export const MAX_ATTACHMENTS_PER_DOCUMENT = 50;
+
 /** 許可する画像MIMEタイプのリスト。 */
 export const ALLOWED_IMAGE_MIME_TYPES = [
   'image/png',
@@ -46,6 +49,14 @@ export const SLUG_LENGTH = 12;
 
 /** 公開用Slugの検証用正規表現パターン。 */
 export const SLUG_PATTERN = /^[A-Za-z0-9]{12}$/;
+
+/**
+ * 文書の一覧 (`GET /api/documents?ids=`) で一度に指定できる ID の最大件数。
+ *
+ * 重複を除いた件数に適用し、超えた要求は 400 になる。
+ * Web がローカルストレージに保持する ID の件数と同じ値にしている。
+ */
+export const MAX_DOCUMENT_LIST_IDS = 100;
 
 /** 有効期限プリセットの選択肢リスト。 */
 export const EXPIRATION_PRESETS = ['1day', '7days', '30days', 'never'] as const;
@@ -117,6 +128,21 @@ export const RATE_LIMIT_VERIFY_PASSCODE_LIMIT = 5;
 
 /** パスコード照合APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS = 60;
+
+/** MCP エンドポイントのレートリミット上限(1分あたりの最大リクエスト数、ユーザー単位)。 */
+export const RATE_LIMIT_MCP_REQUEST_LIMIT = 60;
+
+/** MCP エンドポイントのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS = 60;
+
+/**
+ * MCP で受け付ける Markdown 本文の最大サイズ(UTF-8 のバイト数、1 MiB)。
+ *
+ * MCP の本文は JSON に埋め込んで Workers が受け取るため、直接アップロードする経路の上限より小さい。
+ * 入力の本文に加え、画像パスを配信 URL に置換して保存する本文にも適用する。
+ * MCP で保存した本文は、そのまま `update_document` に渡せる大きさになる。
+ */
+export const MAX_MCP_CONTENT_BYTES = 1024 * 1024;
 
 /** ドキュメント公開範囲の選択肢リスト。 */
 export const DOCUMENT_VISIBILITIES = [
@@ -203,3 +229,9 @@ export const RATE_LIMIT_DOCUMENT_REPORT_LIMIT = 3;
 
 /** 通報APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_DOCUMENT_REPORT_WINDOW_SECONDS = 60;
+
+/** PAT発行APIのレートリミット上限(1分あたりの最大リクエスト数、ユーザー単位)。 */
+export const RATE_LIMIT_PAT_CREATE_LIMIT = 5;
+
+/** PAT発行APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_PAT_CREATE_WINDOW_SECONDS = 60;

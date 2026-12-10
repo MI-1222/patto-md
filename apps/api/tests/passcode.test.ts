@@ -307,6 +307,43 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
     assert.equal(docData.isProtected, false);
   });
 
+  test('パスコードの変更前に発行した閲覧トークンは、Cookie と Bearer のどちらでも 401 で拒否。', async () => {
+    const { app, env, doc } = await buildTestApp();
+
+    const verifyRes = await app.request(
+      `/api/documents/${protectedSlug}/verify-passcode`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: rawPasscode }),
+      },
+      env,
+    );
+    assert.equal(verifyRes.status, 200);
+    const { token } =
+      (await verifyRes.json()) as DocumentVerifyPasscodeResponse;
+
+    const headersList: Array<Record<string, string>> = [
+      { Cookie: `${PASSCODE_AUTH_COOKIE_PREFIX}${protectedSlug}=${token}` },
+      { Authorization: `Bearer ${token}` },
+    ];
+    /** 各ヘッダーで本文を要求し、状態コードを検査する。 */
+    const assertStatuses = async (expected: number) => {
+      for (const headers of headersList) {
+        const res = await app.request(
+          `/api/documents/${protectedSlug}`,
+          { method: 'GET', headers },
+          env,
+        );
+        assert.equal(res.status, expected, Object.keys(headers)[0]);
+      }
+    };
+
+    await assertStatuses(200);
+    doc.passcode_hash = await hashPasscode('changed-pass');
+    await assertStatuses(401);
+  });
+
   test('特権Bearerトークン(editToken)を付与した場合は、パスコードなしで本文取得が認可されること(特権バイパス)。', async () => {
     const { app, env, editToken } = await buildTestApp();
 
@@ -388,7 +425,10 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
     };
 
     const mockBucket = {
-      head: async () => ({ size: 100 }),
+      head: async () => ({
+        size: 100,
+        httpMetadata: { contentType: 'text/markdown' },
+      }),
     };
 
     const app = new Hono<AppEnv>();
@@ -434,6 +474,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
       prepare: (query: string) => ({
         bind: (...args: unknown[]) => {
           if (
+            query.trimStart().startsWith('SELECT') &&
             query.includes('FROM documents') &&
             query.includes('WHERE id = ?')
           ) {
@@ -468,7 +509,10 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
     };
 
     const mockBucket = {
-      head: async () => ({ size: 100 }),
+      head: async () => ({
+        size: 100,
+        httpMetadata: { contentType: 'text/markdown' },
+      }),
     };
 
     const app = new Hono<AppEnv>();

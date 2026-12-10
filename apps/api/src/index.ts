@@ -2,17 +2,17 @@ import { SHARED_MODULE_NAME, TURNSTILE_TOKEN_HEADER } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
-import { documentsRouter } from './routes/documents';
-import { uploadRouter } from './routes/upload';
-import { assetsRouter } from './routes/assets';
-import { authRouter } from './routes/auth';
-import { userTokensRouter } from './routes/user-tokens';
-import { mcpRouter } from './routes/mcp';
-import { resolveAllowedOrigin } from './lib/cors';
-import type { AppEnv } from './types';
+import { documentsRouter } from './routes/documents.ts';
+import { uploadRouter } from './routes/upload.ts';
+import { assetsRouter } from './routes/assets.ts';
+import { authRouter } from './routes/auth.ts';
+import { userTokensRouter } from './routes/user-tokens.ts';
+import { mcpRouter } from './routes/mcp.ts';
+import { resolveAllowedOrigin } from './lib/cors.ts';
+import type { AppEnv } from './types.ts';
 
-export * from './types';
-export { resolveAllowedOrigin } from './lib/cors';
+export * from './types.ts';
+export { resolveAllowedOrigin } from './lib/cors.ts';
 
 /** Hono アプリケーションインスタンスの初期化。 */
 const app = new Hono<AppEnv>();
@@ -24,7 +24,8 @@ app.use('*', logger());
 app.use(
   '*',
   cors({
-    origin: (origin, c) => resolveAllowedOrigin(origin, c.env.FRONTEND_ORIGIN),
+    origin: (origin, c) =>
+      resolveAllowedOrigin(origin, c.req.url, c.env.FRONTEND_ORIGIN),
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     credentials: true,
     allowHeaders: [

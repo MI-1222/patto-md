@@ -13,6 +13,7 @@ import {
   resolveImageMimeType,
   type AllowedImageMimeType,
 } from '@patto-md/shared';
+import { resolveFrontendOrigin } from './origin.ts';
 
 /** Markdown 内アセットパス置換マッピング情報。 */
 export interface AssetPathMapping {
@@ -27,6 +28,7 @@ export interface AssetPathMapping {
  *
  * スラッシュおよびバックスラッシュで分割して末尾のファイル名を取得し、
  * 英数字・ハイフン・アンダースコア・ドット以外の文字をアンダースコアへ置換する。
+ * 連続するドットは、残すと `isValidR2Key` がキーを拒否して配信できないため、1 つにまとめる。
  *
  * @param pathStr - クライアントから渡されたファイルパス文字列。
  * @param fallback - 抽出不能時の代替ファイル名(既定値: `'image.png'`)。
@@ -42,9 +44,11 @@ export function sanitizeMcpFileName(
 
   const segments = pathStr.split(/[/\\]/);
   const rawFileName = segments[segments.length - 1]?.trim() || '';
-  const sanitized = rawFileName.replace(/[^a-zA-Z0-9_.-]/g, '_');
+  const sanitized = rawFileName
+    .replace(/[^a-zA-Z0-9_.-]/g, '_')
+    .replace(/\.{2,}/g, '.');
 
-  if (!sanitized || sanitized === '.' || sanitized === '..') {
+  if (!sanitized || sanitized === '.') {
     return fallback;
   }
 
@@ -136,9 +140,7 @@ export function replaceMarkdownAssetPaths(
 /**
  * ドキュメントの公開用パーマリンク URL を解決する。
  *
- * 環境変数 `FRONTEND_ORIGIN` が指定されている場合は優先して採用し、
- * 未指定時はリクエスト URL のオリジンからベース URL を導出する。
- * 末尾のスラッシュは正規化して取り除く。
+ * ベース URL は `resolveFrontendOrigin` で解決したフロントエンドのオリジン。
  *
  * @param reqUrl - リクエストの完全な URL 文字列。
  * @param frontendOrigin - 環境変数等で指定されたフロントエンドのオリジン(任意)。
@@ -150,11 +152,7 @@ export function resolvePublicUrl(
   frontendOrigin: string | undefined,
   slug: string,
 ): string {
-  const base = frontendOrigin
-    ? frontendOrigin.replace(/\/+$/, '')
-    : new URL(reqUrl).origin.replace(/\/api\/mcp|\/mcp$/, '');
-
-  return `${base}/p/${slug}`;
+  return `${resolveFrontendOrigin(reqUrl, frontendOrigin)}/p/${slug}`;
 }
 
 /**

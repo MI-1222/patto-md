@@ -9,6 +9,7 @@ import {
   rollbackUploadedR2Objects,
   sanitizeMcpFileName,
 } from '../src/lib/mcp.ts';
+import { isValidR2Key } from '../src/lib/r2.ts';
 
 describe('MCP ファイル名サニタイズ (`sanitizeMcpFileName`)', () => {
   test('通常のファイル名がそのまま保持されること。', () => {
@@ -19,6 +20,7 @@ describe('MCP ファイル名サニタイズ (`sanitizeMcpFileName`)', () => {
   test('パストラバーサルや不正文字がサニタイズされること。', () => {
     assert.strictEqual(sanitizeMcpFileName('../../../etc/passwd'), 'passwd');
     assert.strictEqual(sanitizeMcpFileName('..'), 'image.png');
+    assert.strictEqual(sanitizeMcpFileName('...'), 'image.png');
     assert.strictEqual(sanitizeMcpFileName(''), 'image.png');
   });
 });
@@ -107,13 +109,16 @@ describe('MCP 公開 URL 解決 (`resolvePublicUrl`)', () => {
     assert.strictEqual(url, 'https://patto.example.com/p/abc123xyz789');
   });
 
-  test('`FRONTEND_ORIGIN` 未指定時はリクエスト URL のオリジンから導出すること。', () => {
+  test('`FRONTEND_ORIGIN` 未指定時は API の `workers.dev` ホストから Web の URL を導出すること。', () => {
     const url = resolvePublicUrl(
-      'https://patto-md.workers.dev/api/mcp',
-      undefined,
+      'https://patto-md-api.example-user.workers.dev/api/mcp',
+      '',
       'abc123xyz789',
     );
-    assert.strictEqual(url, 'https://patto-md.workers.dev/p/abc123xyz789');
+    assert.strictEqual(
+      url,
+      'https://patto-md-web.example-user.workers.dev/p/abc123xyz789',
+    );
   });
 });
 
@@ -180,6 +185,20 @@ describe('MCP 画像順次保存・メモリ解放 (`processAndUploadMcpImages`)
       },
     };
   }
+
+  test('連続するドットを含む名前でも、検証を通るキーで保存。', async () => {
+    const mockBucket = createTestMockBucket();
+
+    const result = await processAndUploadMcpImages(
+      mockBucket as unknown as R2Bucket,
+      [{ path: 'img/a..b.png', base64Data: 'iVBORw0KGgo=' }],
+      'exp-7d/',
+    );
+
+    assert.strictEqual(result.success, true);
+    const [storedKey] = mockBucket.store.keys();
+    assert.strictEqual(isValidR2Key(storedKey), true, storedKey);
+  });
 
   test('複数画像を順次保存し、Base64文字列の早期解放とメタデータ構築が行われること。', async () => {
     const mockBucket = createTestMockBucket();

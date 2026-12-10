@@ -37,7 +37,10 @@ export interface CreateDocumentInput {
   expiration: ExpirationPreset;
   /** 公開範囲(省略時は 'public')。 */
   visibility?: DocumentVisibility;
-  /** 保護時のパスコード(平文、任意)。 */
+  /**
+   * 保護時のパスコード(平文、任意)。
+   * 受け取った値のまま長さを検査してハッシュ化するため、入力のスキーマで前後の空白を除いた値を渡す。
+   */
   passcode?: string;
   /** オーナーユーザーID(任意)。 */
   ownerUserId?: string | null;
@@ -73,6 +76,82 @@ export class SlugCollisionError extends Error {
   }
 }
 
+/** 添付ファイル ID が、登録済みか同じ要求内の ID と重複した場合のエラー。 */
+export class DuplicateAttachmentIdError extends Error {
+  constructor(message = '添付ファイルのIDが重複しています。') {
+    super(message);
+    this.name = 'DuplicateAttachmentIdError';
+  }
+}
+
+/** R2 キーが、他の文書に参照されている場合のエラー。 */
+export class R2KeyInUseError extends Error {
+  constructor(
+    message = '指定されたストレージキーは、他のドキュメントで使用されています。',
+  ) {
+    super(message);
+    this.name = 'R2KeyInUseError';
+  }
+}
+
+/**
+ * 指定の文書以外が、いずれの R2 キーも参照していないことを表す SQL の条件を組み立てる。
+ *
+ * 確認と書き込みの間に他の要求が割り込まないように、書き込む文の `WHERE` に含めて使う。
+ * 同じバッチのすべての文に付けると、条件が偽の場合はどの文も行を変更しない。
+ * 削除済みや期限切れの文書の参照も対象とする。
+ *
+ * @param documentId 書き込み対象の文書 ID。この文書自身の参照は除く。
+ * @param r2Keys 本文と添付の R2 キー。束縛数の上限を避けるため、JSON 配列 1 つにまとめて渡す。
+ * @returns 条件の SQL と、`?` の順に束縛する値。
+ */
+export function buildR2KeysUnusedCondition(
+  documentId: string,
+  r2Keys: string[],
+): { sql: string; params: string[] } {
+  const keys = JSON.stringify(r2Keys);
+
+  return {
+    sql: `NOT EXISTS (
+      SELECT 1 FROM documents
+      WHERE content_r2_key IN (SELECT value FROM json_each(?)) AND id <> ?
+      UNION ALL
+      SELECT 1 FROM attachments
+      WHERE r2_key IN (SELECT value FROM json_each(?)) AND document_id <> ?
+    )`,
+    params: [keys, documentId, keys, documentId],
+  };
+}
+
+/**
+ * 指定した R2 キーのうち、いずれかの文書が参照しているものを返す。
+ *
+ * 本文と添付の両方を調べ、削除済みや期限切れの文書の参照も含める。
+ * 実体を削除する前の確認に使う。
+ *
+ * @param db D1データベースインスタンス。
+ * @param r2Keys 調べる R2 キー。
+ * @returns 参照されているキーの集合。
+ */
+export async function findReferencedR2Keys(
+  db: D1Database,
+  r2Keys: string[],
+): Promise<Set<string>> {
+  const keys = JSON.stringify(r2Keys);
+  const { results } = await db
+    .prepare(
+      `SELECT content_r2_key AS r2_key FROM documents
+      WHERE content_r2_key IN (SELECT value FROM json_each(?))
+      UNION
+      SELECT r2_key FROM attachments
+      WHERE r2_key IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(keys, keys)
+    .all<{ r2_key: string }>();
+
+  return new Set(results.map((row) => row.r2_key));
+}
+
 /** Slug 衝突時の最大リトライ回数。 */
 export const MAX_SLUG_COLLISION_RETRIES = 3;
 
@@ -81,6 +160,7 @@ export const MAX_SLUG_COLLISION_RETRIES = 3;
  *
  * Slug の衝突検知とリトライ、ケイパビリティトークンの生成・ハッシュ化、
  * パスコードのハッシュ化、有効期限の算出をアトミックに実行する。
+ * 他の文書が参照する R2 キーを含む場合は、何も保存しない。
  *
  * 保護ドキュメント時、パスコード指定を必須としており、永久ロックを防御している。
  *
@@ -88,6 +168,8 @@ export const MAX_SLUG_COLLISION_RETRIES = 3;
  * @param input ドキュメント永続化に必要な入力パラメータ。
  * @returns 永続化されたドキュメントのメタデータおよび平文トークン。
  * @throws {SlugCollisionError} Slug の衝突によりリトライ上限を超過した場合。
+ * @throws {DuplicateAttachmentIdError} 添付ファイル ID が重複した場合。
+ * @throws {R2KeyInUseError} 他の文書が参照する R2 キーを指定した場合。
  */
 export async function createDocument(
   db: D1Database,
@@ -109,8 +191,8 @@ export async function createDocument(
   if (visibility === 'protected') {
     if (
       !passcode ||
-      passcode.trim().length < MIN_PASSCODE_LENGTH ||
-      passcode.trim().length > MAX_PASSCODE_LENGTH
+      passcode.length < MIN_PASSCODE_LENGTH ||
+      passcode.length > MAX_PASSCODE_LENGTH
     ) {
       throw new Error(
         `公開範囲に protected を指定する場合は、${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードの指定が必須です。`,
@@ -134,11 +216,17 @@ export async function createDocument(
     passcodeHash = await hashPasscode(passcode);
   }
 
+  const r2Keys = [
+    contentR2Key,
+    ...attachments.map((attachment) => attachment.r2Key),
+  ];
+
   let committedSlug: string | null = null;
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < MAX_SLUG_COLLISION_RETRIES; attempt++) {
     const candidateSlug = generateSlug();
+    const keysUnused = buildR2KeysUnusedCondition(candidateSlug, r2Keys);
 
     const documentStatement = db
       .prepare(
@@ -157,7 +245,8 @@ export async function createDocument(
         owner_provider,
         created_at,
         updated_at
-      ) VALUES (?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE ${keysUnused.sql}`,
       )
       .bind(
         candidateSlug,
@@ -173,6 +262,7 @@ export async function createDocument(
         ownerProvider,
         createdAt,
         updatedAt,
+        ...keysUnused.params,
       );
 
     const attachmentStatements = attachments.map((attachment) => {
@@ -186,7 +276,8 @@ export async function createDocument(
           mime_type,
           r2_key,
           created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ) SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE ${keysUnused.sql}`,
         )
         .bind(
           attachment.id,
@@ -196,11 +287,18 @@ export async function createDocument(
           attachment.mimeType,
           attachment.r2Key,
           createdAt,
+          ...keysUnused.params,
         );
     });
 
     try {
-      await db.batch([documentStatement, ...attachmentStatements]);
+      const [documentResult] = await db.batch([
+        documentStatement,
+        ...attachmentStatements,
+      ]);
+      if (documentResult?.meta.changes === 0) {
+        throw new R2KeyInUseError();
+      }
       committedSlug = candidateSlug;
       break;
     } catch (error) {
@@ -208,10 +306,12 @@ export async function createDocument(
       const errorMessage =
         error instanceof Error ? error.message : String(error);
 
-      if (
-        errorMessage.includes('UNIQUE constraint failed') ||
-        errorMessage.includes('PRIMARY KEY')
-      ) {
+      // 添付 ID は呼び出し元の指定値のため、Slug を採番し直しても解消しない。
+      if (errorMessage.includes('UNIQUE constraint failed: attachments.id')) {
+        throw new DuplicateAttachmentIdError();
+      }
+
+      if (errorMessage.includes('UNIQUE constraint failed: documents.id')) {
         console.warn(
           `Slug衝突を検知しました(${candidateSlug})。再試行中(${attempt + 1}/${MAX_SLUG_COLLISION_RETRIES})...`,
         );

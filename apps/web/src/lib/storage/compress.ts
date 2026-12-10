@@ -6,6 +6,11 @@
  */
 
 import { resolveFileMimeType } from '@patto-md/shared';
+import {
+  ImageMetadataError,
+  isAnimatedImage,
+  stripImageMetadata,
+} from './imageMetadata.ts';
 
 /** 画像圧縮オプションの定義。 */
 export interface ImageCompressionOptions {
@@ -19,7 +24,12 @@ export interface ImageCompressionOptions {
 
 /** 画像圧縮処理結果の定義。 */
 export interface CompressedImageResult {
-  /** 圧縮後のバイナリ実体 (`Blob` または `File`)。圧縮スキップ時やサイズ逆転時は元の `File` を保持する。 */
+  /**
+   * 圧縮後のバイナリ実体 (`Blob` または `File`)。
+   *
+   * 原本を採用した場合は、メタデータを取り除いた原本の `Blob` になる。
+   * 取り除くものが無い場合と、SVG や GIF の場合は、元の `File` をそのまま保持する。
+   */
   blob: Blob | File;
   /** 最適化後のファイル名 (例: `"photo.webp"`)。圧縮スキップ時は元のファイル名。 */
   fileName: string;
@@ -33,7 +43,7 @@ export interface CompressedImageResult {
   wasCompressed: boolean;
 }
 
-import { MAX_TOTAL_FILE_SIZE } from '@patto-md/shared';
+import { MAX_SINGLE_FILE_SIZE, MAX_TOTAL_FILE_SIZE } from '@patto-md/shared';
 
 /** 規定の最大長辺ピクセル数 (1920px)。 */
 export const DEFAULT_MAX_DIMENSION = 1920;
@@ -98,6 +108,30 @@ export function isTotalFileSizeExceeded(
     return true;
   }
   return estimatedTotalBytes > MAX_TOTAL_FILE_SIZE;
+}
+
+/**
+ * 圧縮後の画像が、1 ファイルの上限 (`MAX_SINGLE_FILE_SIZE`、10MB) に収まるかを検査する。
+ *
+ * ドロップ時は、圧縮で小さくなる前提で 25MB までの画像を受け付ける。アニメーション WebP や
+ * APNG のように原本を採用した画像は小さくならないため、署名を求める前にこの検査で止める。
+ *
+ * @param results - `compressImagesConcurrently` の結果。
+ * @throws {Error} 上限を超える画像がある場合。最初の 1 件のファイル名と大きさを示す。
+ */
+export function assertCompressedImagesWithinSingleFileLimit(
+  results: readonly CompressedImageResult[],
+): void {
+  const oversized = results.find(
+    (result) => result.size > MAX_SINGLE_FILE_SIZE,
+  );
+  if (oversized) {
+    const sizeInMegabytes = (oversized.size / 1024 / 1024).toFixed(2);
+    const limitInMegabytes = MAX_SINGLE_FILE_SIZE / 1024 / 1024;
+    throw new Error(
+      `画像「${oversized.fileName}」のサイズ(${sizeInMegabytes}MB)が1ファイルの上限(${limitInMegabytes}MB)を超過しています。`,
+    );
+  }
 }
 
 /**
@@ -210,20 +244,80 @@ export function getOptimizedFileName(
 }
 
 /**
+ * 原本のメタデータを取り除いた結果を作る。
+ *
+ * 取り除くものが無い場合は、元の `File` をそのまま `blob` に入れる。
+ *
+ * @param file - 原本の画像ファイル。
+ * @param sanitizedBytes - `stripImageMetadata` で取り除いた後のバイト列。
+ * @param originalBytes - 原本のバイト列。
+ * @returns 原本を採用した圧縮処理結果。
+ */
+function buildOriginalResult(
+  file: File,
+  sanitizedBytes: Uint8Array<ArrayBuffer>,
+  originalBytes: Uint8Array<ArrayBuffer>,
+): CompressedImageResult {
+  const mimeType = resolveImageMimeType(file);
+  const blob =
+    sanitizedBytes === originalBytes
+      ? file
+      : new Blob([sanitizedBytes], { type: mimeType });
+  return {
+    blob,
+    fileName: file.name,
+    mimeType,
+    size: blob.size,
+    originalSize: file.size,
+    wasCompressed: false,
+  };
+}
+
+/**
+ * 原本のメタデータを取り除く。取り除けない場合は公開を止めるエラーを投げる。
+ *
+ * @param file - 原本の画像ファイル。
+ * @param bytes - 原本のバイト列。
+ * @returns メタデータを取り除いた後のバイト列。
+ * @throws {ImageMetadataError} 形式を判別できない、または構造を解析できない場合。
+ */
+function stripOriginalMetadata(
+  file: File,
+  bytes: Uint8Array<ArrayBuffer>,
+): Uint8Array<ArrayBuffer> {
+  try {
+    return stripImageMetadata(bytes);
+  } catch (err) {
+    if (err instanceof ImageMetadataError) {
+      throw new ImageMetadataError(
+        `画像「${file.name}」の位置情報などのメタデータを除去できないため、アップロードを中止しました。${err.message}`,
+      );
+    }
+    throw err;
+  }
+}
+
+/**
  * 単一の画像ファイルをWebP形式へ圧縮・リサイズする。
  *
  * 次の一連の処理を実施する：
  * 1. スキップ判定 (SVGやGIFは原本をそのまま維持)。
- * 2. 実行環境判定 (`createImageBitmap` や Canvas API 非対応環境は原本を維持)。
- * 3. `createImageBitmap` によるEXIF自動補正デコード。
- * 4. 長辺1920pxアスペクト比維持リサイズ寸法の計算。
- * 5. `OffscreenCanvas` (未対応時は `HTMLCanvasElement`) での描画。
- * 6. WebP変換 (品質0.8、失敗時はJPEGフォールバック)。
- * 7. サイズ逆転防止ガード (圧縮後サイズが元サイズ以上の場合は原本を採用)。
+ * 2. アニメーション判定 (APNG やアニメーション WebP は再エンコードせず原本を採用)。
+ * 3. 実行環境判定 (`createImageBitmap` や Canvas API 非対応環境は原本を採用)。
+ * 4. `createImageBitmap` によるEXIF自動補正デコード。
+ * 5. 長辺1920pxアスペクト比維持リサイズ寸法の計算。
+ * 6. `OffscreenCanvas` (未対応時は `HTMLCanvasElement`) での描画。
+ * 7. WebP変換 (品質0.8、失敗時はJPEGフォールバック)。
+ * 8. サイズ逆転防止ガード (圧縮後サイズが、メタデータを除いた原本以上の場合は原本を採用)。
+ *
+ * 2 と 3、8、および変換の失敗で原本を採用する場合は、`stripImageMetadata` で EXIF などの
+ * メタデータを取り除いた原本を返す。変換に成功していて原本のメタデータを取り除けない場合は、
+ * 大きさによらず変換後の画像を採用する。
  *
  * @param file - 圧縮対象画像ファイル。
  * @param options - 圧縮オプション。
  * @returns 圧縮処理結果オブジェクト。
+ * @throws {ImageMetadataError} 原本を採用するしかなく、そのメタデータを取り除けない場合。
  */
 export async function compressImage(
   file: File,
@@ -244,6 +338,16 @@ export async function compressImage(
     };
   }
 
+  const originalBytes = new Uint8Array(await file.arrayBuffer());
+
+  if (isAnimatedImage(originalBytes)) {
+    return buildOriginalResult(
+      file,
+      stripOriginalMetadata(file, originalBytes),
+      originalBytes,
+    );
+  }
+
   const hasImageBitmap = typeof globalThis.createImageBitmap === 'function';
   const hasOffscreenCanvas = typeof globalThis.OffscreenCanvas !== 'undefined';
   const hasDocument =
@@ -251,14 +355,11 @@ export async function compressImage(
     typeof document.createElement === 'function';
 
   if (!hasImageBitmap || (!hasOffscreenCanvas && !hasDocument)) {
-    return {
-      blob: file,
-      fileName: originalName,
-      mimeType: originalMime,
-      size: originalSize,
-      originalSize,
-      wasCompressed: false,
-    };
+    return buildOriginalResult(
+      file,
+      stripOriginalMetadata(file, originalBytes),
+      originalBytes,
+    );
   }
 
   const maxDimension = options.maxDimension ?? DEFAULT_MAX_DIMENSION;
@@ -266,6 +367,7 @@ export async function compressImage(
   const preferredFormat = options.outputFormat ?? 'image/webp';
 
   let bitmap: ImageBitmap | null = null;
+  let convertedBlob: Blob | null = null;
 
   try {
     try {
@@ -278,8 +380,6 @@ export async function compressImage(
 
     const { width: targetWidth, height: targetHeight } =
       calculateTargetDimensions(bitmap.width, bitmap.height, maxDimension);
-
-    let convertedBlob: Blob | null = null;
 
     if (hasOffscreenCanvas) {
       const offscreen = new globalThis.OffscreenCanvas(
@@ -341,44 +441,51 @@ export async function compressImage(
     if (!convertedBlob) {
       throw new Error('画像Blobの生成に失敗しました。');
     }
-
-    if (convertedBlob.size >= originalSize) {
-      return {
-        blob: file,
-        fileName: originalName,
-        mimeType: originalMime,
-        size: originalSize,
-        originalSize,
-        wasCompressed: false,
-      };
-    }
-
-    const finalMime = convertedBlob.type || preferredFormat;
-    const finalFileName = getOptimizedFileName(originalName, finalMime);
-
-    return {
-      blob: convertedBlob,
-      fileName: finalFileName,
-      mimeType: finalMime,
-      size: convertedBlob.size,
-      originalSize,
-      wasCompressed: true,
-    };
   } catch (err) {
     console.warn('画像圧縮処理に失敗したため原本を採用。', err);
-    return {
-      blob: file,
-      fileName: originalName,
-      mimeType: originalMime,
-      size: originalSize,
-      originalSize,
-      wasCompressed: false,
-    };
+    convertedBlob = null;
   } finally {
     if (bitmap) {
       bitmap.close();
     }
   }
+
+  if (!convertedBlob) {
+    return buildOriginalResult(
+      file,
+      stripOriginalMetadata(file, originalBytes),
+      originalBytes,
+    );
+  }
+
+  let sanitizedBytes: Uint8Array<ArrayBuffer> | null = null;
+  try {
+    sanitizedBytes = stripImageMetadata(originalBytes);
+  } catch (err) {
+    if (!(err instanceof ImageMetadataError)) {
+      throw err;
+    }
+    console.warn(
+      '原本のメタデータを除去できないため、変換後の画像を採用。',
+      err,
+    );
+  }
+
+  if (sanitizedBytes && convertedBlob.size >= sanitizedBytes.length) {
+    return buildOriginalResult(file, sanitizedBytes, originalBytes);
+  }
+
+  const finalMime = convertedBlob.type || preferredFormat;
+  const finalFileName = getOptimizedFileName(originalName, finalMime);
+
+  return {
+    blob: convertedBlob,
+    fileName: finalFileName,
+    mimeType: finalMime,
+    size: convertedBlob.size,
+    originalSize,
+    wasCompressed: true,
+  };
 }
 
 /**
@@ -390,6 +497,7 @@ export async function compressImage(
  * @param files - 圧縮対象画像ファイルリスト。
  * @param options - 圧縮オプションおよび並行度制御パラメータ。
  * @returns 各ファイルの圧縮処理結果リスト。
+ * @throws {ImageMetadataError} いずれかの画像のメタデータを取り除けない場合。最初の失敗で残りの処理を止める。
  */
 export async function compressImagesConcurrently(
   files: File[],
@@ -408,13 +516,29 @@ export async function compressImagesConcurrently(
 
   let nextIndex = 0;
   let completedCount = 0;
+  let hasFailed = false;
 
-  /** キューから次のファイルを取り出して順次圧縮処理を実行するワーカー。 */
+  /**
+   * キューから次のファイルを取り出して順次圧縮処理を実行するワーカー。
+   *
+   * いずれかのワーカーが失敗した後は、新しいファイルを取り出さず、処理中のファイルが
+   * 終わっても進捗を通知しない。失敗の後に進捗が届くと、呼び出し側のエラー表示が
+   * 処理中の表示で上書きされるためである。
+   */
   const worker = async () => {
-    while (nextIndex < total) {
+    while (!hasFailed && nextIndex < total) {
       const currentIndex = nextIndex++;
       const file = files[currentIndex];
-      const result = await compressImage(file, compressionOptions);
+      let result: CompressedImageResult;
+      try {
+        result = await compressImage(file, compressionOptions);
+      } catch (err) {
+        hasFailed = true;
+        throw err;
+      }
+      if (hasFailed) {
+        return;
+      }
       results[currentIndex] = result;
       completedCount++;
       onProgress?.(completedCount, total);

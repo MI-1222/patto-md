@@ -467,7 +467,11 @@ function createMockD1Database(
 function createMockR2Bucket() {
   return {
     async head() {
-      return { key: 'test-key' };
+      return {
+        key: 'test-key',
+        size: 100,
+        httpMetadata: { contentType: 'text/markdown' },
+      };
     },
     async get() {
       return {
@@ -550,6 +554,7 @@ describe('PAT管理APIサブルーター (`/api/user/tokens`)', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: `${AUTH_SESSION_COOKIE_NAME}=${sessionTokenUserA}`,
+        Origin: 'http://localhost:4321',
       },
       body: JSON.stringify({
         name: 'MacBook Pro CLI',
@@ -596,6 +601,7 @@ describe('PAT管理APIサブルーター (`/api/user/tokens`)', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: `${AUTH_SESSION_COOKIE_NAME}=${sessionTokenUserA}`,
+        Origin: 'http://localhost:4321',
       },
       body: JSON.stringify({
         name: '',
@@ -611,6 +617,7 @@ describe('PAT管理APIサブルーター (`/api/user/tokens`)', () => {
       headers: {
         'Content-Type': 'application/json',
         Cookie: `${AUTH_SESSION_COOKIE_NAME}=${sessionTokenUserA}`,
+        Origin: 'http://localhost:4321',
       },
       body: JSON.stringify({
         name: 'CLI',
@@ -1009,7 +1016,7 @@ describe('ドキュメント認可・API統合 (PAT とのハイブリッド連�
       (c) => c.json({ action: 'deleted' }),
     );
 
-    // `PUT` リクエストに対する `modify` ロール認可。
+    // `PUT` リクエスト(要求ロール `modify`)の認可。
     const putRes = await app.request(`/api/documents/${dummySlug}`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${plainToken}` },

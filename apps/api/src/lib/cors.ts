@@ -1,44 +1,46 @@
 /**
- * CORS(Cross-Origin Resource Sharing)オリジン判定ユーティリティ。
+ * CORS (Cross-Origin Resource Sharing) オリジン判定ユーティリティ。
  */
+import { resolveFrontendOrigin } from './origin.ts';
+
+/** ローカル開発用の Web のオリジン一覧。 */
+const LOCAL_WEB_ORIGINS = ['http://localhost:4321', 'http://127.0.0.1:4321'];
+
+/** ローカル開発時の API のホスト名一覧。 */
+const LOCAL_API_HOSTNAMES = ['localhost', '127.0.0.1'];
 
 /**
  * リクエスト送信元オリジンが許可対象であるかを判定する。
- * ローカル開発環境、指定されたフロントエンドオリジン、
- * および Cloudflare Pages のプレビュー・本番ドメイン（*.pages.dev）を許可する。
  *
- * @param origin - 判定対象の Origin ヘッダー文字列。
- * @param configuredOrigin - 環境変数から取得したフロントエンドオリジン。
- * @returns 許可される場合は該当オリジン文字列、不許可の場合は null。
+ * 資格情報付きのリクエストを受け付けるため、許可するのは次のオリジンに限る。
+ *
+ * - `resolveFrontendOrigin` で解決した自分のフロントエンドのオリジン。
+ * - API をローカルホストで受けた場合の、ローカル開発用オリジン。
+ *
+ * ローカル開発用オリジンは、本番の API では `FRONTEND_ORIGIN` に指定した場合だけ許可する。
+ * 指定が無く Web のオリジンを導出できないホストで、`resolveFrontendOrigin` の
+ * ローカル向けの既定値を許可しないためである。
+ *
+ * @param origin - 判定対象の `Origin` ヘッダー文字列。
+ * @param reqUrl - API が受けたリクエストの完全な URL。
+ * @param configuredOrigin - 環境変数 `FRONTEND_ORIGIN` の値 (任意)。
+ * @returns 許可される場合は該当オリジン文字列、不許可の場合は `null`。
  */
 export function resolveAllowedOrigin(
   origin: string,
+  reqUrl: string,
   configuredOrigin?: string,
 ): string | null {
-  if (!origin) {
-    return null;
+  if (LOCAL_WEB_ORIGINS.includes(origin)) {
+    if (LOCAL_API_HOSTNAMES.includes(new URL(reqUrl).hostname)) {
+      return origin;
+    }
+    if (!configuredOrigin?.trim()) {
+      return null;
+    }
   }
 
-  // ローカル開発用オリジン。
-  const localOrigins = ['http://localhost:4321', 'http://127.0.0.1:4321'];
-  if (localOrigins.includes(origin)) {
-    return origin;
-  }
-
-  // 明示的に設定されたフロントエンドオリジン。
-  if (
-    configuredOrigin &&
-    origin === configuredOrigin.trim().replace(/\/+$/, '')
-  ) {
-    return origin;
-  }
-
-  // Cloudflare Pages ドメイン（プレビュー環境含む *.pages.dev）および Workers ドメイン（*.workers.dev）。
-  const cfDomainPattern =
-    /^https:\/\/([a-zA-Z0-9-]+\.)*(pages\.dev|workers\.dev)$/;
-  if (cfDomainPattern.test(origin)) {
-    return origin;
-  }
-
-  return null;
+  return origin === resolveFrontendOrigin(reqUrl, configuredOrigin)
+    ? origin
+    : null;
 }

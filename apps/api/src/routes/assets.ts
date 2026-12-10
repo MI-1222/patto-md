@@ -1,5 +1,9 @@
 import { Hono } from 'hono';
-import { getR2AssetResponse, isValidR2Key } from '../lib/r2.ts';
+import {
+  getR2AssetResponse,
+  isValidR2Key,
+  resolveR2FallbackCredentials,
+} from '../lib/r2.ts';
 import type { AppEnv } from '../types.ts';
 
 /** アセット配信用のサブルーター。 */
@@ -32,12 +36,7 @@ assetsRouter.get('/:key{.+}', async (c) => {
     );
   }
 
-  const r2Creds = {
-    accountId: c.env.CLOUDFLARE_ACCOUNT_ID,
-    accessKeyId: c.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: c.env.R2_SECRET_ACCESS_KEY,
-    bucketName: c.env.R2_BUCKET_NAME,
-  };
+  const r2Creds = resolveR2FallbackCredentials(c.env);
 
   try {
     const response = await getR2AssetResponse(c.env.BUCKET, key, r2Creds);

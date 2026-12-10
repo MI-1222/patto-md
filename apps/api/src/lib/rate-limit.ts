@@ -11,6 +11,8 @@ export interface RateLimitResult {
   remaining: number;
   /** カウンタがリセットされる時刻(UNIX エポック秒)。 */
   resetAt: number;
+  /** カウンタがリセットされるまでの残り秒数(1以上の整数)。 */
+  resetAfter: number;
   /** 次のリクエストが可能になるまでの待機秒数(1以上の整数)。超過時以外は0。 */
   retryAfter: number;
 }
@@ -20,7 +22,7 @@ export interface RateLimitStore {
   /**
    * 指定されたキーのカウントを1加算し、現在のカウントとリセット時刻を返却する。
    *
-   * @param key - 一意の識別キー(アクション名、IP アドレス、スロット番号等)。
+   * @param key - 一意の識別キー(アクション名、集計単位、スロット番号の組)。
    * @param windowSeconds - ウィンドウの有効期間(秒)。
    * @param nowMs - 現在時刻(ミリ秒)。
    * @param executionCtx - Cloudflare Workers の実行コンテキスト(`waitUntil` 用)。
@@ -135,10 +137,15 @@ export class InMemoryRateLimitStore implements RateLimitStore {
 /**
  * Cloudflare Workers Cache API (`caches.default`) を活用したレートリミットストア。
  *
- * 同一データセンター(PoP)内のエッジキャッシュを活用し、無料枠リクエストや D1・KV クォータを消費せずに動作する。
- * `caches.default` が利用できない環境(ローカル Node.js テスト環境等)では、自動的に `InMemoryRateLimitStore` へフォールバックする。
- * なお、ミリ秒単位の並行アクセスに対しては厳密なアトミック性よりもエッジレイテンシと完全0円運用を優先し、
- * バースト攻撃やクォータ枯渇を抑止する Soft Rate Limit として設計されている。
+ * D1 と KV のクォータを消費しない代わりに、上限を保証しない Soft Rate Limit である。
+ *
+ * - カウンタは要求を処理したデータセンターごとに分かれ、他の拠点へは複製されない。
+ * - 読み取りと書き込みが不可分でないため、並行する要求は上限を超えて通ることがある。
+ * - Cache API の動作が公式資料に明記されているのは、カスタムドメインと Pages である。
+ *   `*.workers.dev` で保存されない場合は、制限が働かない。
+ *
+ * `caches.default` が利用できない環境(ローカル Node.js テスト環境等)と、キャッシュの読み取りに失敗した場合は、
+ * `InMemoryRateLimitStore` へフォールバックする。
  */
 export class CacheRateLimitStore implements RateLimitStore {
   /** フォールバック用のインメモリストアインスタンス。 */
@@ -256,12 +263,70 @@ export function getClientIp(c: Context): string {
   return '127.0.0.1';
 }
 
+/**
+ * クライアント IP を、レートリミットの集計単位へ変換する。
+ *
+ * IPv6 は利用者が /64 の範囲でアドレスを自由に変えられるため、上位 64 ビットに丸める。
+ * IPv4 射影アドレス(`::ffff:0:0/96`)は、全体が 1 つの /64 にまとまらないように IPv4 表記へ戻す。
+ * IPv4 と、IPv6 として解釈できない文字列は、そのまま返す。
+ *
+ * @param ip - IP アドレス文字列。
+ * @returns IPv6 は `2001:db8:1:2::/64` の形式、IPv4 射影アドレスは IPv4、それ以外は入力値。
+ */
+export function toRateLimitIpKey(ip: string): string {
+  const address = ip.split('%')[0] ?? '';
+  // URL の解析へ渡す前に、IPv6 に現れる文字だけかを確かめる。
+  if (!address.includes(':') || !/^[0-9a-f:.]+$/i.test(address)) {
+    return ip;
+  }
+
+  let canonical: string;
+  try {
+    // 小文字、先頭の 0 と末尾の IPv4 表記を除いた形へ正規化される。
+    canonical = new URL(`http://[${address}]`).hostname.slice(1, -1);
+  } catch {
+    return ip;
+  }
+
+  const [head = '', tail] = canonical.split('::');
+  const headGroups = head ? head.split(':') : [];
+  const tailGroups = tail ? tail.split(':') : [];
+  const omitted = 8 - headGroups.length - tailGroups.length;
+  const groups = [
+    ...headGroups,
+    ...Array<string>(omitted).fill('0'),
+    ...tailGroups,
+  ];
+
+  if (groups.slice(0, 6).join(':') === '0:0:0:0:0:ffff') {
+    return groups
+      .slice(6)
+      .map((group) => parseInt(group, 16))
+      .flatMap((value) => [value >> 8, value & 0xff])
+      .join('.');
+  }
+
+  return `${groups.slice(0, 4).join(':')}::/64`;
+}
+
+/**
+ * レートリミットの集計に使う、クライアントの識別キーを返す。
+ *
+ * `getClientIp` で得た IP を `toRateLimitIpKey` で丸める。
+ *
+ * @param c - Hono コンテキスト。
+ * @returns 集計単位の文字列。
+ */
+export function getRateLimitIpKey(c: Context): string {
+  return toRateLimitIpKey(getClientIp(c));
+}
+
 /** レートリミット判定パラメータの型定義。 */
 export interface CheckRateLimitParams {
   /** エンドポイントまたはアクションの識別子。 */
   action: string;
-  /** クライアントの IP アドレス。 */
-  clientIp: string;
+  /** 集計する単位の識別キー(丸めた IP アドレス、利用者 ID 等)。 */
+  key: string;
   /** ウィンドウ期間内に許可する最大リクエスト数。 */
   limit: number;
   /** ウィンドウの幅(秒)。 */
@@ -288,7 +353,7 @@ export async function checkRateLimit(
 ): Promise<RateLimitResult> {
   const {
     action,
-    clientIp,
+    key,
     limit,
     windowSeconds,
     store = defaultCacheStore,
@@ -299,7 +364,7 @@ export async function checkRateLimit(
   const nowMs = now();
   const currentEpochSeconds = Math.floor(nowMs / 1000);
   const currentWindowSlot = Math.floor(nowMs / (windowSeconds * 1000));
-  const rateLimitKey = `rate-limit:${action}:${clientIp}:${currentWindowSlot}`;
+  const rateLimitKey = `rate-limit:${action}:${key}:${currentWindowSlot}`;
 
   const { count, resetAt } = await store.increment(
     rateLimitKey,
@@ -310,13 +375,15 @@ export async function checkRateLimit(
 
   const allowed = count <= limit;
   const remaining = Math.max(0, limit - count);
-  const retryAfter = allowed ? 0 : Math.max(1, resetAt - currentEpochSeconds);
+  const resetAfter = Math.max(1, resetAt - currentEpochSeconds);
+  const retryAfter = allowed ? 0 : resetAfter;
 
   return {
     allowed,
     limit,
     remaining,
     resetAt,
+    resetAfter,
     retryAfter,
   };
 }
@@ -333,7 +400,7 @@ export interface RateLimitMiddlewareOptions {
   store?: RateLimitStore;
   /** 現在時刻(ミリ秒)を返却する関数。テスト時の時刻モック用。 */
   now?: () => number;
-  /** クライアント IP 抽出関数。未指定時は `getClientIp` を使用。 */
+  /** 制限する単位のキーを返す関数。未指定時は `getRateLimitIpKey` を使用。 */
   keyGenerator?: (c: Context) => string;
 }
 
@@ -343,6 +410,7 @@ export interface RateLimitMiddlewareOptions {
  * CORS プリフライト(`OPTIONS`)リクエストはカウント対象外としてスキップする。
  * 制限上限内であれば残枠数ヘッダー(`X-RateLimit-*`, `RateLimit-*`)を付与して後続処理へ進め、
  * 制限超過時は `429 Too Many Requests` レスポンスおよび `Retry-After` ヘッダーを即時返却する。
+ * `RateLimit-Reset` はリセットまでの残り秒数、`X-RateLimit-Reset` はリセット時刻(UNIX エポック秒)。
  *
  * @param options - レートリミット設定オプション。
  * @returns Hono ミドルウェアハンドラー。
@@ -356,7 +424,7 @@ export function createRateLimitMiddleware<E extends Env = Env>(
     action,
     store = defaultCacheStore,
     now = Date.now,
-    keyGenerator = getClientIp,
+    keyGenerator = getRateLimitIpKey,
   } = options;
 
   return async (c, next) => {
@@ -364,7 +432,7 @@ export function createRateLimitMiddleware<E extends Env = Env>(
       return await next();
     }
 
-    const clientIp = keyGenerator(c as unknown as Context);
+    const key = keyGenerator(c as unknown as Context);
 
     let executionCtx: ExecutionContext | undefined;
     try {
@@ -375,7 +443,7 @@ export function createRateLimitMiddleware<E extends Env = Env>(
 
     const result: RateLimitResult = await checkRateLimit({
       action,
-      clientIp,
+      key,
       limit,
       windowSeconds,
       store,
@@ -388,7 +456,7 @@ export function createRateLimitMiddleware<E extends Env = Env>(
     c.header('X-RateLimit-Reset', String(result.resetAt));
     c.header('RateLimit-Limit', String(result.limit));
     c.header('RateLimit-Remaining', String(result.remaining));
-    c.header('RateLimit-Reset', String(result.resetAt));
+    c.header('RateLimit-Reset', String(result.resetAfter));
 
     if (!result.allowed) {
       c.header('Retry-After', String(result.retryAfter));

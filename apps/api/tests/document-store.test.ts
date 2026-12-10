@@ -3,6 +3,8 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import {
   EDIT_TOKEN_PREFIX,
@@ -11,6 +13,7 @@ import {
 } from '@patto-md/shared';
 import {
   createDocument,
+  DuplicateAttachmentIdError,
   SlugCollisionError,
   MAX_SLUG_COLLISION_RETRIES,
   type CreateDocumentInput,
@@ -162,7 +165,9 @@ describe('ドキュメント永続化処理 (`document-store.ts`)', () => {
       }),
       batch: async () => {
         attempts++;
-        throw new Error('PRIMARY KEY must be unique');
+        throw new Error(
+          'D1_ERROR: UNIQUE constraint failed: documents.id: SQLITE_CONSTRAINT',
+        );
       },
     } as unknown as D1Database;
 
@@ -214,6 +219,32 @@ describe('ドキュメント永続化処理 (`document-store.ts`)', () => {
     assert.equal(attempts, 1);
   });
 
+  test('documents.id 以外の一意制約の違反は、再試行せず元のエラーを送出。', async () => {
+    let attempts = 0;
+    const violation = new Error(
+      'D1_ERROR: UNIQUE constraint failed: documents.edit_token_hash: SQLITE_CONSTRAINT',
+    );
+
+    const mockDb = {
+      prepare: () => ({ bind: () => ({}) }),
+      batch: async () => {
+        attempts++;
+        throw violation;
+      },
+    } as unknown as D1Database;
+
+    await assert.rejects(
+      createDocument(mockDb, {
+        title: '別の一意制約テスト',
+        contentR2Key: '7days/uploads/doc-8/content.md',
+        expiration: '1day',
+      }),
+      (error: unknown) => error === violation,
+    );
+
+    assert.equal(attempts, 1);
+  });
+
   test('防御的ガード: protected 指定時にパスコード未指定の場合は例外をスローすること。', async () => {
     const mockDb = {
       prepare: () => ({ bind: () => ({}) }),
@@ -249,5 +280,120 @@ describe('ドキュメント永続化処理 (`document-store.ts`)', () => {
     await assert.rejects(async () => {
       await createDocument(mockDb, input);
     }, /公開範囲に protected を指定する場合は、4〜32文字のパスコードの指定が必須です。/);
+  });
+});
+
+/**
+ * 実際のマイグレーションを適用した SQLite を、D1 の形で包んで返す。
+ *
+ * `beforeBatch` は、書き込みの直前に先頭の文の引数を受け取る。
+ */
+function createDatabase(
+  beforeBatch?: (sqlite: DatabaseSync, firstParams: SQLInputValue[]) => void,
+) {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const name of [
+    '0001_initial_schema.sql',
+    '0002_add_description.sql',
+    '0003_security_and_auth.sql',
+  ]) {
+    sqlite.exec(
+      readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8'),
+    );
+  }
+
+  const db = {
+    prepare: (query: string) => ({
+      bind: (...params: SQLInputValue[]) => ({ query, params }),
+    }),
+    batch: async (
+      statements: Array<{ query: string; params: SQLInputValue[] }>,
+    ) => {
+      beforeBatch?.(sqlite, statements[0].params);
+      sqlite.exec('BEGIN');
+      try {
+        for (const { query, params } of statements) {
+          sqlite.prepare(query).run(...params);
+        }
+        sqlite.exec('COMMIT');
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+      return [];
+    },
+  } as unknown as D1Database;
+
+  /** 保存済みの文書の件数。 */
+  const countDocuments = (): number =>
+    Number(
+      sqlite.prepare('SELECT COUNT(*) AS total FROM documents').get()?.total,
+    );
+
+  return { db, countDocuments };
+}
+
+describe('実際のスキーマの一意制約', () => {
+  const attachment = {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    fileName: 'a.png',
+    fileSize: 1024,
+    mimeType: 'image/png',
+    r2Key: 'exp-7d/uploads/uuid-image/a.png',
+  };
+  const input: CreateDocumentInput = {
+    title: '一意制約テスト',
+    contentR2Key: 'exp-7d/uploads/uuid-doc/content.md',
+    expiration: '7days',
+  };
+
+  test('登録済みの添付 ID は DuplicateAttachmentIdError となり、文書は増えない。', async () => {
+    const { db, countDocuments } = createDatabase();
+    await createDocument(db, { ...input, attachments: [attachment] });
+
+    // R2 キーの重複は別の理由で拒否されるため、ID だけを重ねる。
+    await assert.rejects(
+      createDocument(db, {
+        ...input,
+        contentR2Key: 'exp-7d/uploads/uuid-doc-2/content.md',
+        attachments: [
+          { ...attachment, r2Key: 'exp-7d/uploads/uuid-image-2/a.png' },
+        ],
+      }),
+      DuplicateAttachmentIdError,
+    );
+
+    assert.equal(countDocuments(), 1);
+  });
+
+  test('同じ要求内の添付 ID の重複は DuplicateAttachmentIdError となり、文書は残らない。', async () => {
+    const { db, countDocuments } = createDatabase();
+
+    await assert.rejects(
+      createDocument(db, { ...input, attachments: [attachment, attachment] }),
+      DuplicateAttachmentIdError,
+    );
+
+    assert.equal(countDocuments(), 0);
+  });
+
+  test('Slug の衝突は、採番し直して登録に成功。', async () => {
+    let takenSlug: SQLInputValue | undefined;
+    const { db, countDocuments } = createDatabase((sqlite, [slug]) => {
+      // 最初の書き込みの直前に、同じ Slug の文書を作る。
+      if (takenSlug === undefined) {
+        takenSlug = slug;
+        sqlite
+          .prepare(
+            "INSERT INTO documents (id, title, content_r2_key) VALUES (?, 't', 'k')",
+          )
+          .run(slug);
+      }
+    });
+
+    const result = await createDocument(db, input);
+
+    assert.notEqual(result.slug, takenSlug);
+    assert.equal(countDocuments(), 2);
   });
 });

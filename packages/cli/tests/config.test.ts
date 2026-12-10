@@ -50,6 +50,75 @@ describe('CLI 設定ファイル管理 (lib/config.ts)', () => {
     expect(loaded).toEqual(testData);
   });
 
+  it.skipIf(process.platform === 'win32')(
+    '既存の設定ファイルのパーミッションが緩い場合に 0600 へ直して書き込むこと。',
+    async () => {
+      await fs.mkdir(path.dirname(tempConfigFile), { recursive: true });
+      await fs.writeFile(tempConfigFile, '{}', { mode: 0o644 });
+      // umask の影響を受けないよう、明示的に 0644 へ揃える。
+      await fs.chmod(tempConfigFile, 0o644);
+
+      await writeConfigFile({ token: 'pmd_pat_dummy' }, tempConfigFile);
+
+      const stats = await fs.stat(tempConfigFile);
+      expect((stats.mode & 0o777).toString(8)).toBe('600');
+      expect(await readConfigFile(tempConfigFile)).toEqual({
+        token: 'pmd_pat_dummy',
+      });
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    '既存のディレクトリのパーミッションは変更しないこと。',
+    async () => {
+      const dirPath = path.dirname(tempConfigFile);
+      await fs.mkdir(dirPath, { recursive: true });
+      await fs.chmod(dirPath, 0o755);
+
+      await writeConfigFile({ token: 'pmd_pat_dummy' }, tempConfigFile);
+
+      const stats = await fs.stat(dirPath);
+      expect((stats.mode & 0o777).toString(8)).toBe('755');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    '設定ファイルのパスがディレクトリの場合に、書き込みに失敗してもそのディレクトリの権限を変えないこと。',
+    async () => {
+      const dirPath = path.join(tempDir, 'config-as-dir');
+      await fs.mkdir(dirPath);
+      await fs.chmod(dirPath, 0o755);
+
+      await expect(
+        writeConfigFile({ token: 'pmd_pat_dummy' }, dirPath),
+      ).rejects.toMatchObject({ code: 'EISDIR' });
+
+      const stats = await fs.stat(dirPath);
+      expect((stats.mode & 0o777).toString(8)).toBe('755');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    '設定ファイルがシンボリックリンクの場合に、リンクを維持してリンク先を 0600 にすること。',
+    async () => {
+      const targetPath = path.join(tempDir, 'target.json');
+      const linkPath = path.join(tempDir, 'link.json');
+      await fs.writeFile(targetPath, '{}', { mode: 0o644 });
+      await fs.chmod(targetPath, 0o644);
+      await fs.symlink(targetPath, linkPath);
+
+      await writeConfigFile({ token: 'pmd_pat_dummy' }, linkPath);
+
+      expect((await fs.lstat(linkPath)).isSymbolicLink()).toBe(true);
+      expect(((await fs.stat(targetPath)).mode & 0o777).toString(8)).toBe(
+        '600',
+      );
+      expect(await readConfigFile(targetPath)).toEqual({
+        token: 'pmd_pat_dummy',
+      });
+    },
+  );
+
   it('破損したJSON設定ファイルを読み込んだ際に空オブジェクトを安全に返すこと。', async () => {
     await fs.mkdir(path.dirname(tempConfigFile), { recursive: true });
     await fs.writeFile(tempConfigFile, 'invalid-json-content', 'utf-8');

@@ -41,7 +41,9 @@ export function extractBearerToken(authHeader?: string | null): string | null {
  *
  * 特権トークン(`edit`)およびドキュメント所有者セッションはすべての操作を認可し、
  * 更新トークン(`modify`)は本文更新権限要求時のみ認可する。
- * PAT の場合は、トークン所有者とドキュメント所有者の一致に加え、操作に応じたスコープ(`documents:write` または `documents:delete`)を要求する。
+ * トークンが一致した場合はその役割を使い、所有者のセッションがあっても `edit` へ引き上げない。
+ * PAT の場合は、トークン所有者とドキュメント所有者の一致に加え、操作に応じたスコープ(`documents:write` または `documents:delete`)を要求し、
+ * 認可した場合の役割は `edit` とする。
  * 認可成功時はコンテキスト変数へ `authDoc` と `tokenRole`(PAT 認可時は `patUser` も含む)を格納する。
  *
  * @param requiredRole - 必要な最小権限ロール(`edit`: 特権操作 / `modify`: 本文更新)。
@@ -195,7 +197,7 @@ export function createDocumentAuthMiddleware(
             : null;
 
         if (docOwnerId && docOwnerId === patUser.userId) {
-          matchedRole = requiredRole === 'modify' ? 'modify' : 'edit';
+          matchedRole = 'edit';
           c.set('patUser', patUser);
         } else {
           return c.json(

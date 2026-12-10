@@ -14,7 +14,7 @@ import {
 import {
   commitDocument,
   requestUploadSign,
-  resolveApiUrl,
+  requireApiUrl,
   resolveFrontendUrl,
   uploadDirectToR2,
 } from '../lib/api-client.ts';
@@ -23,7 +23,9 @@ import { copyToClipboard } from '../lib/clipboard.ts';
 import {
   extractAndResolveAssets,
   extractTitle,
+  OUTSIDE_ROOT_REASON,
   replaceMarkdownImageUrls,
+  resolveMarkdownSourcePath,
 } from '../lib/markdown.ts';
 import type { PublishCommandOptions } from '../types.ts';
 
@@ -59,7 +61,15 @@ export async function runPublish(
       process.exitCode = 1;
       return;
     }
-    rawMarkdownContent = await fs.readFile(absoluteMarkdownPath, 'utf-8');
+    const sourcePath = await resolveMarkdownSourcePath(absoluteMarkdownPath);
+    if (sourcePath === null) {
+      console.error(
+        `シンボリックリンクの参照先が Markdown ファイル(.md, .markdown)ではありません: ${filePath}`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    rawMarkdownContent = await fs.readFile(sourcePath, 'utf-8');
   } catch (error) {
     console.error(
       `Markdownファイルの読み込みに失敗しました: ${(error as Error).message}`,
@@ -123,16 +133,41 @@ export async function runPublish(
     }
   }
 
+  if (options.root !== undefined) {
+    // 空文字列や数字だけの指定は引数解析で数値になるため、文字列以外は受け付けない。
+    const isDirectory =
+      typeof options.root === 'string' &&
+      (await fs.stat(options.root).then(
+        (stats) => stats.isDirectory(),
+        () => false,
+      ));
+    if (!isDirectory) {
+      console.error(
+        '--root には存在するディレクトリを 1 つ指定してください。(数字だけの名前は ./2026 の形式で指定)',
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   console.log(`Markdown本文を解析中: ${path.basename(absoluteMarkdownPath)}`);
   const resolved = await extractAndResolveAssets(
     rawMarkdownContent,
     absoluteMarkdownPath,
+    { root: options.root },
   );
 
   if (resolved.invalidPaths.length > 0) {
     console.error('参照画像に不正なファイルが含まれています:');
     for (const item of resolved.invalidPaths) {
       console.error(`  - ${item.path}: ${item.reason}`);
+    }
+    if (
+      resolved.invalidPaths.some((item) => item.reason === OUTSIDE_ROOT_REASON)
+    ) {
+      console.error(
+        '読み込みを許可するディレクトリは --root <dir> で指定できます。(未指定時は Markdown ファイルのあるディレクトリ)',
+      );
     }
     process.exitCode = 1;
     return;
@@ -172,7 +207,14 @@ export async function runPublish(
     return;
   }
 
-  const apiUrl = await resolveApiUrl(options.apiUrl);
+  let apiUrl: string;
+  try {
+    apiUrl = await requireApiUrl(options.apiUrl);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exitCode = 1;
+    return;
+  }
   const frontendUrl = await resolveFrontendUrl(options.frontendUrl, apiUrl);
 
   console.log(

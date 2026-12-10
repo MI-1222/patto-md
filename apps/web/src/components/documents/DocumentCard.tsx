@@ -80,6 +80,50 @@ function formatRelativeTime(dateString: string): string {
   }
 }
 
+/** 重ねたアイコンの層に共通のクラス。同じグリッドのセルに置き、不透明度・拡大縮小・ぼかしを補間する。 */
+const ICON_LAYER_CLASS =
+  'col-start-1 row-start-1 transition-[opacity,scale,filter] duration-300 ease-[cubic-bezier(0.2,0,0,1)]';
+
+/** 表示する側の層のクラス。 */
+const ICON_SHOWN_CLASS = 'opacity-100';
+
+/** 隠す側の層のクラス。拡大縮小とぼかしは、動きを減らす設定では付けない。 */
+const ICON_HIDDEN_CLASS = 'opacity-0 motion-safe:scale-25 motion-safe:blur-xs';
+
+/**
+ * `CompletionIcon` の `props` 定義。
+ */
+interface CompletionIconProps {
+  /** 完了を示すチェックのアイコンを表示するかどうかの真偽値。 */
+  isDone: boolean;
+  /** 完了前に表示するアイコン。 */
+  idleIcon: React.ReactNode;
+}
+
+/**
+ * 既定のアイコンと完了のチェックのアイコンを、クロスフェードで入れ替える。
+ *
+ * 両方のアイコンを常に DOM に置いて重ね、表示する側だけを不透明にする。
+ * 隠す側は縮小とぼかしを伴って消えるが、動きを減らす設定では不透明度の変化だけになる。
+ */
+const CompletionIcon: React.FC<CompletionIconProps> = ({
+  isDone,
+  idleIcon,
+}) => (
+  <span className="grid place-items-center">
+    <span
+      className={`${ICON_LAYER_CLASS} ${isDone ? ICON_SHOWN_CLASS : ICON_HIDDEN_CLASS}`}
+    >
+      <CheckIcon className="size-3.5 text-emerald-400" />
+    </span>
+    <span
+      className={`${ICON_LAYER_CLASS} ${isDone ? ICON_HIDDEN_CLASS : ICON_SHOWN_CLASS}`}
+    >
+      {idleIcon}
+    </span>
+  </span>
+);
+
 /**
  * 公開ドキュメントカードコンポーネント。
  *
@@ -195,7 +239,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
     new Date(doc.expiresAt).getTime() - Date.now() < 1000 * 60 * 60 * 24;
 
   return (
-    <article className="group relative flex flex-col justify-between rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-all duration-200 hover:border-blue-500/40 hover:bg-neutral-900/80 hover:shadow-[0_0_20px_-5px_rgba(59,130,246,0.15)]">
+    <article className="group relative flex flex-col justify-between rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-[background-color,border-color,box-shadow] duration-200 hover:border-blue-500/40 hover:bg-neutral-900/80 hover:shadow-[0_0_20px_-5px_rgba(59,130,246,0.15)]">
       <div className="space-y-3">
         {/* 上段: バッジとアクションボタン群(z-10で前面化) */}
         <div className="relative z-10 flex items-center justify-between gap-2">
@@ -225,11 +269,10 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
               title={urlCopied ? 'コピー完了' : 'URLをコピー'}
               aria-label="URLをコピー"
             >
-              {urlCopied ? (
-                <CheckIcon className="size-3.5 text-emerald-400" />
-              ) : (
-                <LinkIcon className="size-3.5 text-neutral-400" />
-              )}
+              <CompletionIcon
+                isDone={urlCopied}
+                idleIcon={<LinkIcon className="size-3.5 text-neutral-400" />}
+              />
             </button>
 
             <button
@@ -240,11 +283,12 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
               title={markdownCopied ? 'コピー完了' : 'Markdownをコピー'}
               aria-label="Markdownをコピー"
             >
-              {markdownCopied ? (
-                <CheckIcon className="size-3.5 text-emerald-400" />
-              ) : (
-                <MarkdownCopyIcon className="size-3.5 text-neutral-400" />
-              )}
+              <CompletionIcon
+                isDone={markdownCopied}
+                idleIcon={
+                  <MarkdownCopyIcon className="size-3.5 text-neutral-400" />
+                }
+              />
             </button>
           </div>
         </div>
@@ -302,11 +346,10 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
             title={isDownloaded ? 'ダウンロード完了' : 'Markdownをダウンロード'}
             aria-label="Markdownをダウンロード"
           >
-            {isDownloaded ? (
-              <CheckIcon className="size-3.5 text-emerald-400" />
-            ) : (
-              <DownloadIcon className="size-3.5" />
-            )}
+            <CompletionIcon
+              isDone={isDownloaded}
+              idleIcon={<DownloadIcon className="size-3.5" />}
+            />
           </button>
         </div>
       </div>

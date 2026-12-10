@@ -1,6 +1,6 @@
 {
   "name": "@patto-md/shared",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -16,6 +16,7 @@
     "./utils/token": "./src/utils/token.ts",
     "./utils/pat": "./src/utils/pat.ts",
     "./utils/mime": "./src/utils/mime.ts",
+    "./utils/asset": "./src/utils/asset.ts",
     "./*": "./src/*"
   },
   "scripts": {

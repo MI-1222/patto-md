@@ -67,7 +67,10 @@ export async function readConfigFile(
 
 /**
  * 設定ファイルを安全に書き込む。
- * 親ディレクトリはパーミッション `0o700`、設定ファイルはパーミッション `0o600`(所有者のみ読み書き可能)を適用する。
+ * 新規作成する親ディレクトリにはパーミッション `0o700` を適用する。
+ * 設定ファイルは、新規作成か既存かによらず `0o600`(所有者のみ読み書き可能)にする。
+ * 既存のファイルは、トークンを書き込む前にパーミッションを絞り、緩い権限のまま内容が残らないようにする。
+ * 既存のディレクトリは、利用者が `PATTO_CONFIG_PATH` で共有の場所を指定している場合があるため変更しない。
  *
  * @param config - 保存する設定データ。
  * @param customFilePath - テスト用等の明示的な設定ファイルパス。
@@ -80,6 +83,18 @@ export async function writeConfigFile(
   const dirPath = path.dirname(filePath);
 
   await fs.mkdir(dirPath, { recursive: true, mode: 0o700 });
+  try {
+    // パスがディレクトリの場合に chmod すると実行ビットが落ちるため、通常ファイルに限る。
+    // シンボリックリンクは stat がリンク先を返し、chmod もリンク先に作用する。
+    if ((await fs.stat(filePath)).isFile()) {
+      await fs.chmod(filePath, 0o600);
+    }
+  } catch (error) {
+    // 初回の書き込みではファイルが存在しない。その場合は mode 指定の新規作成に任せる。
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
   await fs.writeFile(filePath, JSON.stringify(config, null, 2), {
     encoding: 'utf-8',
     mode: 0o600,

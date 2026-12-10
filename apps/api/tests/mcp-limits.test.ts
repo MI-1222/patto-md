@@ -1,0 +1,445 @@
+/**
+ * MCP エンドポイントのレート制限と本文の上限のテスト。
+ *
+ * カウンタはプロセス内で共有されるため、テストごとに別の利用者 ID を使う。
+ */
+
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import test, { describe } from 'node:test';
+import {
+  generatePat,
+  hashPat,
+  type UserApiTokenRecord,
+} from '@patto-md/shared';
+import { Hono } from 'hono';
+import { hashPasscode } from '../src/lib/passcode.ts';
+import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
+
+/** 固定ウィンドウの境界をまたがないように固定する現在時刻(ミリ秒)。 */
+const FIXED_NOW_MS = Date.UTC(2030, 0, 1, 0, 0, 10);
+
+// レート制限のミドルウェアは生成時の `Date.now` を保持するため、ルーターの読み込みより先に固定する。
+Date.now = () => FIXED_NOW_MS;
+const { mcpRouter } = await import('../src/routes/mcp.ts');
+
+/** 保護文書の正しいパスコード。 */
+const PASSCODE = 'secret-1234';
+
+/** 1 MiB(バイト)。 */
+const ONE_MIB = 1024 * 1024;
+
+/** ツール呼び出しの応答のうち、検証に使う部分。 */
+interface ToolResponse {
+  result: {
+    content: Array<{ type: string; text: string }>;
+    isError?: boolean;
+  };
+}
+
+/** 指定した利用者の PAT と、D1 へ登録するレコードを作る。 */
+async function createToken(userId: string) {
+  const token = generatePat();
+  const record: UserApiTokenRecord = {
+    id: crypto.randomUUID(),
+    user_id: userId,
+    name: 'test',
+    token_hash: await hashPat(token),
+    token_last4: token.slice(-4),
+    scopes: '["documents:read","documents:write"]',
+    expires_at: null,
+    last_used_at: null,
+    created_at: new Date().toISOString(),
+  };
+  return { token, record };
+}
+
+/** 他人が所有する保護文書を作る。 */
+async function createProtectedDocument(
+  id: string,
+): Promise<AuthenticatedDocument> {
+  const now = new Date().toISOString();
+  return {
+    id,
+    title: '保護文書',
+    description: null,
+    content_r2_key: `permanent/uploads/${id}/content.md`,
+    status: 'published',
+    expires_at: null,
+    edit_token_hash: null,
+    modify_token_hash: null,
+    visibility: 'protected',
+    passcode_hash: await hashPasscode(PASSCODE),
+    owner_user_id: 'owner',
+    owner_provider: 'github',
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+/** PAT の照合、文書の取得、公開に必要な範囲だけを持つアプリを作る。 */
+function createTestApp(
+  tokens: UserApiTokenRecord[],
+  docs: AuthenticatedDocument[] = [],
+) {
+  const putKeys: string[] = [];
+  const putBodies = new Map<string, unknown>();
+  const deletedKeys: string[] = [];
+  const db = {
+    prepare(query: string) {
+      let params: unknown[] = [];
+      return {
+        bind(...values: unknown[]) {
+          params = values;
+          return this;
+        },
+        async first() {
+          if (query.includes('user_api_tokens')) {
+            return tokens.find((t) => t.token_hash === params[0]) ?? null;
+          }
+          return docs.find((d) => d.id === params[0]) ?? null;
+        },
+        async all() {
+          return { results: [] };
+        },
+        async run() {
+          return { success: true };
+        },
+      };
+    },
+    async batch() {
+      return [];
+    },
+  };
+  const bucket = {
+    async put(key: string, value: unknown) {
+      putKeys.push(key);
+      putBodies.set(key, value);
+    },
+    async get() {
+      return { text: async () => '本文' };
+    },
+    async delete(key: string) {
+      deletedKeys.push(key);
+    },
+  };
+
+  const app = new Hono<AppEnv>();
+  app.use('*', async (c, next) => {
+    c.env = {
+      ...c.env,
+      DB: db as unknown as D1Database,
+      BUCKET: bucket as unknown as R2Bucket,
+      FRONTEND_ORIGIN: 'https://test.patto-md.com',
+    };
+    await next();
+  });
+  app.route('/mcp', mcpRouter);
+
+  return { app, putKeys, putBodies, deletedKeys };
+}
+
+/** JSON-RPC の本文を送信する。 */
+function send(app: Hono<AppEnv>, token: string, body: string) {
+  return app.request('/mcp', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body,
+  });
+}
+
+/** ツール呼び出しの JSON-RPC メッセージを作る。 */
+function toolCall(name: string, args: Record<string, unknown>) {
+  return {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name, arguments: args },
+  };
+}
+
+/** ツールを 1 回呼び出し、応答の本文を返す。 */
+async function callTool(
+  app: Hono<AppEnv>,
+  token: string,
+  name: string,
+  args: Record<string, unknown>,
+) {
+  const res = await send(app, token, JSON.stringify(toolCall(name, args)));
+  assert.equal(res.status, 200);
+  const { result } = (await res.json()) as ToolResponse;
+  return {
+    isError: result.isError === true,
+    text: result.content[0]?.text ?? '',
+  };
+}
+
+describe('MCP の JSON-RPC バッチ', () => {
+  test('配列の本文は 400 で拒否し、パスコードを照合しないこと。', async () => {
+    const { token, record } = await createToken('github:batch');
+    const doc = await createProtectedDocument('BATCHdoc0001');
+    const { app } = createTestApp([record], [doc]);
+
+    const call = toolCall('get_document', { id: doc.id, passcode: PASSCODE });
+    for (const body of [
+      JSON.stringify([call, { ...call, id: 2 }]),
+      `\uFEFF \n${JSON.stringify([call])}`,
+      '[]',
+    ]) {
+      const res = await send(app, token, body);
+
+      assert.equal(res.status, 400);
+      const json = (await res.json()) as { error: { code: number } };
+      assert.equal(json.error.code, -32600);
+    }
+
+    // バッチ内の呼び出しが実行されていれば、照合の枠が減って 5 回は通らない。
+    for (let i = 0; i < 5; i++) {
+      const result = await callTool(app, token, 'get_document', {
+        id: doc.id,
+        passcode: PASSCODE,
+      });
+      assert.equal(result.isError, false);
+    }
+  });
+
+  test('上限を超える大きさの本文は 413 のままであること。', async () => {
+    const { token, record } = await createToken('github:huge');
+    const { app } = createTestApp([record]);
+
+    const res = await send(app, token, 'x'.repeat(4 * ONE_MIB + 1));
+
+    assert.equal(res.status, 413);
+  });
+
+  test('JSON として解釈できない本文は 400 のままであること。', async () => {
+    const { token, record } = await createToken('github:broken');
+    const { app } = createTestApp([record]);
+
+    const res = await send(app, token, '{');
+
+    assert.equal(res.status, 400);
+    const json = (await res.json()) as { error: { code: number } };
+    assert.equal(json.error.code, -32700);
+  });
+});
+
+describe('MCP get_document のパスコード照合の制限', () => {
+  test('6 回目は正しい値でも拒否し、PAT を替えても同じ枠で数えること。', async () => {
+    const first = await createToken('github:guess');
+    const second = await createToken('github:guess');
+    const other = await createToken('github:another');
+    const doc = await createProtectedDocument('GUESSdoc0001');
+    const otherDoc = await createProtectedDocument('GUESSdoc0002');
+    const { app } = createTestApp(
+      [first.record, second.record, other.record],
+      [doc, otherDoc],
+    );
+    const get = (token: string, id: string, passcode: string) =>
+      callTool(app, token, 'get_document', { id, passcode });
+
+    for (let i = 0; i < 5; i++) {
+      const result = await get(first.token, doc.id, 'wrong-pass');
+      assert.match(result.text, /パスコードが正しくありません/);
+    }
+
+    for (const token of [first.token, second.token]) {
+      const limited = await get(token, doc.id, PASSCODE);
+      assert.equal(limited.isError, true);
+      assert.match(limited.text, /上限を超えました/);
+    }
+
+    assert.equal(
+      (await get(first.token, otherDoc.id, PASSCODE)).isError,
+      false,
+    );
+    assert.equal((await get(other.token, doc.id, PASSCODE)).isError, false);
+  });
+});
+
+describe('MCP get_document の照合回数に数える対象', () => {
+  test('成功した照合を数え、パスコード未指定の呼び出しは数えないこと。', async () => {
+    const { token, record } = await createToken('github:count');
+    const doc = await createProtectedDocument('COUNTdoc0001');
+    const { app } = createTestApp([record], [doc]);
+    const get = (passcode?: string) =>
+      callTool(app, token, 'get_document', { id: doc.id, passcode });
+
+    for (let i = 0; i < 6; i++) {
+      assert.match((await get()).text, /パスコードを指定してください/);
+    }
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await get(PASSCODE)).isError, false);
+    }
+    assert.match((await get(PASSCODE)).text, /上限を超えました/);
+  });
+
+  test('所有者の取得は照合せず、制限しないこと。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = await createProtectedDocument('OWNERdoc0001');
+    const { app } = createTestApp([record], [doc]);
+
+    for (let i = 0; i < 6; i++) {
+      const result = await callTool(app, token, 'get_document', {
+        id: doc.id,
+        passcode: 'wrong-pass',
+      });
+      assert.equal(result.isError, false);
+    }
+  });
+});
+
+describe('MCP 全体のレート制限', () => {
+  test('利用者ごとに 60 回まで受け付け、61 回目は 429 にすること。', async () => {
+    const first = await createToken('github:flood');
+    const second = await createToken('github:flood');
+    const other = await createToken('github:calm');
+    const { app } = createTestApp([first.record, second.record, other.record]);
+    const body = JSON.stringify(toolCall('whoami', {}));
+
+    for (let i = 0; i < 60; i++) {
+      assert.equal((await send(app, first.token, body)).status, 200);
+    }
+
+    const limited = await send(app, second.token, body);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('Retry-After'), '50');
+
+    assert.equal((await send(app, other.token, body)).status, 200);
+  });
+});
+
+describe('MCP の本文の上限', () => {
+  /** UTF-8 で 3 バイトの文字を使い、文字数ではなくバイト数で判定することを確かめる。 */
+  const exactLimit = `${'あ'.repeat(Math.floor(ONE_MIB / 3))}${'a'.repeat(ONE_MIB % 3)}`;
+  const overLimit = `${exactLimit}a`;
+
+  test('publish_document は 1 MiB まで受け付け、超過は保存しないこと。', async () => {
+    const { token, record } = await createToken('github:publish');
+    const { app, putKeys } = createTestApp([record]);
+    const publish = (content: string) =>
+      callTool(app, token, 'publish_document', { title: 't', content });
+
+    const rejected = await publish(overLimit);
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /本文は最大1MiBまでです/);
+    // 置換後の検査も同じ語句を返すため、入力の検査で拒否したことを確かめる。
+    assert.doesNotMatch(rejected.text, /置換した後/);
+    assert.equal(putKeys.length, 0);
+
+    assert.equal((await publish(exactLimit)).isError, false);
+    assert.equal(putKeys.length, 1);
+  });
+
+  test('update_document は 1 MiB まで受け付け、超過は保存しないこと。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = await createProtectedDocument('UPDATEdoc001');
+    const { app, putKeys } = createTestApp([record], [doc]);
+
+    const rejected = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content: overLimit,
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /本文は最大1MiBまでです/);
+    // 置換後の検査も同じ語句を返すため、入力の検査で拒否したことを確かめる。
+    assert.doesNotMatch(rejected.text, /置換した後/);
+    assert.equal(putKeys.length, 0);
+
+    const accepted = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content: exactLimit,
+    });
+    assert.equal(accepted.isError, false);
+    assert.equal(putKeys.length, 1);
+  });
+});
+
+describe('MCP の画像パスを置換した後の本文の上限', () => {
+  /** 削除の漏れを検出できるように、画像は 2 件にする。 */
+  const images = ['a', 'b'].map((path) => ({
+    path,
+    base64Data: 'AAAA',
+    mimeType: 'image/png',
+  }));
+
+  /** 本文として保存されたキーかを判定する。 */
+  const isContentKey = (key: string) => key.endsWith('/content.md');
+
+  /**
+   * 画像を添えて呼び出し、置換後の大きさが上限ちょうどと 1 バイト超過になる本文で検査する。
+   *
+   * 置換で増えるバイト数は、保存先の接頭辞で変わるため、短い本文を 1 回保存して測る。
+   *
+   * @param retiredKeys - 成功した呼び出しが削除するキー。更新では切り替えた旧本文のキー。
+   */
+  async function assertReplacedLimit(
+    { putKeys, putBodies, deletedKeys }: ReturnType<typeof createTestApp>,
+    call: (content: string) => ReturnType<typeof callTool>,
+    retiredKeys: string[],
+  ) {
+    const probe = '![](a)';
+    assert.equal((await call(probe)).isError, false);
+    const stored = String(putBodies.get(putKeys.find(isContentKey) ?? ''));
+    const growth = Buffer.byteLength(stored) - Buffer.byteLength(probe);
+    assert.ok(growth > 0);
+
+    // UTF-8 で 3 バイトの文字を使い、文字数ではなくバイト数で判定することを確かめる。
+    const rest = ONE_MIB - growth - Buffer.byteLength(probe);
+    const exactLimit = `${probe}${'あ'.repeat(Math.floor(rest / 3))}${'a'.repeat(rest % 3)}`;
+
+    // 更新の probe は旧本文を削除するため、削除の記録も空にする。
+    putKeys.length = 0;
+    deletedKeys.length = 0;
+    const rejected = await call(`${exactLimit}a`);
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /置換した後の本文は最大1MiBまでです/);
+    assert.equal(putKeys.filter(isContentKey).length, 0);
+    assert.equal(putKeys.length, images.length);
+    assert.deepEqual(deletedKeys, putKeys);
+
+    putKeys.length = 0;
+    deletedKeys.length = 0;
+    assert.equal((await call(exactLimit)).isError, false);
+    const accepted = putBodies.get(putKeys.find(isContentKey) ?? '');
+    assert.equal(Buffer.byteLength(String(accepted)), ONE_MIB);
+    assert.deepEqual(deletedKeys, retiredKeys);
+  }
+
+  test('publish_document は超過した本文を保存せず、画像を削除すること。', async () => {
+    const { token, record } = await createToken('github:replaced-publish');
+    const context = createTestApp([record]);
+
+    await assertReplacedLimit(
+      context,
+      (content) =>
+        callTool(context.app, token, 'publish_document', {
+          title: 't',
+          content,
+          images,
+        }),
+      [],
+    );
+  });
+
+  test('update_document は超過した本文を保存せず、画像を削除すること。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = await createProtectedDocument('REPLACEdoc01');
+    const context = createTestApp([record], [doc]);
+
+    await assertReplacedLimit(
+      context,
+      (content) =>
+        callTool(context.app, token, 'update_document', {
+          id: doc.id,
+          content,
+          images,
+        }),
+      [doc.content_r2_key],
+    );
+  });
+});

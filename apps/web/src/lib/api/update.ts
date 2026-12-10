@@ -16,6 +16,7 @@ import {
   type ResolvedAsset,
 } from '../markdown';
 import {
+  assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
   type CompressedImageResult,
   MAX_RAW_TOTAL_FILE_SIZE,
@@ -260,6 +261,8 @@ export async function executeUpdatePipeline(
         },
       },
     );
+
+    assertCompressedImagesWithinSingleFileLimit(compressionResults);
 
     for (let i = 0; i < totalAssets; i++) {
       compressedAssetMap.set(

@@ -140,7 +140,7 @@ export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-token-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isSubmitting) {
           handleClose();

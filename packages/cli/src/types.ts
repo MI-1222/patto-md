@@ -36,6 +36,8 @@ export interface PublishCommandOptions {
   allowMissing?: boolean;
   /** `allowMissing` のエイリアス。 */
   allowIncomplete?: boolean;
+  /** 画像の読み込みを許可するディレクトリ。未指定時は Markdown ファイルのあるディレクトリ。 */
+  root?: string;
 }
 
 /** `login` コマンドの実行オプション定義。 */

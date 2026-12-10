@@ -2,8 +2,10 @@
  * 行番号リンクおよびディープリンクの制御ユーティリティ。
  *
  * Markdown原本の行番号に基づくパーマリンク生成、URLハッシュ解析、
- * 対象要素のスムーズスクロール、および視覚的ハイライト表示を提供する。
+ * 対象要素へのスクロール、および視覚的ハイライト表示を提供する。
  */
+
+import { getPreferredScrollBehavior } from '../ui/scrollBehavior';
 
 /** パースされた行番号範囲情報。 */
 export interface LineRange {
@@ -172,16 +174,14 @@ export function highlightLines(
   startLine: number,
   endLine: number,
 ): HTMLElement | null {
-  clearLineHighlights(container);
+  const previouslyHighlighted = clearLineHighlights(container);
 
   const elements = findLineElements(container, startLine, endLine);
   if (elements.length === 0) {
     return null;
   }
 
-  for (const el of elements) {
-    el.classList.add('line-highlight');
-  }
+  addLineHighlights(elements, previouslyHighlighted);
 
   return elements[0] ?? null;
 }
@@ -190,19 +190,50 @@ export function highlightLines(
  * コンテナ内のすべての要素からハイライトクラスを除去する。
  *
  * @param container - ドキュメントのルート要素。
+ * @returns クラスを外した要素の配列。
  */
-export function clearLineHighlights(container: HTMLElement): void {
+export function clearLineHighlights(container: HTMLElement): Element[] {
   if (!container) {
-    return;
+    return [];
   }
-  const highlighted = container.querySelectorAll('.line-highlight');
+  const highlighted = Array.from(container.querySelectorAll('.line-highlight'));
   highlighted.forEach((el) => {
     el.classList.remove('line-highlight');
   });
+  return highlighted;
 }
 
 /**
- * 固定ヘッダーの高さを考慮して対象要素へスムーズスクロールする。
+ * 要素にハイライトクラスを付与し、点滅 (`line-pulse`) を最初から再生させる。
+ *
+ * 直前までハイライトしていた要素を含む場合は、クラスを外した状態をスタイルに反映させてから付け直す。
+ * 外すことと付けることを同じ処理の中で行うだけでは、間にスタイルの再計算が挟まらず、アニメーションが再生されないためである。
+ * 前回と重ならない場合は、不要な再計算を避けるため、そのまま付与する。
+ *
+ * @param elements - ハイライトする要素。
+ * @param previouslyHighlighted - 直前の `clearLineHighlights` でクラスを外した要素。
+ */
+function addLineHighlights(
+  elements: HTMLElement[],
+  previouslyHighlighted: Element[],
+): void {
+  const isRehighlighting = elements.some((element) =>
+    previouslyHighlighted.includes(element),
+  );
+  if (isRehighlighting) {
+    // 値は使わず、読み取りによってスタイルとレイアウトの再計算を強制する。
+    void elements[0]?.offsetWidth;
+  }
+
+  for (const element of elements) {
+    element.classList.add('line-highlight');
+  }
+}
+
+/**
+ * 固定ヘッダーの高さを考慮して対象要素へスクロールする。
+ *
+ * 通常は滑らかにスクロールし、動きを減らす設定 (`prefers-reduced-motion: reduce`) では滑らかにせず移動する。
  *
  * @param targetElement - スクロール対象のDOM要素。
  * @param offset - ヘッダー等の上部固定領域の高さ(デフォルト 80px)。
@@ -220,15 +251,57 @@ export function scrollToLineElement(
 
   window.scrollTo({
     top: Math.max(0, targetTop),
-    behavior: 'smooth',
+    behavior: getPreferredScrollBehavior(),
   });
+}
+
+/**
+ * URL のハッシュが指す要素を、本文のコンテナの中から探す。
+ *
+ * HTML 仕様のフラグメントの照合と同じく、ハッシュの先頭の `#` を除いた元の値で先に探し、
+ * 見つからない場合は百分率符号化を解いた値で探す。
+ * 脚注の ID は百分率符号化されたまま (`user-content-fn-%E6%97%A5...`) のため、元の値で一致する。
+ * 符号化として解釈できない値 (`#%` など) は、元の値でのみ探す。
+ * ID はセレクタに埋め込まず、`id` 属性を持つ要素の値と文字列で比べる。
+ * そのため、`"` や `]` を含む値や数字で始まる値でも、セレクタの構文エラーにならない。
+ * 同じ ID の要素が複数ある場合は、文書順で最初の要素を返す。
+ * 編集用トークンのハッシュ (`#edit_token=...`) は対象外とする。
+ *
+ * @param container - ドキュメントのルート要素。
+ * @param hash - URL のハッシュ (例: `#sec-1`)。
+ * @returns 合致した要素。対象外のハッシュや、該当する要素が無い場合は `null`。
+ */
+export function findHashTargetElement(
+  container: HTMLElement,
+  hash: string,
+): HTMLElement | null {
+  if (!hash || hash.length <= 1 || hash.startsWith('#edit_token=')) {
+    return null;
+  }
+
+  const rawId = hash.slice(1);
+  const candidates = Array.from(
+    container.querySelectorAll<HTMLElement>('[id]'),
+  );
+  const rawMatch = candidates.find((el) => el.id === rawId);
+  if (rawMatch) {
+    return rawMatch;
+  }
+
+  let decodedId: string;
+  try {
+    decodedId = decodeURIComponent(rawId);
+  } catch {
+    return null;
+  }
+  return candidates.find((el) => el.id === decodedId) ?? null;
 }
 
 /**
  * ドキュメント閲覧画面用の行番号ディープリンク制御エンジンを初期化する。
  *
  * クリックおよびShift+クリックでの行パーマリンクコピー、
- * URLハッシュの監視、ハイライト表示、スムーズスクロールを統合制御する。
+ * URLハッシュの監視、ハイライト表示、対象へのスクロールを統合制御する。
  *
  * @param container - ドキュメントの本文コンテナ(`<article>` 要素)。
  * @param onCopySuccess - クリップボードコピー成功時の通知コールバック(任意)。
@@ -265,22 +338,14 @@ export function initLineNumbersViewer(
       return;
     }
 
-    if (hash && hash.length > 1 && !hash.startsWith('#edit_token=')) {
-      clearLineHighlights(container);
-      const targetId = decodeURIComponent(hash.slice(1));
-      const targetEl = container.querySelector<HTMLElement>(
-        `[id="${targetId}"]`,
-      );
-      if (targetEl) {
-        targetEl.classList.add('line-highlight');
-        if (shouldScroll) {
-          scrollToLineElement(targetEl);
-        }
-        return;
+    const previouslyHighlighted = clearLineHighlights(container);
+    const targetEl = findHashTargetElement(container, hash);
+    if (targetEl) {
+      addLineHighlights([targetEl], previouslyHighlighted);
+      if (shouldScroll) {
+        scrollToLineElement(targetEl);
       }
     }
-
-    clearLineHighlights(container);
   };
 
   /**
@@ -423,7 +488,9 @@ export function initLineNumbersViewer(
 
   container.addEventListener('click', handleClick);
   container.addEventListener('keydown', handleKeyDown);
-  window.addEventListener('hashchange', () => handleHashChange(true));
+  /** ハッシュの変更時に、スクロールを伴ってハイライトを更新する。解除のため同じ参照を保持する。 */
+  const handleHashChangeEvent = () => handleHashChange(true);
+  window.addEventListener('hashchange', handleHashChangeEvent);
 
   handleHashChange(true);
 
@@ -440,11 +507,8 @@ export function initLineNumbersViewer(
       if (firstElement) {
         scrollToLineElement(firstElement);
       }
-    } else if (hash && hash.length > 1 && !hash.startsWith('#edit_token=')) {
-      const targetId = decodeURIComponent(hash.slice(1));
-      const targetEl = container.querySelector<HTMLElement>(
-        `[id="${targetId}"]`,
-      );
+    } else {
+      const targetEl = findHashTargetElement(container, hash);
       if (targetEl) {
         scrollToLineElement(targetEl);
       }
@@ -456,7 +520,7 @@ export function initLineNumbersViewer(
   return () => {
     container.removeEventListener('click', handleClick);
     container.removeEventListener('keydown', handleKeyDown);
-    window.removeEventListener('hashchange', () => handleHashChange(true));
+    window.removeEventListener('hashchange', handleHashChangeEvent);
     window.removeEventListener('load', handleWindowLoad);
   };
 }

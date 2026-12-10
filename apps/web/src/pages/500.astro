@@ -1,0 +1,38 @@
+---
+/**
+ * 500 Internal Server Error のエラーページ。
+ *
+ * ページの描画中に未処理の例外が起きた場合と、ページが本文の無い 500 の `Response` を返した場合に、
+ * Astro が元の URL のまま描画する。
+ * 文書のページでは、API の 5xx や接続の失敗など、文書の有無が分からない取得の失敗で使う。
+ * 例外の内容 (`Astro.props.error`) は利用者に見せない。
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="ページを表示できません - patto-md"
+  description="サーバーでエラーが発生したため、ページを表示できませんでした。"
+  noindex={true}
+>
+  <div class="mx-auto flex max-w-3xl flex-col items-center justify-center px-4 py-24 text-center sm:px-6">
+    <div class="mb-6 flex size-16 items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900/80 shadow-inner">
+      <span class="font-mono text-2xl font-bold text-neutral-400">500</span>
+    </div>
+
+    <h1 class="mb-3 text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
+      ページを表示できません
+    </h1>
+
+    <p class="mb-8 max-w-md text-sm text-neutral-400">
+      サーバーでエラーが発生したため、ページを表示できませんでした。時間をおいて、もう一度お試しください。
+    </p>
+
+    <a
+      href="/"
+      class="inline-flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-2.5 text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-200"
+    >
+      トップページへ戻る
+    </a>
+  </div>
+</BaseLayout>

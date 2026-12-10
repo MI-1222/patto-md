@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
   parseLineHash,
   formatLineHash,
@@ -8,6 +8,8 @@ import {
   highlightLines,
   clearLineHighlights,
   initLineNumbersViewer,
+  findHashTargetElement,
+  scrollToLineElement,
 } from '../lineNumbers';
 
 describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
@@ -140,6 +142,109 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
       clearLineHighlights(container);
       expect(container.querySelectorAll('.line-highlight')).toHaveLength(0);
     });
+
+    describe('点滅の再生し直し', () => {
+      it.each([
+        { label: '同じ行', previous: [7, 7], next: [7, 7], targetId: 'L7' },
+        {
+          label: '先頭が重なる範囲',
+          previous: [7, 7],
+          next: [7, 8],
+          targetId: 'L7',
+        },
+        {
+          label: '後ろだけが重なる範囲',
+          previous: [8, 8],
+          next: [7, 8],
+          targetId: 'L8',
+        },
+      ])(
+        '同じ要素をハイライトし直すと ($label)、クラスを外した状態でスタイルを再計算させてから付け直す。',
+        ({ previous, next, targetId }) => {
+          highlightLines(container, previous[0], previous[1]);
+          const target = container.querySelector(`#${targetId}`);
+          /** `offsetWidth` を読んだ時点で、対象にハイライトのクラスが付いていたか。 */
+          const highlightedAtRead: boolean[] = [];
+          const layoutSpy = vi
+            .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+            .mockImplementation(() => {
+              highlightedAtRead.push(
+                target?.classList.contains('line-highlight') ?? false,
+              );
+              return 0;
+            });
+
+          try {
+            highlightLines(container, next[0], next[1]);
+          } finally {
+            layoutSpy.mockRestore();
+          }
+
+          expect(highlightedAtRead).toContain(false);
+          expect(target?.classList.contains('line-highlight')).toBe(true);
+        },
+      );
+
+      it('前回と重ならない要素だけをハイライトする場合は、スタイルを再計算させない。', () => {
+        highlightLines(container, 7, 7);
+        const layoutSpy = vi
+          .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+          .mockReturnValue(0);
+
+        try {
+          highlightLines(container, 8, 8);
+          expect(layoutSpy).not.toHaveBeenCalled();
+        } finally {
+          layoutSpy.mockRestore();
+        }
+      });
+    });
+  });
+
+  describe('行へのスクロール (`scrollToLineElement`)', () => {
+    /**
+     * `matchMedia` を、動きを減らす設定の有無を返すモックに差し替える。
+     *
+     * @param reduce - `(prefers-reduced-motion: reduce)` に一致させるかどうか。
+     */
+    const mockReducedMotion = (reduce: boolean) =>
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query: string) =>
+          ({
+            matches: reduce && query === '(prefers-reduced-motion: reduce)',
+            media: query,
+          }) as MediaQueryList,
+      );
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('動きを減らす設定では、滑らかにせず (`auto`) スクロールする。', () => {
+      mockReducedMotion(true);
+      const scrollSpy = vi
+        .spyOn(window, 'scrollTo')
+        .mockImplementation(() => {});
+
+      scrollToLineElement(document.createElement('p'));
+
+      expect(scrollSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'auto' }),
+      );
+    });
+
+    it('動きを減らす設定が無ければ、滑らかに (`smooth`) スクロールする。', () => {
+      mockReducedMotion(false);
+      const scrollSpy = vi
+        .spyOn(window, 'scrollTo')
+        .mockImplementation(() => {});
+
+      scrollToLineElement(document.createElement('p'));
+
+      expect(scrollSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'smooth' }),
+      );
+    });
   });
 
   describe('ビューワー初期化 (`initLineNumbersViewer`)', () => {
@@ -243,6 +348,37 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
       );
 
       cleanup();
+    });
+
+    it('同じ見出しのアンカーを再び押すと、クラスを外した状態でスタイルを再計算させてから付け直す。', async () => {
+      const cleanup = initLineNumbersViewer(container);
+      const heading = container.querySelector('#sec-1');
+      const anchor = container.querySelector('.heading-anchor') as HTMLElement;
+      anchor.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(heading?.classList.contains('line-highlight')).toBe(true);
+
+      /** `offsetWidth` を読んだ時点で、見出しにハイライトのクラスが付いていたか。 */
+      const highlightedAtRead: boolean[] = [];
+      const layoutSpy = vi
+        .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+        .mockImplementation(() => {
+          highlightedAtRead.push(
+            heading?.classList.contains('line-highlight') ?? false,
+          );
+          return 0;
+        });
+
+      try {
+        anchor.click();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      } finally {
+        layoutSpy.mockRestore();
+        cleanup();
+      }
+
+      expect(highlightedAtRead).toContain(false);
+      expect(heading?.classList.contains('line-highlight')).toBe(true);
     });
 
     it('見出し選択後に本文アンカーをShift+クリックして複数行範囲リンクを生成できる。', async () => {
@@ -415,6 +551,177 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
       );
 
       cleanup();
+    });
+
+    describe('不正なハッシュの扱い', () => {
+      afterEach(() => {
+        window.history.replaceState(null, '', window.location.pathname);
+      });
+
+      it('百分率符号化として解釈できないハッシュ (#%) でも、初期化が例外で止まらない。', () => {
+        window.history.replaceState(null, '', '#%');
+
+        let cleanup: (() => void) | undefined;
+        expect(() => {
+          cleanup = initLineNumbersViewer(container);
+        }).not.toThrow();
+
+        cleanup?.();
+      });
+
+      it('`"` を含むハッシュ (#a%22b) でも例外を投げず、同じ ID の要素をハイライトする。', () => {
+        const target = document.createElement('p');
+        target.id = 'a"b';
+        container.querySelector('article')?.appendChild(target);
+        window.history.replaceState(null, '', '#a%22b');
+
+        let cleanup: (() => void) | undefined;
+        expect(() => {
+          cleanup = initLineNumbersViewer(container);
+        }).not.toThrow();
+        expect(target.classList.contains('line-highlight')).toBe(true);
+
+        cleanup?.();
+      });
+
+      it('画像の読み込み後の再補正 (`load`) でも、不正なハッシュで例外を投げず、対象へスクロールする。', () => {
+        const target = document.createElement('p');
+        target.id = 'a"b';
+        container.querySelector('article')?.appendChild(target);
+        const cleanup = initLineNumbersViewer(container);
+        const scrollSpy = vi
+          .spyOn(window, 'scrollTo')
+          .mockImplementation(() => {});
+
+        window.history.replaceState(null, '', '#%');
+        expect(() => window.dispatchEvent(new Event('load'))).not.toThrow();
+        expect(scrollSpy).not.toHaveBeenCalled();
+
+        window.history.replaceState(null, '', '#a%22b');
+        expect(() => window.dispatchEvent(new Event('load'))).not.toThrow();
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+        scrollSpy.mockRestore();
+        cleanup();
+      });
+
+      it('ハッシュの変更 (`hashchange`) で、不正なハッシュでも例外を投げず、対象をハイライトする。', () => {
+        const target = document.createElement('p');
+        target.id = 'a"b';
+        container.querySelector('article')?.appendChild(target);
+        const cleanup = initLineNumbersViewer(container);
+        window.history.replaceState(null, '', '#a%22b');
+
+        expect(() =>
+          window.dispatchEvent(new HashChangeEvent('hashchange')),
+        ).not.toThrow();
+        expect(target.classList.contains('line-highlight')).toBe(true);
+
+        cleanup();
+      });
+
+      it('後始末の後は、ハッシュの変更に反応しない。', () => {
+        const cleanup = initLineNumbersViewer(container);
+        cleanup();
+
+        window.history.replaceState(null, '', '#sec-1');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+        expect(
+          container
+            .querySelector('#sec-1')
+            ?.classList.contains('line-highlight'),
+        ).toBe(false);
+      });
+    });
+
+    describe('ハッシュの指す要素の検索 (`findHashTargetElement`)', () => {
+      it('百分率符号化を解いた ID で要素を探す。', () => {
+        const target = document.createElement('h2');
+        target.id = '見出し';
+        container.appendChild(target);
+
+        expect(
+          findHashTargetElement(container, `#${encodeURIComponent('見出し')}`),
+        ).toBe(target);
+      });
+
+      it('百分率符号化されたままの ID (日本語のラベルの脚注) を、ハッシュの元の値で探す。', () => {
+        const footnoteId = `user-content-fn-${encodeURIComponent('日本')}`;
+        const target = document.createElement('li');
+        target.id = footnoteId;
+        container.appendChild(target);
+
+        expect(findHashTargetElement(container, `#${footnoteId}`)).toBe(target);
+      });
+
+      it('元の値と復号した値の両方に一致する要素がある場合は、元の値の要素を返す。', () => {
+        const decodedMatch = document.createElement('p');
+        decodedMatch.id = 'a b';
+        const rawMatch = document.createElement('p');
+        rawMatch.id = 'a%20b';
+        container.append(decodedMatch, rawMatch);
+
+        expect(findHashTargetElement(container, '#a%20b')).toBe(rawMatch);
+      });
+
+      it('符号化として解釈できないハッシュは、解かずに ID として扱う。', () => {
+        const target = document.createElement('p');
+        target.id = '%';
+        container.appendChild(target);
+
+        expect(findHashTargetElement(container, '#%')).toBe(target);
+      });
+
+      it('セレクタの記号 (`"`、`]`、`\\`) を含む ID でも例外を投げずに探す。', () => {
+        for (const id of ['a"b', 'a]b', 'a\\b']) {
+          const target = document.createElement('p');
+          target.id = id;
+          container.appendChild(target);
+
+          expect(
+            findHashTargetElement(container, `#${encodeURIComponent(id)}`),
+          ).toBe(target);
+        }
+      });
+
+      it('数字で始まる ID でも探す。', () => {
+        const target = document.createElement('p');
+        target.id = '1-intro';
+        container.appendChild(target);
+
+        expect(findHashTargetElement(container, '#1-intro')).toBe(target);
+      });
+
+      it('コンテナの外にある同じ ID の要素は返さない。', () => {
+        const outside = document.createElement('div');
+        outside.id = 'outside-only';
+        document.body.appendChild(outside);
+
+        expect(findHashTargetElement(container, '#outside-only')).toBeNull();
+
+        outside.remove();
+      });
+
+      it('同じ ID の要素が複数ある場合は、文書順で最初の要素を返す。', () => {
+        const first = document.createElement('p');
+        first.id = 'duplicated';
+        const second = document.createElement('p');
+        second.id = 'duplicated';
+        container.append(first, second);
+
+        expect(findHashTargetElement(container, '#duplicated')).toBe(first);
+      });
+
+      it('空のハッシュ、`#` のみ、編集用トークンのハッシュには `null` を返す。', () => {
+        const tokenTarget = document.createElement('p');
+        tokenTarget.id = 'edit_token=abc';
+        container.appendChild(tokenTarget);
+
+        expect(findHashTargetElement(container, '')).toBeNull();
+        expect(findHashTargetElement(container, '#')).toBeNull();
+        expect(findHashTargetElement(container, '#edit_token=abc')).toBeNull();
+      });
     });
   });
 });

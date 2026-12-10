@@ -1,6 +1,6 @@
 {
   "name": "@patto-md/cli",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "patto-md の公式ローカルCLIツール。",
   "type": "module",
   "bin": {

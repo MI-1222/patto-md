@@ -39,6 +39,9 @@ export const MIN_PAT_NAME_LENGTH = 1;
 /** PATの識別名における最大文字数。 */
 export const MAX_PAT_NAME_LENGTH = 50;
 
+/** 1ユーザーが保持できるPATの最大件数(期限切れを含む)。 */
+export const MAX_PAT_COUNT_PER_USER = 20;
+
 /** PATに付与可能な認可スコープの一覧。 */
 export const TOKEN_SCOPES = [
   'documents:read',

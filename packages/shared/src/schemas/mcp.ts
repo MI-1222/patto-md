@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   EXPIRATION_PRESETS,
+  MAX_MCP_CONTENT_BYTES,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -10,6 +11,20 @@ import {
   MIN_TITLE_LENGTH,
   SLUG_PATTERN,
 } from '../constants/limits.ts';
+import { passcodeInputSchema } from './document.ts';
+
+/** MCP の Markdown 本文の上限(MiB 単位、メッセージ表示用)。 */
+const MAX_MCP_CONTENT_MIB = MAX_MCP_CONTENT_BYTES / (1024 * 1024);
+
+/** MCP の Markdown 本文。空文字列と、UTF-8 で上限を超えるものを拒否する。 */
+const mcpContentSchema = z
+  .string()
+  .min(1, '本文の入力が必要です。')
+  .refine(
+    (content) =>
+      new TextEncoder().encode(content).byteLength <= MAX_MCP_CONTENT_BYTES,
+    { message: `本文は最大${MAX_MCP_CONTENT_MIB}MiBまでです。` },
+  );
 
 /** MCP 経由でアップロードされる添付画像アイテムのバリデーションスキーマ。 */
 export const mcpImageItemSchema = z.object({
@@ -62,10 +77,9 @@ export const mcpPublishDocumentBaseSchema = z.object({
     .describe('ドキュメントのタイトル(1〜100文字)'),
 
   /** Markdown 本文。 */
-  content: z
-    .string()
-    .min(1, '本文の入力が必要です。')
-    .describe('Markdown 本文'),
+  content: mcpContentSchema.describe(
+    `Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB。画像パスを置換した後も同じ上限)`,
+  ),
 
   /** ドキュメントの要約・抜粋(任意)。 */
   description: z
@@ -91,8 +105,7 @@ export const mcpPublishDocumentBaseSchema = z.object({
     .describe('公開範囲(public, unlisted, protected。既定値: unlisted)'),
 
   /** パスコード保護時の暗証番号(4〜32文字)。 */
-  passcode: z
-    .string()
+  passcode: passcodeInputSchema
     .min(
       MIN_PASSCODE_LENGTH,
       `パスコードは${MIN_PASSCODE_LENGTH}文字以上で指定してください。`,
@@ -139,8 +152,8 @@ export const mcpPublishDocumentSchema = mcpPublishDocumentBaseSchema.refine(
     if (data.visibility === 'protected') {
       return (
         typeof data.passcode === 'string' &&
-        data.passcode.trim().length >= MIN_PASSCODE_LENGTH &&
-        data.passcode.trim().length <= MAX_PASSCODE_LENGTH
+        data.passcode.length >= MIN_PASSCODE_LENGTH &&
+        data.passcode.length <= MAX_PASSCODE_LENGTH
       );
     }
     return true;
@@ -163,10 +176,9 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .describe('更新対象ドキュメントのID(Slug 12文字)'),
 
   /** 更新後の Markdown 本文。 */
-  content: z
-    .string()
-    .min(1, '本文の入力が必要です。')
-    .describe('更新後の Markdown 本文'),
+  content: mcpContentSchema.describe(
+    `更新後の Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB。画像パスを置換した後も同じ上限)`,
+  ),
 
   /** 更新後のドキュメントタイトル(任意)。未指定時は既存維持。 */
   title: z
@@ -192,8 +204,7 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .describe('更新後の公開範囲(任意)'),
 
   /** 更新後のパスコード(任意)。 */
-  passcode: z
-    .string()
+  passcode: passcodeInputSchema
     .min(
       MIN_PASSCODE_LENGTH,
       `パスコードは${MIN_PASSCODE_LENGTH}文字以上で指定してください。`,
@@ -228,22 +239,8 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .describe('新規追加する添付画像リスト(任意)'),
 });
 
-/** ドキュメント更新ツールの完成バリデーションスキーマ。 */
-export const mcpUpdateDocumentSchema = mcpUpdateDocumentBaseSchema.refine(
-  (data) => {
-    if (data.passcode !== undefined && data.passcode.trim().length > 0) {
-      return (
-        data.passcode.trim().length >= MIN_PASSCODE_LENGTH &&
-        data.passcode.trim().length <= MAX_PASSCODE_LENGTH
-      );
-    }
-    return true;
-  },
-  {
-    message: `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で指定してください。`,
-    path: ['passcode'],
-  },
-);
+/** ドキュメント更新ツールの完成バリデーションスキーマ。項目をまたぐ検査は無い。 */
+export const mcpUpdateDocumentSchema = mcpUpdateDocumentBaseSchema;
 
 /** ドキュメント更新ツールの入力型。 */
 export type McpUpdateDocumentInput = z.infer<typeof mcpUpdateDocumentSchema>;
@@ -257,8 +254,7 @@ export const mcpGetDocumentSchema = z.object({
     .describe('取得対象ドキュメントのID(Slug 12文字)'),
 
   /** パスコード保護時の暗証番号(任意)。 */
-  passcode: z
-    .string()
+  passcode: passcodeInputSchema
     .min(4, 'パスコードは4文字以上で指定してください。')
     .max(32, 'パスコードは32文字以内で指定してください。')
     .optional()

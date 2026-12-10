@@ -8,12 +8,13 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import {
-  copyAndDeleteR2Object,
+  copyR2Object,
   extractExpirationPrefix,
   generateR2Key,
   getExpirationPrefix,
   isValidR2Key,
   migrateR2KeyPrefix,
+  relocateR2Key,
   resolveDocumentExpectedPrefix,
 } from '../src/lib/r2.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
@@ -120,7 +121,7 @@ describe('R2 オブジェクトキー設計およびライフサイクルプレ�
     assert.strictEqual(isValidR2Key(undefined as unknown as string), false);
   });
 
-  test('`copyAndDeleteR2Object` によるR2コピーおよび削除が正常に行われること。', async () => {
+  test('`copyR2Object` はコピー元を残し、欠落は false を返すこと。', async () => {
     const r2Store = new Map<
       string,
       { body: string; headers?: Record<string, string> }
@@ -155,29 +156,77 @@ describe('R2 オブジェクトキー設計およびライフサイクルプレ�
       },
     } as unknown as R2Bucket;
 
-    // 別キーへのコピーと旧キー削除。
-    await copyAndDeleteR2Object(
-      mockBucket,
-      'exp-7d/uploads/doc/content.md',
-      'exp-30d/uploads/doc/content.md',
+    // 別キーへのコピー。コピー元は残る。
+    assert.strictEqual(
+      await copyR2Object(
+        mockBucket,
+        'exp-7d/uploads/doc/content.md',
+        'exp-30d/uploads/doc/content.md',
+      ),
+      true,
     );
 
-    assert.strictEqual(r2Store.has('exp-7d/uploads/doc/content.md'), false);
-    assert.strictEqual(r2Store.has('exp-30d/uploads/doc/content.md'), true);
+    assert.strictEqual(r2Store.has('exp-7d/uploads/doc/content.md'), true);
     assert.strictEqual(
       r2Store.get('exp-30d/uploads/doc/content.md')?.body,
       '# Hello Markdown',
     );
 
     // 同一キーへの PUT (起算日の更新)。
-    await copyAndDeleteR2Object(
+    await copyR2Object(
       mockBucket,
       'exp-30d/uploads/doc/content.md',
       'exp-30d/uploads/doc/content.md',
     );
     assert.strictEqual(r2Store.has('exp-30d/uploads/doc/content.md'), true);
+
+    // コピー元の欠落。
+    assert.strictEqual(
+      await copyR2Object(
+        mockBucket,
+        'exp-7d/uploads/doc/missing.md',
+        'exp-30d/uploads/doc/missing.md',
+      ),
+      false,
+    );
+    assert.strictEqual(r2Store.has('exp-30d/uploads/doc/missing.md'), false);
   });
 });
+
+describe('relocateR2Key (再公開の移動先)', () => {
+  const newKeyPattern = /^exp-30d\/uploads\/[0-9a-f-]{36}\/a\.png$/;
+
+  test('プレフィックスが同じ場合は、キーを保つ。', () => {
+    const key = 'exp-30d/uploads/uuid/a.png';
+    assert.strictEqual(relocateR2Key(key, 'exp-30d/'), key);
+  });
+
+  test('プレフィックスが変わる場合は、呼び出しごとに新しいキーにする。', () => {
+    for (const key of [
+      'exp-7d/uploads/uuid/a.png',
+      'temp/uploads/uuid/a.png',
+    ]) {
+      const first = relocateR2Key(key, 'exp-30d/');
+      const second = relocateR2Key(key, 'exp-30d/');
+      assert.match(first, newKeyPattern);
+      assert.match(second, newKeyPattern);
+      assert.notStrictEqual(first, second);
+      assert.strictEqual(isValidR2Key(first), true);
+    }
+  });
+});
+
+/** 保存先から、指定のプレフィックスとファイル名を持つキーを 1 件取り出す。 */
+function findRelocatedKey(
+  store: Map<string, unknown>,
+  prefix: string,
+  fileName: string,
+): string {
+  const pattern = new RegExp(`^${prefix}uploads/[0-9a-f-]{36}/${fileName}$`);
+  const found = [...store.keys()].filter((key) => pattern.test(key));
+  assert.strictEqual(found.length, 1, `${prefix}${fileName}`);
+  return found[0];
+}
 
 describe('POST /api/upload/sign (有効期限プレフィックス連動)', () => {
   const dummyEnv: Partial<AppEnv['Bindings']> = {
@@ -346,7 +395,12 @@ describe('POST /api/documents (有効期限プレフィックス整合性バリ�
     };
 
     const mockBucket = {
-      head: async () => ({ size: 1024 }),
+      head: async (key: string) => ({
+        size: 1024,
+        httpMetadata: {
+          contentType: key.endsWith('.md') ? 'text/markdown' : 'image/png',
+        },
+      }),
     };
 
     const app = new Hono<AppEnv>();
@@ -376,7 +430,7 @@ describe('POST /api/documents (有効期限プレフィックス整合性バリ�
           contentR2Key: 'exp-7d/uploads/uuid-1/content.md',
           attachments: [
             {
-              id: 'att-1',
+              id: '550e8400-e29b-41d4-a716-446655440000',
               fileName: 'diagram.png',
               fileSize: 1024,
               mimeType: 'image/png',
@@ -458,7 +512,7 @@ describe('POST /api/documents (有効期限プレフィックス整合性バリ�
           contentR2Key: 'exp-7d/uploads/uuid-1/content.md',
           attachments: [
             {
-              id: 'att-1',
+              id: '550e8400-e29b-41d4-a716-446655440000',
               fileName: 'diagram.png',
               fileSize: 1024,
               mimeType: 'image/png',
@@ -568,7 +622,7 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
             return null;
           },
           all: async () => {
-            if (query.includes('FROM attachments')) {
+            if (query.startsWith('SELECT id, r2_key FROM attachments')) {
               return { results: attachmentRecords };
             }
             return { results: [] };
@@ -606,15 +660,21 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
 
     assert.strictEqual(res.status, 200);
 
-    const expectedNewContentKey = 'exp-30d/uploads/uuid-doc/content.md';
-    const expectedNewImageKey = 'exp-30d/uploads/uuid-img/diagram.png';
+    const expectedNewContentKey = findRelocatedKey(
+      r2Store,
+      'exp-30d/',
+      'content.md',
+    );
+    const expectedNewImageKey = findRelocatedKey(
+      r2Store,
+      'exp-30d/',
+      'diagram.png',
+    );
 
     // 1. 新しい本文キーが存在し、旧本文キーが削除されている。
-    assert.strictEqual(r2Store.has(expectedNewContentKey), true);
     assert.strictEqual(r2Store.has(oldContentKey), false);
 
     // 2. 新しい画像キーが存在し、旧画像キーが削除されている。
-    assert.strictEqual(r2Store.has(expectedNewImageKey), true);
     assert.strictEqual(r2Store.has(oldImageKey), false);
 
     // 3. Markdown 本文内の画像 URL が新プレフィックスへ一括置換されている。
@@ -736,7 +796,7 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
             return null;
           },
           all: async () => {
-            if (query.includes('FROM attachments')) {
+            if (query.startsWith('SELECT id, r2_key FROM attachments')) {
               return { results: attachmentRecords };
             }
             return { results: [] };
@@ -770,16 +830,25 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
 
     assert.strictEqual(res.status, 200);
 
-    const expectedNewContentKey = 'exp-7d/uploads/doc-multi/content.md';
-    const expectedNewImageKey1 = 'exp-7d/uploads/img-1/chart1.png';
-    const expectedNewImageKey2 = 'exp-7d/uploads/img-2/chart2.png';
+    const expectedNewContentKey = findRelocatedKey(
+      r2Store,
+      'exp-7d/',
+      'content.md',
+    );
+    const expectedNewImageKey1 = findRelocatedKey(
+      r2Store,
+      'exp-7d/',
+      'chart1.png',
+    );
+    const expectedNewImageKey2 = findRelocatedKey(
+      r2Store,
+      'exp-7d/',
+      'chart2.png',
+    );
 
     // 全ての新キーが存在し、旧キーが削除されている。
-    assert.strictEqual(r2Store.has(expectedNewContentKey), true);
     assert.strictEqual(r2Store.has(oldContentKey), false);
-    assert.strictEqual(r2Store.has(expectedNewImageKey1), true);
     assert.strictEqual(r2Store.has(oldImageKey1), false);
-    assert.strictEqual(r2Store.has(expectedNewImageKey2), true);
     assert.strictEqual(r2Store.has(oldImageKey2), false);
 
     // 本文内の全画像パスが置換されている。
@@ -910,7 +979,12 @@ describe('PUT /api/documents/:id (移行前旧プレフィックスドキュメ�
     };
 
     const mockBucket = {
-      head: async () => ({ size: 1024 }),
+      head: async (key: string) => ({
+        size: 1024,
+        httpMetadata: {
+          contentType: key.endsWith('.md') ? 'text/markdown' : 'image/png',
+        },
+      }),
     };
 
     const app = new Hono<AppEnv>();
@@ -944,7 +1018,7 @@ describe('PUT /api/documents/:id (移行前旧プレフィックスドキュメ�
           contentR2Key: 'exp-7d/uploads/new-doc/content.md',
           attachments: [
             {
-              id: 'att-1',
+              id: '550e8400-e29b-41d4-a716-446655440000',
               fileName: 'img.png',
               fileSize: 1024,
               mimeType: 'image/png',

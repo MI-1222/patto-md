@@ -1,8 +1,12 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   commitDocument,
   fetchCurrentUser,
   requestUploadSign,
+  requireApiUrl,
   resolveApiUrl,
   resolveFrontendUrl,
   uploadDirectToR2,
@@ -13,11 +17,16 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
   const mockPat = 'pmd_pat_test1111111111111111111111111111111111111';
   const apiUrl = 'http://localhost:8787';
 
-  beforeEach(() => {
+  let tempDir: string;
+
+  beforeEach(async () => {
     vi.restoreAllMocks();
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'patto-cli-api-test-'));
+    delete process.env.PATTO_API_URL;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await fs.rm(tempDir, { recursive: true, force: true });
     delete process.env.PATTO_API_URL;
     delete process.env.PATTO_FRONTEND_URL;
   });
@@ -35,9 +44,50 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
       expect(resolved).toBe('http://env.api');
     });
 
-    it('未設定時にデフォルトのlocalhostを採用すること。', async () => {
-      const resolved = await resolveApiUrl();
-      expect(resolved).toBe('http://localhost:8787');
+    it('引数と環境変数が未指定の場合に設定ファイルの apiUrl を採用すること。', async () => {
+      const configPath = path.join(tempDir, 'config.json');
+      await fs.writeFile(
+        configPath,
+        JSON.stringify({ apiUrl: 'https://config.api/' }),
+      );
+
+      const resolved = await resolveApiUrl(undefined, configPath);
+
+      expect(resolved).toBe('https://config.api');
+    });
+
+    it('どこにも指定が無い場合に localhost を既定値とせず null を返却すること。', async () => {
+      const resolved = await resolveApiUrl(
+        undefined,
+        path.join(tempDir, 'missing.json'),
+      );
+
+      expect(resolved).toBeNull();
+    });
+
+    it('空白だけの指定は未指定として扱い null を返却すること。', async () => {
+      process.env.PATTO_API_URL = '   ';
+
+      const resolved = await resolveApiUrl(
+        '  ',
+        path.join(tempDir, 'missing.json'),
+      );
+
+      expect(resolved).toBeNull();
+    });
+
+    it('requireApiUrl は未設定の場合に指定方法を案内する例外をスローすること。', async () => {
+      await expect(
+        requireApiUrl(undefined, path.join(tempDir, 'missing.json')),
+      ).rejects.toThrow(
+        /接続先 API が設定されていません。.*--api-url.*PATTO_API_URL/,
+      );
+    });
+
+    it('requireApiUrl は指定済みの場合に正規化した URL を返却すること。', async () => {
+      const resolved = await requireApiUrl('https://cli.api//');
+
+      expect(resolved).toBe('https://cli.api');
     });
 
     it('フロントエンドURLを適切に解決すること。', async () => {

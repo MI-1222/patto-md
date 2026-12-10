@@ -12,6 +12,10 @@ import {
   isDocumentReported,
   addReportedDocumentId,
 } from '../../lib/storage/reports';
+import {
+  REPORT_DETAILS_INPUT_ID,
+  REPORT_MODAL_TITLE_ID,
+} from '../../lib/viewer/elementIds';
 
 /** `ReportModal` コンポーネントのプロパティ定義。 */
 export interface ReportModalProps {
@@ -139,10 +143,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-neutral-950/80 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="report-modal-title"
+          aria-labelledby={REPORT_MODAL_TITLE_ID}
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               handleClose();
@@ -157,7 +161,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
               <div className="flex items-center gap-2">
                 <FlagIcon className="size-5 text-amber-500" />
                 <h2
-                  id="report-modal-title"
+                  id={REPORT_MODAL_TITLE_ID}
                   className="text-base font-semibold text-neutral-100"
                 >
                   ドキュメントの通報
@@ -218,13 +222,13 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
 
                 <div>
                   <label
-                    htmlFor="report-details"
+                    htmlFor={REPORT_DETAILS_INPUT_ID}
                     className="block text-xs font-medium text-neutral-300"
                   >
                     補足説明（任意）
                   </label>
                   <textarea
-                    id="report-details"
+                    id={REPORT_DETAILS_INPUT_ID}
                     value={details}
                     onChange={(e) => setDetails(e.target.value)}
                     maxLength={MAX_ABUSE_REPORT_DETAILS_LENGTH}

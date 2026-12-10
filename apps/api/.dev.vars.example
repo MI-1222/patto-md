@@ -6,6 +6,13 @@
 # `.dev.vars` は .gitignore に含まれており、ローカルの `wrangler dev` 起動時に自動適用される。
 # ==============================================================================
 
+# 実行環境:
+# `wrangler.jsonc` の `vars` はローカルの `wrangler dev` にも適用されるため、ここで上書きする。
+# `development` にすると、ローカルの R2 に無いオブジェクトを S3 互換 API で実ストレージから読む。
+# 署名付き PUT は実ストレージへ保存するので、上書きしないとローカルでの公開が失敗する。
+# 本番の secret には登録しない。
+ENVIRONMENT="development"
+
 # Cloudflare アカウントID:
 # Cloudflare ダッシュボードのurlや概要画面右側パネルに表示される32文字の英数字。
 # R2 の S3 互換エンドポイント (https://<ACCOUNT_ID>.r2.cloudflarestorage.com) の生成に使用する。
@@ -27,8 +34,9 @@ R2_SECRET_ACCESS_KEY="your-r2-secret-access-key"
 # 未指定時はデフォルト値 (patto-md-r2) が自動適用される。
 R2_BUCKET_NAME="patto-md-r2"
 
-# フロントエンド許可オリジン:
-# CORS (Cross-Origin Resource Sharing) で許可する Web アプリケーションのオリジン URL。
+# フロントエンドオリジン:
+# Web アプリケーションのオリジン URL。CORS (Cross-Origin Resource Sharing) の許可、
+# MCP の公開 URL、ログイン後のリダイレクト先に使用する。
 # ローカル開発時は Astro の開発サーバー (http://localhost:4321) を指定する。
 FRONTEND_ORIGIN="http://localhost:4321"
 
@@ -58,5 +66,6 @@ AUTH_REDIRECT_BASE_URL="http://localhost:8787"
 # JWT 署名シークレットキー:
 # ユーザーセッション (OAuth2) やパスコード閲覧トークン (JWT) の署名・検証に使用する。
 # `openssl rand -base64 32` などで生成した十分な長さ (32文字以上推奨) のランダム文字列を指定する。
-# 未指定時は R2_SECRET_ACCESS_KEY または開発用のデフォルト値が自動適用される。
+# `ENVIRONMENT` が `development` の場合に限り、未指定でも R2_SECRET_ACCESS_KEY か開発用の固定値で代用する。
+# それ以外で未指定の場合、セッション、閲覧トークン、通報を扱う処理はエラーになる。
 JWT_SECRET="your-jwt-secret-key-at-least-32-chars"

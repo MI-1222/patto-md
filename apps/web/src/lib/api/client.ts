@@ -1,4 +1,5 @@
 import {
+  MAX_DOCUMENT_LIST_IDS,
   TURNSTILE_TOKEN_HEADER,
   type AuthUser,
   type CreatePatRequest,
@@ -331,6 +332,8 @@ export interface FetchDocumentResult {
  * @param baseUrl - 接続先APIのベースURL。未指定時は `getApiBaseUrl()` の戻り値を使用する。
  * @param customFetch - リクエスト送信に使用するカスタム fetch 関数(`Service Binding` 等)。
  * @param options - 認証 `Cookie` または `Bearer` トークンなどの追加オプション。
+ *   `omitCredentials` を指定すると、ブラウザが自動で付ける `Cookie` を送らない。
+ *   閲覧用の `Cookie` やセッションによる認可を除き、`Bearer` トークンだけの有効性を確かめる場合に使う。
  * @returns ドキュメント詳細および `Cache-Control` ヘッダー値を含むオブジェクト。
  */
 export async function fetchDocument(
@@ -340,6 +343,7 @@ export async function fetchDocument(
   options?: {
     cookie?: string | null;
     token?: string | null;
+    omitCredentials?: boolean;
   },
 ): Promise<FetchDocumentResult> {
   /** ドキュメント詳細取得APIのエンドポイントURL。 */
@@ -358,6 +362,7 @@ export async function fetchDocument(
     response = await customFetch(url, {
       method: 'GET',
       headers,
+      ...(options?.omitCredentials ? { credentials: 'omit' as const } : {}),
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -462,7 +467,12 @@ export interface FetchDocumentsParams {
   page?: number;
   /** 1ページあたりの取得件数。 */
   limit?: number;
-  /** 絞り込み対象のドキュメントID配列。 */
+  /**
+   * 絞り込み対象のドキュメントID配列。
+   *
+   * 重複を除いて先頭から `MAX_DOCUMENT_LIST_IDS` 件までを送る。
+   * 新しい順に並べて渡せば、上限を超えた分は古い文書から外れる。
+   */
   ids?: string[];
   /** ログイン中ユーザー自身の所有ドキュメントのみを取得するかどうか。 */
   mine?: boolean;
@@ -508,7 +518,8 @@ export async function fetchDocuments(
   if (mine) {
     query.set('mine', 'true');
   } else if (ids && ids.length > 0) {
-    query.set('ids', ids.join(','));
+    const limitedIds = [...new Set(ids)].slice(0, MAX_DOCUMENT_LIST_IDS);
+    query.set('ids', limitedIds.join(','));
   }
 
   const queryString = query.toString();

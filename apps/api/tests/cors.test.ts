@@ -2,76 +2,109 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { resolveAllowedOrigin } from '../src/lib/cors.ts';
 
-describe('CORS オリジン判定処理 (resolveAllowedOrigin)', () => {
-  test('ローカル開発用オリジン (localhost / 127.0.0.1) を許可すること。', () => {
+/** 本番の API が受けるリクエスト URL の例。 */
+const API_URL = 'https://patto-md-api.example-user.workers.dev/api/health';
+
+/** 上記の API と同じアカウントの Web のオリジン。 */
+const WEB_ORIGIN = 'https://patto-md-web.example-user.workers.dev';
+
+/** ローカル開発の API が受けるリクエスト URL の例。 */
+const LOCAL_API_URL = 'http://localhost:8787/api/health';
+
+/** ローカル開発用の Web のオリジン一覧。 */
+const LOCAL_ORIGINS = ['http://localhost:4321', 'http://127.0.0.1:4321'];
+
+describe('CORS オリジン判定処理 (`resolveAllowedOrigin`)', () => {
+  test('同じアカウントの Web の `workers.dev` オリジンを許可すること。', () => {
+    assert.strictEqual(resolveAllowedOrigin(WEB_ORIGIN, API_URL), WEB_ORIGIN);
+  });
+
+  test('指定した `FRONTEND_ORIGIN` を、末尾スラッシュの有無によらず許可すること。', () => {
+    const origin = 'https://patto-md.example.com';
+    for (const configured of [origin, `${origin}/`]) {
+      assert.strictEqual(
+        resolveAllowedOrigin(origin, API_URL, configured),
+        origin,
+        `FRONTEND_ORIGIN: ${configured}`,
+      );
+    }
+  });
+
+  test('`FRONTEND_ORIGIN` の指定時は、導出される `workers.dev` オリジンを拒否すること。', () => {
     assert.strictEqual(
-      resolveAllowedOrigin('http://localhost:4321'),
-      'http://localhost:4321',
-    );
-    assert.strictEqual(
-      resolveAllowedOrigin('http://127.0.0.1:4321'),
-      'http://127.0.0.1:4321',
+      resolveAllowedOrigin(WEB_ORIGIN, API_URL, 'https://patto-md.example.com'),
+      null,
     );
   });
 
-  test('設定されたフロントエンドオリジン (FRONTEND_ORIGIN) を許可すること。', () => {
-    assert.strictEqual(
-      resolveAllowedOrigin(
-        'https://patto-md.example.com',
-        'https://patto-md.example.com',
-      ),
-      'https://patto-md.example.com',
-    );
-    // 設定値の末尾スラッシュを除去して判定すること。
-    assert.strictEqual(
-      resolveAllowedOrigin(
-        'https://patto-md.example.com',
-        'https://patto-md.example.com/',
-      ),
-      'https://patto-md.example.com',
-    );
-  });
-
-  test('Cloudflare Pages (*.pages.dev) および Workers (*.workers.dev) ドメインを動的許可すること。', () => {
-    // Pages 本番プロジェクトドメイン。
-    assert.strictEqual(
-      resolveAllowedOrigin('https://patto-md-web.pages.dev'),
+  test('自分のフロントエンドではない `workers.dev` と `pages.dev` のオリジンを拒否すること。', () => {
+    for (const origin of [
+      'https://evil-site.attacker.workers.dev',
+      'https://patto-md-web.attacker.workers.dev',
+      'https://other-app.example-user.workers.dev',
+      'https://abc123-patto-md-web.example-user.workers.dev',
       'https://patto-md-web.pages.dev',
-    );
-    // Pages プレビューブランチドメイン。
-    assert.strictEqual(
-      resolveAllowedOrigin('https://feature-branch.patto-md-web.pages.dev'),
       'https://feature-branch.patto-md-web.pages.dev',
-    );
-    // Pages コミットハッシュ付きプレビュードメイン。
-    assert.strictEqual(
-      resolveAllowedOrigin('https://abc12345.patto-md-web.pages.dev'),
-      'https://abc12345.patto-md-web.pages.dev',
-    );
-    // Workers フロントエンドドメイン。
-    assert.strictEqual(
-      resolveAllowedOrigin('https://patto-md-web.example-user.workers.dev'),
-      'https://patto-md-web.example-user.workers.dev',
-    );
+    ]) {
+      assert.strictEqual(
+        resolveAllowedOrigin(origin, API_URL),
+        null,
+        `Origin: ${origin}`,
+      );
+    }
   });
 
-  test('許可対象外の外部オリジンや不正な形式を遮断 (null 返却) すること。', () => {
-    // 完全に無関係なドメイン。
-    assert.strictEqual(
-      resolveAllowedOrigin('https://malicious-site.com'),
-      null,
-    );
-    // pages.dev を詐称したドメイン。
-    assert.strictEqual(
-      resolveAllowedOrigin('https://pages.dev.attacker.com'),
-      null,
-    );
-    // HTTP の pages.dev（HTTPS のみ許可）。
-    assert.strictEqual(
-      resolveAllowedOrigin('http://patto-md-web.pages.dev'),
-      null,
-    );
-    // 空文字および未指定。
-    assert.strictEqual(resolveAllowedOrigin(''), null);
+  test('ローカルの API では、ローカル開発用オリジンを許可すること。', () => {
+    for (const reqUrl of [LOCAL_API_URL, 'http://127.0.0.1:8787/api/health']) {
+      for (const origin of LOCAL_ORIGINS) {
+        assert.strictEqual(
+          resolveAllowedOrigin(origin, reqUrl, 'https://patto-md.example.com'),
+          origin,
+          `${reqUrl} <- ${origin}`,
+        );
+      }
+    }
+  });
+
+  test('本番の API では、ローカル開発用オリジンを拒否すること。', () => {
+    for (const origin of LOCAL_ORIGINS) {
+      assert.strictEqual(
+        resolveAllowedOrigin(origin, API_URL),
+        null,
+        `Origin: ${origin}`,
+      );
+    }
+  });
+
+  test('Web のオリジンを導出できないホストでは、指定が無ければローカル開発用オリジンを拒否すること。', () => {
+    for (const reqUrl of [
+      'https://api.example.com/api/health',
+      'https://my-api.example-user.workers.dev/api/health',
+      'https://abc123-patto-md-api.example-user.workers.dev/api/health',
+    ]) {
+      for (const origin of LOCAL_ORIGINS) {
+        assert.strictEqual(
+          resolveAllowedOrigin(origin, reqUrl),
+          null,
+          `${reqUrl} <- ${origin}`,
+        );
+      }
+    }
+  });
+
+  test('無関係なオリジン、スキーム違い、空文字を拒否すること。', () => {
+    for (const origin of [
+      'https://malicious-site.com',
+      `${WEB_ORIGIN}.attacker.com`,
+      WEB_ORIGIN.replace('https:', 'http:'),
+      'null',
+      '',
+    ]) {
+      assert.strictEqual(
+        resolveAllowedOrigin(origin, API_URL),
+        null,
+        `Origin: ${JSON.stringify(origin)}`,
+      );
+    }
   });
 });

@@ -332,6 +332,28 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       expect(result.cacheControl).toBe('public, max-age=60, s-maxage=300');
     });
 
+    it('`omitCredentials` を指定した場合だけ、資格情報を送らない設定でGETリクエストを送信する。', async () => {
+      const okResponse = {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ id: 'AbCdEf123456' }),
+      } as unknown as Response;
+      globalThis.fetch = vi.fn().mockResolvedValue(okResponse);
+
+      await fetchDocument('AbCdEf123456', 'http://localhost:8787', undefined, {
+        token: 'pt_edt_x',
+        omitCredentials: true,
+      });
+      await fetchDocument('AbCdEf123456', 'http://localhost:8787', undefined, {
+        token: 'pt_edt_x',
+      });
+
+      const calls = vi.mocked(globalThis.fetch).mock.calls;
+      expect((calls[0][1] as RequestInit).credentials).toBe('omit');
+      expect(calls[1][1]).not.toHaveProperty('credentials');
+    });
+
     it('存在しないまたは期限切れドキュメントの場合に404のApiErrorをthrowする。', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: false,
@@ -347,6 +369,42 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       await expect(
         fetchDocument('NotExist1234', 'http://localhost:8787'),
       ).rejects.toThrow('ドキュメントが見つかりません。');
+    });
+
+    it.each([404, 500])(
+      'API が %i を返した場合、同じ status の ApiError を投げる。',
+      async (status) => {
+        const customFetch = vi.fn().mockResolvedValue({
+          ok: false,
+          status,
+          headers: new Headers(),
+          json: async () => ({ error: { message: 'エラー' } }),
+        } as unknown as Response);
+
+        const error = await fetchDocument(
+          'NotExist1234',
+          'http://localhost:8787',
+          customFetch,
+        ).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ApiError);
+        expect((error as ApiError).status).toBe(status);
+      },
+    );
+
+    it('API への接続に失敗した場合、status が 0 の ApiError を投げる。', async () => {
+      const customFetch = vi
+        .fn()
+        .mockRejectedValue(new TypeError('fetch failed'));
+
+      const error = await fetchDocument(
+        'NotExist1234',
+        'http://localhost:8787',
+        customFetch,
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(0);
     });
 
     it('`Cookie` オプションが指定された場合、リクエストヘッダーに `Cookie` を付与して送信する。', async () => {
@@ -512,6 +570,65 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       );
       expect(result.data).toEqual(mockListResponse);
       expect(result.cacheControl).toBe('public, max-age=10');
+    });
+
+    it('ids が API の上限を超える場合は先頭から上限件数だけを送る。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          items: [],
+          total: 0,
+          page: 1,
+          limit: 12,
+          totalPages: 0,
+        }),
+      } as unknown as Response);
+
+      const ids = Array.from(
+        { length: 101 },
+        (_, index) => `doc${String(index).padStart(9, '0')}`,
+      );
+
+      await fetchDocuments({ ids, baseUrl: 'http://localhost:8787' });
+
+      const requestedUrl = new URL(
+        vi.mocked(globalThis.fetch).mock.calls[0][0] as string,
+      );
+      expect(requestedUrl.searchParams.get('ids')?.split(',')).toEqual(
+        ids.slice(0, 100),
+      );
+    });
+
+    it('ids の重複は上限の件数に含めずに除いて送る。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          items: [],
+          total: 0,
+          page: 1,
+          limit: 12,
+          totalPages: 0,
+        }),
+      } as unknown as Response);
+
+      const ids = Array.from(
+        { length: 100 },
+        (_, index) => `doc${String(index).padStart(9, '0')}`,
+      );
+
+      await fetchDocuments({
+        ids: [ids[0], ...ids],
+        baseUrl: 'http://localhost:8787',
+      });
+
+      const requestedUrl = new URL(
+        vi.mocked(globalThis.fetch).mock.calls[0][0] as string,
+      );
+      expect(requestedUrl.searchParams.get('ids')?.split(',')).toEqual(ids);
     });
 
     it('mine: true 指定時にクエリパラメータと credentials: include を付与してリクエストする。', async () => {

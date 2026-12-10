@@ -1,6 +1,6 @@
 {
   "name": "@patto-md/api",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,7 +22,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@patto-md/shared": "workspace:*",
     "aws4fetch": "^1.0.20",
-    "hono": "^4.13.13"
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250224.0",

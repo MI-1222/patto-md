@@ -29,6 +29,27 @@ export interface TurnstileWidgetProps {
 }
 
 /**
+ * 読み込み済みの Turnstile の API を返す。
+ *
+ * `id="turnstile"` の要素 (本文の見出しなど) があると、スクリプトの読み込み前の
+ * `window.turnstile` はその要素を返す (名前付きアクセス)。
+ * 値の有無だけでは判定せず、`render` が関数であるかを確かめる。
+ *
+ * @returns 読み込み済みの API。読み込み前の場合は `null`。
+ */
+function getTurnstileApi(): TurnstileApi | null {
+  const candidate: unknown = window.turnstile;
+  if (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    typeof (candidate as { render?: unknown }).render === 'function'
+  ) {
+    return candidate as TurnstileApi;
+  }
+  return null;
+}
+
+/**
  * Cloudflare Turnstile ボット検証ウィジェットコンポーネント。
  *
  * 公式スクリプト (`challenges.cloudflare.com`) の読み込み状態を監視し、
@@ -57,9 +78,10 @@ export const TurnstileWidget = forwardRef<
 
   useImperativeHandle(ref, () => ({
     reset: () => {
-      if (widgetIdRef.current && window.turnstile) {
+      const turnstile = getTurnstileApi();
+      if (widgetIdRef.current && turnstile) {
         try {
-          window.turnstile.reset(widgetIdRef.current);
+          turnstile.reset(widgetIdRef.current);
         } catch (error) {
           console.warn('Turnstile ウィジェットのリセットに失敗:', error);
         }
@@ -82,13 +104,14 @@ export const TurnstileWidget = forwardRef<
 
     /** ウィジェットを初期化・描画する内部関数。 */
     const mountWidget = () => {
-      if (isDisposed || !containerRef.current || !window.turnstile) {
+      const turnstile = getTurnstileApi();
+      if (isDisposed || !containerRef.current || !turnstile) {
         return;
       }
 
       if (widgetIdRef.current) {
         try {
-          window.turnstile.remove(widgetIdRef.current);
+          turnstile.remove(widgetIdRef.current);
         } catch {
           /* noop */
         }
@@ -96,7 +119,7 @@ export const TurnstileWidget = forwardRef<
       }
 
       try {
-        const id = window.turnstile.render(containerRef.current, {
+        const id = turnstile.render(containerRef.current, {
           sitekey: resolvedSiteKey,
           theme,
           size,
@@ -108,9 +131,9 @@ export const TurnstileWidget = forwardRef<
           'expired-callback': () => {
             if (!isDisposed) {
               callbacksRef.current.onExpire?.();
-              if (widgetIdRef.current && window.turnstile) {
+              if (widgetIdRef.current) {
                 try {
-                  window.turnstile.reset(widgetIdRef.current);
+                  turnstile.reset(widgetIdRef.current);
                 } catch {
                   /* noop */
                 }
@@ -130,13 +153,13 @@ export const TurnstileWidget = forwardRef<
       }
     };
 
-    if (window.turnstile) {
+    if (getTurnstileApi()) {
       mountWidget();
     } else {
       let elapsed = 0;
       pollTimer = setInterval(() => {
         elapsed += 100;
-        if (window.turnstile) {
+        if (getTurnstileApi()) {
           if (pollTimer) clearInterval(pollTimer);
           mountWidget();
         } else if (elapsed > 10000) {
@@ -153,9 +176,10 @@ export const TurnstileWidget = forwardRef<
       if (pollTimer) {
         clearInterval(pollTimer);
       }
-      if (widgetIdRef.current && window.turnstile) {
+      const turnstile = getTurnstileApi();
+      if (widgetIdRef.current && turnstile) {
         try {
-          window.turnstile.remove(widgetIdRef.current);
+          turnstile.remove(widgetIdRef.current);
         } catch {
           /* noop */
         }

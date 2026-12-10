@@ -5,10 +5,10 @@
  * 署名付き JWT によるステートレスセッションのライフサイクルを提供する。
  *
  * 【クロスオリジンCookie伝搬に関する設計方針】:
- * 本 API はフロントエンド（Pages: `*.pages.dev`）と API（Workers: `*.workers.dev`）が別オリジンとなる
- * 構成に対応するため、CORS（`credentials: true`）および `SameSite=Lax` を設定している。
- * サードパーティ Cookie 規制（ITP 等）を回避するため、本番環境ではカスタムドメイン（同一 `eTLD+1`）
- * による運用、またはフロントエンド SSR（Service Binding）経由でのプロキシ中継を前提とする。
+ * フロントエンドと API は別の Worker であり、オリジンが異なる。そのため、資格情報付きの CORS
+ * (`credentials: true`) の許可を自分のフロントエンドのオリジンに限り、Cookie は `SameSite=Lax` とする。
+ * Cookie が送られるには、両者が同一サイトでなければならない。同じアカウントの `*.workers.dev`、
+ * または同一の `eTLD+1` を持つカスタムドメインでの運用を前提とする。
  */
 import {
   AUTH_SESSION_COOKIE_NAME,
@@ -33,6 +33,7 @@ import {
   getOAuthStrategy,
   resolveOAuthCredentials,
 } from '../lib/oauth/index.ts';
+import { resolveFrontendOrigin } from '../lib/origin.ts';
 import {
   createSessionToken,
   generateOAuthState,
@@ -70,19 +71,6 @@ function resolveRedirectUri(
   }
   baseUrl = baseUrl.replace(/\/+$/, '');
   return `${baseUrl}/api/auth/${provider}/callback`;
-}
-
-/**
- * フロントエンドのベースオリジン URL を解決する。
- *
- * @param env - Workers 環境変数。
- * @returns フロントエンドオリジン URL。
- */
-function resolveFrontendOrigin(env: AppEnv['Bindings']): string {
-  const origin = env.FRONTEND_ORIGIN?.trim();
-  return origin && origin.length > 0
-    ? origin.replace(/\/+$/, '')
-    : 'http://localhost:4321';
 }
 
 /**
@@ -132,7 +120,8 @@ authRouter.post('/logout', (c) => {
  * 認可開始エンドポイント（`GET /api/auth/:provider`）。
  *
  * CSRF 防止用の短命な `state` を生成・Cookie 保存し、指定プロバイダーの認可画面へリダイレクトする。
- * 外部 API 制限保護および DoS 防止のためレートリミットを適用する。
+ * 外部 API の制限の消費と過剰な要求を抑えるため、レートリミットを適用する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
  */
 authRouter.get(
   '/:provider',
@@ -188,7 +177,10 @@ authRouter.get(
     });
 
     const returnTo = c.req.query('return_to');
-    const frontendOrigin = resolveFrontendOrigin(c.env);
+    const frontendOrigin = resolveFrontendOrigin(
+      c.req.url,
+      c.env.FRONTEND_ORIGIN,
+    );
     if (returnTo && isSafeReturnToUrl(returnTo, [frontendOrigin])) {
       setCookie(c, OAUTH_RETURN_TO_COOKIE_NAME, returnTo, {
         path: '/',
@@ -208,7 +200,8 @@ authRouter.get(
  *
  * プロバイダーからの認可コードを受信し、`state` の CSRF 検証、トークン交換、
  * ユーザープロファイル取得、セッション JWT 発行を行い、フロントエンドへ復帰させる。
- * ブルートフォース攻撃防止のためレートリミットを適用する。
+ * 総当たりを抑えるため、レートリミットを適用する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
  */
 authRouter.get(
   '/:provider/callback',
@@ -219,7 +212,10 @@ authRouter.get(
   }),
   async (c) => {
     const isSecure = c.req.url.startsWith('https:');
-    const frontendOrigin = resolveFrontendOrigin(c.env);
+    const frontendOrigin = resolveFrontendOrigin(
+      c.req.url,
+      c.env.FRONTEND_ORIGIN,
+    );
 
     /** 一時 Cookie（state, return_to）を破棄するヘルパー。 */
     const clearTempCookies = () => {

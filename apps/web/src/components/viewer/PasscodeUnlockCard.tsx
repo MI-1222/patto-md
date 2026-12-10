@@ -2,11 +2,8 @@
 
 import { useState, type FC, type FormEvent } from 'react';
 import { ApiError, verifyPasscode } from '../../lib/api/client';
-import {
-  getDocumentTokens,
-  savePasscodeViewToken,
-} from '../../lib/storage/tokens';
-import { EyeIcon, EyeSlashIcon, KeyIcon, LockIcon } from '../svg/ActionIcons';
+import { savePasscodeViewToken } from '../../lib/storage/tokens';
+import { EyeIcon, EyeSlashIcon, LockIcon } from '../svg/ActionIcons';
 import { SpinnerSvg } from '../svg/FileIcons';
 
 /** パスコード解除カードコンポーネントのプロパティ定義。 */
@@ -31,13 +28,6 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
   const [showPasscode, setShowPasscode] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  /** ローカルストレージに保持されている特権トークン。 */
-  const localTokens =
-    typeof window !== 'undefined' ? getDocumentTokens(documentId) : null;
-  const hasLocalTokens = Boolean(
-    localTokens?.editToken || localTokens?.modifyToken,
-  );
 
   /** パスコードを送信して照合し、成功時に閲覧トークンを保存してページを再読込する。 */
   const handleSubmit = async (e: FormEvent) => {
@@ -64,18 +54,6 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
           : 'パスコードの照合に失敗しました。';
       setErrorMessage(message);
       setIsVerifying(false);
-    }
-  };
-
-  /** 保持している特権トークンを用いて編集・閲覧URLへ直接遷移する。 */
-  const handleUsePrivilegeToken = () => {
-    if (!localTokens) {
-      return;
-    }
-    const token = localTokens.editToken || localTokens.modifyToken;
-    if (token) {
-      const hashKey = localTokens.editToken ? 'edit_token' : 'modify_token';
-      window.location.href = `/p/${documentId}#${hashKey}=${token}`;
     }
   };
 
@@ -139,7 +117,7 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
           <button
             type="submit"
             disabled={passcode.trim().length === 0 || isVerifying}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-all hover:bg-blue-500 active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-blue-500 enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
           >
             {isVerifying ? (
               <>
@@ -151,22 +129,6 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
             )}
           </button>
         </form>
-
-        {hasLocalTokens && (
-          <div className="mt-6 border-t border-neutral-800 pt-4 text-center">
-            <p className="text-xs text-neutral-400">
-              この端末に保存された作成者・共同編集者トークンが存在します。
-            </p>
-            <button
-              type="button"
-              onClick={handleUsePrivilegeToken}
-              className="mt-2 inline-flex items-center gap-1.5 text-xs text-blue-400 hover:text-blue-300 hover:underline"
-            >
-              <KeyIcon className="size-3.5" />
-              <span>特権トークンで直接閲覧・管理する</span>
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

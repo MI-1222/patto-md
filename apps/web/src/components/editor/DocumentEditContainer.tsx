@@ -10,20 +10,73 @@ import {
   getDocumentTokens,
   hasModifyPermission,
   saveDocumentTokens,
+  discardCapabilityTokens,
   consumeTokenFromUrlHash,
 } from '../../lib/storage';
+import { ApiError, fetchDocument } from '../../lib/api';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
 } from '../../lib/api/update';
 import { renderMarkdown } from '../../lib/markdown';
 import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
+import { renderAllMathBlocks } from '../../lib/math';
+import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { TurnstileWidget } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 
+/**
+ * 更新 API が、送ったトークンの無効を示すエラーとして返すメッセージ。
+ *
+ * 無効なトークンは 403、トークンの形式不正と未指定は 401 で返る。
+ * 凍結された文書への更新も 403 で、保存の途中のストレージへの転送も 401 で失敗しうるため、
+ * ステータスだけでは判定できない。`apps/api` の文書認可のミドルウェアが返す文言と一致させる。
+ */
+const TOKEN_REJECTED_MESSAGES: ReadonlyMap<number, readonly string[]> = new Map(
+  [
+    [
+      401,
+      ['無効な認証トークン形式です。', '認証トークンが指定されていません。'],
+    ],
+    [403, ['操作を行う権限がありません。']],
+  ],
+);
+
+/**
+ * 更新処理のエラーが、送ったトークンの無効によるものか判定する。
+ *
+ * 更新 API が、トークンの無効を示す文言で返した 401 と 403 が該当する。
+ * 凍結、ストレージへの転送の失敗、通信エラーなど、トークンが有効でも起きるエラーは該当しない。
+ *
+ * @param error - 更新処理で発生したエラー。
+ * @returns トークンが無効と判断できる場合は `true`。
+ */
+function isTokenRejectedError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (TOKEN_REJECTED_MESSAGES.get(error.status)?.includes(error.message) ??
+      false)
+  );
+}
+
+/** 保存済みのトークンを破棄して手動入力の画面へ戻す際に表示する案内。 */
+const TOKEN_DISCARDED_NOTICE =
+  '保存済みの編集トークンが無効だったため、破棄しました。有効なトークンを入力してください。';
+
+/** トークンの破棄の案内の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
+const MANUAL_TOKEN_NOTICE_ID = 'manual-token-notice';
+
+/** 手動入力のトークンのエラー表示の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
+const MANUAL_TOKEN_ERROR_ID = 'manual-token-error';
+
 /** `DocumentEditContainer` コンポーネントのプロパティ定義。 */
 export interface DocumentEditContainerProps {
-  /** サーバーサイドで取得されたドキュメント初期データ。 */
+  /**
+   * サーバーサイドで取得されたドキュメント初期データ。
+   *
+   * パスコード保護の文書は、サーバーが編集トークンを持たないため、本文と添付が伏せられた状態(`isProtected`)で渡される。
+   * その場合は、クライアントで編集トークンを付けて再取得した実体を、編集の初期状態とする。
+   */
   initialDocument: DocumentResponse;
   /** Cloudflare Turnstile サイトキー。 */
   turnstileSiteKey: string;
@@ -46,6 +99,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const [isAuthChecked, setIsAuthChecked] = useState<boolean>(false);
   const [manualToken, setManualToken] = useState<string>('');
   const [manualTokenError, setManualTokenError] = useState<string | null>(null);
+  /** 手動入力されたトークンを API で照合している間は `true`。 */
+  const [isVerifyingToken, setIsVerifyingToken] = useState<boolean>(false);
+  /** 保存済みのトークンを破棄して手動入力の画面へ戻した理由の案内。 */
+  const [tokenNotice, setTokenNotice] = useState<string | null>(null);
+
+  /** 未保存変更の判定の基準となる文書。保護文書では、再取得した実体に置き換わる。 */
+  const [baseDocument, setBaseDocument] =
+    useState<DocumentResponse>(initialDocument);
+  /** 保護文書の再取得に失敗した場合のエラーメッセージ。 */
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [title, setTitle] = useState<string>(initialDocument.title);
   const [markdownContent, setMarkdownContent] = useState<string>(
@@ -68,13 +131,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** リアルタイムプレビューDOM要素への参照。 */
   const previewContainerRef = useRef<HTMLDivElement>(null);
+  /** トークンの手動入力欄への参照。 */
+  const manualTokenInputRef = useRef<HTMLInputElement>(null);
 
   /** 未保存変更が存在するかどうかの判定フラグ。 */
   const isDirty =
-    title !== initialDocument.title ||
-    markdownContent !== initialDocument.content ||
+    title !== baseDocument.title ||
+    markdownContent !== baseDocument.content ||
     newFiles.length > 0 ||
-    existingAttachments.length !== initialDocument.attachments.length;
+    existingAttachments.length !== baseDocument.attachments.length;
 
   useEffect(() => {
     consumeTokenFromUrlHash(initialDocument.id);
@@ -82,6 +147,88 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     setHasPermission(permitted);
     setIsAuthChecked(true);
   }, [initialDocument.id]);
+
+  /**
+   * 保存済みのトークンを破棄して手動入力の画面へ切り替えたら、入力欄へフォーカスを移す。
+   * 保存ボタンなどフォーカスを持っていた要素が画面ごと消え、フォーカスが文書の先頭へ落ちるためである。
+   * 入力欄は破棄の案内を `aria-describedby` で参照するため、フォーカスの移動で案内も読み上げられる。
+   */
+  useEffect(() => {
+    if (!hasPermission && tokenNotice) {
+      manualTokenInputRef.current?.focus();
+    }
+  }, [hasPermission, tokenNotice]);
+
+  /** 認可のうえで取得した保護文書の実体を、編集の初期状態として反映する。 */
+  const applyUnlockedDocument = useCallback((unlocked: DocumentResponse) => {
+    setBaseDocument(unlocked);
+    setTitle(unlocked.title);
+    setMarkdownContent(unlocked.content);
+    setExistingAttachments(unlocked.attachments);
+    setLoadError(null);
+  }, []);
+
+  /**
+   * 本文と添付が伏せられた保護文書を、編集トークン付きで再取得して編集の初期状態に置き換える。
+   * 再取得が済むまで編集画面は表示されないため、空の本文と添付なしで保存されることはない。
+   */
+  useEffect(() => {
+    if (!hasPermission || !baseDocument.isProtected) {
+      return;
+    }
+
+    const tokens = getDocumentTokens(initialDocument.id);
+    const token = tokens?.editToken || tokens?.modifyToken;
+    if (!token) {
+      return;
+    }
+
+    let isCancelled = false;
+    void (async () => {
+      try {
+        // 閲覧用の Cookie で認可されると無効なトークンを見逃すため、トークンだけで取得する。
+        const { document: unlocked } = await fetchDocument(
+          initialDocument.id,
+          apiBaseUrl,
+          undefined,
+          { token, omitCredentials: true },
+        );
+        if (isCancelled) {
+          return;
+        }
+        if (unlocked.isProtected) {
+          // 無効なトークンを残すと復旧できないため、破棄して入力し直せるようにする。
+          discardCapabilityTokens(initialDocument.id);
+          setLoadError(null);
+          setManualToken('');
+          setTokenNotice(TOKEN_DISCARDED_NOTICE);
+          setHasPermission(false);
+          return;
+        }
+        applyUnlockedDocument(unlocked);
+      } catch (error) {
+        if (isCancelled) {
+          return;
+        }
+        console.error('保護文書の再取得エラー:', error);
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : '文書の本文の取得に失敗しました。',
+        );
+      }
+    })();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    hasPermission,
+    baseDocument.isProtected,
+    initialDocument.id,
+    apiBaseUrl,
+    applyUnlockedDocument,
+  ]);
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -125,11 +272,18 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   useEffect(() => {
     if (previewContainerRef.current) {
       void renderAllMermaidBlocks(previewContainerRef.current);
+      void renderAllMathBlocks(previewContainerRef.current);
     }
   }, [previewHtml, activeTab]);
 
-  /** 手動入力された認可トークンを検証・保存して適用するハンドラー。 */
-  const handleApplyManualToken = useCallback(() => {
+  /**
+   * 手動入力された認可トークンを検証・保存して適用するハンドラー。
+   *
+   * パスコード保護の文書は、保存の前に Bearer 付きの取得で照合し、無効なら保存しない。
+   * 保護されていない文書は、副作用なしで照合する手段が無いため、形式の検査のみで保存する。
+   * 保存済みの `editToken` と `modifyToken` は、入力した種類のトークンで置き換える。
+   */
+  const handleApplyManualToken = useCallback(async () => {
     const trimmed = manualToken.trim();
     if (!trimmed) {
       setManualTokenError('トークンを入力してください。');
@@ -144,15 +298,57 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       return;
     }
 
+    if (baseDocument.isProtected || baseDocument.visibility === 'protected') {
+      setManualTokenError(null);
+      setIsVerifyingToken(true);
+      try {
+        // 閲覧用の Cookie やセッションで認可されないよう、トークンだけで照合する。
+        const { document: verified } = await fetchDocument(
+          initialDocument.id,
+          apiBaseUrl,
+          undefined,
+          { token: trimmed, omitCredentials: true },
+        );
+        if (verified.isProtected) {
+          setManualTokenError('入力されたトークンは、この文書では無効です。');
+          return;
+        }
+        // 本文が伏せられたままの場合は、照合で取得した実体を使い、同じ取得を繰り返さない。
+        // 取得済みの場合は、編集中の内容を上書きしない。
+        if (baseDocument.isProtected) {
+          applyUnlockedDocument(verified);
+        }
+      } catch (error) {
+        console.error('手動入力のトークンの照合エラー:', error);
+        setManualTokenError(
+          error instanceof Error
+            ? error.message
+            : 'トークンの照合に失敗しました。',
+        );
+        return;
+      } finally {
+        setIsVerifyingToken(false);
+      }
+    }
+
     const isEdit = EDIT_TOKEN_PATTERN.test(trimmed);
+    discardCapabilityTokens(initialDocument.id);
     saveDocumentTokens(initialDocument.id, {
       editToken: isEdit ? trimmed : undefined,
       modifyToken: !isEdit ? trimmed : undefined,
     });
 
     setManualTokenError(null);
+    setTokenNotice(null);
     setHasPermission(true);
-  }, [manualToken, initialDocument.id]);
+  }, [
+    manualToken,
+    initialDocument.id,
+    apiBaseUrl,
+    baseDocument.isProtected,
+    baseDocument.visibility,
+    applyUnlockedDocument,
+  ]);
 
   /** 画像ファイルのドラッグ＆ドロップを受け付けるハンドラー。 */
   const handleFileDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
@@ -272,6 +468,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       window.location.href = `/p/${initialDocument.id}?t=${Date.now()}`;
     } catch (error) {
       console.error('更新保存エラー:', error);
+      if (isTokenRejectedError(error)) {
+        // 編集中の本文は state に残るため、トークンの入力し直しの後に保存を続けられる。
+        discardCapabilityTokens(initialDocument.id);
+        setManualToken('');
+        setTokenNotice(TOKEN_DISCARDED_NOTICE);
+        setHasPermission(false);
+        setIsSubmitting(false);
+        return;
+      }
       const message =
         error instanceof Error ? error.message : '更新に失敗しました。';
       setErrorMessage(message);
@@ -309,6 +514,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           別のブラウザで公開した場合は、発行された管理URLからアクセスするか、トークンを手動で入力してください。
         </p>
 
+        {tokenNotice && (
+          <p
+            id={MANUAL_TOKEN_NOTICE_ID}
+            role="alert"
+            className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/40 p-3 text-sm leading-relaxed text-rose-300"
+          >
+            {tokenNotice}
+          </p>
+        )}
+
         <div className="mt-6 space-y-3 rounded-lg border border-neutral-800 bg-neutral-950/60 p-4">
           <label
             htmlFor="manual-token-input"
@@ -317,22 +532,37 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             トークン手動入力
           </label>
           <input
+            ref={manualTokenInputRef}
             id="manual-token-input"
             type="text"
             value={manualToken}
             onChange={(e) => setManualToken(e.target.value)}
             placeholder="pt_edt_... または pt_mod_..."
+            aria-invalid={manualTokenError ? true : undefined}
+            aria-describedby={
+              [
+                tokenNotice ? MANUAL_TOKEN_NOTICE_ID : null,
+                manualTokenError ? MANUAL_TOKEN_ERROR_ID : null,
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
             className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder-neutral-500 focus:border-blue-500 focus:outline-none"
           />
           {manualTokenError && (
-            <p className="text-xs text-rose-400">{manualTokenError}</p>
+            <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-rose-400">
+              {manualTokenError}
+            </p>
           )}
           <button
             type="button"
-            onClick={handleApplyManualToken}
-            className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500"
+            onClick={() => void handleApplyManualToken()}
+            disabled={isVerifyingToken}
+            className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
           >
-            トークンを適用して編集を開始
+            {isVerifyingToken
+              ? 'トークンを照合中...'
+              : 'トークンを適用して編集を開始'}
           </button>
         </div>
 
@@ -344,6 +574,39 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             閲覧画面へ戻る
           </a>
         </div>
+      </div>
+    );
+  }
+
+  if (baseDocument.isProtected) {
+    return (
+      <div className="mx-auto max-w-xl rounded-xl border border-neutral-800 bg-neutral-900/60 p-6 text-neutral-100 shadow-2xl backdrop-blur-sm sm:p-8">
+        {loadError ? (
+          <>
+            <p role="alert" className="text-sm leading-relaxed text-rose-300">
+              {loadError}
+            </p>
+            <div className="mt-6 flex justify-end">
+              <a
+                href={`/p/${initialDocument.id}`}
+                className="rounded-md border border-neutral-700 px-4 py-2 text-sm text-neutral-300 transition-colors hover:bg-neutral-800"
+              >
+                閲覧画面へ戻る
+              </a>
+            </div>
+          </>
+        ) : (
+          <div
+            role="status"
+            className="flex items-center justify-center gap-3 py-6 text-sm text-neutral-300"
+          >
+            <div
+              aria-hidden="true"
+              className="size-5 animate-spin rounded-full border-2 border-neutral-600 border-t-neutral-100"
+            />
+            <span>文書を読み込み中...</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -410,8 +673,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
             <div
-              className="h-full bg-blue-500 transition-all duration-300"
-              style={{ width: `${progressPercent}%` }}
+              className="size-full origin-left bg-blue-500 transition-transform duration-300 ease-out"
+              style={getProgressBarFillStyle(progressPercent)}
             />
           </div>
         </div>
