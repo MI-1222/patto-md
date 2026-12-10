@@ -305,6 +305,41 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * 画像やリンク定義の記述から、URL の記述が始まりうる位置を求める。
+ *
+ * 最初の `[` に対応する `]` の直後を返す。`![alt](url)` の alt や `[label]: url` のラベルに
+ * URL と同じ文字列が含まれていても、URL の側だけを置換の対象にするために使う。
+ * 角括弧の入れ子とバックスラッシュによるエスケープを考慮する。対応する `]` が見つからない場合は `0` を返す。
+ *
+ * @param nodeText - 画像ノードまたは定義ノードの記述範囲の生テキスト。
+ * @returns URL の検索を始める位置。
+ */
+function findDestinationSearchStart(nodeText: string): number {
+  const openIndex = nodeText.indexOf('[');
+  if (openIndex === -1) {
+    return 0;
+  }
+
+  let depth = 0;
+  for (let index = openIndex; index < nodeText.length; index++) {
+    const char = nodeText[index];
+    if (char === '\\') {
+      index++;
+      continue;
+    }
+    if (char === '[') {
+      depth++;
+    } else if (char === ']') {
+      depth--;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+  }
+  return 0;
+}
+
 /** 置換作業対象のノードスライス情報インターフェース。 */
 interface ReplacementTask {
   startOffset: number;
@@ -381,7 +416,10 @@ export function replaceMarkdownImageUrls(
 
   for (const task of tasks) {
     const nodeText = result.slice(task.startOffset, task.endOffset);
-    const targetIndex = nodeText.indexOf(task.targetUrl);
+    const targetIndex = nodeText.indexOf(
+      task.targetUrl,
+      findDestinationSearchStart(nodeText),
+    );
     if (targetIndex !== -1) {
       const beforeTarget = nodeText.slice(0, targetIndex);
       const afterTarget = nodeText.slice(targetIndex + task.targetUrl.length);
