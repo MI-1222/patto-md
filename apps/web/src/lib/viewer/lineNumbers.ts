@@ -2,8 +2,10 @@
  * 行番号リンクおよびディープリンクの制御ユーティリティ。
  *
  * Markdown原本の行番号に基づくパーマリンク生成、URLハッシュ解析、
- * 対象要素のスムーズスクロール、および視覚的ハイライト表示を提供する。
+ * 対象要素へのスクロール、および視覚的ハイライト表示を提供する。
  */
+
+import { getPreferredScrollBehavior } from '../ui/scrollBehavior';
 
 /** パースされた行番号範囲情報。 */
 export interface LineRange {
@@ -202,7 +204,9 @@ export function clearLineHighlights(container: HTMLElement): void {
 }
 
 /**
- * 固定ヘッダーの高さを考慮して対象要素へスムーズスクロールする。
+ * 固定ヘッダーの高さを考慮して対象要素へスクロールする。
+ *
+ * 通常は滑らかにスクロールし、動きを減らす設定 (`prefers-reduced-motion: reduce`) では滑らかにせず移動する。
  *
  * @param targetElement - スクロール対象のDOM要素。
  * @param offset - ヘッダー等の上部固定領域の高さ(デフォルト 80px)。
@@ -220,7 +224,7 @@ export function scrollToLineElement(
 
   window.scrollTo({
     top: Math.max(0, targetTop),
-    behavior: 'smooth',
+    behavior: getPreferredScrollBehavior(),
   });
 }
 
@@ -270,7 +274,7 @@ export function findHashTargetElement(
  * ドキュメント閲覧画面用の行番号ディープリンク制御エンジンを初期化する。
  *
  * クリックおよびShift+クリックでの行パーマリンクコピー、
- * URLハッシュの監視、ハイライト表示、スムーズスクロールを統合制御する。
+ * URLハッシュの監視、ハイライト表示、対象へのスクロールを統合制御する。
  *
  * @param container - ドキュメントの本文コンテナ(`<article>` 要素)。
  * @param onCopySuccess - クリップボードコピー成功時の通知コールバック(任意)。

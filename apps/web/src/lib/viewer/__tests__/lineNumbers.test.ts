@@ -9,6 +9,7 @@ import {
   clearLineHighlights,
   initLineNumbersViewer,
   findHashTargetElement,
+  scrollToLineElement,
 } from '../lineNumbers';
 
 describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
@@ -140,6 +141,52 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
 
       clearLineHighlights(container);
       expect(container.querySelectorAll('.line-highlight')).toHaveLength(0);
+    });
+  });
+
+  describe('行へのスクロール (`scrollToLineElement`)', () => {
+    /**
+     * `matchMedia` を、動きを減らす設定の有無を返すモックに差し替える。
+     *
+     * @param reduce - `(prefers-reduced-motion: reduce)` に一致させるかどうか。
+     */
+    const mockReducedMotion = (reduce: boolean) =>
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query: string) =>
+          ({
+            matches: reduce && query === '(prefers-reduced-motion: reduce)',
+            media: query,
+          }) as MediaQueryList,
+      );
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('動きを減らす設定では、滑らかにせず (`auto`) スクロールする。', () => {
+      mockReducedMotion(true);
+      const scrollSpy = vi
+        .spyOn(window, 'scrollTo')
+        .mockImplementation(() => {});
+
+      scrollToLineElement(document.createElement('p'));
+
+      expect(scrollSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'auto' }),
+      );
+    });
+
+    it('動きを減らす設定が無ければ、滑らかに (`smooth`) スクロールする。', () => {
+      mockReducedMotion(false);
+      const scrollSpy = vi
+        .spyOn(window, 'scrollTo')
+        .mockImplementation(() => {});
+
+      scrollToLineElement(document.createElement('p'));
+
+      expect(scrollSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: 'smooth' }),
+      );
     });
   });
 
