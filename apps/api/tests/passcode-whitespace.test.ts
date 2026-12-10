@@ -70,6 +70,7 @@ function createApi() {
     }),
     get: async () => ({ text: async () => '# 本文' }),
     put: async () => undefined,
+    delete: async () => undefined,
   };
 
   const app = new Hono<AppEnv>();

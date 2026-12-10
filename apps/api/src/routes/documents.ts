@@ -1932,6 +1932,12 @@ documentsRouter.post(
  * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
  * 通報元の IP アドレスは、プライバシー保護のためソルト付きの不可逆ハッシュにして保存する。
  * 同一IPからの多重通報は水増しを防ぐため再登録せず冪等に受付完了を返却する。
+ *
+ * 通報は記録するだけで、件数による自動の凍結は行わない。
+ * 凍結と解除は、運用者が通報を確かめてから、
+ * `scripts/suspend-document.ts` (`db:suspend:*`) と `scripts/unsuspend-document.ts` (`db:unsuspend:*`) で手動で行う。
+ * マイグレーション `0003_security_and_auth.sql` の `idx_abuse_doc` のコメントは自動の凍結に触れるが、
+ * その処理は実装していない。
  */
 documentsRouter.post(
   '/:id/report',
