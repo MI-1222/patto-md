@@ -5,6 +5,7 @@ import {
   MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
   MIN_PASSCODE_LENGTH,
+  generatePlaceholderR2Key,
   type DocumentAttachmentCommit,
   type DocumentCommitRequest,
   type DocumentVisibility,
@@ -27,8 +28,37 @@ import {
   OUTSIDE_ROOT_REASON,
   replaceMarkdownImageUrls,
   resolveMarkdownSourcePath,
+  type ResolvedAssetsResult,
 } from '../lib/markdown.ts';
 import type { PublishCommandOptions } from '../types.ts';
+
+/**
+ * 本文の画像の参照を、添付ごとのキーの配信 URL (`/api/assets/<key>`) へ置換する。
+ *
+ * @param content - 原本の Markdown。
+ * @param resolved - `content` から抽出して解決した画像。
+ * @param keys - 添付のキー (`resolved.assets` と同じ順)。
+ * @returns 画像の URL を置換した Markdown。
+ */
+function replaceAssetUrls(
+  content: string,
+  resolved: ResolvedAssetsResult,
+  keys: readonly string[],
+): string {
+  /** 参照元のパスから置換先の URL を引く表。 */
+  const pathMapping = new Map<string, string>();
+  resolved.assets.forEach((asset, index) => {
+    const assetUrl = `/api/assets/${keys[index]}`;
+    const targetPaths =
+      asset.originalPaths && asset.originalPaths.length > 0
+        ? asset.originalPaths
+        : [asset.originalPath];
+    for (const refPath of targetPaths) {
+      pathMapping.set(refPath, assetUrl);
+    }
+  });
+  return replaceMarkdownImageUrls(content, resolved.imageRefs, pathMapping);
+}
 
 /** 画像の記法として扱われない書き方の種類ごとの説明 (Web の公開画面と同じ文言)。 */
 const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
@@ -220,7 +250,18 @@ export async function runPublish(
     }
   }
 
-  const markdownByteLength = Buffer.byteLength(rawMarkdownContent, 'utf-8');
+  // 署名にはアップロードする本体の大きさを申告する。キーは署名の発行で決まるため、
+  // 同じ長さの仮のキーで画像の URL を置換して数える。
+  const markdownByteLength = Buffer.byteLength(
+    replaceAssetUrls(
+      rawMarkdownContent,
+      resolved,
+      resolved.assets.map((asset) =>
+        generatePlaceholderR2Key(asset.fileName, expiration),
+      ),
+    ),
+    'utf-8',
+  );
   const totalAssetsSize = resolved.assets.reduce(
     (sum, item) => sum + item.size,
     0,
@@ -287,7 +328,6 @@ export async function runPublish(
   }
 
   console.log('アセットをストレージへ直接アップロード中...');
-  const pathMapping = new Map<string, string>();
   const attachments: DocumentAttachmentCommit[] = [];
 
   const uploadPromises = resolved.assets.map(async (asset, index) => {
@@ -297,15 +337,6 @@ export async function runPublish(
     }
 
     await uploadDirectToR2(signedItem.uploadUrl, asset.buffer, asset.mimeType);
-
-    const permanentAssetUrl = `/api/assets/${signedItem.r2Key}`;
-    const targetPaths =
-      asset.originalPaths && asset.originalPaths.length > 0
-        ? asset.originalPaths
-        : [asset.originalPath];
-    for (const refPath of targetPaths) {
-      pathMapping.set(refPath, permanentAssetUrl);
-    }
 
     attachments.push({
       id: signedItem.fileId,
@@ -324,10 +355,10 @@ export async function runPublish(
     return;
   }
 
-  const replacedMarkdownContent = replaceMarkdownImageUrls(
+  const replacedMarkdownContent = replaceAssetUrls(
     rawMarkdownContent,
-    resolved.imageRefs,
-    pathMapping,
+    resolved,
+    imageSignItems.map((item) => item.r2Key),
   );
   const replacedBuffer = Buffer.from(replacedMarkdownContent, 'utf-8');
 

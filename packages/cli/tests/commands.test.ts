@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { generateR2Key, type ExpirationPreset } from '@patto-md/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runLogin } from '../src/commands/login.ts';
 import { runLogout } from '../src/commands/logout.ts';
@@ -586,6 +587,71 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(logSpy).toHaveBeenCalledWith(
         expect.stringContaining('URL: http://localhost:4321/p/slugabcdef12'),
       );
+    });
+
+    it('本文の署名は、画像の URL を置換した後の大きさで申告。', async () => {
+      await writeConfigFile({ token: validToken }, tempConfigFile);
+
+      await fs.writeFile(path.join(tempDir, '図 1.png'), Buffer.from('png'));
+      await fs.writeFile(path.join(tempDir, 'b.png'), Buffer.from('png'));
+      await fs.writeFile(
+        markdownFile,
+        '# 図の一覧\n\n![図](<./図 1.png>)\n\n![b](b.png "title")\n\n![再掲](<図 1.png>)\n',
+      );
+
+      /** 署名で申告した本文の大きさ。 */
+      let declaredMarkdownSize: number | undefined;
+      /** PUT した本体。キーは URL。 */
+      const uploadedBodies = new Map<string, Buffer>();
+
+      globalThis.fetch = vi
+        .fn()
+        .mockImplementation(async (url: string, init?: RequestInit) => {
+          if (url.includes('/api/upload/sign')) {
+            const body = JSON.parse(String(init?.body)) as {
+              files: { name: string; size: number; type: string }[];
+              expiration?: ExpirationPreset;
+            };
+            const files = body.files.map((f, i) => {
+              const fileId = crypto.randomUUID();
+              if (f.type === 'text/markdown') {
+                declaredMarkdownSize = f.size;
+              }
+              return {
+                fileId,
+                fileName: f.name,
+                // API と同じ規則でキーを作る。
+                r2Key: generateR2Key(fileId, f.name, body.expiration),
+                uploadUrl: `https://r2.example.com/put-${i}`,
+              };
+            });
+            return Response.json({ files });
+          }
+          if (init?.method === 'PUT') {
+            uploadedBodies.set(url, init.body as Buffer);
+            return new Response(null, { status: 200 });
+          }
+          if (url.includes('/api/documents')) {
+            return Response.json({
+              id: 'slugabcdef12',
+              url: '/p/slugabcdef12',
+              title: '図の一覧',
+              createdAt: new Date().toISOString(),
+            });
+          }
+          return new Response(null, { status: 404 });
+        });
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      await runPublish(markdownFile, { expiration: 'never', copy: false });
+
+      expect(process.exitCode).toBeUndefined();
+      // 本文は署名の要求の先頭に置く。
+      const uploaded = uploadedBodies.get('https://r2.example.com/put-0')!;
+      expect(uploaded.toString('utf-8')).toContain(
+        '/api/assets/permanent/uploads/',
+      );
+      expect(declaredMarkdownSize).toBe(uploaded.byteLength);
     });
 
     it('同一画像が複数箇所・表記ゆれで参照されている場合に重複排除して1回のみアップロードすること。', async () => {
