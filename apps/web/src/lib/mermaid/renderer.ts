@@ -230,12 +230,13 @@ export function openMermaidModal(
    *
    * 閉じた `<dialog>` を隠すブラウザの既定の `display: none` を打ち消さないよう、`flex` は開いている間に限る。
    * 既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
+   * 自身の背景で画面を覆うため、既定の `::backdrop` の半透明の黒は透明にし、重ねて暗くしない。
    */
   const modalDialog = document.createElement('dialog');
   modalDialog.id = MERMAID_ZOOM_MODAL_ID;
   modalDialog.setAttribute('aria-labelledby', MERMAID_MODAL_TITLE_ID);
   modalDialog.className =
-    'fixed inset-0 z-50 size-full max-h-none max-w-none flex-col bg-neutral-950/85 text-inherit backdrop-blur-md p-4 sm:p-6 animate-fade-in open:flex';
+    'fixed inset-0 z-50 size-full max-h-none max-w-none flex-col bg-neutral-950/85 text-inherit backdrop-blur-md backdrop:bg-transparent p-4 sm:p-6 animate-fade-in open:flex';
 
   /** モーダルヘッダー領域要素。 */
   const header = document.createElement('div');

@@ -522,13 +522,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       {/*
         閉じた `<dialog>` を隠すブラウザの既定の `display: none` を打ち消さないよう、`flex` は `open:flex` に限る。
         画面全体を覆うため、既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
+        自身の背景で画面を覆うため、既定の `::backdrop` の半透明の黒は透明にし、重ねて暗くしない。
       */}
       {showLoginModal && (
         <dialog
           ref={loginDialogRef}
           aria-labelledby={LOGIN_MODAL_TITLE_ID}
           onClose={handleLoginDialogClose}
-          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm open:flex"
+          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
           <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
             <h2

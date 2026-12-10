@@ -250,6 +250,14 @@ describe('DocumentActionBar の描画', () => {
       expect(modal?.contains(heading)).toBe(true);
     });
 
+    it('ログインのモーダルは、ブラウザの既定の ::backdrop の背景を透明にし、自身の背景だけで画面を覆う。', async () => {
+      // `<dialog>` 自身が画面全体を覆って背景を塗るため、既定の ::backdrop の半透明の黒が下に重なると、変更前より暗くなる。
+      await openLoginModal();
+
+      const modal = container.querySelector('dialog');
+      expect(modal?.classList.contains('backdrop:bg-transparent')).toBe(true);
+    });
+
     it('ログインのモーダルを開くと、最初のログインのリンクへフォーカスを移す。', async () => {
       await openLoginModal();
 

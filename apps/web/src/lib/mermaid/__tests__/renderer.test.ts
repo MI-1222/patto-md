@@ -292,6 +292,14 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
       expect(modal?.contains(titleElement ?? null)).toBe(true);
     });
 
+    it('openMermaidModal は、ブラウザの既定の ::backdrop の背景を透明にし、自身の背景だけで画面を覆う。', () => {
+      // `<dialog>` 自身が画面全体を覆って背景を塗るため、既定の ::backdrop の半透明の黒が下に重なると、変更前より暗くなる。
+      openMermaidModal('<svg><g></g></svg>', '背景テスト', opener);
+
+      const modal = document.getElementById(MERMAID_ZOOM_MODAL_ID);
+      expect(modal?.classList.contains('backdrop:bg-transparent')).toBe(true);
+    });
+
     it('openMermaidModal は、開いたときに閉じるボタンへフォーカスを移す。', () => {
       opener.focus();
 
