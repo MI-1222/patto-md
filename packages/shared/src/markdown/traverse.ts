@@ -9,13 +9,17 @@ import type {
 } from 'mdast';
 import type { Node } from 'unist';
 import { visit, EXIT } from 'unist-util-visit';
-import { isExternalUrl, isHostedAssetUrl, normalizeRelativePath } from './path';
+import {
+  isExternalUrl,
+  isHostedAssetUrl,
+  normalizeRelativePath,
+} from './path.ts';
 import type {
   ExtractedImageRef,
   NonImageNotation,
   NonImageNotationKind,
   SourceRange,
-} from './types';
+} from './types.ts';
 
 /**
  * 構文木から参照の定義を集める。

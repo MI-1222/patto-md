@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseMarkdown } from '../../markdown/parser';
+import { parseMarkdown } from '@patto-md/shared/markdown';
 import { reconcileAssets } from '../../markdown/reconcile';
 import { assessPublishFiles } from '../publishFiles';
 import type {

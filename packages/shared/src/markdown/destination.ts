@@ -1,6 +1,6 @@
 import type { Data, Processor } from 'unified';
 import type { Node } from 'unist';
-import type { SourceRange } from './types';
+import type { SourceRange } from './types.ts';
 
 /** `mdast-util-from-markdown` の拡張の型 (remark-parse が `unified` の `Data` に登録する)。 */
 type FromMarkdownExtension = Extract<

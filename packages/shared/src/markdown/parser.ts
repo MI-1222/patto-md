@@ -3,22 +3,22 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { Root } from 'mdast';
 import type { Node } from 'unist';
-import { remarkDestinationRanges } from './destination';
+import { remarkDestinationRanges } from './destination.ts';
 import {
   extractImageReferences,
   extractDocumentTitle,
   findNonImageNotations,
-} from './traverse';
+} from './traverse.ts';
 import type {
   MarkdownParseResult,
   ParseMarkdownOptions,
   SourceRange,
-} from './types';
+} from './types.ts';
 
 /**
- * ドロップされたMarkdown文字列をMDASTへパースし、ローカル画像参照とタイトルを抽出する。
+ * Markdown の本文を MDAST へ解析し、ローカルの画像の参照とタイトルを抽出する。
  * 公開済みの画像の配信パスと、画像の記法として扱われない書き方も集める。
- * ブラウザのメインスレッドをブロックしないよう非同期関数として提供される。
+ * 解析は同期的に行う。呼び出し側の互換のため Promise を返す。
  *
  * @param content - Markdown生テキスト文字列。
  * @param options - パス解決およびタイトルフォールバック設定。

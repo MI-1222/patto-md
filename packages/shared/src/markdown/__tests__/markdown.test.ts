@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseMarkdown } from '../parser';
-import { normalizeRelativePath, isExternalUrl } from '../path';
+import { parseMarkdown } from '../parser.ts';
+import { normalizeRelativePath, isExternalUrl } from '../path.ts';
 
 describe('Markdown AST解析パイプライン', () => {
   describe('isExternalUrl', () => {
