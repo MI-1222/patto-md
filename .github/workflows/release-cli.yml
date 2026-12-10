@@ -1,0 +1,105 @@
+name: Release CLI
+
+# `v<版>` のタグの push で、CLI の tgz (`npm pack` の形式) を作り、同じタグの Release へ添付する。
+# tgz は依存をすべてバンドルしており、`npm install -g <tgz の URL>` だけで動く。
+# 添付のファイル名は版によらず `patto-md-cli.tgz` である。
+# 最新の Release のものは、次の URL で取得できる。
+#   https://github.com/<owner>/<repo>/releases/latest/download/patto-md-cli.tgz
+# `-` を含むタグ (`v0.3.0-rc.1` など) はプレリリースとし、最新の Release に含めない。
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-cli-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Attach CLI package to Release
+    # 検証に失敗したコミットからは配らない。
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      # Release の作成とファイルの添付。
+      contents: write
+      # 来歴証明 (build provenance) の署名と登録。
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: リポジトリのチェックアウト。
+        uses: actions/checkout@v4
+
+      - name: pnpm のセットアップ。
+        uses: pnpm/action-setup@v4
+
+      - name: Node.js のセットアップ。
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: 依存関係のインストール。
+        run: pnpm install --frozen-lockfile
+
+      - name: タグと CLI の版の照合。
+        run: |
+          version="$(node -p "require('./packages/cli/package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::タグ ${GITHUB_REF_NAME} が packages/cli/package.json の版 ${version} と一致しません。"
+            exit 1
+          fi
+
+      - name: CLI のビルド。
+        run: pnpm --filter "@patto-md/cli..." build
+
+      - name: tgz の作成。
+        run: |
+          mkdir -p release
+          pnpm --filter @patto-md/cli pack --pack-destination "${GITHUB_WORKSPACE}/release"
+          mv release/patto-md-cli-*.tgz release/patto-md-cli.tgz
+
+      # 依存の取得なしにインストールでき、`engines` の下限の Node でも起動することを確かめる。
+      - name: tgz の起動確認 (Node.js 22)。
+        run: |
+          npm install -g --offline --prefix "${RUNNER_TEMP}/cli" ./release/patto-md-cli.tgz
+          "${RUNNER_TEMP}/cli/bin/patto-md" --version
+
+      - name: Node.js 18 のセットアップ。
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: tgz の起動確認 (Node.js 18)。
+        run: |
+          node --version
+          "${RUNNER_TEMP}/cli/bin/patto-md" --version
+          "${RUNNER_TEMP}/cli/bin/patto-md" publish --help
+
+      - name: 来歴証明の作成。
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/patto-md-cli.tgz
+
+      # タグに Release が既にあれば添付だけを行い (同名のファイルは置き換える)、無ければ作成する。
+      - name: Release への添付。
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release/patto-md-cli.tgz --clobber
+          elif [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            gh release create "${GITHUB_REF_NAME}" release/patto-md-cli.tgz --verify-tag --generate-notes \
+              --prerelease --latest=false
+          else
+            gh release create "${GITHUB_REF_NAME}" release/patto-md-cli.tgz --verify-tag --generate-notes
+          fi

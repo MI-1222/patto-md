@@ -4,5 +4,5 @@
     "moduleResolution": "Bundler",
     "noEmit": true
   },
-  "include": ["src/**/*", "tests/**/*", "tsup.config.ts"]
+  "include": ["src/**/*", "tests/**/*", "scripts/**/*", "tsup.config.ts"]
 }
