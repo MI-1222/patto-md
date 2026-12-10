@@ -302,6 +302,81 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     );
   });
 
+  it('同じ名前の新しい画像を足すと、後の画像を改名し、「末尾に挿入」は改名後の名前で入れ、保存では別のファイルとして渡す。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{
+            ...unlockedDocument,
+            visibility: 'public',
+            content: '公開の本文',
+            attachments: [],
+          }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const fileInput =
+      container.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(fileInput).not.toBeNull();
+
+    /** 指定の画像を、ファイル選択の操作で足す。 */
+    const selectFiles = async (files: File[]) => {
+      Object.defineProperty(fileInput!, 'files', {
+        configurable: true,
+        value: files,
+      });
+      await act(async () => {
+        fileInput!.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+
+    await selectFiles([
+      new File(['first'], 'image.png', { type: 'image/png' }),
+    ]);
+    await selectFiles([
+      new File(['second'], 'image.png', { type: 'image/png' }),
+    ]);
+
+    const listedNames = Array.from(
+      container.querySelectorAll('li span.font-mono'),
+    ).map((element) => element.textContent);
+    expect(listedNames).toEqual(['image.png', 'image-2.png']);
+
+    const insertButtons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).filter((button) => button.textContent?.trim() === '末尾に挿入');
+    expect(insertButtons).toHaveLength(2);
+    await act(async () => {
+      insertButtons[1].click();
+    });
+
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      '#markdown-editor-textarea',
+    );
+    expect(textarea?.value).toBe('公開の本文\n\n![image-2.png](image-2.png)\n');
+
+    const saveButton = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent?.includes('保存'));
+    expect(saveButton).toBeDefined();
+    await act(async () => {
+      saveButton!.click();
+    });
+
+    const params = vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0];
+    expect(params?.newFiles?.map((file) => file.name)).toEqual([
+      'image.png',
+      'image-2.png',
+    ]);
+    expect(await params?.newFiles?.[1].text()).toBe('second');
+  });
+
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     vi.mocked(renderMarkdown).mockResolvedValue({

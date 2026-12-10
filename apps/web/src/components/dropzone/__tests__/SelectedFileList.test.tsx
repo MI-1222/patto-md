@@ -272,6 +272,30 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
     },
   );
 
+  it('ファイル名だけで一致した画像には、本文の参照とともにファイル名で一致したことを表示する。', async () => {
+    await renderReconciled('notes/readme.md', '![図](img/a.png)\n', [
+      'other/a.png',
+    ]);
+
+    const label = findAssetRow('other/a.png')?.querySelector(
+      '[data-match="basename"]',
+    );
+    expect(label?.textContent).toBe(
+      'ファイル名で一致 (本文の参照: notes/img/a.png)',
+    );
+    expect(label?.getAttribute('title')).toBe('本文の参照: notes/img/a.png');
+  });
+
+  it('パスで一致した画像には、ファイル名で一致したことを表示しない。', async () => {
+    await renderReconciled('notes/readme.md', '![図](img/a.png)\n', [
+      'notes/img/a.png',
+    ]);
+
+    expect(
+      findAssetRow('notes/img/a.png')?.querySelector('[data-match]'),
+    ).toBeNull();
+  });
+
   it('見つからない画像は、プレビューで照合のパスとともに未解決と表示する。', async () => {
     await renderReconciled('notes/readme.md', '![図](img/none.png)\n', []);
 

@@ -27,6 +27,19 @@ export function DropZoneContainer() {
     resetFiles,
   } = useFileDrop();
 
+  /** 同名のファイルが複数ある参照で、利用者が選んだ候補 (キー: `cleanPath`、値: `relativePath`)。 */
+  const [candidateSelections, setCandidateSelections] = useState<
+    ReadonlyMap<string, string>
+  >(() => new Map());
+  /** 選択を行った本文の Markdown。ファイルを選び直して本文が変わったら、選択を消す。 */
+  const [selectionMarkdownFile, setSelectionMarkdownFile] = useState(
+    parsedFiles.markdownFile,
+  );
+  if (selectionMarkdownFile !== parsedFiles.markdownFile) {
+    setSelectionMarkdownFile(parsedFiles.markdownFile);
+    setCandidateSelections(new Map());
+  }
+
   const {
     parseResult,
     markdownContent,
@@ -34,7 +47,7 @@ export function DropZoneContainer() {
     previewUrlMap,
     isResolving,
     isReadyToPublish,
-  } = useMarkdownReconcile(parsedFiles);
+  } = useMarkdownReconcile(parsedFiles, candidateSelections);
 
   const {
     progressMessage,
@@ -52,6 +65,32 @@ export function DropZoneContainer() {
     (parsedFiles.markdownFile !== null || parsedFiles.assetFiles.size > 0);
 
   const missingAssets = reconciliation?.missing || [];
+
+  // 候補の選択や追加で未解決の画像が無くなったら、モーダルを閉じる。
+  if (isMissingModalOpen && reconciliation && missingAssets.length === 0) {
+    setIsMissingModalOpen(false);
+  }
+
+  /** 候補から選んだファイルを、参照のパスに対応付ける。同じ選択では照合をやり直さない。 */
+  const handleSelectCandidate = (cleanPath: string, relativePath: string) => {
+    setCandidateSelections((prev) =>
+      prev.get(cleanPath) === relativePath
+        ? prev
+        : new Map(prev).set(cleanPath, relativePath),
+    );
+  };
+
+  /** 参照のパスの選択を取り消し、候補を選び直せるようにする。 */
+  const handleClearCandidateSelection = (cleanPath: string) => {
+    setCandidateSelections((prev) => {
+      if (!prev.has(cleanPath)) {
+        return prev;
+      }
+      const next = new Map(prev);
+      next.delete(cleanPath);
+      return next;
+    });
+  };
 
   const handleReset = () => {
     resetPublishState();
@@ -84,6 +123,7 @@ export function DropZoneContainer() {
             progressPercent={progressPercent}
             publishErrorMessage={publishErrorMessage}
             onOpenMissingModal={() => setIsMissingModalOpen(true)}
+            onClearCandidateSelection={handleClearCandidateSelection}
             onReset={handleReset}
             onPublishClick={async ({
               expiration,
@@ -126,11 +166,9 @@ export function DropZoneContainer() {
         isOpen={isMissingModalOpen}
         onClose={() => setIsMissingModalOpen(false)}
         missingAssets={missingAssets}
-        onAppendDrop={async (e) => {
-          await handleAppendDrop(e);
-          // 追加後に未解決画像が0件になった場合はモーダルを閉じる。
-        }}
+        onAppendDrop={handleAppendDrop}
         onAppendFileInputChange={handleAppendFileInputChange}
+        onSelectCandidate={handleSelectCandidate}
       />
     </div>
   );

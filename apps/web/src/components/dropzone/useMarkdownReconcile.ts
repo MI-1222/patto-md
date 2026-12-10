@@ -33,10 +33,13 @@ export interface UseMarkdownReconcileReturn {
  * プレビュー用URLのライフサイクルを安全に管理するカスタムフック。
  *
  * @param parsedFiles - 分類済みファイル群(Markdownおよび添付アセット)。
+ * @param selections - 利用者が候補から選んだファイルの表 (キー: `cleanPath`、値: `relativePath`)。
+ *   同じ内容の表を描画のたびに作り直すと照合をやり直すため、状態として保持した表を渡す。
  * @returns 突合状態およびプレビュー用データ。
  */
 export function useMarkdownReconcile(
   parsedFiles: ParsedFiles,
+  selections?: ReadonlyMap<string, string>,
 ): UseMarkdownReconcileReturn {
   const { markdownFile, assetFiles } = parsedFiles;
 
@@ -105,7 +108,9 @@ export function useMarkdownReconcile(
         }
 
         // 仮想ファイルマップとの突合処理。
-        const recon = reconcileAssets(parsed.imageRefs, assetFiles);
+        const recon = reconcileAssets(parsed.imageRefs, assetFiles, {
+          selections,
+        });
         if (isCancelled) {
           return;
         }
@@ -170,7 +175,7 @@ export function useMarkdownReconcile(
     return () => {
       isCancelled = true;
     };
-  }, [markdownFile, assetFiles]);
+  }, [markdownFile, assetFiles, selections]);
 
   const isReadyToPublish =
     markdownFile !== null &&

@@ -476,3 +476,142 @@ describe('extractImageReferences (参照の定義の重複)', () => {
     expect(parsed.imageRefs.map((ref) => ref.cleanPath)).toEqual(['first.png']);
   });
 });
+
+describe('reconcileAssets の候補の選択', () => {
+  it('同名のファイルが複数ある参照は、選んだ候補で解決し、選ばなかった候補を未参照にする。', async () => {
+    const parsed = await parseMarkdown('![グラフ](assets/chart.png)');
+    const assetFiles = [
+      createVirtualFile('dirA/chart.png'),
+      createVirtualFile('dirB/chart.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['assets/chart.png', 'dirB/chart.png']]),
+    });
+
+    expect(result.isComplete).toBe(true);
+    const resolved = result.resolved.get('assets/chart.png')!;
+    expect(resolved.matchType).toBe('selected');
+    expect(resolved.relativePath).toBe('dirB/chart.png');
+    expect(result.unused.map((asset) => asset.relativePath)).toEqual([
+      'dirA/chart.png',
+    ]);
+  });
+
+  it('モーダルで足したファイル名だけのファイルも候補に加わり、選ぶと解決する。', async () => {
+    const parsed = await parseMarkdown('![図](img/x.png)', {
+      basePath: 'notes/readme.md',
+    });
+    const dropped = [
+      createVirtualFile('a/x.png'),
+      createVirtualFile('b/x.png'),
+      createVirtualFile('x.png'),
+    ];
+
+    const before = reconcileAssets(parsed.imageRefs, dropped);
+    expect(before.missing).toHaveLength(1);
+    expect(before.missing[0].reason).toBe('ambiguous_basename');
+    expect(before.missing[0].candidatePaths).toEqual([
+      'a/x.png',
+      'b/x.png',
+      'x.png',
+    ]);
+
+    const after = reconcileAssets(parsed.imageRefs, dropped, {
+      selections: new Map([[before.missing[0].cleanPath, 'x.png']]),
+    });
+    expect(after.isComplete).toBe(true);
+    expect(after.resolved.get('notes/img/x.png')?.relativePath).toBe('x.png');
+  });
+
+  it('選択のキーは、参照のパスと同じく NFC に正規化して突き合わせる。', async () => {
+    const nfcPath = 'が.png'.normalize('NFC');
+    const parsed = await parseMarkdown(`![図](${nfcPath})`);
+    const assetFiles = [
+      createVirtualFile('a/が.png'),
+      createVirtualFile('b/が.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['が.png'.normalize('NFD'), 'a/が.png']]),
+    });
+
+    expect(result.isComplete).toBe(true);
+    expect(result.resolved.get(nfcPath)?.relativePath).toBe('a/が.png');
+  });
+
+  it('パスが一致するファイルがある参照には、選択を使わない。', async () => {
+    const parsed = await parseMarkdown('![図](image.png)');
+    const assetFiles = [
+      createVirtualFile('image.png'),
+      createVirtualFile('b/image.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['image.png', 'b/image.png']]),
+    });
+
+    const resolved = result.resolved.get('image.png')!;
+    expect(resolved.matchType).toBe('exact');
+    expect(resolved.relativePath).toBe('image.png');
+  });
+
+  it('末尾一致で 1 つに決まる参照には、同名の別のファイルを選んでいても選択を使わない。', async () => {
+    const parsed = await parseMarkdown('![図](img/x.png)');
+    const result = reconcileAssets(
+      parsed.imageRefs,
+      [
+        createVirtualFile('project/img/x.png'),
+        createVirtualFile('other/x.png'),
+      ],
+      { selections: new Map([['img/x.png', 'other/x.png']]) },
+    );
+
+    expect(result.resolved.get('img/x.png')).toMatchObject({
+      matchType: 'suffix',
+      relativePath: 'project/img/x.png',
+    });
+  });
+
+  it('ファイル名だけの一致で 1 つに決まる参照には、選択を使わない。', async () => {
+    const parsed = await parseMarkdown('![図](img/x.png)');
+    const result = reconcileAssets(
+      parsed.imageRefs,
+      [createVirtualFile('other/x.png')],
+      { selections: new Map([['img/x.png', 'other/x.png']]) },
+    );
+
+    expect(result.resolved.get('img/x.png')?.matchType).toBe('basename');
+  });
+
+  it('選んだファイルが同名の候補に含まれない場合は、選択を無視する。', async () => {
+    const parsed = await parseMarkdown('![グラフ](assets/chart.png)');
+    const assetFiles = [
+      createVirtualFile('dirA/chart.png'),
+      createVirtualFile('dirB/chart.png'),
+      createVirtualFile('other.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['assets/chart.png', 'other.png']]),
+    });
+
+    expect(result.isComplete).toBe(false);
+    expect(result.missing[0].reason).toBe('ambiguous_basename');
+  });
+
+  it('選んだファイルが一覧に無い場合は、選択を無視して通常の照合を行う。', async () => {
+    const parsed = await parseMarkdown('![グラフ](assets/chart.png)');
+    const assetFiles = [
+      createVirtualFile('dirA/chart.png'),
+      createVirtualFile('dirB/chart.png'),
+    ];
+
+    const result = reconcileAssets(parsed.imageRefs, assetFiles, {
+      selections: new Map([['assets/chart.png', 'dirC/chart.png']]),
+    });
+
+    expect(result.isComplete).toBe(false);
+    expect(result.missing[0].reason).toBe('ambiguous_basename');
+  });
+});

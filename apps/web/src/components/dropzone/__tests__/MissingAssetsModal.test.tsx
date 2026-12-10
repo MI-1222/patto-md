@@ -45,6 +45,7 @@ describe('MissingAssetsModal 不足画像のモーダル', () => {
           missingAssets={MISSING_ASSETS}
           onAppendDrop={vi.fn()}
           onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={vi.fn()}
         />,
       );
     });
@@ -59,5 +60,50 @@ describe('MissingAssetsModal 不足画像のモーダル', () => {
         (className.split(':').pop() ?? '').startsWith('transition'),
     );
     expect(transitionClasses).toEqual([]);
+  });
+
+  it('同名のファイルが複数ある画像には候補を並べ、選んだ候補を参照のパスとともに渡す。', async () => {
+    const onSelectCandidate = vi.fn();
+    await act(async () => {
+      root.render(
+        <MissingAssetsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          missingAssets={[
+            {
+              cleanPath: 'img/x.png',
+              refs: [],
+              reason: 'ambiguous_basename',
+              candidatePaths: ['a/x.png', 'b/x.png'],
+            },
+            ...MISSING_ASSETS,
+          ]}
+          onAppendDrop={vi.fn()}
+          onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={onSelectCandidate}
+        />,
+      );
+    });
+
+    const candidateButtons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[data-candidate]'),
+    );
+    expect(candidateButtons.map((button) => button.textContent)).toEqual([
+      'a/x.png',
+      'b/x.png',
+    ]);
+    expect(candidateButtons[1].getAttribute('aria-label')).toBe(
+      'img/x.png の画像に b/x.png を使う',
+    );
+
+    await act(async () => {
+      candidateButtons[1].click();
+    });
+    expect(onSelectCandidate).toHaveBeenCalledWith('img/x.png', 'b/x.png');
+    // 選んだ項目は照合のやり直しで一覧から消えるため、フォーカスをダイアログへ移す。
+    expect(document.activeElement).toBe(
+      container.querySelector('[role="dialog"]'),
+    );
+    expect(candidateButtons[1].getAttribute('title')).toBe('b/x.png');
   });
 });

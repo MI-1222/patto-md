@@ -12,8 +12,11 @@ export interface ResolvedAsset {
   file: File;
   /** 仮想ファイル上の登録相対パス。 */
   relativePath: string;
-  /** 照合の一致種別。 */
-  matchType: 'exact' | 'suffix' | 'case-insensitive' | 'basename';
+  /**
+   * 照合の一致種別。
+   * `basename` はファイル名だけで一致したもの、`selected` は利用者が候補から選んだもの。
+   */
+  matchType: 'exact' | 'suffix' | 'case-insensitive' | 'basename' | 'selected';
   /** 当該画像を参照しているASTノード情報群。 */
   refs: ExtractedImageRef[];
 }
@@ -40,6 +43,19 @@ export interface UnusedAsset {
   relativePath: string;
   /** ファイル実体。 */
   file: File;
+}
+
+/**
+ * 照合の追加の指定。
+ */
+export interface ReconcileOptions {
+  /**
+   * 利用者が選んだ候補の表 (キー: 参照のパス `cleanPath`、値: 採用するファイルの `relativePath`)。
+   * 同名のファイルが複数あって決まらない参照だけに使い、パスやファイル名だけで決まる参照には使わない。
+   * キーと値は、参照のパスと同じ規則 (NFC への正規化、`\` から `/` への置き換え、前後の空白の除去) で正規化して突き合わせる。
+   * 値のファイルが同名の候補に無い選択は無視する。
+   */
+  selections?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -92,13 +108,18 @@ function normalizeString(str: string): string {
  * 3. 大文字小文字無視一致
  * 4. ファイル名(ベース名)単体一致(同名が1件の場合のみ救済)
  *
+ * 同名のファイルが複数ある場合は、利用者が候補から選んだファイル (`options.selections`) で解決する。
+ * 選択が無い場合や、選んだファイルが候補に無い場合は、曖昧として未解決にする。
+ *
  * @param imageRefs - AST走査で抽出された画像参照リスト。
  * @param assetFiles - ドロップされた添付アセットファイルマップまたは配列。
+ * @param options - 利用者が選んだ候補などの追加の指定。
  * @returns 突合判定結果。
  */
 export function reconcileAssets(
   imageRefs: ExtractedImageRef[],
   assetFiles: Map<string, VirtualFile> | VirtualFile[],
+  options: ReconcileOptions = {},
 ): ReconciliationResult {
   const fileList: VirtualFile[] =
     assetFiles instanceof Map ? Array.from(assetFiles.values()) : assetFiles;
@@ -123,6 +144,12 @@ export function reconcileAssets(
     const existingBase = basenameMap.get(baseName) || [];
     existingBase.push(item);
     basenameMap.set(baseName, existingBase);
+  }
+
+  /** 選択の表 (キーと値を正規化したもの)。 */
+  const selections = new Map<string, string>();
+  for (const [cleanPath, relativePath] of options.selections ?? []) {
+    selections.set(normalizeString(cleanPath), normalizeString(relativePath));
   }
 
   // 2. `cleanPath` ごとに参照ノードをグループ化する。
@@ -209,7 +236,24 @@ export function reconcileAssets(
     }
 
     if (baseCandidates.length > 1) {
-      // 同名ファイルが複数存在するため衝突(曖昧)として未解決扱いにする。
+      // 同名ファイルが複数ある場合は、利用者が候補から選んだファイルを使う。
+      const selectedPath = selections.get(cleanPath);
+      const selected = baseCandidates.find(
+        (candidate) => normalizeString(candidate.relativePath) === selectedPath,
+      );
+      if (selected) {
+        resolved.set(cleanPath, {
+          cleanPath,
+          file: selected.file,
+          relativePath: selected.relativePath,
+          matchType: 'selected',
+          refs,
+        });
+        usedRelativePaths.add(normalizeString(selected.relativePath));
+        continue;
+      }
+
+      // 選択が無いため、衝突(曖昧)として未解決扱いにする。
       missing.push({
         cleanPath,
         refs,

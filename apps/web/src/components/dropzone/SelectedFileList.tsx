@@ -68,6 +68,11 @@ interface SelectedFileListProps {
   isReadyToPublish: boolean;
   /** 不足画像モーダル表示ハンドラー。 */
   onOpenMissingModal: () => void;
+  /**
+   * 同名のファイルの候補から選んだ画像の選択を取り消すハンドラー。参照のパス (`cleanPath`) を受け取る。
+   * 省略した場合は、選び直す操作を表示しない。
+   */
+  onClearCandidateSelection?: (cleanPath: string) => void;
   /** リセットハンドラー。 */
   onReset: () => void;
   /** 公開処理の実行中フラグ。 */
@@ -103,6 +108,7 @@ export function SelectedFileList({
   isResolving,
   isReadyToPublish: _isReadyToPublish,
   onOpenMissingModal,
+  onClearCandidateSelection,
   onReset,
   isPublishing = false,
   progressMessage = '',
@@ -129,10 +135,30 @@ export function SelectedFileList({
 
   const assetList = Array.from(assetFiles.values());
   const missingCount = reconciliation?.missing.length || 0;
+  /** 同名のファイルが複数あって決まらない未解決の画像があるかどうか。 */
+  const hasAmbiguousMissing =
+    reconciliation?.missing.some(
+      (asset) => asset.reason === 'ambiguous_basename',
+    ) ?? false;
   /** 添付の相対パスから、照合で採用した解決済みの画像を引く表。 */
   const resolvedByRelativePath = new Map<string, ResolvedAsset>();
+  /** 添付の相対パスから、ファイル名だけの一致で採用した参照のパスを引く表。 */
+  const basenameMatchesByRelativePath = new Map<string, string[]>();
+  /** 添付の相対パスから、利用者が候補から選んで採用した参照のパスを引く表。 */
+  const selectedMatchesByRelativePath = new Map<string, string[]>();
   for (const asset of reconciliation?.resolved.values() ?? []) {
     resolvedByRelativePath.set(asset.relativePath, asset);
+    const matches =
+      asset.matchType === 'basename'
+        ? basenameMatchesByRelativePath
+        : asset.matchType === 'selected'
+          ? selectedMatchesByRelativePath
+          : null;
+    if (matches) {
+      const cleanPaths = matches.get(asset.relativePath) ?? [];
+      cleanPaths.push(asset.cleanPath);
+      matches.set(asset.relativePath, cleanPaths);
+    }
   }
 
   /** パスコード保護設定時の入力値バリデーション。 */
@@ -267,7 +293,9 @@ export function SelectedFileList({
                 未解決の画像が {missingCount} 件あります。
               </p>
               <p className="mt-0.5 text-amber-400/80">
-                ドキュメント内で参照されている画像が見つかりません。追加ドロップで補うことができます。
+                {hasAmbiguousMissing
+                  ? '同じ名前の画像が複数あります。使う画像を選んでください。見つからない画像は追加ドロップで補うことができます。'
+                  : 'ドキュメント内で参照されている画像が見つかりません。追加ドロップで補うことができます。'}
               </p>
             </div>
           </div>
@@ -347,6 +375,12 @@ export function SelectedFileList({
                   const isUnused = reconciliation?.unused.some(
                     (u) => u.relativePath === asset.relativePath,
                   );
+                  const basenameMatches = basenameMatchesByRelativePath.get(
+                    asset.relativePath,
+                  );
+                  const selectedMatches = selectedMatchesByRelativePath.get(
+                    asset.relativePath,
+                  );
 
                   return (
                     <div
@@ -379,6 +413,30 @@ export function SelectedFileList({
                                 <span>解決済み</span>
                               </span>
                             )}
+                            {basenameMatches && (
+                              <span
+                                data-match="basename"
+                                title={`本文の参照: ${basenameMatches.join(', ')}`}
+                                className="text-amber-400"
+                              >
+                                ファイル名で一致
+                                <span className="sr-only">
+                                  {` (本文の参照: ${basenameMatches.join(', ')})`}
+                                </span>
+                              </span>
+                            )}
+                            {selectedMatches && (
+                              <span
+                                data-match="selected"
+                                title={`本文の参照: ${selectedMatches.join(', ')}`}
+                                className="text-sky-400"
+                              >
+                                候補から選択
+                                <span className="sr-only">
+                                  {` (本文の参照: ${selectedMatches.join(', ')})`}
+                                </span>
+                              </span>
+                            )}
                             {isUnused && (
                               <span className="text-neutral-500">
                                 (本文未参照・除外)
@@ -389,6 +447,21 @@ export function SelectedFileList({
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2 pl-2">
+                        {selectedMatches && onClearCandidateSelection && (
+                          <button
+                            type="button"
+                            disabled={isPublishing}
+                            onClick={() => {
+                              for (const cleanPath of selectedMatches) {
+                                onClearCandidateSelection(cleanPath);
+                              }
+                            }}
+                            aria-label={`${asset.relativePath} の選択を取り消して候補を選び直す`}
+                            className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            候補を選び直す
+                          </button>
+                        )}
                         {asset.isSizeExceeded && (
                           <span className="rounded bg-red-900/60 px-1.5 py-0.5 text-[10px] text-red-300">
                             サイズ超過

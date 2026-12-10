@@ -24,6 +24,7 @@ import { renderAllMathBlocks } from '../../lib/math';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { TurnstileWidget } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
+import { assignUniqueFileNames } from './uniqueFileNames';
 
 /**
  * 更新 API が、送ったトークンの無効を示すエラーとして返すメッセージ。
@@ -360,7 +361,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         file.type.startsWith('image/'),
       );
       if (droppedFiles.length > 0) {
-        setNewFiles((prev) => [...prev, ...droppedFiles]);
+        setNewFiles((prev) => [
+          ...prev,
+          ...assignUniqueFileNames(prev, droppedFiles),
+        ]);
       }
     }
   }, []);
@@ -373,7 +377,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           file.type.startsWith('image/'),
         );
         if (selected.length > 0) {
-          setNewFiles((prev) => [...prev, ...selected]);
+          setNewFiles((prev) => [
+            ...prev,
+            ...assignUniqueFileNames(prev, selected),
+          ]);
         }
       }
     },
