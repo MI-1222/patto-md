@@ -2,6 +2,8 @@ import {
   ALLOWED_TEXT_MIME_TYPES,
   createAssetHeaders,
   MAX_SINGLE_FILE_SIZE,
+  PRESIGNED_PUT_CONDITION_HEADER,
+  PRESIGNED_PUT_CONDITION_VALUE,
   PRESIGNED_URL_EXPIRATION_SECONDS,
 } from '@patto-md/shared';
 import { AwsClient } from 'aws4fetch';
@@ -168,6 +170,11 @@ export interface CreatePresignedPutUrlParams {
 /**
  * R2への直接アップロード(HTTP PUT)用Presigned URLを生成する。
  *
+ * 署名は `Content-Type`、`Content-Length` (指定時) と `If-None-Match: *` を含む。
+ * PUT はこれらのヘッダーを同じ値で送る必要があり、R2 は同じキーにオブジェクトがあれば 412 で拒否する。
+ * 有効期限の間に同じ URL で PUT し直して、登録の検査の後に中身を差し替えることを防ぐ。
+ * 拒否される PUT も R2 には届くため、要求の回数そのものは減らせない。
+ *
  * @param params 署名生成パラメータ。
  * @returns 署名済みアップロードURL。
  */
@@ -191,6 +198,7 @@ export async function createPresignedPutUrl(
 
   const headers: Record<string, string> = {
     'Content-Type': params.contentType,
+    [PRESIGNED_PUT_CONDITION_HEADER]: PRESIGNED_PUT_CONDITION_VALUE,
   };
   if (params.contentLength !== undefined) {
     headers['Content-Length'] = String(params.contentLength);

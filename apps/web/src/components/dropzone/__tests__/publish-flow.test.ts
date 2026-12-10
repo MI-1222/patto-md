@@ -206,9 +206,18 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
 
     expect(putCalls.length).toBe(3);
 
-    expect(putCalls[0].headers).toEqual({ 'Content-Type': 'image/png' });
-    expect(putCalls[1].headers).toEqual({ 'Content-Type': 'image/png' });
-    expect(putCalls[2].headers).toEqual({ 'Content-Type': 'text/markdown' });
+    expect(putCalls[0].headers).toEqual({
+      'Content-Type': 'image/png',
+      'If-None-Match': '*',
+    });
+    expect(putCalls[1].headers).toEqual({
+      'Content-Type': 'image/png',
+      'If-None-Match': '*',
+    });
+    expect(putCalls[2].headers).toEqual({
+      'Content-Type': 'text/markdown',
+      'If-None-Match': '*',
+    });
 
     const uploadedBlob = putCalls[2].body as Blob;
     const uploadedText = await uploadedBlob.text();

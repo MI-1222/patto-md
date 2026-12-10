@@ -1,5 +1,7 @@
 import {
   MAX_DOCUMENT_LIST_IDS,
+  PRESIGNED_PUT_CONDITION_HEADER,
+  PRESIGNED_PUT_CONDITION_VALUE,
   TURNSTILE_TOKEN_HEADER,
   type AuthUser,
   type CreatePatRequest,
@@ -175,7 +177,8 @@ export async function requestUploadSign(
 
 /**
  * R2のPresigned PUT URLに対してバイナリを直接アップロードする。
- * SigV4署名との不一致を防ぐため、追加ヘッダーは `Content-Type` のみに限定する。
+ * 署名に含まれるヘッダー (`Content-Type` と、上書きを禁じる `If-None-Match: *`) を付け、ほかのヘッダーは付けない。
+ * 同じキーにオブジェクトがあれば、R2 は 412 で拒否する。
  *
  * @param uploadUrl - 署名済みPUT URL。
  * @param fileOrBlob - アップロード対象のファイルまたはBlob実体。
@@ -192,6 +195,7 @@ export async function uploadToR2(
       method: 'PUT',
       headers: {
         'Content-Type': mimeType,
+        [PRESIGNED_PUT_CONDITION_HEADER]: PRESIGNED_PUT_CONDITION_VALUE,
       },
       body: fileOrBlob,
     });

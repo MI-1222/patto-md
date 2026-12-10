@@ -560,7 +560,10 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         (c) => c.url === 'https://r2.example.com/put-img',
       );
       expect(imgPutCall).toBeDefined();
-      expect(imgPutCall?.headers).toEqual({ 'Content-Type': 'image/png' });
+      expect(imgPutCall?.headers).toEqual({
+        'Content-Type': 'image/png',
+        'If-None-Match': '*',
+      });
 
       // Markdown PUTの確認 (置換後のURLが含まれていること)
       const mdPutCall = fetchCalls.find(

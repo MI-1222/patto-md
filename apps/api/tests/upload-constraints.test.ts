@@ -130,11 +130,15 @@ describe('署名付き PUT の条件', () => {
     const [url] = await signFiles([
       { name: 'a.png', size: 1024, type: 'image/png' },
     ]);
-    const declared = { 'content-type': 'image/png', 'content-length': '1024' };
+    const declared = {
+      'content-type': 'image/png',
+      'content-length': '1024',
+      'if-none-match': '*',
+    };
 
     assert.strictEqual(
       signedHeadersOf(url),
-      'content-length;content-type;host',
+      'content-length;content-type;host;if-none-match',
     );
     assert.strictEqual(await acceptsPut(url, declared), true);
     assert.strictEqual(
@@ -175,15 +179,16 @@ describe('署名付き PUT の条件', () => {
     const declared = {
       'content-type': 'text/markdown',
       'content-length': '100',
+      'if-none-match': '*',
     };
 
     assert.strictEqual(
       signedHeadersOf(markdown),
-      'content-length;content-type;host',
+      'content-length;content-type;host;if-none-match',
     );
     assert.strictEqual(
       signedHeadersOf(text),
-      'content-length;content-type;host',
+      'content-length;content-type;host;if-none-match',
     );
     assert.strictEqual(await acceptsPut(markdown, declared), true);
     assert.strictEqual(
@@ -192,6 +197,27 @@ describe('署名付き PUT の条件', () => {
     );
     assert.strictEqual(
       await acceptsPut(markdown, { ...declared, 'content-type': 'image/png' }),
+      false,
+    );
+  });
+
+  // 署名 URL の有効期限の間に同じキーへ PUT し直し、登録の検査の後に中身を差し替えられないように、
+  // オブジェクトが無い場合に限って書き込ませる。
+  test('既存のオブジェクトへの上書きを禁じる条件 (If-None-Match: *) の PUT だけに一致。', async () => {
+    const [url] = await signFiles([
+      { name: 'a.md', size: 100, type: 'text/markdown' },
+    ]);
+    const declared = {
+      'content-type': 'text/markdown',
+      'content-length': '100',
+      'if-none-match': '*',
+    };
+    const { 'if-none-match': _omitted, ...unconditional } = declared;
+
+    assert.strictEqual(await acceptsPut(url, declared), true);
+    assert.strictEqual(await acceptsPut(url, unconditional), false);
+    assert.strictEqual(
+      await acceptsPut(url, { ...declared, 'if-none-match': '"etag"' }),
       false,
     );
   });

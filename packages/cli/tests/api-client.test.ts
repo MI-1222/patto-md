@@ -180,6 +180,7 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
           method: 'PUT',
           headers: {
             'Content-Type': 'image/png',
+            'If-None-Match': '*',
           },
           body: buffer,
         },

@@ -87,6 +87,17 @@ export type ExpirationR2Prefix =
 /** R2 Presigned PUT URL の有効期限(秒単位、5分)。 */
 export const PRESIGNED_URL_EXPIRATION_SECONDS = 300;
 
+/**
+ * Presigned PUT の署名に含める、条件付き書き込みのヘッダー名。
+ *
+ * クライアントは、署名 URL への PUT に、このヘッダーを `PRESIGNED_PUT_CONDITION_VALUE` の値で付ける。
+ * 付けない PUT は署名が一致せず、R2 が拒否する。
+ */
+export const PRESIGNED_PUT_CONDITION_HEADER = 'If-None-Match';
+
+/** Presigned PUT の条件付き書き込みのヘッダーの値。同じキーにオブジェクトが無い場合に限って書き込ませる。 */
+export const PRESIGNED_PUT_CONDITION_VALUE = '*';
+
 /** アップロード署名発行APIのレートリミット上限(1分あたりの最大リクエスト数)。 */
 export const RATE_LIMIT_UPLOAD_SIGN_LIMIT = 10;
 

@@ -197,7 +197,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
   });
 
   describe('uploadToR2', () => {
-    it('Presigned PUT URLに対してContent-Typeヘッダーのみを付与してバイナリを送信する。', async () => {
+    it('Presigned PUT URLに対して、署名に含まれる Content-Type と If-None-Match だけを付与してバイナリを送信する。', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         status: 200,
@@ -212,6 +212,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           method: 'PUT',
           headers: {
             'Content-Type': 'text/markdown',
+            'If-None-Match': '*',
           },
           body: blob,
         },
