@@ -370,7 +370,7 @@ export function matchesDeclaredAttachment(
 /**
  * 保存されたオブジェクトを、本文として登録できるかを判定する。
  *
- * 本文は署名で大きさを縛らず、登録の申告にも大きさと型が無いため、上限と許可する型で判定する。
+ * 登録の申告には本文の大きさと型が無いため、上限と許可する型で判定する。
  * 型のパラメータ (`charset` 等) は無視する。
  *
  * @param object - 保存されたオブジェクトの属性。
@@ -384,31 +384,81 @@ export function isAcceptableContentObject(object: R2ObjectAttributes): boolean {
   );
 }
 
+/** 本文として読み込める大きさ (`MAX_SINGLE_FILE_SIZE`) を超えるオブジェクトを示すエラー。 */
+export class R2ContentTooLargeError extends Error {
+  /**
+   * @param key - 読み込もうとしたR2キー。
+   * @param size - オブジェクトの大きさ (バイト)。
+   */
+  constructor(key: string, size: number) {
+    super(`本文が読み込める大きさを超えています (${key}: ${size} バイト)。`);
+    this.name = 'R2ContentTooLargeError';
+  }
+}
+
+/**
+ * 大きさが本文の上限 (`MAX_SINGLE_FILE_SIZE`) 以下かを確かめる。
+ *
+ * 上限を超える本文を読み込むと、Worker のメモリを使い切る。
+ * 署名は本文の大きさを縛るが、それ以前に保存された本文は大きさが縛られていない。
+ *
+ * @param key - 読み込むR2キー。
+ * @param size - オブジェクトの大きさ (バイト)。
+ * @throws {R2ContentTooLargeError} 上限を超える場合。
+ */
+function assertReadableContentSize(key: string, size: number): void {
+  if (size > MAX_SINGLE_FILE_SIZE) {
+    throw new R2ContentTooLargeError(key, size);
+  }
+}
+
+/**
+ * R2 のオブジェクトの本体を、大きさを確かめてからテキストで読む。
+ *
+ * @param key - 読み込むR2キー。
+ * @param object - バインディングの `get` で得たオブジェクト。
+ * @returns テキスト文字列。
+ * @throws {R2ContentTooLargeError} 大きさが本文の上限を超える場合 (本体は読まない)。
+ */
+export async function readR2ObjectText(
+  key: string,
+  object: Pick<R2ObjectBody, 'size' | 'text'>,
+): Promise<string> {
+  assertReadableContentSize(key, object.size);
+  return object.text();
+}
+
 /**
  * R2からオブジェクトのテキスト(Markdown本文等)を取得する。
  * Workersバインディングを優先し、検出できず `creds` がある場合はS3互換APIからフォールバック取得する。
+ * どちらの経路も、大きさを確かめてから本体を読む。
  *
  * @param bucket - Workers R2バケットバインディング。
  * @param key - 取得対象のR2キー文字列。
  * @param creds - `resolveR2FallbackCredentials` で解決した資格情報。
  * @returns テキスト文字列。取得できなかった場合は null。
+ * @throws {R2ContentTooLargeError} 大きさが本文の上限を超える場合。
  */
 export async function getR2Text(
   bucket: R2Bucket,
   key: string,
   creds?: R2ClientCredentials,
 ): Promise<string | null> {
+  /** バインディングで取得したオブジェクト。 */
+  let object: R2ObjectBody | null = null;
   try {
-    const object = await bucket.get(key);
-    if (object !== null) {
-      return await object.text();
-    }
+    object = await bucket.get(key);
   } catch (error) {
     console.warn(`バインディング経由のテキスト取得エラー (${key}):`, error);
+  }
+  if (object !== null) {
+    return readR2ObjectText(key, object);
   }
 
   // ローカル開発環境向けフォールバック: S3互換APIによる実ストレージGET取得。
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
+    /** S3 互換 API の応答。 */
+    let response: Response | null = null;
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
       const url = createS3ObjectUrl(creds.accountId, bucketName, key);
@@ -418,15 +468,25 @@ export async function getR2Text(
         service: 's3',
         region: 'auto',
       });
-      const response = await client.fetch(url, { method: 'GET' });
-      if (response.status === 200) {
-        return await response.text();
-      }
+      response = await client.fetch(url, { method: 'GET' });
     } catch (fallbackError) {
       console.warn(
         `S3互換GETフォールバック取得エラー (${key}):`,
         fallbackError,
       );
+    }
+    if (response?.status === 200) {
+      // ヘッダーが無い応答は大きさを確かめられないため、そのまま読む (開発環境に限る経路)。
+      const contentLength = response.headers.get('Content-Length');
+      if (contentLength !== null) {
+        try {
+          assertReadableContentSize(key, Number(contentLength));
+        } catch (error) {
+          await response.body?.cancel();
+          throw error;
+        }
+      }
+      return await response.text();
     }
   }
 

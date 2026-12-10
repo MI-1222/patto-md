@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import {
   documentClaimRequestSchema,
   documentCommitRequestSchema,
@@ -6,6 +7,7 @@ import {
   documentUpdateRequestSchema,
   documentVerifyPasscodeRequestSchema,
   MAX_DOCUMENT_LIST_IDS,
+  MAX_SINGLE_FILE_SIZE,
   RATE_LIMIT_DOCUMENT_CLAIM_LIMIT,
   RATE_LIMIT_DOCUMENT_CLAIM_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
@@ -55,6 +57,8 @@ import {
   isAcceptableContentObject,
   isValidR2Key,
   matchesDeclaredAttachment,
+  R2ContentTooLargeError,
+  readR2ObjectText,
   relocateR2Key,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
@@ -1271,6 +1275,7 @@ documentsRouter.delete(
  * 旧キーの実体は D1 の更新後に削除し、いずれかの文書が参照するキーは残す。削除の失敗は応答に影響しない。
  *
  * 本文か添付の実体が無い場合は 410、処理中に文書が変更された場合は 409 を返す。
+ * 本文が上限を超える場合 (画像の URL の置換で超える場合を含む) は、何も書き込まずに 413 を返す。
  * いずれの場合も D1 は変更せず、旧キーを削除しない。
  */
 documentsRouter.post(
@@ -1351,6 +1356,17 @@ documentsRouter.post(
       );
     };
 
+    /** 本文が上限を超える場合の応答。 */
+    const respondContentTooLarge = () =>
+      c.json(
+        {
+          error: {
+            message: `本文が上限 (${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB) を超えるため、再公開できません。`,
+          },
+        },
+        413,
+      );
+
     /** 参照を付け替えた後に削除する旧キー。 */
     let replacedKeys: string[] = [];
 
@@ -1359,7 +1375,7 @@ documentsRouter.post(
       const contentObject = await c.env.BUCKET.get(oldContentKey);
       /** 置換対象となる Markdown 本文テキスト。 */
       let updatedContentText = contentObject
-        ? await contentObject.text()
+        ? await readR2ObjectText(oldContentKey, contentObject)
         : await getR2Text(c.env.BUCKET, oldContentKey, r2Creds);
       if (updatedContentText === null) {
         return await respondMissingSource();
@@ -1395,6 +1411,25 @@ documentsRouter.post(
         newR2Key: keyMigrations.get(att.r2_key)!,
       }));
 
+      for (const { oldR2Key, newR2Key } of attachmentMigrations) {
+        if (oldR2Key !== newR2Key) {
+          updatedContentText = updatedContentText
+            .replaceAll(`/api/assets/${oldR2Key}`, `/api/assets/${newR2Key}`)
+            .replaceAll(
+              `/api/assets/${encodeURI(oldR2Key)}`,
+              `/api/assets/${encodeURI(newR2Key)}`,
+            );
+        }
+      }
+
+      // 画像の URL のプレフィックスが長くなると、本文が大きくなる。上限を超える本文は読み込めなくなるため、
+      // コピーの前に断り、何も書き込まない。
+      if (
+        Buffer.byteLength(updatedContentText, 'utf8') > MAX_SINGLE_FILE_SIZE
+      ) {
+        return respondContentTooLarge();
+      }
+
       const copied = await Promise.all(
         [...keyMigrations]
           // 本文は画像 URL を置換して保存するため、コピーの対象から除く。
@@ -1407,16 +1442,6 @@ documentsRouter.post(
         return await respondMissingSource();
       }
 
-      for (const { oldR2Key, newR2Key } of attachmentMigrations) {
-        if (oldR2Key !== newR2Key) {
-          updatedContentText = updatedContentText
-            .replaceAll(`/api/assets/${oldR2Key}`, `/api/assets/${newR2Key}`)
-            .replaceAll(
-              `/api/assets/${encodeURI(oldR2Key)}`,
-              `/api/assets/${encodeURI(newR2Key)}`,
-            );
-        }
-      }
       await c.env.BUCKET.put(newContentKey, updatedContentText, {
         httpMetadata: {
           contentType: 'text/markdown; charset=utf-8',
@@ -1459,6 +1484,9 @@ documentsRouter.post(
         .filter(([oldKey, newKey]) => oldKey !== newKey)
         .map(([oldKey]) => oldKey);
     } catch (error) {
+      if (error instanceof R2ContentTooLargeError) {
+        return respondContentTooLarge();
+      }
       console.error('ドキュメント有効期限延長・ストレージ移行エラー:', error);
       return c.json(
         {

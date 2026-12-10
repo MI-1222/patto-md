@@ -880,11 +880,29 @@ mcpRouter.post('/', async (c) => {
 
       const r2Creds = resolveR2FallbackCredentials(c.env);
 
-      const markdownText = await getR2Text(
-        c.env.BUCKET,
-        doc.content_r2_key,
-        r2Creds,
-      );
+      /** 本文。読み込みに失敗した場合は undefined。 */
+      let markdownText: string | null | undefined;
+      try {
+        markdownText = await getR2Text(
+          c.env.BUCKET,
+          doc.content_r2_key,
+          r2Creds,
+        );
+      } catch (error) {
+        console.error('MCP の本文の読み込みに失敗しました:', error);
+      }
+
+      if (markdownText === undefined) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'ドキュメントの本文の読み込みに失敗しました。',
+            },
+          ],
+        };
+      }
 
       if (markdownText === null) {
         return {

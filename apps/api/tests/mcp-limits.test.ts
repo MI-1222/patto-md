@@ -9,6 +9,7 @@ import { Buffer } from 'node:buffer';
 import test, { describe } from 'node:test';
 import {
   generatePat,
+  MAX_SINGLE_FILE_SIZE,
   hashPat,
   type UserApiTokenRecord,
 } from '@patto-md/shared';
@@ -81,6 +82,8 @@ async function createProtectedDocument(
 function createTestApp(
   tokens: UserApiTokenRecord[],
   docs: AuthenticatedDocument[] = [],
+  /** R2 に保存された本文の大きさ (バイト)。 */
+  contentSize = 6,
 ) {
   const putKeys: string[] = [];
   const putBodies = new Map<string, unknown>();
@@ -117,7 +120,7 @@ function createTestApp(
       putBodies.set(key, value);
     },
     async get() {
-      return { text: async () => '本文' };
+      return { size: contentSize, text: async () => '本文' };
     },
     async delete(key: string) {
       deletedKeys.push(key);
@@ -224,6 +227,23 @@ describe('MCP の JSON-RPC バッチ', () => {
     assert.equal(res.status, 400);
     const json = (await res.json()) as { error: { code: number } };
     assert.equal(json.error.code, -32700);
+  });
+});
+
+describe('MCP get_document の本文の読み込み', () => {
+  test('上限を超える本文は読み込まず、キーを含まない文言のエラーを返すこと。', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { token, record } = await createToken('github:oversized');
+    const doc = await createProtectedDocument('HUGEdoc00001');
+    const { app } = createTestApp([record], [doc], MAX_SINGLE_FILE_SIZE + 1);
+
+    const result = await callTool(app, token, 'get_document', {
+      id: doc.id,
+      passcode: PASSCODE,
+    });
+
+    assert.equal(result.isError, true);
+    assert.equal(result.text, 'ドキュメントの本文の読み込みに失敗しました。');
   });
 });
 
