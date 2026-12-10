@@ -544,5 +544,34 @@ describe('DocumentActionBar の描画', () => {
       expect(container.querySelector('dialog')).toBeNull();
       expect(document.activeElement).toBe(claimButton);
     });
+
+    // 画面全体を覆う `<dialog>` 自身へのクリックは、中のカードの外側 (背景) のクリックにあたる。
+    it('カードの外側の背景をクリックすると閉じ、「アカウント保存」のボタンへフォーカスを戻す。', async () => {
+      const claimButton = await openLoginModal();
+      const modal = container.querySelector('dialog');
+      expect(modal).toBeInstanceOf(HTMLDialogElement);
+
+      await act(async () => {
+        modal?.click();
+      });
+
+      expect(container.querySelector('dialog')).toBeNull();
+      expect(document.activeElement).toBe(claimButton);
+    });
+
+    it('カードの中をクリックしても、モーダルを閉じない。', async () => {
+      await openLoginModal();
+      const heading = container.querySelector('dialog h2');
+      expect(heading?.textContent).toBe('アカウントに保存');
+
+      await act(async () => {
+        (heading as HTMLElement | null)?.click();
+        (heading?.parentElement as HTMLElement | null)?.click();
+      });
+
+      const modal = container.querySelector('dialog');
+      expect(modal).toBeInstanceOf(HTMLDialogElement);
+      expect(modal?.open).toBe(true);
+    });
   });
 });

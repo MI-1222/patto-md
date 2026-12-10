@@ -213,13 +213,28 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   /**
    * ログインのモーダルの `close` イベントで、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。
    *
-   * Esc キーと「キャンセル」のどちらで閉じても、この経路を通る。
+   * Esc キー、「キャンセル」、背景のクリックのどれで閉じても、この経路を通る。
    * Safari はクリックしたボタンへフォーカスを移さず、ブラウザの既定の復帰に頼れないため、明示的に戻す。
    */
   const handleLoginDialogClose = useCallback(() => {
     setShowLoginModal(false);
     claimButtonRef.current?.focus();
   }, []);
+
+  /**
+   * ログインのモーダルの背景のクリックで、モーダルを閉じる。
+   *
+   * `<dialog>` は画面全体を覆うため、対象が `<dialog>` 自身のクリックはカードの外側にあたる。
+   * カードの中のクリックでは閉じない。閉じた後の処理は `close` イベントの経路に任せる。
+   */
+  const handleLoginDialogClick = useCallback(
+    (event: React.MouseEvent<HTMLDialogElement>) => {
+      if (event.target === event.currentTarget) {
+        event.currentTarget.close();
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     consumeTokenFromUrlHash(documentId);
@@ -603,6 +618,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           ref={loginDialogRef}
           aria-labelledby={LOGIN_MODAL_TITLE_ID}
           onClose={handleLoginDialogClose}
+          onClick={handleLoginDialogClick}
           className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
           <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
