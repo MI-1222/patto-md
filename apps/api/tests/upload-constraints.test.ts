@@ -5,6 +5,9 @@ import {
   documentAttachmentCommitSchema,
   documentCommitRequestSchema,
   documentUpdateRequestSchema,
+  EXPIRATION_PRESETS,
+  type ExpirationPreset,
+  generatePlaceholderR2Key,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
@@ -69,7 +72,10 @@ type SignFile = { name: string; size: number; type: string };
 let signClientNumber = 0;
 
 /** 署名発行 API を呼び、応答をそのまま返す。 */
-async function postSign(files: SignFile[]): Promise<Response> {
+async function postSign(
+  files: SignFile[],
+  expiration?: ExpirationPreset,
+): Promise<Response> {
   // ボット検証の通信を差し替える。外部へは送らない。
   // 同じテストで複数回呼ぶと差し替えが重なり、`mock.restoreAll()` で元に戻らないため、先に戻す。
   mock.restoreAll();
@@ -88,7 +94,7 @@ async function postSign(files: SignFile[]): Promise<Response> {
         'cf-connecting-ip': `198.51.100.${++signClientNumber}`,
         [TURNSTILE_TOKEN_HEADER]: 'dummy',
       },
-      body: JSON.stringify({ files }),
+      body: JSON.stringify({ files, expiration }),
     },
     { ...signingEnv, TURNSTILE_SECRET_KEY: 'dummy' },
   );
@@ -97,8 +103,9 @@ async function postSign(files: SignFile[]): Promise<Response> {
 /** 署名発行 API を呼び、ファイルごとの発行結果を返す。 */
 async function requestSign(
   files: SignFile[],
+  expiration?: ExpirationPreset,
 ): Promise<UploadSignResponse['files']> {
-  const res = await postSign(files);
+  const res = await postSign(files, expiration);
   assert.strictEqual(res.status, 200);
   const body = (await res.json()) as UploadSignResponse;
   return body.files;
@@ -157,30 +164,56 @@ describe('署名付き PUT の条件', () => {
     assert.strictEqual(result.success, true, signed.fileId);
   });
 
-  // 本文は置換後の大きさが署名時に分からないため、型だけを縛る。
-  test('本文は型だけを署名し、SVG は画像として大きさも署名。', async () => {
-    const [markdown, svg] = await signFiles([
+  // クライアントは画像の URL を置換した後の大きさを申告するため、本文も大きさを縛る。
+  test('本文も、申告した型と大きさの PUT だけに一致。', async () => {
+    const [markdown] = await signFiles([
       { name: 'a.md', size: 100, type: 'text/markdown' },
-      { name: 'a.svg', size: 100, type: 'image/svg+xml' },
     ]);
     const [text] = await signFiles([
       { name: 'a.txt', size: 100, type: 'text/plain' },
     ]);
+    const declared = {
+      'content-type': 'text/markdown',
+      'content-length': '100',
+    };
 
-    assert.strictEqual(signedHeadersOf(markdown), 'content-type;host');
-    assert.strictEqual(signedHeadersOf(text), 'content-type;host');
     assert.strictEqual(
-      signedHeadersOf(svg),
+      signedHeadersOf(markdown),
       'content-length;content-type;host',
     );
     assert.strictEqual(
-      await acceptsPut(markdown, { 'content-type': 'text/markdown' }),
-      true,
+      signedHeadersOf(text),
+      'content-length;content-type;host',
     );
+    assert.strictEqual(await acceptsPut(markdown, declared), true);
     assert.strictEqual(
-      await acceptsPut(markdown, { 'content-type': 'image/png' }),
+      await acceptsPut(markdown, { ...declared, 'content-length': '101' }),
       false,
     );
+    assert.strictEqual(
+      await acceptsPut(markdown, { ...declared, 'content-type': 'image/png' }),
+      false,
+    );
+  });
+
+  // クライアントは、署名の前に仮のキーで本文を置換して大きさを申告する。
+  // 長さが食い違うと、本文の PUT が署名の大きさと合わずに拒否される。
+  test('発行するキーは、仮のキーと同じ長さ。', async () => {
+    for (const expiration of [...EXPIRATION_PRESETS, undefined]) {
+      const files: SignFile[] = [
+        { name: '図 1.png', size: 1, type: 'image/png' },
+        { name: 'a#b+c.md', size: 1, type: 'text/markdown' },
+      ];
+      const signed = await requestSign(files, expiration);
+
+      signed.forEach((item, index) => {
+        assert.strictEqual(
+          item.r2Key.length,
+          generatePlaceholderR2Key(files[index].name, expiration).length,
+          `${expiration}: ${item.r2Key}`,
+        );
+      });
+    }
   });
 });
 
