@@ -46,7 +46,7 @@ const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
 /** 公開範囲の選択肢定義。 */
 const VISIBILITY_OPTIONS: { value: DocumentVisibility; label: string }[] = [
   { value: 'public', label: '全体公開' },
-  { value: 'unlisted', label: '限定公開 (URL知人のみ)' },
+  { value: 'unlisted', label: '限定公開 (URLを知る人のみ)' },
   { value: 'protected', label: 'パスコード保護' },
 ];
 
