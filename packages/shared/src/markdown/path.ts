@@ -5,6 +5,7 @@
 
 /**
  * 外部URLや特殊スキーム(http, https, data, blob, mailto等)であるかを判定する。
+ * Windows のドライブレター付きの絶対パス (`C:\...`) は、スキームに似るが外部とみなさない。
  *
  * @param url - 判定対象のURL文字列。
  * @returns 外部リソースまたはスキップ対象の場合はtrue。
@@ -18,6 +19,11 @@ export function isExternalUrl(url: string): boolean {
   // プロトコル相対URLおよびページ内アンカーの除外。
   if (trimmed.startsWith('//') || trimmed.startsWith('#')) {
     return true;
+  }
+
+  // Windows のドライブレター付きの絶対パス (`C:\...`、`C:/...`) は、スキームではなくローカルのパスとして扱う。
+  if (/^[a-z]:[\\/]/i.test(trimmed)) {
+    return false;
   }
 
   // 一般的なURIスキーム構文(http:, https:, data:, blob:, mailto: 等)の検出。

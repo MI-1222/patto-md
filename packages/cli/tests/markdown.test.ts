@@ -2,11 +2,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseMarkdown } from '@patto-md/shared/markdown';
 import {
-  cleanRelativePath,
+  IMAGE_NOTATION_ASSET_URLS,
+  IMAGE_NOTATION_CASES,
+} from '@patto-md/shared/markdown/testing';
+import {
   extractAndResolveAssets,
   extractTitle,
-  isExternalOrInlineUrl,
   isSafePath,
   replaceMarkdownImageUrls,
 } from '../src/lib/markdown.ts';
@@ -38,31 +41,6 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
     it('ファイル名も提供されない場合、Untitled を返すこと。', () => {
       const content = '本文のみのテキスト。';
       expect(extractTitle(content)).toBe('Untitled');
-    });
-  });
-
-  describe('isExternalOrInlineUrl', () => {
-    it('http, https, //, data: を外部またはインラインとして判定すること。', () => {
-      expect(isExternalOrInlineUrl('https://example.com/img.png')).toBe(true);
-      expect(isExternalOrInlineUrl('http://example.com/img.png')).toBe(true);
-      expect(isExternalOrInlineUrl('//cdn.example.com/img.png')).toBe(true);
-      expect(isExternalOrInlineUrl('data:image/png;base64,xxxx')).toBe(true);
-      expect(isExternalOrInlineUrl('./images/local.png')).toBe(false);
-      expect(isExternalOrInlineUrl('images/local.png')).toBe(false);
-    });
-  });
-
-  describe('cleanRelativePath', () => {
-    it('タイトル部分やクエリ、URLエンコードを正しくクリーンアップすること。', () => {
-      expect(cleanRelativePath('images/sample.png "画像タイトル"')).toBe(
-        'images/sample.png',
-      );
-      expect(cleanRelativePath('images/sample.png?v=123#anchor')).toBe(
-        'images/sample.png',
-      );
-      expect(cleanRelativePath('images/my%20diagram.png')).toBe(
-        'images/my diagram.png',
-      );
     });
   });
 
@@ -148,7 +126,7 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
 # システム概要
 
 ![図1](./images/figure1.png "キャプション")
-<img src="diagram.webp" width="500" />
+![図2](diagram.webp)
 ![外部画像](https://example.com/remote.png)
 `;
 
@@ -179,7 +157,7 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
 # 重複参照テスト
 
 ![1回目の参照](./photo.png)
-<img src="photo.png" />
+![2回目の参照](photo.png)
 ![3回目の参照](./photo.png "タイトル付き")
 `;
 
@@ -193,6 +171,67 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
       // originalPaths に重複せずすべての参照表記が含まれていること
       expect(asset?.originalPaths).toContain('./photo.png');
       expect(asset?.originalPaths).toContain('photo.png');
+    });
+
+    it('<img> と公開済みの画像の参照は読み込まず、それぞれの一覧で返す。', async () => {
+      await fs.writeFile(path.join(tempDir, 'a.png'), 'a');
+
+      const result = await extractAndResolveAssets(
+        '<img src="a.png">\n\n![[a.png]]\n\n![図](/api/assets/k/b.png)\n',
+        markdownFile,
+      );
+
+      expect(result.assets).toHaveLength(0);
+      expect(result.missingPaths).toHaveLength(0);
+      expect(result.invalidPaths).toHaveLength(0);
+      expect(result.nonImageNotations).toEqual([
+        { kind: 'html-img', text: '<img src="a.png">', line: 1 },
+        { kind: 'wiki-embed', text: '![[a.png]]', line: 3 },
+      ]);
+      expect(result.hostedAssetUrls).toEqual(['/api/assets/k/b.png']);
+    });
+
+    it('参照形式の画像のファイルが無い場合は欠落として返し、置換しても参照の定義を残す。', async () => {
+      await fs.writeFile(path.join(tempDir, 'a.png'), 'a');
+      const source = '![a](a.png)\n\n![図][r]\n\n[r]: missing.png "図"\n';
+
+      const result = await extractAndResolveAssets(source, markdownFile);
+
+      expect(result.assets.map((asset) => asset.fileName)).toEqual(['a.png']);
+      expect(result.missingPaths).toEqual(['missing.png']);
+      expect(
+        replaceMarkdownImageUrls(
+          source,
+          result.imageRefs,
+          new Map([['a.png', '/api/assets/k/a.png']]),
+        ),
+      ).toBe(
+        '![a](/api/assets/k/a.png)\n\n![図][r]\n\n[r]: missing.png "図"\n',
+      );
+    });
+
+    it('許可範囲の中を指す絶対パスの画像を読み込む。', async () => {
+      const imagePath = path.join(tempDir, 'absolute.png');
+      await fs.writeFile(imagePath, 'absolute');
+
+      const result = await extractAndResolveAssets(
+        `![図](${imagePath})`,
+        markdownFile,
+      );
+
+      expect(result.invalidPaths).toHaveLength(0);
+      expect(result.assets.map((asset) => asset.fileName)).toEqual([
+        'absolute.png',
+      ]);
+    });
+
+    it('Windows のドライブレター付きのパスを、外部の URL として読み飛ばさない。', async () => {
+      const result = await extractAndResolveAssets(
+        '![図](C:\\patto-md-test-missing\\b.png)\n',
+        markdownFile,
+      );
+
+      expect(result.missingPaths).toEqual(['C:\\patto-md-test-missing\\b.png']);
     });
 
     it('多数の画像ファイル(10枚)を並列に読み込んで解決できること。', async () => {
@@ -364,23 +403,29 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
   });
 
   describe('replaceMarkdownImageUrls', () => {
-    it('元の相対画像パスを永続アセットURLに一括置換すること。', () => {
+    it('元の相対画像パスを永続アセットURLに一括置換すること。', async () => {
       const mdContent = `
 ![図1](./images/fig1.png)
 <img src="images/fig2.webp" />
 `;
 
+      // <img> の src も表に入れ、表にあっても置換しないことを確かめる。
       const mapping = new Map<string, string>([
         ['./images/fig1.png', '/api/assets/exp-7d/fig1.png'],
         ['images/fig2.webp', '/api/assets/exp-7d/fig2.webp'],
       ]);
 
-      const replaced = replaceMarkdownImageUrls(mdContent, mapping);
+      const replaced = replaceMarkdownImageUrls(
+        mdContent,
+        (await parseMarkdown(mdContent)).imageRefs,
+        mapping,
+      );
       expect(replaced).toContain('![図1](/api/assets/exp-7d/fig1.png)');
-      expect(replaced).toContain('<img src="/api/assets/exp-7d/fig2.webp" />');
+      // 閲覧ページは生の HTML を描画しないため、<img> は置換しない。
+      expect(replaced).toContain('<img src="images/fig2.webp" />');
     });
 
-    it('本文中の平文テキストに同名ファイル名が含まれていても置換しないこと(誤爆防止)。', () => {
+    it('本文中の平文テキストに同名ファイル名が含まれていても置換しないこと(誤爆防止)。', async () => {
       const mdContent = `
 # レポート
 
@@ -394,7 +439,11 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
         ['./images/fig1.png', '/api/assets/exp-7d/fig1.png'],
       ]);
 
-      const replaced = replaceMarkdownImageUrls(mdContent, mapping);
+      const replaced = replaceMarkdownImageUrls(
+        mdContent,
+        (await parseMarkdown(mdContent)).imageRefs,
+        mapping,
+      );
 
       // 画像記法のみ置換されること
       expect(replaced).toContain('![図1](/api/assets/exp-7d/fig1.png)');
@@ -405,7 +454,7 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
       expect(replaced).toContain('また fig1.png の更新予定はありません。');
     });
 
-    it('img.png と sub/img.png が混在する場合でも多重置換が発生しないこと(部分一致干渉防止)。', () => {
+    it('img.png と sub/img.png が混在する場合でも多重置換が発生しないこと(部分一致干渉防止)。', async () => {
       const mdContent = `
 ![浅い階層](img.png)
 ![深い階層](sub/img.png)
@@ -416,7 +465,11 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
         ['sub/img.png', '/api/assets/exp-7d/sub_img.png'],
       ]);
 
-      const replaced = replaceMarkdownImageUrls(mdContent, mapping);
+      const replaced = replaceMarkdownImageUrls(
+        mdContent,
+        (await parseMarkdown(mdContent)).imageRefs,
+        mapping,
+      );
 
       expect(replaced).toContain('![浅い階層](/api/assets/exp-7d/img.png)');
       expect(replaced).toContain('![深い階層](/api/assets/exp-7d/sub_img.png)');
@@ -424,16 +477,57 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
       expect(replaced).not.toContain('sub//api/assets/');
     });
 
-    it('タイトル付きMarkdown画像記法でもタイトルを保持して置換できること。', () => {
+    it('タイトル付きMarkdown画像記法でもタイトルを保持して置換できること。', async () => {
       const mdContent = '![図1](./figure.png "画像のキャプション")';
       const mapping = new Map<string, string>([
         ['./figure.png', '/api/assets/exp-7d/figure.png'],
       ]);
 
-      const replaced = replaceMarkdownImageUrls(mdContent, mapping);
+      const replaced = replaceMarkdownImageUrls(
+        mdContent,
+        (await parseMarkdown(mdContent)).imageRefs,
+        mapping,
+      );
       expect(replaced).toBe(
         '![図1](/api/assets/exp-7d/figure.png "画像のキャプション")',
       );
     });
+  });
+
+  describe('書き方ごとの事例表', () => {
+    it.each(IMAGE_NOTATION_CASES)(
+      '$name の画像を読み込み、URL を置換する。',
+      async ({ source, paths, replaced }) => {
+        for (const relativePath of IMAGE_NOTATION_ASSET_URLS.keys()) {
+          const filePath = path.join(tempDir, relativePath);
+          await fs.mkdir(path.dirname(filePath), { recursive: true });
+          await fs.writeFile(filePath, relativePath);
+        }
+        const realTempDir = await fs.realpath(tempDir);
+
+        const result = await extractAndResolveAssets(source, markdownFile);
+
+        expect(result.missingPaths).toEqual([]);
+        expect(result.invalidPaths).toEqual([]);
+        const assetPaths = result.assets.map((asset) =>
+          path
+            .relative(realTempDir, asset.absolutePath)
+            .split(path.sep)
+            .join('/'),
+        );
+        expect([...assetPaths].sort()).toEqual(paths);
+
+        const mapping = new Map<string, string>();
+        result.assets.forEach((asset, index) => {
+          const url = IMAGE_NOTATION_ASSET_URLS.get(assetPaths[index]!)!;
+          for (const originalPath of asset.originalPaths) {
+            mapping.set(originalPath, url);
+          }
+        });
+        expect(
+          replaceMarkdownImageUrls(source, result.imageRefs, mapping),
+        ).toBe(replaced);
+      },
+    );
   });
 });

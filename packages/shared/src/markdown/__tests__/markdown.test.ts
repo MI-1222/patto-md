@@ -21,6 +21,17 @@ describe('Markdown AST解析パイプライン', () => {
       expect(isExternalUrl('../assets/icon.svg')).toBe(false);
       expect(isExternalUrl('/assets/icon.svg')).toBe(false);
     });
+
+    it('Windows のドライブレター付きの絶対パスは、外部の URL と判定しない。', async () => {
+      expect(isExternalUrl('C:\\Users\\me\\a.png')).toBe(false);
+      expect(isExternalUrl('c:/Users/me/a.png')).toBe(false);
+
+      const parsed = await parseMarkdown('![図](C:\\Users\\me\\a.png)\n');
+      expect(parsed.externalImageCount).toBe(0);
+      expect(parsed.imageRefs.map((ref) => ref.cleanPath)).toEqual([
+        'C:/Users/me/a.png',
+      ]);
+    });
   });
 
   describe('normalizeRelativePath', () => {

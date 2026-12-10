@@ -121,6 +121,26 @@ export const IMAGE_NOTATION_CASES: readonly ImageNotationCase[] = [
     replaced: '![図](/api/assets/k/a_1_.png)\n',
   },
   {
+    name: '丸括弧で囲んだ title',
+    source: '![図](a.png (図))\n',
+    paths: ['a.png'],
+    replaced: '![図](/api/assets/k/a.png (図))\n',
+  },
+  {
+    name: '区切りに \\ を使ったパス',
+    source: '![図](.\\img\\b.png)\n',
+    paths: ['img/b.png'],
+    replaced: '![図](/api/assets/k/b.png)\n',
+  },
+  {
+    name: '引用とリストの中の画像と参照の定義',
+    source:
+      '> ![図](a.png)\n>\n> ![図][r]\n>\n> [r]: img/b.png\n\n- ![図](a.png)\n',
+    paths: ['a.png', 'img/b.png'],
+    replaced:
+      '> ![図](/api/assets/k/a.png)\n>\n> ![図][r]\n>\n> [r]: /api/assets/k/b.png\n\n- ![図](/api/assets/k/a.png)\n',
+  },
+  {
     name: 'クエリとハッシュの保持',
     source: '![図](a.png?v=1#top)\n',
     paths: ['a.png'],
@@ -137,6 +157,19 @@ export const IMAGE_NOTATION_CASES: readonly ImageNotationCase[] = [
     source: '![図][a.png]\n\n[a.png]: a.png\n',
     paths: ['a.png'],
     replaced: '![図][a.png]\n\n[a.png]: /api/assets/k/a.png\n',
+  },
+  {
+    name: '省略した形の参照形式の画像',
+    source: '![図][]\n\n![r]\n\n[図]: a.png\n[r]: img/b.png\n',
+    paths: ['a.png', 'img/b.png'],
+    replaced:
+      '![図][]\n\n![r]\n\n[図]: /api/assets/k/a.png\n[r]: /api/assets/k/b.png\n',
+  },
+  {
+    name: '山括弧で囲んだ参照の定義の URL',
+    source: '![図][r]\n\n[r]: <my img.png>\n',
+    paths: ['my img.png'],
+    replaced: '![図][r]\n\n[r]: /api/assets/k/my_img.png\n',
   },
   {
     name: '次の行に書いた参照の定義の URL',
@@ -186,6 +219,12 @@ export const IMAGE_NOTATION_CASES: readonly ImageNotationCase[] = [
     source: '```md\n![図](a.png)\n```\n\n`![図](a.png)` と書く。\n',
     paths: [],
     replaced: '```md\n![図](a.png)\n```\n\n`![図](a.png)` と書く。\n',
+  },
+  {
+    name: 'HTML のコメントの中の例 (抽出も置換もしない)',
+    source: '<!-- ![図](a.png) -->\n',
+    paths: [],
+    replaced: '<!-- ![図](a.png) -->\n',
   },
   {
     name: '画像ではないリンクと、本文の中のパスの文字列 (置換しない)',

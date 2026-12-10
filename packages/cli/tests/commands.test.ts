@@ -595,7 +595,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       await fs.writeFile(imgPath, Buffer.from('fake-dup-bytes'));
       await fs.writeFile(
         markdownFile,
-        '# 重複テスト\n\n![参照1](./dup.png)\n\n<img src="dup.png" />\n\n![参照3](./dup.png)',
+        '# 重複テスト\n\n![参照1](./dup.png)\n\n<img src="dup.png" />\n\n![参照3](dup.png)',
       );
 
       const fetchCalls: Array<{
@@ -653,6 +653,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         });
 
       vi.spyOn(console, 'log').mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       await runPublish(markdownFile, { copy: false });
 
@@ -682,8 +683,12 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         (mdPutCall?.body as Buffer) || '',
       ).toString('utf-8');
       expect(uploadedMd).toContain('![参照1](/api/assets/exp-7d/dup.png)');
-      expect(uploadedMd).toContain('<img src="/api/assets/exp-7d/dup.png" />');
       expect(uploadedMd).toContain('![参照3](/api/assets/exp-7d/dup.png)');
+      // 閲覧ページは生の HTML を描画しないため、<img> は置換せず、警告する。
+      expect(uploadedMd).toContain('<img src="dup.png" />');
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('5 行目: <img src="dup.png" />'),
+      );
 
       // コミット情報の確認: attachments が1件のみであること
       const commitCall = fetchCalls.find((c) =>

@@ -11,6 +11,7 @@ import {
   type ExpirationPreset,
   type UploadSignFileItem,
 } from '@patto-md/shared';
+import type { NonImageNotationKind } from '@patto-md/shared/markdown';
 import {
   commitDocument,
   requestUploadSign,
@@ -28,6 +29,13 @@ import {
   resolveMarkdownSourcePath,
 } from '../lib/markdown.ts';
 import type { PublishCommandOptions } from '../types.ts';
+
+/** 画像の記法として扱われない書き方の種類ごとの説明 (Web の公開画面と同じ文言)。 */
+const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
+  'html-img': 'HTML の画像は表示されません',
+  'wiki-embed': 'Obsidian の埋め込みは画像になりません',
+  'broken-image': '画像の記法になっていません',
+};
 
 /**
  * publish コマンドを実行する。
@@ -173,6 +181,26 @@ export async function runPublish(
     return;
   }
 
+  if (resolved.nonImageNotations.length > 0) {
+    console.warn(
+      '警告: 次の書き方は画像として表示されません。画像は ![説明](パス) の形で書き、パスに空白を含む場合は < と > で囲んでください:',
+    );
+    for (const notation of resolved.nonImageNotations) {
+      console.warn(
+        `  - ${notation.line} 行目: ${notation.text} (${NON_IMAGE_NOTATION_LABELS[notation.kind]})`,
+      );
+    }
+  }
+
+  if (resolved.hostedAssetUrls.length > 0) {
+    console.warn(
+      '警告: 公開済みの画像は、アップロードせずにそのまま参照します。元の文書の削除、有効期限の切れ、有効期限の延長などで、表示されなくなることがあります:',
+    );
+    for (const url of resolved.hostedAssetUrls) {
+      console.warn(`  - ${url}`);
+    }
+  }
+
   if (resolved.missingPaths.length > 0) {
     const allowMissing = options.allowMissing || options.allowIncomplete;
     if (allowMissing) {
@@ -298,6 +326,7 @@ export async function runPublish(
 
   const replacedMarkdownContent = replaceMarkdownImageUrls(
     rawMarkdownContent,
+    resolved.imageRefs,
     pathMapping,
   );
   const replacedBuffer = Buffer.from(replacedMarkdownContent, 'utf-8');
