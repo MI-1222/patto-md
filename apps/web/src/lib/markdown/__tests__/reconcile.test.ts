@@ -270,4 +270,49 @@ cp icon.png backup-icon.png
       '実際の画像: ![アイコン](blob:http://localhost/blob-icon)',
     );
   });
+
+  it('alt にパスと同じ文字列を含む画像で、alt を残して URL を置換する。', async () => {
+    const md = [
+      '![icon.png](icon.png)',
+      '',
+      '![icon.png の図](icon.png "icon.png")',
+      '',
+    ].join('\n');
+    const parsed = await parseMarkdown(md);
+
+    const urlMap = new Map<string, string>([
+      ['icon.png', '/api/assets/exp-7d/uploads/u/icon.png'],
+    ]);
+
+    const replaced = replaceMarkdownImageUrls(md, parsed.imageRefs, urlMap);
+
+    expect(replaced).toBe(
+      [
+        '![icon.png](/api/assets/exp-7d/uploads/u/icon.png)',
+        '',
+        '![icon.png の図](/api/assets/exp-7d/uploads/u/icon.png "icon.png")',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('参照の定義のラベルがパスと同じ場合も、ラベルを残して URL を置換する。', async () => {
+    const md = ['![図][icon.png]', '', '[icon.png]: icon.png', ''].join('\n');
+    const parsed = await parseMarkdown(md);
+
+    const urlMap = new Map<string, string>([
+      ['icon.png', '/api/assets/exp-7d/uploads/u/icon.png'],
+    ]);
+
+    const replaced = replaceMarkdownImageUrls(md, parsed.imageRefs, urlMap);
+
+    expect(replaced).toBe(
+      [
+        '![図][icon.png]',
+        '',
+        '[icon.png]: /api/assets/exp-7d/uploads/u/icon.png',
+        '',
+      ].join('\n'),
+    );
+  });
 });

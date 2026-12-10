@@ -37,7 +37,10 @@ export interface DocumentListContainerProps {
   fixedTab?: DocumentTab;
   /** ヘッダータイトル部分の表示制御(マイページ統合時などに非表示化)。 */
   hideHeaderTitle?: boolean;
-  /** SSR側で解決された初期ログインユーザー情報(任意)。 */
+  /**
+   * SSR側で解決された初期ログインユーザー情報(任意)。
+   * `null` は未ログインの確定として扱い、`undefined` の場合はクライアント側で取得する。
+   */
   initialUser?: AuthUser | null;
 }
 
@@ -284,16 +287,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   };
 
   useEffect(() => {
-    let resolvedUser = currentUser;
-    if (initialUser !== undefined) {
-      resolvedUser = initialUser;
-      setCurrentUser(initialUser);
-    } else {
-      fetchCurrentUser().then((user) => {
-        setCurrentUser(user);
-      });
-    }
-
     const ids = getMyDocumentIds();
     setMyDocumentIds(ids);
 
@@ -310,10 +303,19 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     const targetPage =
       Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
 
+    // `mine` タブの読み込みは、初期ユーザーが無ければ自らユーザーを取得して反映するため、ここでは取得しない。
+    if (initialUser !== undefined) {
+      setCurrentUser(initialUser);
+    } else if (targetTab !== 'mine') {
+      fetchCurrentUser().then((user) => {
+        setCurrentUser(user);
+      });
+    }
+
     if (targetTab !== 'all' || targetPage !== initialData.page) {
       setActiveTab(targetTab);
       setCurrentPage(targetPage);
-      loadDocuments(targetTab, targetPage, ids, resolvedUser);
+      loadDocuments(targetTab, targetPage, ids, initialUser);
     }
   }, [defaultTab, fixedTab, initialData.page, initialUser, loadDocuments]);
 

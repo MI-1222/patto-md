@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { DocumentListResponse } from '@patto-md/shared';
+import type { AuthUser, DocumentListResponse } from '@patto-md/shared';
 import { DocumentListContainer } from '../DocumentListContainer';
 
 // React 19 の act 環境フラグを有効化。
@@ -106,5 +106,104 @@ describe('ドキュメント一覧のページ送り (`DocumentListContainer`)',
     const scrollSpy = await clickNextPage();
 
     expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+  });
+});
+
+describe('初期ユーザーを渡さない場合の初回の読み込み (`DocumentListContainer`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const originalFetch = globalThis.fetch;
+
+  /** `/api/auth/me` が返すログイン中のユーザー。 */
+  const loggedInUser: AuthUser = {
+    provider: 'github',
+    providerUserId: '1',
+    username: 'account-owner',
+    avatarUrl: null,
+  };
+
+  /** 空の一覧。初期データとして渡す。 */
+  const emptyData: DocumentListResponse = {
+    items: [],
+    total: 0,
+    page: 1,
+    limit: 12,
+    totalPages: 0,
+  };
+
+  /** アカウントに保存した文書だけを持つ一覧。`mine=true` の応答に使う。 */
+  const accountData: DocumentListResponse = {
+    items: [
+      {
+        id: 'accountDoc01',
+        title: 'アカウントに保存した文書',
+        description: null,
+        expiresAt: null,
+        createdAt: '2026-12-10T00:00:00.000Z',
+        visibility: 'public',
+        attachmentCount: 0,
+      },
+    ],
+    total: 1,
+    page: 1,
+    limit: 12,
+    totalPages: 1,
+  };
+
+  /**
+   * 呼び出された URL に応じて応答を返す `fetch` のモック。
+   * `/api/auth/me` はログイン中のユーザーを、`mine=true` の一覧はアカウントの文書を返す。
+   */
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const body = url.includes('/api/auth/me')
+      ? { user: loggedInUser }
+      : url.includes('mine=true')
+        ? accountData
+        : emptyData;
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => body,
+    } as unknown as Response;
+  });
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/my');
+    localStorage.clear();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    fetchMock.mockClear();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    globalThis.fetch = originalFetch;
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('初期ユーザーを渡さない場合、ブラウザでログインを確かめ、アカウントの文書を表示する。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={emptyData}
+          apiBaseUrl="http://localhost:8787"
+          fixedTab="mine"
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain('アカウントに保存した文書');
+    const authMeCalls = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes('/api/auth/me'),
+    );
+    expect(authMeCalls).toHaveLength(1);
   });
 });
