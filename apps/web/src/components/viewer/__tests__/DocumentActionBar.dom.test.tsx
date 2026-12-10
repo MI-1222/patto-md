@@ -139,6 +139,92 @@ describe('DocumentActionBar の描画', () => {
     expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
   });
 
+  describe('コピーの通知の読み上げ', () => {
+    /**
+     * アクションバーの中の、ライブリージョンの要素を探す。
+     *
+     * @returns `role="status"` の要素。見つからなければ `null`。
+     */
+    function findStatusRegion(): HTMLElement | null {
+      return container.querySelector<HTMLElement>('[role="status"]');
+    }
+
+    /**
+     * 「Markdown」のコピーのボタンを探す。
+     *
+     * @returns ボタン。見つからなければ `undefined`。
+     */
+    function findMarkdownCopyButton(): HTMLButtonElement | undefined {
+      return Array.from(container.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes('Markdown'),
+      );
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('通知の前から、文言の無い role="status" の要素を置いておく。', async () => {
+      await renderWithTokens({});
+
+      const statusRegion = findStatusRegion();
+      expect(statusRegion).not.toBeNull();
+      expect(statusRegion?.textContent).toBe('');
+    });
+
+    it.each([
+      {
+        label: '成功',
+        writeText: () => Promise.resolve(),
+        message: 'Markdownをコピーしました。',
+      },
+      {
+        label: '失敗',
+        writeText: () => Promise.reject(new Error('denied')),
+        message: 'コピーに失敗しました。',
+      },
+    ])(
+      'Markdown のコピーの結果が「$label」のとき、置いておいた role="status" の要素の文言だけを差し替える。',
+      async ({ writeText, message }) => {
+        vi.stubGlobal('navigator', {
+          ...navigator,
+          clipboard: { writeText: vi.fn(writeText) },
+        });
+        await renderWithTokens({});
+        const statusRegion = findStatusRegion();
+
+        await act(async () => {
+          findMarkdownCopyButton()?.click();
+        });
+
+        expect(findStatusRegion()).toBe(statusRegion);
+        expect(statusRegion?.textContent).toBe(message);
+      },
+    );
+
+    it('通知を隠すと、role="status" の要素を残したまま文言を消す。', async () => {
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+      });
+      await renderWithTokens({});
+      const statusRegion = findStatusRegion();
+
+      vi.useFakeTimers();
+      await act(async () => {
+        findMarkdownCopyButton()?.click();
+      });
+      expect(statusRegion?.textContent).toBe('Markdownをコピーしました。');
+
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+
+      expect(findStatusRegion()).toBe(statusRegion);
+      expect(statusRegion?.textContent).toBe('');
+    });
+  });
+
   describe('ログインのモーダルの役割とフォーカス', () => {
     afterEach(() => {
       vi.restoreAllMocks();

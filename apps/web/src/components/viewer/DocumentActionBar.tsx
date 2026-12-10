@@ -398,11 +398,18 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {feedbackMessage && (
-            <span className="animate-fade-in mr-1 text-xs text-emerald-400">
-              {feedbackMessage}
-            </span>
-          )}
+          {/*
+           * 通知のライブリージョン。文言付きの要素を通知の時点で足すと、最初の通知が読み上げられない場合があるため、
+           * 文言の無い状態で常に置き、中の文言だけを出し入れする。
+           * 空の間も flex のアイテムとして `gap-2` の隙間を作るため、`-mr-2` で打ち消して配置を変えない。
+           */}
+          <span role="status" className="empty:-mr-2">
+            {feedbackMessage && (
+              <span className="mr-1 animate-fade-in text-xs text-emerald-400">
+                {feedbackMessage}
+              </span>
+            )}
+          </span>
 
           {isMounted && hasManagementPermission && (
             <div className="flex items-center gap-1.5 border-r border-neutral-700/60 pr-2">
