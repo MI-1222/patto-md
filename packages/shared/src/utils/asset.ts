@@ -69,6 +69,33 @@ export function generateR2Key(
 }
 
 /**
+ * 仮のキーに使うファイル ID。
+ *
+ * API はファイル ID に `crypto.randomUUID()` (36 文字の UUID) を使う。
+ * 仮の ID も同じ 36 文字で、Markdown のリンク先でエスケープされない文字 (16 進数とハイフン) だけからなる。
+ */
+const PLACEHOLDER_FILE_ID = '00000000-0000-4000-8000-000000000000';
+
+/**
+ * 署名で発行されるキーと同じ長さの仮のキーを作る。
+ *
+ * 本文の画像の URL (`/api/assets/<key>`) はキーで決まり、キーは署名の発行で決まる。
+ * 本文の署名では画像の URL を置換した後の大きさを申告するため、
+ * クライアントは署名の前にこのキーで置換して、置換後の大きさを求める。
+ * ファイル名と有効期限は、署名の要求で申告する値と同じものを渡す。
+ *
+ * @param fileName - 署名の要求で申告するファイル名。
+ * @param expiration - 署名の要求で申告する有効期限プリセット (未指定時は API と同じく `'7days'`)。
+ * @returns 発行されるキーと同じ長さの仮のキー。
+ */
+export function generatePlaceholderR2Key(
+  fileName: string,
+  expiration?: ExpirationPreset,
+): string {
+  return generateR2Key(PLACEHOLDER_FILE_ID, fileName, expiration);
+}
+
+/**
  * R2オブジェクトキーが許容形式に適合しているかを判定する。
  * パストラバーサルを防ぎ、有効期限プレフィックス(`exp-1d/`, `exp-7d/`, `exp-30d/`, `permanent/`)
  * または移行前互換プレフィックス(`temp/`)で始まる正規パス形式かを検証する。

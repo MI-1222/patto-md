@@ -11,7 +11,6 @@ import {
 import { requestUploadSign, uploadToR2, commitDocument } from './client';
 import {
   getBasename,
-  replaceMarkdownImageUrls,
   extractDescription,
   type MarkdownParseResult,
   type ReconciliationResult,
@@ -23,6 +22,7 @@ import {
 } from '../storage';
 import type { ParsedFiles } from '../../components/dropzone/types';
 import { assessPublishFiles } from './publishFiles';
+import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 
 /** パイプライン進行進捗情報の定義。 */
 export interface PublishProgressInfo {
@@ -179,30 +179,9 @@ export async function executePublishPipeline(
     }
   }
 
-  /** 最適化後画像アセットとMarkdown本文の最終合計サイズ(バイト)。 */
-  const finalTotalUploadSize =
-    markdownFile.file.size +
-    uniqueResolvedAssets.reduce((sum, asset) => {
-      const comp = compressedAssetMap.get(asset.relativePath);
-      return sum + (comp ? comp.size : asset.file.size);
-    }, 0);
-
-  if (finalTotalUploadSize > MAX_TOTAL_FILE_SIZE) {
-    throw new Error(
-      'アップロードファイルの合計サイズが上限(30MB)を超過しています。',
-    );
-  }
-
-  onProgress?.({
-    stage: 'signing',
-    current: 0,
-    total: uniqueResolvedAssets.length + 1,
-    message: '署名を発行中...',
-    percent: 25,
-  });
-
-  const fileSignItems: UploadSignFileItem[] = [
-    ...uniqueResolvedAssets.map((asset) => {
+  /** 添付ごとの署名の要求 (`uniqueResolvedAssets` と同じ順)。 */
+  const assetSignItems: UploadSignFileItem[] = uniqueResolvedAssets.map(
+    (asset) => {
       const compressed = compressedAssetMap.get(asset.relativePath);
       const fallbackName =
         getBasename(asset.relativePath) || asset.file.name || 'image';
@@ -219,10 +198,51 @@ export async function executePublishPipeline(
         size: fileSize,
         type: mimeType,
       };
-    }),
+    },
+  );
+
+  const imageRefs = parseResult?.imageRefs || [];
+
+  /**
+   * 画像の URL を置換した後の本文の大きさ (バイト)。
+   * 署名にはアップロードする本体の大きさを申告するため、原本のファイルの大きさは使わない。
+   */
+  const markdownSize = measureReplacedMarkdownSize(
+    markdownContent,
+    imageRefs,
+    reconciliation.resolved,
+    new Map(
+      uniqueResolvedAssets.map((asset, index) => [
+        asset.relativePath,
+        assetSignItems[index].name,
+      ]),
+    ),
+    expiration,
+  );
+
+  /** 最適化後画像アセットとMarkdown本文の最終合計サイズ(バイト)。 */
+  const finalTotalUploadSize =
+    markdownSize + assetSignItems.reduce((sum, item) => sum + item.size, 0);
+
+  if (finalTotalUploadSize > MAX_TOTAL_FILE_SIZE) {
+    throw new Error(
+      'アップロードファイルの合計サイズが上限(30MB)を超過しています。',
+    );
+  }
+
+  onProgress?.({
+    stage: 'signing',
+    current: 0,
+    total: uniqueResolvedAssets.length + 1,
+    message: '署名を発行中...',
+    percent: 25,
+  });
+
+  const fileSignItems: UploadSignFileItem[] = [
+    ...assetSignItems,
     {
       name: markdownFile.file.name || 'content.md',
-      size: markdownFile.file.size,
+      size: markdownSize,
       type: resolveFileMimeType(markdownFile.file, 'text/markdown'),
     },
   ];
@@ -241,19 +261,16 @@ export async function executePublishPipeline(
     assetSignMap.set(asset.relativePath, signedFiles[index]);
   });
 
-  const urlMap = new Map<string, string>();
-  for (const [cleanPath, resolvedAsset] of reconciliation.resolved.entries()) {
-    const sign = assetSignMap.get(resolvedAsset.relativePath);
-    if (sign) {
-      urlMap.set(cleanPath, `/api/assets/${sign.r2Key}`);
-    }
-  }
-
-  const imageRefs = parseResult?.imageRefs || [];
-  const replacedMarkdown = replaceMarkdownImageUrls(
+  const replacedMarkdown = replaceAssetUrls(
     markdownContent,
     imageRefs,
-    urlMap,
+    reconciliation.resolved,
+    new Map(
+      Array.from(assetSignMap, ([relativePath, sign]) => [
+        relativePath,
+        sign.r2Key,
+      ]),
+    ),
   );
 
   const replacedBlob = new Blob([replacedMarkdown], {
