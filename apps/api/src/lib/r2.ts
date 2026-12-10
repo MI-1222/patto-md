@@ -1,27 +1,20 @@
 import {
   ALLOWED_TEXT_MIME_TYPES,
   createAssetHeaders,
-  EXPIRATION_R2_PREFIX_MAP,
   MAX_SINGLE_FILE_SIZE,
   PRESIGNED_URL_EXPIRATION_SECONDS,
-  type ExpirationPreset,
 } from '@patto-md/shared';
 import { AwsClient } from 'aws4fetch';
 
-export { isValidR2Key } from '@patto-md/shared';
+export {
+  generateR2Key,
+  getExpirationPrefix,
+  isValidR2Key,
+  sanitizeFileName,
+} from '@patto-md/shared';
 
 /** デフォルトのR2バケット名。 */
 export const DEFAULT_R2_BUCKET_NAME = 'patto-md-r2';
-
-/**
- * 有効期限プリセットに対応するR2オブジェクトキーのプレフィックスを取得する。
- *
- * @param expiration - 有効期限プリセット。
- * @returns R2オブジェクトキーのプレフィックス。
- */
-export function getExpirationPrefix(expiration: ExpirationPreset): string {
-  return EXPIRATION_R2_PREFIX_MAP[expiration] ?? 'exp-7d/';
-}
 
 /**
  * R2オブジェクトキーから有効期限プレフィックスを抽出する。
@@ -143,53 +136,6 @@ export async function copyR2Object(
     customMetadata: object.customMetadata,
   });
   return true;
-}
-
-/**
- * ファイル名をサニタイズし、パストラバーサルや不正文字を排除する。
- *
- * 結果は、署名 URL、本文の `/api/assets/<key>`、配信の URL にエンコードせず埋め込まれる。
- * `#` は断片の開始とみなされ、`+` は署名で空白と扱われるため、ASCII の文字は
- * 英数字と `.`、`_`、`-` だけを残す。非 ASCII の文字は、制御文字、空白、対にならないサロゲートを除いて残す。
- * 対にならないサロゲートは、URL では U+FFFD になり、キーと保存先がずれる。
- * 連続するドットは、`isValidR2Key` がキーを拒否するため 1 つにまとめる。
- *
- * @param fileName 元のファイル名。
- * @returns サニタイズされた安全なファイル名。
- */
-export function sanitizeFileName(fileName: string): string {
-  /** パス区切り文字で分割し、最後の要素(ファイル名部分)を取得したベースファイル名。 */
-  const baseName = fileName.split(/[/\\]/).pop() ?? '';
-
-  /** 空白、記号、制御文字、対にならないサロゲートをアンダースコアに置換し、先頭のドットや端のアンダースコアを除去したファイル名。 */
-  const sanitized = baseName
-    .replace(/\s+/g, '_')
-    .replace(/(?![A-Za-z0-9._-])\p{ASCII}|[\p{Cc}\p{Cs}]/gu, '_')
-    .replace(/\.{2,}/g, '.')
-    .replace(/^\.+/, '')
-    .replace(/^_+|_+$/g, '');
-
-  // ドットだけの名前は、URL のパスでは階層の移動とみなされる。
-  return sanitized.length > 0 && !/^\.+$/.test(sanitized) ? sanitized : 'file';
-}
-
-/**
- * R2上に配置するオブジェクトキーを生成する。
- * 指定された有効期限プリセットに応じたライフサイクルプレフィックスを先頭に付与する。
- *
- * @param fileId - 一意なファイル識別子(UUID)。
- * @param fileName - 元のファイル名。
- * @param expiration - 有効期限プリセット(未指定時は `'7days'`)。
- * @returns R2オブジェクトキー。
- */
-export function generateR2Key(
-  fileId: string,
-  fileName: string,
-  expiration: ExpirationPreset = '7days',
-): string {
-  const safeName = sanitizeFileName(fileName);
-  const prefix = getExpirationPrefix(expiration);
-  return `${prefix}uploads/${fileId}/${safeName}`;
 }
 
 /** Presigned PUT URL生成のパラメータ定義。 */

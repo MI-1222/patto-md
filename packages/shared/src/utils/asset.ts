@@ -1,10 +1,72 @@
 /**
- * アセット配信の共通処理。
+ * アセットのキーと配信の共通処理。
  *
  * API の配信と Web の中継が、同じキー検証と応答ヘッダーを使う。
+ * キーの生成は API の署名の発行が使い、クライアントは本文の置換後の大きさを求めるのに使う。
  */
 
+import {
+  EXPIRATION_R2_PREFIX_MAP,
+  type ExpirationPreset,
+} from '../constants/limits.ts';
 import { isAllowedMimeType } from './mime.ts';
+
+/**
+ * 有効期限プリセットに対応するR2オブジェクトキーのプレフィックスを取得する。
+ *
+ * @param expiration - 有効期限プリセット。
+ * @returns R2オブジェクトキーのプレフィックス。
+ */
+export function getExpirationPrefix(expiration: ExpirationPreset): string {
+  return EXPIRATION_R2_PREFIX_MAP[expiration] ?? 'exp-7d/';
+}
+
+/**
+ * ファイル名をサニタイズし、パストラバーサルや不正文字を排除する。
+ *
+ * 結果は、署名 URL、本文の `/api/assets/<key>`、配信の URL にエンコードせず埋め込まれる。
+ * `#` は断片の開始とみなされ、`+` は署名で空白と扱われるため、ASCII の文字は
+ * 英数字と `.`、`_`、`-` だけを残す。非 ASCII の文字は、制御文字、空白、対にならないサロゲートを除いて残す。
+ * 対にならないサロゲートは、URL では U+FFFD になり、キーと保存先がずれる。
+ * 連続するドットは、`isValidR2Key` がキーを拒否するため 1 つにまとめる。
+ *
+ * @param fileName 元のファイル名。
+ * @returns サニタイズされた安全なファイル名。
+ */
+export function sanitizeFileName(fileName: string): string {
+  /** パス区切り文字で分割し、最後の要素(ファイル名部分)を取得したベースファイル名。 */
+  const baseName = fileName.split(/[/\\]/).pop() ?? '';
+
+  /** 空白、記号、制御文字、対にならないサロゲートをアンダースコアに置換し、先頭のドットや端のアンダースコアを除去したファイル名。 */
+  const sanitized = baseName
+    .replace(/\s+/g, '_')
+    .replace(/(?![A-Za-z0-9._-])\p{ASCII}|[\p{Cc}\p{Cs}]/gu, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^\.+/, '')
+    .replace(/^_+|_+$/g, '');
+
+  // ドットだけの名前は、URL のパスでは階層の移動とみなされる。
+  return sanitized.length > 0 && !/^\.+$/.test(sanitized) ? sanitized : 'file';
+}
+
+/**
+ * R2上に配置するオブジェクトキーを生成する。
+ * 指定された有効期限プリセットに応じたライフサイクルプレフィックスを先頭に付与する。
+ *
+ * @param fileId - 一意なファイル識別子(UUID)。
+ * @param fileName - 元のファイル名。
+ * @param expiration - 有効期限プリセット(未指定時は `'7days'`)。
+ * @returns R2オブジェクトキー。
+ */
+export function generateR2Key(
+  fileId: string,
+  fileName: string,
+  expiration: ExpirationPreset = '7days',
+): string {
+  const safeName = sanitizeFileName(fileName);
+  const prefix = getExpirationPrefix(expiration);
+  return `${prefix}uploads/${fileId}/${safeName}`;
+}
 
 /**
  * R2オブジェクトキーが許容形式に適合しているかを判定する。
