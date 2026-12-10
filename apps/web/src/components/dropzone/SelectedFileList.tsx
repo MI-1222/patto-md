@@ -458,8 +458,8 @@ export function SelectedFileList({
       </div>
 
       {/* 公開アクションエリア */}
-      <div className="flex flex-col gap-4 border-t border-neutral-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-4 border-t border-neutral-800 pt-5">
+        <div className="min-w-0">
           {isPublishing ? (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs text-neutral-300">
@@ -498,7 +498,7 @@ export function SelectedFileList({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 sm:justify-end">
           <div className="flex items-center gap-1.5">
             <label
               htmlFor="visibility-select"
