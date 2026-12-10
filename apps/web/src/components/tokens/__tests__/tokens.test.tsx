@@ -196,6 +196,21 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
   });
 
   describe('TokenCreateModal コンポーネント', () => {
+    it('開いたとき、外側の要素が不透明度のフェードで現れる。', async () => {
+      await act(async () => {
+        root.render(
+          <TokenCreateModal
+            isOpen={true}
+            onClose={vi.fn()}
+            onCreateToken={vi.fn()}
+          />,
+        );
+      });
+
+      const overlay = container.querySelector('[role="dialog"]');
+      expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+    });
+
     it('isOpen が false の場合は何も描画しない。', async () => {
       await act(async () => {
         root.render(
@@ -333,6 +348,17 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expiresAt: '2026-12-01T00:00:00.000Z',
       createdAt: '2026-11-01T00:00:00.000Z',
     };
+
+    it('開いたとき、外側の要素が不透明度のフェードで現れる。', async () => {
+      await act(async () => {
+        root.render(
+          <TokenRevealModal token={mockCreatedToken} onClose={vi.fn()} />,
+        );
+      });
+
+      const overlay = container.querySelector('[role="dialog"]');
+      expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+    });
 
     it('平文トークンと再取得不可の警告が表示され、明示的ボタンでのみ閉じられる。', async () => {
       const onClose = vi.fn();

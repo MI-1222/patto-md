@@ -72,4 +72,20 @@ describe('ReportModal 通報モーダル', () => {
     expect(detailsInput?.tagName).toBe('TEXTAREA');
     expect(dialog?.contains(detailsInput)).toBe(true);
   });
+
+  it('開いたとき、外側の要素が不透明度のフェードで現れる。', async () => {
+    await act(async () => {
+      root.render(<ReportModal documentId={DOCUMENT_ID} />);
+    });
+    const openButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('規約違反を通報'),
+    );
+    await act(async () => {
+      openButton?.click();
+    });
+
+    const overlay = container.querySelector('[role="dialog"]');
+    expect(overlay).not.toBeNull();
+    expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+  });
 });

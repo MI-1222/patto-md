@@ -324,7 +324,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
           {isMounted && hasManagementPermission && (
             <div
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium transition-opacity duration-300 ${
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
                 isOwner
                   ? 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
                   : 'border border-cyan-500/20 bg-cyan-500/10 text-cyan-300'
@@ -470,7 +470,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       </div>
 
       {showLoginModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
             <h3 className="text-base font-semibold text-neutral-100">
               アカウントに保存
