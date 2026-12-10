@@ -33,6 +33,21 @@ function getTransitionClasses(element: Element | null | undefined): string[] {
   );
 }
 
+/**
+ * ボタンの中で、見えている文言を取り出す。
+ *
+ * `invisible` の要素の中の文言は、場所を取るだけで見えないため除く。
+ *
+ * @param element - 対象のボタン。
+ * @returns 見えている文言。
+ */
+function getVisibleLabel(element: Element | null | undefined): string {
+  return Array.from(element?.querySelectorAll('span') ?? [])
+    .filter((span) => span.children.length === 0 && !span.closest('.invisible'))
+    .map((span) => span.textContent ?? '')
+    .join('');
+}
+
 describe('DocumentActionBar の描画', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -254,13 +269,13 @@ describe('DocumentActionBar の描画', () => {
         vi.advanceTimersByTime(1000);
       });
       expect(statusRegion?.textContent).toBe('Markdownをコピーしました。');
-      expect(copyButton?.textContent).toBe('コピー完了');
+      expect(getVisibleLabel(copyButton)).toBe('コピー完了');
 
       await act(async () => {
         vi.advanceTimersByTime(2000);
       });
       expect(statusRegion?.textContent).toBe('');
-      expect(copyButton?.textContent).toBe('Markdown');
+      expect(getVisibleLabel(copyButton)).toBe('Markdown');
     });
 
     it('表示中に同じ文言で通知し直すと、文言をいったん空にしてから入れ直す。', async () => {
@@ -294,7 +309,7 @@ describe('DocumentActionBar の描画', () => {
         vi.advanceTimersByTime(LIVE_REGION_REANNOUNCE_DELAY_MS - 1);
       });
       expect(statusRegion?.textContent).toBe('');
-      expect(copyButton?.textContent).toBe('コピー完了');
+      expect(getVisibleLabel(copyButton)).toBe('コピー完了');
 
       await act(async () => {
         vi.advanceTimersByTime(1);
@@ -310,7 +325,7 @@ describe('DocumentActionBar の描画', () => {
         vi.advanceTimersByTime(1);
       });
       expect(statusRegion?.textContent).toBe('');
-      expect(copyButton?.textContent).toBe('Markdown');
+      expect(getVisibleLabel(copyButton)).toBe('Markdown');
     });
 
     it('表示中に別の文言で通知すると、空の時間を置かずに差し替える。', async () => {
@@ -340,8 +355,8 @@ describe('DocumentActionBar の描画', () => {
       });
 
       expect(statusRegion?.textContent).toBe('URLをコピーしました。');
-      expect(markdownButton?.textContent).toBe('Markdown');
-      expect(urlButton?.textContent).toBe('コピー完了');
+      expect(getVisibleLabel(markdownButton)).toBe('Markdown');
+      expect(getVisibleLabel(urlButton)).toBe('コピー完了');
 
       // 1 回目の通知のタイマーでは消さない。
       await act(async () => {
@@ -352,7 +367,7 @@ describe('DocumentActionBar の描画', () => {
         vi.advanceTimersByTime(1);
       });
       expect(statusRegion?.textContent).toBe('');
-      expect(urlButton?.textContent).toBe('URL共有');
+      expect(getVisibleLabel(urlButton)).toBe('URL共有');
     });
 
     it('入れ直す前に同じ文言でもう一度通知すると、最後の通知から数え直し、空の時間を置いてから入れ直す。', async () => {
@@ -385,13 +400,82 @@ describe('DocumentActionBar の描画', () => {
         vi.advanceTimersByTime(LIVE_REGION_REANNOUNCE_DELAY_MS - 1);
       });
       expect(statusRegion?.textContent).toBe('');
-      expect(copyButton?.textContent).toBe('コピー完了');
+      expect(getVisibleLabel(copyButton)).toBe('コピー完了');
 
       await act(async () => {
         vi.advanceTimersByTime(1);
       });
       expect(statusRegion?.textContent).toBe('Markdownをコピーしました。');
     });
+
+    it('通知の要素は、ボタンの並びから外し、アクションバーの下に重ねて表示する。', async () => {
+      await renderWithTokens({});
+
+      const statusRegion = findStatusRegion();
+      // 文言の出し入れでボタンの位置を動かさないよう、レイアウトに幅を取らない。
+      expect(statusRegion?.classList.contains('absolute')).toBe(true);
+      expect(statusRegion?.classList.contains('top-full')).toBe(true);
+      // 位置の基準は、アクションバーの外側の要素である。
+      const actionBar = container.firstElementChild;
+      expect(statusRegion?.parentElement).toBe(actionBar);
+      expect(actionBar?.classList.contains('relative')).toBe(true);
+    });
+  });
+
+  describe('コピーのボタンの文言の切り替え', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      {
+        title: 'Markdown本文をクリップボードにコピー',
+        idleLabel: 'Markdown',
+      },
+      {
+        title: '共有リンクURLをコピー(ハッシュなし)',
+        idleLabel: 'URL共有',
+      },
+      {
+        title: '管理権限付きURLをコピー(他端末引き継ぎ用)',
+        idleLabel: '管理URL',
+      },
+    ])(
+      '「$idleLabel」のボタンは、両方の文言を常に置き、見える方だけを「コピー完了」と入れ替える。',
+      async ({ title, idleLabel }) => {
+        vi.stubGlobal('navigator', {
+          ...navigator,
+          clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+        });
+        await renderWithTokens({ editToken: EDIT_TOKEN });
+        const button = container.querySelector<HTMLButtonElement>(
+          `button[title="${title}"]`,
+        );
+        expect(button).not.toBeNull();
+
+        /** ボタンの中の文言の要素の文言を、見えるかどうかによらず並べる。 */
+        const allLabels = () =>
+          Array.from(button?.querySelectorAll('span') ?? [])
+            .filter((span) => span.children.length === 0)
+            .map((span) => span.textContent);
+
+        // 幅を長い方にそろえるため、押す前から両方の文言を置く。
+        expect(allLabels()).toEqual([idleLabel, 'コピー完了']);
+        expect(getVisibleLabel(button)).toBe(idleLabel);
+
+        vi.useFakeTimers();
+        await act(async () => {
+          button?.click();
+        });
+        expect(allLabels()).toEqual([idleLabel, 'コピー完了']);
+        expect(getVisibleLabel(button)).toBe('コピー完了');
+
+        await act(async () => {
+          vi.advanceTimersByTime(2000);
+        });
+        expect(getVisibleLabel(button)).toBe(idleLabel);
+      },
+    );
   });
 
   describe('ログインのモーダルの役割とフォーカス', () => {

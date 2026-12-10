@@ -122,6 +122,38 @@ function formatDate(createdAt: string): string {
   }
 }
 
+/** `SwapLabel` の `props` 定義。 */
+interface SwapLabelProps {
+  /** 完了の文言を見せるかどうかの真偽値。 */
+  isDone: boolean;
+  /** 完了前に見せる文言。 */
+  idleLabel: string;
+  /** 完了したときに見せる文言。 */
+  doneLabel: string;
+}
+
+/**
+ * ボタンの文言を、ボタンの幅を変えずに完了の文言と入れ替える。
+ *
+ * 2 つの文言を同じグリッドのセルに重ねて常に置き、見せない方を `invisible` にする。
+ * ボタンの幅は長い方の文言にそろうため、入れ替えても周りのボタンが動かない。
+ * `invisible` (`visibility: hidden`) の文言は支援技術からも外れ、ボタンの名前は見えている文言になる。
+ */
+const SwapLabel: React.FC<SwapLabelProps> = ({
+  isDone,
+  idleLabel,
+  doneLabel,
+}) => (
+  <span className="grid place-items-center">
+    <span className={`col-start-1 row-start-1 ${isDone ? 'invisible' : ''}`}>
+      {idleLabel}
+    </span>
+    <span className={`col-start-1 row-start-1 ${isDone ? '' : 'invisible'}`}>
+      {doneLabel}
+    </span>
+  </span>
+);
+
 /**
  * ドキュメント閲覧用のアクションバーコンポーネント。
  *
@@ -369,7 +401,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const hasManagementPermission = isOwner || isEditor;
 
   return (
-    <div className="flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
+    <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2.5 text-xs text-neutral-400">
           <span>公開日: {formattedCreatedDate}</span>
@@ -431,19 +463,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/*
-           * 通知のライブリージョン。文言付きの要素を通知の時点で足すと、最初の通知が読み上げられない場合があるため、
-           * 文言の無い状態で常に置き、中の文言だけを出し入れする。
-           * 空の間も flex のアイテムとして `gap-2` の隙間を作るため、`-mr-2` で打ち消して配置を変えない。
-           */}
-          <span role="status" className="empty:-mr-2">
-            {feedbackMessage && (
-              <span className="mr-1 animate-fade-in text-xs text-emerald-400">
-                {feedbackMessage}
-              </span>
-            )}
-          </span>
-
           {isMounted && hasManagementPermission && (
             <div className="flex items-center gap-1.5 border-r border-neutral-700/60 pr-2">
               <button
@@ -489,11 +508,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                     title="管理権限付きURLをコピー(他端末引き継ぎ用)"
                   >
                     <KeyIcon className="size-3.5 text-amber-400" />
-                    <span>
-                      {feedbackTarget === 'admin-url'
-                        ? 'コピー完了'
-                        : '管理URL'}
-                    </span>
+                    <SwapLabel
+                      isDone={feedbackTarget === 'admin-url'}
+                      idleLabel="管理URL"
+                      doneLabel="コピー完了"
+                    />
                   </button>
 
                   <button
@@ -521,9 +540,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             ) : (
               <CopyIcon className="size-3.5 text-neutral-400" />
             )}
-            <span>
-              {feedbackTarget === 'markdown' ? 'コピー完了' : 'Markdown'}
-            </span>
+            <SwapLabel
+              isDone={feedbackTarget === 'markdown'}
+              idleLabel="Markdown"
+              doneLabel="コピー完了"
+            />
           </button>
 
           <button
@@ -537,7 +558,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             ) : (
               <LinkIcon className="size-3.5 text-neutral-400" />
             )}
-            <span>{feedbackTarget === 'url' ? 'コピー完了' : 'URL共有'}</span>
+            <SwapLabel
+              isDone={feedbackTarget === 'url'}
+              idleLabel="URL共有"
+              doneLabel="コピー完了"
+            />
           </button>
 
           <button
@@ -551,6 +576,22 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           </button>
         </div>
       </div>
+
+      {/*
+       * 通知のライブリージョン。文言付きの要素を通知の時点で足すと、最初の通知が読み上げられない場合があるため、
+       * 文言の無い状態で常に置き、中の文言だけを出し入れする。
+       * 文言の出し入れでボタンの位置を動かさないよう、ボタンの並びには入れず、アクションバーの下の右端に重ねる。
+       */}
+      <span
+        role="status"
+        className="pointer-events-none absolute top-full right-4 mt-2 sm:right-6"
+      >
+        {feedbackMessage && (
+          <span className="block max-w-xs animate-fade-in rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs font-medium text-emerald-400 shadow-2xl">
+            {feedbackMessage}
+          </span>
+        )}
+      </span>
 
       {/*
         閉じた `<dialog>` を隠すブラウザの既定の `display: none` を打ち消さないよう、`flex` は `open:flex` に限る。
