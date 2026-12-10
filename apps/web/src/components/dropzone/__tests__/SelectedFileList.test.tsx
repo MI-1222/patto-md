@@ -24,8 +24,6 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
     markdownFile: null,
     assetFiles: new Map(),
     totalSize: 0,
-    isTotalSizeExceeded: false,
-    hasInvalidFiles: false,
   };
 
   beforeEach(() => {
@@ -171,8 +169,6 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
             markdownFile,
             assetFiles,
             totalSize: 0,
-            isTotalSizeExceeded: false,
-            hasInvalidFiles: false,
           }}
           reconciliation={reconciliation}
           previewUrlMap={previewUrlMap}
@@ -342,5 +338,84 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
     await clickTab('プレビュー');
     expect(container.querySelectorAll('article img')).toHaveLength(0);
     expect(container.textContent).toContain('未解決画像: #frag');
+  });
+
+  it('照合の後に採用した画像を外し、照合をやり直す前は、ファイルの問題として示さず、同意の欄も残す。', async () => {
+    const reconciliation = await renderReconciled(
+      'notes/readme.md',
+      '![図](img/a.png)\n\n![無い](img/none.png)\n',
+      ['notes/img/a.png'],
+    );
+
+    // 添付を外した直後の、照合の結果だけが古い状態を描画する。
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={{
+            markdownFile: {
+              file: new File(['md'], 'readme.md', { type: 'text/markdown' }),
+              relativePath: 'notes/readme.md',
+              isSizeExceeded: false,
+              isTypeUnsupported: false,
+            },
+            assetFiles: new Map(),
+            totalSize: 0,
+          }}
+          reconciliation={reconciliation}
+          previewUrlMap={new Map()}
+          ast={null}
+          title={null}
+          isResolving={false}
+          isReadyToPublish={false}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+        />,
+      );
+    });
+
+    expect(container.textContent).not.toContain(
+      '一部のファイルに問題があります。',
+    );
+    expect(container.textContent).not.toContain(
+      'ファイルエラーを解消してください。',
+    );
+    expect(container.querySelector('#allow-incomplete')).not.toBeNull();
+  });
+
+  it('照合が古い間も、照合のやり直しで解消しない本文のサイズ超過は、ファイルの問題として示す。', async () => {
+    const reconciliation = await renderReconciled(
+      'notes/readme.md',
+      '![図](img/a.png)\n',
+      ['notes/img/a.png'],
+    );
+
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={{
+            markdownFile: {
+              file: new File(['md'], 'readme.md', { type: 'text/markdown' }),
+              relativePath: 'notes/readme.md',
+              isSizeExceeded: true,
+              isTypeUnsupported: false,
+            },
+            assetFiles: new Map(),
+            totalSize: 0,
+          }}
+          reconciliation={reconciliation}
+          previewUrlMap={new Map()}
+          ast={null}
+          title={null}
+          isResolving={false}
+          isReadyToPublish={false}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain(
+      'Markdownファイルのサイズが上限(10MB)を超過しています。',
+    );
   });
 });

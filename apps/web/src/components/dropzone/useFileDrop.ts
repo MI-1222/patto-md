@@ -7,8 +7,6 @@ import {
 import {
   shouldSkipCompression,
   MAX_RAW_IMAGE_FILE_SIZE,
-  estimateCompressedSize,
-  isTotalFileSizeExceeded,
 } from '../../lib/storage';
 import type { VirtualFile, ParsedFiles, DropZoneStatus } from './types';
 
@@ -27,6 +25,64 @@ function isMarkdownFile(file: File): boolean {
       file.type as (typeof ALLOWED_TEXT_MIME_TYPES)[number],
     )
   );
+}
+
+/**
+ * フォルダから読み込んだ隠しファイル (名前がドットで始まるファイル、例: `.DS_Store`) であるかを判定する。
+ * 利用者が直接選んだファイル (相対パスにフォルダを含まないもの) は、名前がドットで始まっても読み込む。
+ * フォルダ名は見ない。ドットで始まるフォルダ (例: `.attachments/`) に画像を置く書き方があるためである。
+ *
+ * @param relativePath - ファイルの相対パス。
+ * @returns フォルダの中の隠しファイルの場合は true。
+ */
+function isHiddenFile(relativePath: string): boolean {
+  const separatorIndex = relativePath.lastIndexOf('/');
+  if (separatorIndex === -1) {
+    return false;
+  }
+  return relativePath.slice(separatorIndex + 1).startsWith('.');
+}
+
+/**
+ * 受け付けたファイルを仮想ファイルにする。形式とサイズの問題は、ファイルごとの印として記録する。
+ *
+ * @param item - ファイルと相対パス。
+ * @returns 仮想ファイルと、Markdown かどうか。
+ */
+function toVirtualFile(item: { file: File; relativePath: string }): {
+  virtualFile: VirtualFile;
+  isMd: boolean;
+} {
+  const { file, relativePath } = item;
+  const isMd = isMarkdownFile(file);
+  const isImg = isSupportedImage(file);
+  return {
+    virtualFile: {
+      file,
+      relativePath,
+      isSizeExceeded: isFileSizeExceeded(file, isMd, isImg),
+      isTypeUnsupported: !isMd && !isImg,
+    },
+    isMd,
+  };
+}
+
+/**
+ * 本文と添付の合計サイズ (バイト) を求める。
+ *
+ * @param markdownFile - 本文のファイル。
+ * @param assetFiles - 添付のファイル。
+ * @returns 合計サイズ。
+ */
+function sumFileSizes(
+  markdownFile: VirtualFile | null,
+  assetFiles: Map<string, VirtualFile>,
+): number {
+  let total = markdownFile ? markdownFile.file.size : 0;
+  for (const asset of assetFiles.values()) {
+    total += asset.file.size;
+  }
+  return total;
 }
 
 /**
@@ -234,67 +290,42 @@ export function useFileDrop() {
     markdownFile: null,
     assetFiles: new Map(),
     totalSize: 0,
-    isTotalSizeExceeded: false,
-    hasInvalidFiles: false,
   });
 
   const dragCounterRef = useRef<number>(0);
 
-  /** 抽出された生ファイル群をパース・新規分類する。 */
+  /**
+   * 抽出された生ファイル群をパース・新規分類する。
+   * 隠しファイルは読み込まない。形式やサイズに問題があるファイルも一覧に残し、
+   * 公開を止めるかは照合の後に `assessPublishFiles` で判定する。
+   */
   const processRawFiles = useCallback(
     (rawFiles: Array<{ file: File; relativePath: string }>) => {
-      if (rawFiles.length === 0) {
+      const visibleFiles = rawFiles.filter(
+        (item) => !isHiddenFile(item.relativePath),
+      );
+      if (visibleFiles.length === 0) {
+        // 読み込むファイルが無い場合も、ドラッグ中の表示を戻す。
+        setStatus((prev) => (prev === 'dragover' ? 'idle' : prev));
         return;
       }
 
       let primaryMarkdown: VirtualFile | null = null;
       const assetMap = new Map<string, VirtualFile>();
-      let totalBytes = 0;
-      let estimatedTotalBytes = 0;
-      let hasError = false;
 
-      for (const item of rawFiles) {
-        const { file, relativePath } = item;
-        totalBytes += file.size;
-        estimatedTotalBytes += estimateCompressedSize(file);
-
-        const isMd = isMarkdownFile(file);
-        const isImg = isSupportedImage(file);
-        const isSizeOver = isFileSizeExceeded(file, isMd, isImg);
-        const isTypeUnsupported = !isMd && !isImg;
-
-        if (isSizeOver || isTypeUnsupported) {
-          hasError = true;
-        }
-
-        const virtualFile: VirtualFile = {
-          file,
-          relativePath,
-          isSizeExceeded: isSizeOver,
-          isTypeUnsupported,
-        };
-
+      for (const item of visibleFiles) {
+        const { virtualFile, isMd } = toVirtualFile(item);
         if (isMd && !primaryMarkdown) {
           primaryMarkdown = virtualFile;
         } else {
-          assetMap.set(relativePath, virtualFile);
+          assetMap.set(item.relativePath, virtualFile);
         }
-      }
-
-      const isTotalOver = isTotalFileSizeExceeded(
-        totalBytes,
-        estimatedTotalBytes,
-      );
-      if (isTotalOver) {
-        hasError = true;
       }
 
       setParsedFiles({
         markdownFile: primaryMarkdown,
         assetFiles: assetMap,
-        totalSize: totalBytes,
-        isTotalSizeExceeded: isTotalOver,
-        hasInvalidFiles: hasError,
+        totalSize: sumFileSizes(primaryMarkdown, assetMap),
       });
 
       setStatus('ready');
@@ -309,7 +340,10 @@ export function useFileDrop() {
    */
   const appendRawFiles = useCallback(
     (additionalRawFiles: Array<{ file: File; relativePath: string }>) => {
-      if (additionalRawFiles.length === 0) {
+      const visibleFiles = additionalRawFiles.filter(
+        (item) => !isHiddenFile(item.relativePath),
+      );
+      if (visibleFiles.length === 0) {
         return;
       }
 
@@ -317,58 +351,19 @@ export function useFileDrop() {
         let primaryMarkdown = prev.markdownFile;
         const nextAssetMap = new Map(prev.assetFiles);
 
-        for (const item of additionalRawFiles) {
-          const { file, relativePath } = item;
-          const isMd = isMarkdownFile(file);
-          const isImg = isSupportedImage(file);
-          const isSizeOver = isFileSizeExceeded(file, isMd, isImg);
-          const isTypeUnsupported = !isMd && !isImg;
-
-          const virtualFile: VirtualFile = {
-            file,
-            relativePath,
-            isSizeExceeded: isSizeOver,
-            isTypeUnsupported,
-          };
-
+        for (const item of visibleFiles) {
+          const { virtualFile, isMd } = toVirtualFile(item);
           if (isMd && !primaryMarkdown) {
             primaryMarkdown = virtualFile;
           } else if (!isMd) {
-            nextAssetMap.set(relativePath, virtualFile);
+            nextAssetMap.set(item.relativePath, virtualFile);
           }
-        }
-
-        // 合計サイズおよびエラー状態の再計算。
-        let totalBytes = primaryMarkdown ? primaryMarkdown.file.size : 0;
-        let estimatedTotalBytes = primaryMarkdown
-          ? estimateCompressedSize(primaryMarkdown.file)
-          : 0;
-        let hasError = primaryMarkdown
-          ? primaryMarkdown.isSizeExceeded || primaryMarkdown.isTypeUnsupported
-          : false;
-
-        for (const asset of nextAssetMap.values()) {
-          totalBytes += asset.file.size;
-          estimatedTotalBytes += estimateCompressedSize(asset.file);
-          if (asset.isSizeExceeded || asset.isTypeUnsupported) {
-            hasError = true;
-          }
-        }
-
-        const isTotalOver = isTotalFileSizeExceeded(
-          totalBytes,
-          estimatedTotalBytes,
-        );
-        if (isTotalOver) {
-          hasError = true;
         }
 
         return {
           markdownFile: primaryMarkdown,
           assetFiles: nextAssetMap,
-          totalSize: totalBytes,
-          isTotalSizeExceeded: isTotalOver,
-          hasInvalidFiles: hasError,
+          totalSize: sumFileSizes(primaryMarkdown, nextAssetMap),
         };
       });
 
@@ -376,6 +371,26 @@ export function useFileDrop() {
     },
     [],
   );
+
+  /**
+   * 添付のファイルを、受け付けたファイルから外す。本文のファイルは外さない。
+   *
+   * @param relativePath - 外す添付の相対パス。
+   */
+  const removeAssetFile = useCallback((relativePath: string) => {
+    setParsedFiles((prev) => {
+      if (!prev.assetFiles.has(relativePath)) {
+        return prev;
+      }
+      const nextAssetMap = new Map(prev.assetFiles);
+      nextAssetMap.delete(relativePath);
+      return {
+        markdownFile: prev.markdownFile,
+        assetFiles: nextAssetMap,
+        totalSize: sumFileSizes(prev.markdownFile, nextAssetMap),
+      };
+    });
+  }, []);
 
   /** ウィンドウ全体での誤ドロップによるページ離脱を防止する。 */
   useEffect(() => {
@@ -487,8 +502,6 @@ export function useFileDrop() {
       markdownFile: null,
       assetFiles: new Map(),
       totalSize: 0,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     });
     setStatus('idle');
   }, []);
@@ -504,6 +517,7 @@ export function useFileDrop() {
     handleAppendDrop,
     handleAppendFileInputChange,
     appendRawFiles,
+    removeAssetFile,
     resetFiles,
   };
 }

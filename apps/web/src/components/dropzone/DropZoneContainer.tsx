@@ -24,6 +24,7 @@ export function DropZoneContainer() {
     handleFileInputChange,
     handleAppendDrop,
     handleAppendFileInputChange,
+    removeAssetFile,
     resetFiles,
   } = useFileDrop();
 
@@ -92,6 +93,17 @@ export function DropZoneContainer() {
     });
   };
 
+  /** 添付を外す。外したファイルを選んでいた選択も消し、足し直したときに選び直せるようにする。 */
+  const handleRemoveAsset = (relativePath: string) => {
+    removeAssetFile(relativePath);
+    setCandidateSelections((prev) => {
+      const next = new Map(
+        Array.from(prev).filter(([, selected]) => selected !== relativePath),
+      );
+      return next.size === prev.size ? prev : next;
+    });
+  };
+
   const handleReset = () => {
     resetPublishState();
     resetFiles();
@@ -124,6 +136,7 @@ export function DropZoneContainer() {
             publishErrorMessage={publishErrorMessage}
             onOpenMissingModal={() => setIsMissingModalOpen(true)}
             onClearCandidateSelection={handleClearCandidateSelection}
+            onRemoveAsset={handleRemoveAsset}
             onReset={handleReset}
             onPublishClick={async ({
               expiration,

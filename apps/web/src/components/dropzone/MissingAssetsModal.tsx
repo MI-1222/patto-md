@@ -1,7 +1,17 @@
 import { useState, useRef } from 'react';
 import { CloseSvg, WarningSvg, ImageSvg } from '../svg/FileIcons';
 import { UploadSvg } from '../svg/UploadIcon';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  EXTENSION_IMAGE_MIME_MAP,
+} from '@patto-md/shared';
 import type { MissingAsset } from '../../lib/markdown';
+
+/** 追加のファイル選択で受け付ける形式。公開できる画像の MIME タイプと拡張子に合わせる。 */
+const ACCEPTED_IMAGE_TYPES = [
+  ...ALLOWED_IMAGE_MIME_TYPES,
+  ...Object.keys(EXTENSION_IMAGE_MIME_MAP).map((extension) => `.${extension}`),
+].join(',');
 
 /** 未解決画像追加入力モーダルのプロパティ定義。 */
 interface MissingAssetsModalProps {
@@ -206,7 +216,7 @@ export function MissingAssetsModal({
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/*"
+              accept={ACCEPTED_IMAGE_TYPES}
               onChange={onAppendFileInputChange}
               className="hidden"
             />

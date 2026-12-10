@@ -23,12 +23,11 @@ export interface ParsedFiles {
   markdownFile: VirtualFile | null;
   /** 添付アセットファイルマップ(キー: 相対パス)。 */
   assetFiles: Map<string, VirtualFile>;
-  /** 全ファイルの合計サイズ(バイト単位)。 */
+  /**
+   * 受け付けた全ファイルの合計サイズ(バイト単位)。
+   * 本文から参照されないファイルも含む。公開できるかの判定は `assessPublishFiles` で、アップロードする分だけで行う。
+   */
   totalSize: number;
-  /** 合計ファイルサイズ制約エラーの有無。 */
-  isTotalSizeExceeded: boolean;
-  /** 無効なファイルが含まれているかどうかのフラグ。 */
-  hasInvalidFiles: boolean;
 }
 
 /** ドロップゾーンのインタラクション状態型。 */

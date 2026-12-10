@@ -16,6 +16,7 @@ import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import type { ParsedFiles, VirtualFile } from './types';
 import type { ReconciliationResult, ResolvedAsset } from '../../lib/markdown';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
+import { assessPublishFiles } from '../../lib/api/publishFiles';
 
 /**
  * ファイルサイズを人間が読みやすい形式に変換する。
@@ -73,6 +74,11 @@ interface SelectedFileListProps {
    * 省略した場合は、選び直す操作を表示しない。
    */
   onClearCandidateSelection?: (cleanPath: string) => void;
+  /**
+   * 添付のファイルを外すハンドラー。添付の相対パスを受け取る。
+   * 省略した場合は、外す操作を表示しない。
+   */
+  onRemoveAsset?: (relativePath: string) => void;
   /** リセットハンドラー。 */
   onReset: () => void;
   /** 公開処理の実行中フラグ。 */
@@ -109,6 +115,7 @@ export function SelectedFileList({
   isReadyToPublish: _isReadyToPublish,
   onOpenMissingModal,
   onClearCandidateSelection,
+  onRemoveAsset,
   onReset,
   isPublishing = false,
   progressMessage = '',
@@ -116,16 +123,32 @@ export function SelectedFileList({
   publishErrorMessage = null,
   onPublishClick,
 }: SelectedFileListProps) {
-  const {
-    markdownFile,
-    assetFiles,
-    totalSize,
-    isTotalSizeExceeded,
-    hasInvalidFiles,
-  } = parsedFiles;
+  const { markdownFile, assetFiles, totalSize } = parsedFiles;
+  /** アップロードするファイル、除外するファイル、公開を止める問題の判定。 */
+  const fileAssessment = assessPublishFiles(parsedFiles, reconciliation);
+  const hasBlockingIssues = fileAssessment.hasBlockingIssues;
+  /**
+   * 利用者が直すべきファイルの問題があるかどうか。
+   * 照合が古いことは、照合のやり直しで解消するため含めない (公開は `hasBlockingIssues` で止める)。
+   */
+  const hasFileErrors =
+    fileAssessment.isMarkdownSizeExceeded ||
+    fileAssessment.isUploadTotalSizeExceeded ||
+    fileAssessment.unsupportedReferencedAssets.length > 0 ||
+    fileAssessment.oversizedReferencedAssets.length > 0;
+  /** 形式やサイズに問題があるが、本文から参照されないため除外するファイルの数。 */
+  const excludedProblemCount = fileAssessment.excludedAssets.filter(
+    (asset) => asset.isTypeUnsupported || asset.isSizeExceeded,
+  ).length;
 
   const [activeTab, setActiveTab] = useState<'files' | 'preview'>('files');
-  const [allowIncompletePublish, setAllowIncompletePublish] = useState(false);
+  /**
+   * リンク切れのまま公開することに同意したときの、未解決の画像のパス (`cleanPath`) の集合。同意していない場合は `null`。
+   * 同意の後に、この集合に無い画像が未解決になったら、その画像には同意していないため同意を外す。
+   * 未解決が 0 件になった場合も、同意の欄が見えないまま同意が残らないように外す。
+   */
+  const [consentedMissingPaths, setConsentedMissingPaths] =
+    useState<ReadonlySet<string> | null>(null);
   const [expiration, setExpiration] = useState<ExpirationPreset>('7days');
   const [visibility, setVisibility] = useState<DocumentVisibility>('public');
   const [passcode, setPasscode] = useState('');
@@ -135,6 +158,17 @@ export function SelectedFileList({
 
   const assetList = Array.from(assetFiles.values());
   const missingCount = reconciliation?.missing.length || 0;
+  if (
+    consentedMissingPaths !== null &&
+    reconciliation !== null &&
+    (reconciliation.missing.length === 0 ||
+      reconciliation.missing.some(
+        (asset) => !consentedMissingPaths.has(asset.cleanPath),
+      ))
+  ) {
+    setConsentedMissingPaths(null);
+  }
+  const allowIncompletePublish = consentedMissingPaths !== null;
   /** 同名のファイルが複数あって決まらない未解決の画像があるかどうか。 */
   const hasAmbiguousMissing =
     reconciliation?.missing.some(
@@ -169,7 +203,7 @@ export function SelectedFileList({
   /** ファイル構成要件(Markdown存在、制約違反なし、画像突合完了または未解決許容)の充足判定。 */
   const isFilesReady =
     markdownFile !== null &&
-    !hasInvalidFiles &&
+    !hasBlockingIssues &&
     reconciliation !== null &&
     (reconciliation.isComplete || allowIncompletePublish);
 
@@ -208,16 +242,25 @@ export function SelectedFileList({
           </h2>
           <p className="mt-0.5 text-xs text-neutral-400">
             合計: {assetList.length + (markdownFile ? 1 : 0)} 件 (
-            <span
-              className={
-                isTotalSizeExceeded
-                  ? 'font-bold text-red-400'
-                  : 'text-neutral-300'
-              }
-            >
-              {formatFileSize(totalSize)}
-            </span>
-            )
+            {formatFileSize(totalSize)})
+            {reconciliation && (
+              <>
+                {' '}
+                • アップロード:{' '}
+                {fileAssessment.uploadAssets.length + (markdownFile ? 1 : 0)} 件
+                (
+                <span
+                  className={
+                    fileAssessment.isUploadTotalSizeExceeded
+                      ? 'font-bold text-red-400'
+                      : 'text-neutral-300'
+                  }
+                >
+                  圧縮前 {formatFileSize(fileAssessment.uploadTotalSize)}
+                </span>
+                )
+              </>
+            )}
           </p>
         </div>
 
@@ -263,24 +306,38 @@ export function SelectedFileList({
       </div>
 
       {/* 制約違反エラー警告表示 */}
-      {hasInvalidFiles && (
+      {hasFileErrors && (
         <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
           <p className="font-semibold">一部のファイルに問題があります。</p>
           <ul className="mt-1 list-inside list-disc space-y-0.5 text-red-400/90">
-            {isTotalSizeExceeded && (
-              <li>全体の合計サイズが上限を超過しています。</li>
+            {fileAssessment.isUploadTotalSizeExceeded && (
+              <li>
+                アップロードするファイルの合計サイズが上限(30MB)を超過しています。
+              </li>
             )}
-            {markdownFile?.isSizeExceeded && (
+            {fileAssessment.isMarkdownSizeExceeded && (
               <li>Markdownファイルのサイズが上限(10MB)を超過しています。</li>
             )}
-            {assetList.some((f) => f.isSizeExceeded) && (
-              <li>単一ファイルサイズの上限を超過している画像があります。</li>
+            {fileAssessment.oversizedReferencedAssets.length > 0 && (
+              <li>
+                本文から参照されている画像に、単一ファイルサイズの上限を超過しているものがあります。
+              </li>
             )}
-            {assetList.some((f) => f.isTypeUnsupported) && (
-              <li>サポートされていない形式のファイルが含まれています。</li>
+            {fileAssessment.unsupportedReferencedAssets.length > 0 && (
+              <li>
+                本文から参照されているファイルに、対応していない形式のものがあります。
+              </li>
             )}
           </ul>
         </div>
+      )}
+
+      {/* 本文から参照されないため除外する、問題のあるファイルの案内 */}
+      {excludedProblemCount > 0 && !isResolving && (
+        <p className="text-xs text-neutral-400">
+          非対応の形式またはサイズ超過のファイルが {excludedProblemCount}{' '}
+          件ありますが、本文から参照されていないため公開から除外します。
+        </p>
       )}
 
       {/* 未解決画像アラートバナー */}
@@ -462,13 +519,36 @@ export function SelectedFileList({
                             候補を選び直す
                           </button>
                         )}
+                        {onRemoveAsset && (
+                          <button
+                            type="button"
+                            disabled={isPublishing}
+                            onClick={() => onRemoveAsset(asset.relativePath)}
+                            aria-label={`${asset.relativePath} を外す`}
+                            className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            外す
+                          </button>
+                        )}
                         {asset.isSizeExceeded && (
-                          <span className="rounded bg-red-900/60 px-1.5 py-0.5 text-[10px] text-red-300">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] ${
+                              isUnused
+                                ? 'bg-neutral-800 text-neutral-400'
+                                : 'bg-red-900/60 text-red-300'
+                            }`}
+                          >
                             サイズ超過
                           </span>
                         )}
                         {asset.isTypeUnsupported && (
-                          <span className="rounded bg-amber-900/60 px-1.5 py-0.5 text-[10px] text-amber-300">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] ${
+                              isUnused
+                                ? 'bg-neutral-800 text-neutral-400'
+                                : 'bg-amber-900/60 text-amber-300'
+                            }`}
+                          >
                             非対応形式
                           </span>
                         )}
@@ -491,14 +571,22 @@ export function SelectedFileList({
       )}
 
       {/* 未解決画像が存在する場合のエスケープハッチ */}
-      {missingCount > 0 && !hasInvalidFiles && (
+      {missingCount > 0 && !hasFileErrors && (
         <div className="flex items-center gap-2.5 rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 text-xs text-neutral-300">
           <input
             id="allow-incomplete"
             type="checkbox"
             disabled={isPublishing}
             checked={allowIncompletePublish}
-            onChange={(e) => setAllowIncompletePublish(e.target.checked)}
+            onChange={(e) =>
+              setConsentedMissingPaths(
+                e.target.checked
+                  ? new Set(
+                      reconciliation?.missing.map((asset) => asset.cleanPath),
+                    )
+                  : null,
+              )
+            }
             className="size-4 rounded border-neutral-700 bg-neutral-800 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
           />
           <label
@@ -558,7 +646,7 @@ export function SelectedFileList({
                 ? 'Markdownファイルをドロップしてください。'
                 : missingCount > 0 && !allowIncompletePublish
                   ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、そのまま公開にチェックを入れてください。`
-                  : hasInvalidFiles
+                  : hasFileErrors
                     ? 'ファイルエラーを解消してください。'
                     : !isPasscodeValid
                       ? 'パスコードは4〜32文字で入力してください。'

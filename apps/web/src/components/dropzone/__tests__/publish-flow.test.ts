@@ -70,14 +70,19 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       ['images/arch.png', createVirtualFile('images/arch.png')],
       ['sub/detail.png', createVirtualFile('sub/detail.png')],
       ['extra.png', createVirtualFile('extra.png')],
+      [
+        'memo.pdf',
+        {
+          ...createVirtualFile('memo.pdf', 'pdf', 'application/pdf'),
+          isTypeUnsupported: true,
+        },
+      ],
     ]);
 
     const parsedFiles: ParsedFiles = {
       markdownFile: markdownVirtualFile,
       assetFiles,
       totalSize: 5000,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent, {
@@ -87,9 +92,11 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
 
     const reconciliation = reconcileAssets(parseResult.imageRefs, assetFiles);
     expect(reconciliation.isComplete).toBe(true);
-    expect(reconciliation.unused.length).toBe(1);
+    expect(reconciliation.unused.length).toBe(2);
 
     const putCalls: { url: string; headers: unknown; body: unknown }[] = [];
+    /** 署名を求めたファイルの名前。 */
+    const signedNames: string[] = [];
 
     globalThis.fetch = vi
       .fn()
@@ -98,6 +105,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           const body = JSON.parse(init?.body as string) as {
             files: { name: string; size: number; type: string }[];
           };
+          signedNames.push(...body.files.map((f) => f.name));
 
           const response: UploadSignResponse = {
             files: body.files.map((f, i) => ({
@@ -171,6 +179,10 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     expect(commitResult.id).toBe('testSlug123');
     expect(commitResult.url).toBe('/p/testSlug123');
     expect(commitResult.title).toBe('システム仕様書');
+    // 本文から参照されないファイルは、非対応の形式でも公開を止めず、署名も求めない。
+    expect(signedNames).toHaveLength(3);
+    expect(signedNames.some((name) => name.includes('memo'))).toBe(false);
+    expect(signedNames.some((name) => name.includes('extra'))).toBe(false);
 
     expect(progressLogs.some((p) => p.stage === 'optimizing')).toBe(true);
     expect(progressLogs.some((p) => p.stage === 'signing')).toBe(true);
@@ -234,8 +246,6 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       markdownFile: markdownVirtualFile,
       assetFiles: new Map(),
       totalSize: 100,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent);
@@ -252,6 +262,69 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         allowIncompletePublish: false,
       }),
     ).rejects.toThrow('未解決の画像が存在します。');
+  });
+
+  it('本文から参照される画像が非対応の形式の場合は、署名を求めずに公開を中止。', async () => {
+    const mdContent = '# テスト\n![写真](photo.heic)\n';
+    const heic: VirtualFile = {
+      file: new File(['heic'], 'photo.heic', { type: 'image/heic' }),
+      relativePath: 'photo.heic',
+      isSizeExceeded: false,
+      isTypeUnsupported: true,
+    };
+    const assetFiles = new Map([[heic.relativePath, heic]]);
+    const parseResult = await parseMarkdown(mdContent);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      executePublishPipeline({
+        parsedFiles: {
+          markdownFile: {
+            file: new File([mdContent], 'test.md', { type: 'text/markdown' }),
+            relativePath: 'test.md',
+            isSizeExceeded: false,
+            isTypeUnsupported: false,
+          },
+          assetFiles,
+          totalSize: 0,
+        },
+        reconciliation: reconcileAssets(parseResult.imageRefs, assetFiles),
+        parseResult,
+        markdownContent: mdContent,
+        expiration: '1day',
+      }),
+    ).rejects.toThrow('制約違反のファイルが含まれています。');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('照合の後に採用した画像を外した場合は、署名を求めずに、照合が古いことを示して公開を中止。', async () => {
+    const mdContent = '# テスト\n![図](a.png)\n';
+    const asset = createVirtualFile('a.png');
+    const parseResult = await parseMarkdown(mdContent);
+    const reconciliation = reconcileAssets(parseResult.imageRefs, [asset]);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(
+      executePublishPipeline({
+        parsedFiles: {
+          markdownFile: {
+            file: new File([mdContent], 'test.md', { type: 'text/markdown' }),
+            relativePath: 'test.md',
+            isSizeExceeded: false,
+            isTypeUnsupported: false,
+          },
+          assetFiles: new Map(),
+          totalSize: 0,
+        },
+        reconciliation,
+        parseResult,
+        markdownContent: mdContent,
+        expiration: '1day',
+      }),
+    ).rejects.toThrow('ファイルの照合が最新ではありません。');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   /**
@@ -280,8 +353,6 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         },
         assetFiles,
         totalSize: 0,
-        isTotalSizeExceeded: false,
-        hasInvalidFiles: false,
       } satisfies ParsedFiles,
       reconciliation: reconcileAssets(parseResult.imageRefs, assetFiles),
       parseResult,
@@ -353,8 +424,6 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       markdownFile: markdownVirtualFile,
       assetFiles,
       totalSize: 500,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent);
@@ -432,8 +501,6 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       markdownFile: markdownVirtualFile,
       assetFiles: new Map(),
       totalSize: 100,
-      isTotalSizeExceeded: false,
-      hasInvalidFiles: false,
     };
 
     const parseResult = await parseMarkdown(mdContent);
@@ -542,8 +609,6 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         markdownFile: markdownVirtualFile,
         assetFiles,
         totalSize: 100,
-        isTotalSizeExceeded: false,
-        hasInvalidFiles: false,
       };
 
       const parseResult = await parseMarkdown(mdContent);
@@ -629,8 +694,6 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         markdownFile: markdownVirtualFile,
         assetFiles: new Map(),
         totalSize: markdownVirtualFile.file.size,
-        isTotalSizeExceeded: false,
-        hasInvalidFiles: false,
       };
 
       const parseResult = await parseMarkdown(mdContent, {
@@ -766,8 +829,6 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           markdownFile: markdownVirtualFile,
           assetFiles,
           totalSize: 200000,
-          isTotalSizeExceeded: false,
-          hasInvalidFiles: false,
         };
 
         const parseResult = await parseMarkdown(mdContent);

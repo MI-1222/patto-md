@@ -106,4 +106,40 @@ describe('MissingAssetsModal 不足画像のモーダル', () => {
     );
     expect(candidateButtons[1].getAttribute('title')).toBe('b/x.png');
   });
+
+  it('ファイルの選択は、公開できる画像の形式だけを受け付ける。', async () => {
+    await act(async () => {
+      root.render(
+        <MissingAssetsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          missingAssets={MISSING_ASSETS}
+          onAppendDrop={vi.fn()}
+          onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={vi.fn()}
+        />,
+      );
+    });
+
+    const accept = container
+      .querySelector('input[type="file"]')
+      ?.getAttribute('accept')
+      ?.split(',')
+      .sort();
+    expect(accept).toEqual(
+      [
+        'image/png',
+        'image/jpeg',
+        'image/gif',
+        'image/webp',
+        'image/svg+xml',
+        '.png',
+        '.jpg',
+        '.jpeg',
+        '.gif',
+        '.webp',
+        '.svg',
+      ].sort(),
+    );
+  });
 });

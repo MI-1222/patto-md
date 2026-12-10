@@ -7,6 +7,7 @@ import {
   type MarkdownParseResult,
   type ReconciliationResult,
 } from '../../lib/markdown';
+import { assessPublishFiles } from '../../lib/api/publishFiles';
 
 /**
  * Markdown解析および仮想ファイルマップ突合の統合フック戻り値の型定義。
@@ -179,8 +180,8 @@ export function useMarkdownReconcile(
 
   const isReadyToPublish =
     markdownFile !== null &&
-    !parsedFiles.hasInvalidFiles &&
     reconciliation !== null &&
+    !assessPublishFiles(parsedFiles, reconciliation).hasBlockingIssues &&
     reconciliation.isComplete;
 
   return {
