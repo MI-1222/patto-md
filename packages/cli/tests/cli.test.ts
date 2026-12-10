@@ -103,15 +103,30 @@ describe('patto-md CLI 引数解析 (src/index.ts)', () => {
     await expect(run(['node', 'patto-md', '--help'])).resolves.not.toThrow();
   });
 
-  it('package.json の bin 定義に patto-md と cli の両方が定義されており、実体ファイルが存在すること。', () => {
+  it('package.json の bin 定義は patto-md だけで、実体ファイルが存在すること。', () => {
     const pkgPath = path.resolve(currentDir, '../package.json');
     const pkgJson = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
 
-    expect(pkgJson.bin).toBeDefined();
-    expect(pkgJson.bin['patto-md']).toBe('./bin/patto-md.js');
-    expect(pkgJson.bin['cli']).toBe('./bin/patto-md.js');
+    // 汎用の名前 `cli` は、グローバルにインストールすると他のコマンドと衝突するため定義しない。
+    expect(pkgJson.bin).toEqual({ 'patto-md': './bin/patto-md.js' });
 
     const binFilePath = path.resolve(currentDir, '..', pkgJson.bin['patto-md']);
     expect(fs.existsSync(binFilePath)).toBe(true);
+  });
+
+  it('package.json が、依存をバンドルした成果物として配る設定になっていること。', () => {
+    const pkgPath = path.resolve(currentDir, '../package.json');
+    const pkgJson = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+
+    // npm へは公開しないため、誤った `npm publish` を拒否させる。
+    expect(pkgJson.private).toBe(true);
+    // すべての依存を `dist` へバンドルするため、インストール時に取得する依存を持たない。
+    // `workspace:*` が残ると、tgz からのインストールに失敗する。
+    expect(pkgJson.dependencies).toBeUndefined();
+    expect(pkgJson.peerDependencies).toBeUndefined();
+    expect(pkgJson.optionalDependencies).toBeUndefined();
+    expect(pkgJson.license).toBe('MIT');
+    expect(pkgJson.engines).toEqual({ node: '>=18' });
+    expect(pkgJson.files).toEqual(['dist', 'bin']);
   });
 });

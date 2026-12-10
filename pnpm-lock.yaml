@@ -159,17 +159,16 @@ importers:
         version: 4.59.2(@cloudflare/workers-types@4.20260702.1)
 
   packages/cli:
-    dependencies:
+    devDependencies:
       '@patto-md/shared':
         specifier: workspace:*
         version: link:../shared
-      cac:
-        specifier: ^6.7.14
-        version: 6.7.14
-    devDependencies:
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
+      cac:
+        specifier: ^6.7.14
+        version: 6.7.14
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.31)(typescript@5.9.3)
