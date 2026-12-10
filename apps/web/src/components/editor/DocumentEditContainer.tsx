@@ -17,6 +17,7 @@ import { ApiError, fetchDocument } from '../../lib/api';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
+  UnresolvedImagesError,
 } from '../../lib/api/update';
 import { renderMarkdown } from '../../lib/markdown';
 import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
@@ -25,6 +26,7 @@ import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { TurnstileWidget } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from './uniqueFileNames';
+import { buildImageMarkdown } from './imageMarkdown';
 
 /**
  * 更新 API が、送ったトークンの無効を示すエラーとして返すメッセージ。
@@ -127,6 +129,14 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const [progressMessage, setProgressMessage] = useState<string>('');
   const [progressPercent, setProgressPercent] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** 前回の保存で見つからなかった、本文の画像のパス。保存を試す前や、未解決が無い場合は `null`。 */
+  const [unresolvedPaths, setUnresolvedPaths] = useState<string[] | null>(null);
+  /**
+   * 未解決のまま保存することに同意した画像のパス。同意していない場合は `null`。
+   * 同意した時点で示していたパスに限って許可し、ほかの画像が未解決なら保存を中止する。
+   */
+  const [allowedMissingPaths, setAllowedMissingPaths] =
+    useState<ReadonlySet<string> | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string>('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -397,14 +407,17 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     setExistingAttachments((prev) => prev.filter((att) => att.id !== id));
   }, []);
 
-  /** 画像のMarkdown参照リンクを本文末尾に挿入するハンドラー。 */
+  /**
+   * 画像のMarkdown参照リンクを本文末尾に挿入するハンドラー。
+   * 記法は `buildImageMarkdown` で作る。新しい画像はファイル名で参照し、保存時の照合で同じ画像に解決する。
+   */
   const handleInsertImageLink = useCallback(
     (fileName: string, isExisting: boolean = false, r2Key?: string) => {
-      const linkText =
-        isExisting && r2Key
-          ? `\n\n![${fileName}](/api/assets/${r2Key})\n`
-          : `\n\n![${fileName}](${fileName})\n`;
-      setMarkdownContent((prev) => prev + linkText);
+      const imageMarkdown = buildImageMarkdown(
+        fileName,
+        isExisting ? r2Key : undefined,
+      );
+      setMarkdownContent((prev) => `${prev}\n\n${imageMarkdown}\n`);
     },
     [],
   );
@@ -422,14 +435,21 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   /** 更新パイプラインを実行してドキュメントを更新保存するハンドラー。 */
   const handleSave = useCallback(async () => {
+    /** 保存の前の検査で止める。前回の未解決の一覧と同意は、示さないまま残らないように消す。 */
+    const stopWithError = (message: string) => {
+      setUnresolvedPaths(null);
+      setAllowedMissingPaths(null);
+      setErrorMessage(message);
+    };
+
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0) {
-      setErrorMessage('タイトルを入力してください。');
+      stopWithError('タイトルを入力してください。');
       return;
     }
 
     if (markdownContent.trim().length === 0) {
-      setErrorMessage('本文を入力してください。');
+      stopWithError('本文を入力してください。');
       return;
     }
 
@@ -438,19 +458,20 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       newFiles.reduce((sum, file) => sum + file.size, 0);
 
     if (totalAttachmentSize > MAX_TOTAL_FILE_SIZE) {
-      setErrorMessage('添付ファイルの合計サイズが上限(30MB)を超過しています。');
+      stopWithError('添付ファイルの合計サイズが上限(30MB)を超過しています。');
       return;
     }
 
     const tokens = getDocumentTokens(initialDocument.id);
     const token = tokens?.editToken || tokens?.modifyToken;
     if (!token) {
-      setErrorMessage('有効な編集権限トークンが見つかりません。');
+      stopWithError('有効な編集権限トークンが見つかりません。');
       return;
     }
 
     setIsSubmitting(true);
     setErrorMessage(null);
+    setUnresolvedPaths(null);
     setProgressMessage('更新処理を開始中...');
     setProgressPercent(5);
 
@@ -462,6 +483,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         markdownContent,
         existingAttachments,
         newFiles,
+        allowedMissingPaths: allowedMissingPaths ?? undefined,
         expiresAt: initialDocument.expiresAt,
         createdAt: initialDocument.createdAt,
         turnstileToken: turnstileToken || undefined,
@@ -478,18 +500,32 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       if (isTokenRejectedError(error)) {
         // 編集中の本文は state に残るため、トークンの入力し直しの後に保存を続けられる。
         discardCapabilityTokens(initialDocument.id);
+        // 一覧を示さないまま同意が残らないように、未解決のまま保存する同意も外す。
+        setAllowedMissingPaths(null);
         setManualToken('');
         setTokenNotice(TOKEN_DISCARDED_NOTICE);
         setHasPermission(false);
         setIsSubmitting(false);
         return;
       }
+      if (error instanceof UnresolvedImagesError) {
+        // 同意した後に別の画像が未解決になった場合は、改めて同意を求める。
+        setUnresolvedPaths(error.missingPaths);
+        setAllowedMissingPaths(null);
+        setErrorMessage(
+          '本文の画像のうち、次のファイルが見つかりません。画像を追加するか、下のチェックを入れてから、もう一度保存してください。',
+        );
+        setIsSubmitting(false);
+        return;
+      }
       const message =
         error instanceof Error ? error.message : '更新に失敗しました。';
+      setAllowedMissingPaths(null);
       setErrorMessage(message);
       setIsSubmitting(false);
     }
   }, [
+    allowedMissingPaths,
     title,
     markdownContent,
     initialDocument.id,
@@ -668,7 +704,40 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
       {errorMessage && (
         <div className="rounded-lg border border-rose-800/60 bg-rose-950/40 p-4 text-sm text-rose-300">
-          {errorMessage}
+          <p role="alert">{errorMessage}</p>
+          {unresolvedPaths && unresolvedPaths.length > 0 && (
+            <>
+              <ul
+                id="unresolved-image-paths"
+                data-unresolved-paths
+                className="mt-2 list-inside list-disc space-y-0.5 font-mono text-xs break-all text-rose-200"
+              >
+                {unresolvedPaths.map((path) => (
+                  <li key={path}>{path}</li>
+                ))}
+              </ul>
+              <div className="mt-3 flex items-center gap-2 text-xs text-neutral-300">
+                <input
+                  id="allow-unresolved-save"
+                  type="checkbox"
+                  aria-describedby="unresolved-image-paths"
+                  checked={allowedMissingPaths !== null}
+                  onChange={(e) =>
+                    setAllowedMissingPaths(
+                      e.target.checked ? new Set(unresolvedPaths) : null,
+                    )
+                  }
+                  className="size-4 rounded border-neutral-700 bg-neutral-800 text-blue-600 focus:ring-blue-500"
+                />
+                <label
+                  htmlFor="allow-unresolved-save"
+                  className="cursor-pointer select-none"
+                >
+                  これらの画像をリンク切れのまま保存する
+                </label>
+              </div>
+            </>
+          )}
         </div>
       )}
 

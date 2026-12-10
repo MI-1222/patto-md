@@ -9,7 +9,11 @@ import {
   getDocumentTokens,
   saveDocumentTokens,
 } from '../../../lib/storage';
-import { executeUpdatePipeline } from '../../../lib/api/update';
+import {
+  executeUpdatePipeline,
+  UnresolvedImagesError,
+} from '../../../lib/api/update';
+import { buildImageMarkdown } from '../imageMarkdown';
 import { ApiError } from '../../../lib/api/client';
 import { renderMarkdown } from '../../../lib/markdown';
 import { renderAllMathBlocks } from '../../../lib/math';
@@ -24,7 +28,8 @@ vi.mock('../../../lib/markdown', async (importOriginal) => {
     renderMarkdown: vi.fn().mockResolvedValue({ html: '' }),
   };
 });
-vi.mock('../../../lib/api/update', () => ({
+vi.mock('../../../lib/api/update', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/api/update')>()),
   executeUpdatePipeline: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('../../../lib/mermaid', () => ({
@@ -375,6 +380,241 @@ describe('DocumentEditContainer 保護文書の編集', () => {
       'image-2.png',
     ]);
     expect(await params?.newFiles?.[1].text()).toBe('second');
+  });
+
+  it.each(['my [図] (1).png', ' a:b.png'])(
+    '「末尾に挿入」した %s は、保存時に解決できる画像の記法 (`buildImageMarkdown`) として本文の末尾に入る。',
+    async (fileName) => {
+      saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+      globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+
+      await act(async () => {
+        root.render(
+          <DocumentEditContainer
+            initialDocument={{
+              ...unlockedDocument,
+              visibility: 'public',
+              content: '本文',
+              attachments: [],
+            }}
+            turnstileSiteKey=""
+            apiBaseUrl={API_BASE_URL}
+          />,
+        );
+      });
+
+      const file = new File(['a'], fileName, { type: 'image/png' });
+      const fileInput =
+        container.querySelector<HTMLInputElement>('input[type="file"]');
+      Object.defineProperty(fileInput!, 'files', {
+        configurable: true,
+        value: [file],
+      });
+      await act(async () => {
+        fileInput!.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+
+      const insertButton = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button'),
+      ).find((button) => button.textContent?.trim() === '末尾に挿入');
+      await act(async () => {
+        insertButton!.click();
+      });
+
+      // 保存時に解決できることは、更新の処理のテストで記法ごとに確かめている。
+      expect(
+        container.querySelector<HTMLTextAreaElement>(
+          '#markdown-editor-textarea',
+        )!.value,
+      ).toBe(`本文\n\n${buildImageMarkdown(fileName)}\n`);
+    },
+  );
+
+  it('未解決の画像で保存できなかった場合は、未解決のパスを示し、同意すると、そのパスに限って未解決のまま保存する。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
+      new UnresolvedImagesError(['img/a.png', 'img/b.png']),
+    );
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{
+            ...unlockedDocument,
+            visibility: 'public',
+            content: '![a](img/a.png)\n\n![b](img/b.png)\n',
+          }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const clickSave = async () => {
+      const saveButton = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button'),
+      ).find((button) => button.textContent?.includes('保存'));
+      await act(async () => {
+        saveButton!.click();
+      });
+    };
+
+    await clickSave();
+    const list = container.querySelector('[data-unresolved-paths]');
+    expect(
+      Array.from(list?.querySelectorAll('li') ?? []).map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(['img/a.png', 'img/b.png']);
+
+    const checkbox = container.querySelector<HTMLInputElement>(
+      '#allow-unresolved-save',
+    );
+    expect(checkbox?.checked).toBe(false);
+    await act(async () => {
+      checkbox!.click();
+    });
+
+    expect(checkbox!.checked).toBe(true);
+    expect(
+      vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0]
+        .allowedMissingPaths,
+    ).toBeUndefined();
+
+    // 同意の後に別の画像が未解決になった場合は、改めて同意を求める。
+    vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
+      new UnresolvedImagesError(['img/c.png']),
+    );
+    await clickSave();
+    const params = vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0];
+    expect(Array.from(params?.allowedMissingPaths ?? [])).toEqual([
+      'img/a.png',
+      'img/b.png',
+    ]);
+    expect(
+      container.querySelector<HTMLInputElement>('#allow-unresolved-save')
+        ?.checked,
+    ).toBe(false);
+    expect(
+      container.querySelector('[data-unresolved-paths]')?.textContent,
+    ).toBe('img/c.png');
+
+    // 保存の前の入力チェックで止まった場合は、前回の一覧と同意を残さない。
+    const titleInput = container.querySelector<HTMLInputElement>(
+      '#document-title-input',
+    );
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!;
+      setValue.call(titleInput, '');
+      titleInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await clickSave();
+    expect(container.textContent).toContain('タイトルを入力してください。');
+    expect(container.querySelector('[data-unresolved-paths]')).toBeNull();
+  });
+
+  it('未解決のまま保存することへの同意を外すと、保存では未解決を許可しない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
+      new UnresolvedImagesError(['img/a.png']),
+    );
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{
+            ...unlockedDocument,
+            visibility: 'public',
+            content: '![a](img/a.png)\n',
+          }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const clickSave = async () => {
+      const saveButton = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button'),
+      ).find((button) => button.textContent?.includes('保存'));
+      await act(async () => {
+        saveButton!.click();
+      });
+    };
+
+    await clickSave();
+    const checkbox = container.querySelector<HTMLInputElement>(
+      '#allow-unresolved-save',
+    );
+    await act(async () => {
+      checkbox!.click();
+    });
+    await act(async () => {
+      checkbox!.click();
+    });
+    expect(checkbox!.checked).toBe(false);
+
+    vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
+      new UnresolvedImagesError(['img/a.png']),
+    );
+    await clickSave();
+    expect(
+      vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0]
+        .allowedMissingPaths,
+    ).toBeUndefined();
+  });
+
+  it('未解決以外の理由で保存に失敗した場合は、前回の未解決の一覧と同意を消す。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.mocked(executeUpdatePipeline)
+      .mockRejectedValueOnce(new UnresolvedImagesError(['img/a.png']))
+      .mockRejectedValueOnce(new Error('通信に失敗しました。'));
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{
+            ...unlockedDocument,
+            visibility: 'public',
+            content: '![a](img/a.png)\n',
+          }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const clickSave = async () => {
+      const saveButton = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button'),
+      ).find((button) => button.textContent?.includes('保存'));
+      await act(async () => {
+        saveButton!.click();
+      });
+    };
+
+    await clickSave();
+    await act(async () => {
+      container
+        .querySelector<HTMLInputElement>('#allow-unresolved-save')!
+        .click();
+    });
+    await clickSave();
+    expect(container.textContent).toContain('通信に失敗しました。');
+    expect(container.querySelector('[data-unresolved-paths]')).toBeNull();
+
+    // 同意も消えているため、次の保存では許可するパスを渡さない。
+    await clickSave();
+    expect(
+      vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0]
+        .allowedMissingPaths,
+    ).toBeUndefined();
   });
 
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {

@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { executeUpdatePipeline, resolveUpdateExpiration } from '../update';
+import {
+  executeUpdatePipeline,
+  resolveUpdateExpiration,
+  UnresolvedImagesError,
+} from '../update';
 import { updateDocument } from '../client';
 import {
   buildPng,
   mockCanvasEncodingEnvironment,
 } from '../../storage/__tests__/imageFixtures';
 import { ImageMetadataError } from '../../storage/imageMetadata';
+import { parseMarkdown } from '../../markdown';
+import { buildImageMarkdown } from '../../../components/editor/imageMarkdown';
 import type {
   UploadSignResponse,
   DocumentUpdateResponse,
@@ -256,6 +262,178 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
       }),
     ).rejects.toThrow('未解決の新規追加画像が存在します。');
   });
+
+  it('未解決の画像があれば、署名を求めずに、未解決のパスを持つ UnresolvedImagesError で中止。', async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const error = await executeUpdatePipeline({
+      documentId: 'slug-test',
+      token: 'token',
+      title: 'タイトル',
+      markdownContent:
+        '# テスト\n![a](img/a.png)\n\n![b](img/b.png)\n\n![a](img/a.png)\n',
+      existingAttachments: [],
+      newFiles: [],
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UnresolvedImagesError);
+    expect((error as UnresolvedImagesError).missingPaths).toEqual([
+      'img/a.png',
+      'img/b.png',
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('未解決のまま保存することを許可したパスだけが未解決なら、保存する。', async () => {
+    const documentId = 'slug-allowed';
+    /** 署名を求めたファイルの名前。 */
+    const signedNames: string[] = [];
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          const body = JSON.parse(init?.body as string) as {
+            files: { name: string }[];
+          };
+          signedNames.push(...body.files.map((file) => file.name));
+          const response: UploadSignResponse = {
+            files: [
+              {
+                fileId: 'sign-md-1',
+                fileName: 'content.md',
+                r2Key: 'temp/uploads/sign-md-1/content.md',
+                uploadUrl: 'https://r2.example.com/upload/sign-md-1/content.md',
+              },
+            ],
+          };
+          return new Response(JSON.stringify(response), { status: 200 });
+        }
+        if (url.includes('https://r2.example.com/upload/')) {
+          return new Response(null, { status: 200 });
+        }
+        return new Response(JSON.stringify({ id: documentId }), {
+          status: 200,
+        });
+      });
+
+    await executeUpdatePipeline({
+      documentId,
+      token: 'token',
+      title: 'タイトル',
+      markdownContent: '# テスト\n![a](img/a.png)\n',
+      existingAttachments: [],
+      newFiles: [],
+      allowedMissingPaths: new Set(['img/a.png']),
+      baseUrl: 'https://api.example.com',
+    });
+
+    expect(signedNames).toEqual(['content.md']);
+  });
+
+  it('許可していないパスが未解決なら、許可したパスがあっても中止し、未解決のパスをすべて示す。', async () => {
+    const error = await executeUpdatePipeline({
+      documentId: 'slug-test',
+      token: 'token',
+      title: 'タイトル',
+      markdownContent: '![a](img/a.png)\n\n![b](img/b.png)\n',
+      existingAttachments: [],
+      newFiles: [],
+      allowedMissingPaths: new Set(['img/a.png']),
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UnresolvedImagesError);
+    expect((error as UnresolvedImagesError).missingPaths).toEqual([
+      'img/a.png',
+      'img/b.png',
+    ]);
+  });
+
+  it('許可するパスが空の集合なら、未解決の画像があれば中止。', async () => {
+    await expect(
+      executeUpdatePipeline({
+        documentId: 'slug-test',
+        token: 'token',
+        title: 'タイトル',
+        markdownContent: '![a](img/a.png)\n',
+        existingAttachments: [],
+        newFiles: [],
+        allowedMissingPaths: new Set(),
+      }),
+    ).rejects.toBeInstanceOf(UnresolvedImagesError);
+  });
+
+  it.each([
+    'my [図] (1).png',
+    'fig#1.png',
+    'what?.png',
+    'a%20b.png',
+    '100%.png',
+    'a:b.png',
+    ' a:b.png',
+    'x*y*.png',
+    'a&amp;b.png',
+    '~a~.png',
+    '$x$.png',
+  ])(
+    '編集画面で挿入した %s の画像の記法は、保存時に追加した画像に解決し、配信パスへ置き換わる。',
+    async (fileName) => {
+      const documentId = 'slug-insert';
+      /** 署名を求めたファイルの数。 */
+      let signedCount = 0;
+      /** アップロードした本文。 */
+      let uploadedMarkdown: string | null = null;
+      globalThis.fetch = vi
+        .fn()
+        .mockImplementation(async (url: string, init?: RequestInit) => {
+          if (url.includes('/api/upload/sign')) {
+            const body = JSON.parse(init?.body as string) as {
+              files: { name: string }[];
+            };
+            signedCount = body.files.length;
+            const response: UploadSignResponse = {
+              files: body.files.map((file, index) => ({
+                fileId: `sign-${index + 1}`,
+                fileName: file.name,
+                r2Key: `temp/uploads/sign-${index + 1}/${file.name}`,
+                uploadUrl: `https://r2.example.com/upload/sign-${index + 1}`,
+              })),
+            };
+            return new Response(JSON.stringify(response), { status: 200 });
+          }
+          if (url.includes('https://r2.example.com/upload/')) {
+            if (
+              init?.body instanceof Blob &&
+              init.body.type.startsWith('text/markdown')
+            ) {
+              uploadedMarkdown = await init.body.text();
+            }
+            return new Response(null, { status: 200 });
+          }
+          return new Response(JSON.stringify({ id: documentId }), {
+            status: 200,
+          });
+        });
+
+      await executeUpdatePipeline({
+        documentId,
+        token: 'token',
+        title: 'タイトル',
+        markdownContent: `本文\n\n${buildImageMarkdown(fileName)}\n`,
+        existingAttachments: [],
+        newFiles: [new File([buildPng()], fileName, { type: 'image/png' })],
+        baseUrl: 'https://api.example.com',
+      });
+
+      // 追加した画像 1 件と本文に署名を求める。
+      expect(signedCount).toBe(2);
+      const parsed = await parseMarkdown(uploadedMarkdown ?? '');
+      expect(parsed.imageRefs.map((ref) => ref.alt)).toEqual([fileName]);
+      expect(parsed.imageRefs[0].rawUrl).toMatch(
+        /^\/api\/assets\/temp\/uploads\/sign-1\//,
+      );
+    },
+  );
 
   it('添付ファイルの合計サイズが30MBを超過している場合はバリデーションエラーをスローすること', async () => {
     await expect(

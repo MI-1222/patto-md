@@ -37,6 +37,24 @@ export interface UpdateProgressInfo {
   percent: number;
 }
 
+/**
+ * 本文の画像の参照に、既存の添付にも新しい画像にも無いものがあるため、更新を中止したことを表すエラー。
+ * 画面は `missingPaths` を示し、未解決のまま保存することへの同意を求める。
+ */
+export class UnresolvedImagesError extends Error {
+  /** 未解決の画像のパス (`cleanPath`)。重複を除き、本文の画像の順に並べる (参照形式の画像は後に続く)。 */
+  readonly missingPaths: string[];
+
+  /**
+   * @param missingPaths - 未解決の画像のパス。
+   */
+  constructor(missingPaths: string[]) {
+    super('未解決の新規追加画像が存在します。');
+    this.name = 'UnresolvedImagesError';
+    this.missingPaths = missingPaths;
+  }
+}
+
 /** 既存添付ファイル情報の定義。 */
 export interface ExistingAttachmentItem {
   /** 添付ファイルID。 */
@@ -71,8 +89,13 @@ export interface ExecuteUpdatePipelineParams {
   expiresAt?: string | null;
   /** 作成日時(任意、既存添付ファイル無しの際の判定フォールバック用)。 */
   createdAt?: string;
-  /** 未解決画像のリンク切れ更新を容認するかどうかの真偽値。 */
+  /** 未解決画像のリンク切れ更新を容認するかどうかの真偽値。真の場合は、どの画像が未解決でも保存する。 */
   allowIncompletePublish?: boolean;
+  /**
+   * 未解決のまま保存することを利用者が許可した画像のパス (`cleanPath`)。
+   * 未解決の画像がすべてこの集合に含まれる場合だけ保存する。含まれない画像があれば `UnresolvedImagesError` で中止する。
+   */
+  allowedMissingPaths?: ReadonlySet<string>;
   /** Cloudflare Turnstile ボット検証トークン。 */
   turnstileToken?: string;
   /** 接続先APIベースURL。 */
@@ -169,6 +192,7 @@ export async function executeUpdatePipeline(
     existingAttachments,
     newFiles = [],
     allowIncompletePublish = false,
+    allowedMissingPaths,
     turnstileToken,
     baseUrl,
     onProgress,
@@ -217,8 +241,12 @@ export async function executeUpdatePipeline(
 
   /** 新規画像参照と仮想ファイルの突合結果。 */
   const reconciliation = reconcileAssets(newImageRefs, virtualFiles);
-  if (!reconciliation.isComplete && !allowIncompletePublish) {
-    throw new Error('未解決の新規追加画像が存在します。');
+  const missingPaths = reconciliation.missing.map((asset) => asset.cleanPath);
+  const isMissingAllowed =
+    allowIncompletePublish ||
+    missingPaths.every((path) => allowedMissingPaths?.has(path) ?? false);
+  if (!isMissingAllowed) {
+    throw new UnresolvedImagesError(missingPaths);
   }
 
   /** 重複を排除した解決済み新規画像リスト。 */
