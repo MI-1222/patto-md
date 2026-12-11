@@ -636,7 +636,9 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
             return null;
           },
           all: async () => {
-            if (query.startsWith('SELECT id, r2_key FROM attachments')) {
+            if (
+              query.startsWith('SELECT id, r2_key, file_size FROM attachments')
+            ) {
               return { results: attachmentRecords };
             }
             return { results: [] };
@@ -810,7 +812,9 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
             return null;
           },
           all: async () => {
-            if (query.startsWith('SELECT id, r2_key FROM attachments')) {
+            if (
+              query.startsWith('SELECT id, r2_key, file_size FROM attachments')
+            ) {
               return { results: attachmentRecords };
             }
             return { results: [] };

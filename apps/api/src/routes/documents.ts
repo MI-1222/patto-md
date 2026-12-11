@@ -41,7 +41,7 @@ import {
   z,
 } from '@patto-md/shared';
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import { calculateDocumentCacheControl } from '../lib/cache.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
@@ -85,6 +85,11 @@ import {
   resolveViewTokenSecret,
   verifyViewToken,
 } from '../lib/view-token.ts';
+import {
+  checkOwnerStorageQuota,
+  type DocumentOwner,
+  type StorageAddition,
+} from '../lib/storage-quota.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
@@ -93,6 +98,39 @@ import type { AppEnv } from '../types.ts';
 
 /** ドキュメント管理関連のサブルーター。 */
 export const documentsRouter = new Hono<AppEnv>();
+
+/**
+ * 所有者の保存容量と文書数の上限を確かめ、超える場合は 403、確かめられない場合は 500 の応答を返す。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param owner - 所有者。
+ * @param addition - 要求で増える分。
+ * @param excludeDocumentId - 集計から除く文書の ID (更新と再公開の対象)。
+ * @returns 拒否の応答。上限を超えなければ `null`。
+ */
+async function respondIfStorageQuotaExceeded(
+  c: Context<AppEnv>,
+  owner: DocumentOwner,
+  addition: StorageAddition,
+  excludeDocumentId?: string,
+): Promise<Response | null> {
+  let violation: string | null;
+  try {
+    violation = await checkOwnerStorageQuota(
+      c.env.DB,
+      owner,
+      addition,
+      excludeDocumentId,
+    );
+  } catch (error) {
+    console.error('D1保存容量集計エラー:', error);
+    return c.json(
+      { error: { message: 'データベースの参照に失敗しました。' } },
+      500,
+    );
+  }
+  return violation ? c.json({ error: { message: violation } }, 403) : null;
+}
 
 /**
  * ドキュメントコミットエンドポイント。
@@ -261,6 +299,8 @@ documentsRouter.post(
     }
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
+    /** 本文の大きさ (バイト)。実体の確認で得る。 */
+    let contentSize = 0;
 
     // R2上のMarkdown本文実体の確認と照合(ローカル開発時S3フォールバック対応)。
     // 不一致でもオブジェクトは削除しない。キーの所有を確認していないため、他の文書の実体を消せてしまう。
@@ -291,6 +331,7 @@ documentsRouter.post(
           400,
         );
       }
+      contentSize = contentObject.size;
 
       // 添付ファイル群の実体確認と照合。
       if (attachments.length > 0) {
@@ -344,6 +385,24 @@ documentsRouter.post(
       );
     }
 
+    // 所有者のいる文書は、保存容量と文書数の上限を確かめる。
+    // 添付の大きさは、実体と照合済みの申告の値を使う。
+    if (ownerUserId && ownerProvider) {
+      const rejected = await respondIfStorageQuotaExceeded(
+        c,
+        { ownerProvider, ownerUserId },
+        {
+          documents: 1,
+          bytes:
+            contentSize +
+            attachments.reduce((sum, att) => sum + att.fileSize, 0),
+        },
+      );
+      if (rejected) {
+        return rejected;
+      }
+    }
+
     // D1 へのドキュメント永続化および Slug 採番。
     let createResult;
     try {
@@ -351,6 +410,7 @@ documentsRouter.post(
         title,
         description,
         contentR2Key,
+        contentSize,
         expiration,
         visibility,
         passcode,
@@ -1097,6 +1157,27 @@ documentsRouter.put(
       }
     }
 
+    // 所有者のいる文書は、この文書の以前の分を除いた使用量に、新しい本文と添付を足して確かめる。
+    if (authDoc.owner_user_id && authDoc.owner_provider) {
+      const rejected = await respondIfStorageQuotaExceeded(
+        c,
+        {
+          ownerProvider: authDoc.owner_provider,
+          ownerUserId: authDoc.owner_user_id,
+        },
+        {
+          documents: 0,
+          bytes:
+            contentObject.size +
+            attachments.reduce((sum, att) => sum + att.fileSize, 0),
+        },
+        id,
+      );
+      if (rejected) {
+        return rejected;
+      }
+    }
+
     const finalVisibility = visibility ?? authDoc.visibility;
     let finalPasscodeHash = authDoc.passcode_hash;
 
@@ -1144,7 +1225,8 @@ documentsRouter.put(
           description = ?,
           content_r2_key = ?,
           ${changesProtection ? 'visibility = ?, passcode_hash = ?,' : ''}
-          updated_at = ?
+          updated_at = ?,
+          content_size = ?
       WHERE id = ? AND ${keysUnused.sql}`,
     ).bind(
       title,
@@ -1152,6 +1234,7 @@ documentsRouter.put(
       contentR2Key,
       ...(changesProtection ? [finalVisibility, finalPasscodeHash] : []),
       updatedAt,
+      contentObject.size,
       id,
       ...keysUnused.params,
     );
@@ -1409,10 +1492,10 @@ documentsRouter.post(
       }
 
       const { results: attachments } = await c.env.DB.prepare(
-        'SELECT id, r2_key FROM attachments WHERE document_id = ?',
+        'SELECT id, r2_key, file_size FROM attachments WHERE document_id = ?',
       )
         .bind(id)
-        .all<{ id: string; r2_key: string }>();
+        .all<{ id: string; r2_key: string; file_size: number }>();
 
       /** 旧キーから新キーへの対応。同じキーを複数回持つ文書があるため、重複を除く。 */
       const keyMigrations = new Map(
@@ -1451,10 +1534,32 @@ documentsRouter.post(
 
       // 画像の URL のプレフィックスが長くなると、本文が大きくなる。上限を超える本文は読み込めなくなるため、
       // コピーの前に断り、何も書き込まない。
-      if (
-        Buffer.byteLength(updatedContentText, 'utf8') > MAX_SINGLE_FILE_SIZE
-      ) {
+      /** 置換した後の本文の大きさ (バイト)。 */
+      const newContentSize = Buffer.byteLength(updatedContentText, 'utf8');
+      if (newContentSize > MAX_SINGLE_FILE_SIZE) {
         return respondContentTooLarge();
+      }
+
+      // 再公開した文書は公開中として数える。期限切れの文書を戻す場合は、文書数も増える。
+      // コピーの前に確かめ、何も書き込まない。
+      if (authDoc.owner_user_id && authDoc.owner_provider) {
+        const rejected = await respondIfStorageQuotaExceeded(
+          c,
+          {
+            ownerProvider: authDoc.owner_provider,
+            ownerUserId: authDoc.owner_user_id,
+          },
+          {
+            documents: 1,
+            bytes:
+              newContentSize +
+              attachments.reduce((sum, att) => sum + att.file_size, 0),
+          },
+          id,
+        );
+        if (rejected) {
+          return rejected;
+        }
       }
 
       const copied = await Promise.all(
@@ -1495,9 +1600,17 @@ documentsRouter.post(
         SET expires_at = ?,
             status = 'published',
             updated_at = ?,
-            content_r2_key = ?
+            content_r2_key = ?,
+            content_size = ?
         WHERE id = ? AND ${unchanged.sql}`,
-      ).bind(newExpiresAt, updatedAt, newContentKey, id, ...unchanged.params);
+      ).bind(
+        newExpiresAt,
+        updatedAt,
+        newContentKey,
+        newContentSize,
+        id,
+        ...unchanged.params,
+      );
 
       const batchResults = await c.env.DB.batch([
         ...attachmentStatements,

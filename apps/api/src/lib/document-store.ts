@@ -33,6 +33,8 @@ export interface CreateDocumentInput {
   description?: string | null;
   /** R2上のMarkdown本文キー。 */
   contentR2Key: string;
+  /** 本文の大きさ (バイト)。保存容量の集計に使う。省略時は 0。 */
+  contentSize?: number;
   /** 有効期限プリセット。 */
   expiration: ExpirationPreset;
   /** 公開範囲(省略時は 'public')。 */
@@ -179,6 +181,7 @@ export async function createDocument(
     title,
     description = null,
     contentR2Key,
+    contentSize = 0,
     expiration,
     visibility = 'public',
     passcode,
@@ -244,8 +247,9 @@ export async function createDocument(
         owner_user_id,
         owner_provider,
         created_at,
-        updated_at
-      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?
+        updated_at,
+        content_size
+      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE ${keysUnused.sql}`,
       )
       .bind(
@@ -262,6 +266,7 @@ export async function createDocument(
         ownerProvider,
         createdAt,
         updatedAt,
+        contentSize,
         ...keysUnused.params,
       );
 

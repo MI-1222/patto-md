@@ -1,0 +1,134 @@
+/**
+ * 利用者ごとの保存容量と文書数の上限。
+ *
+ * 所有する公開中の文書 (削除済み、凍結、期限切れを除く) の本文と添付の大きさを合計し、
+ * 登録、更新、再公開、MCP の公開と更新で、上限を超える要求を拒否する。
+ * 確認と書き込みは別の文で行うため、同時の要求で上限をわずかに超えうる。
+ * 上限を設ける前の文書は本文の大きさが 0 で、次の更新か再公開で記録する。
+ */
+
+/** 1 人が所有できる公開中の文書の数。 */
+export const MAX_DOCUMENTS_PER_OWNER = 500;
+
+/** 1 人が所有できる公開中の文書の、本文と添付の合計の大きさ (バイト)。 */
+export const MAX_STORAGE_BYTES_PER_OWNER = 500 * 1024 * 1024;
+
+/** 文書数の上限を超えるときの文言。 */
+export const DOCUMENT_COUNT_EXCEEDED_MESSAGE = `保存できる文書数の上限 (${MAX_DOCUMENTS_PER_OWNER} 件) を超えます。不要な文書を削除してください。`;
+
+/** 保存容量の上限を超えるときの文言。 */
+export const STORAGE_EXCEEDED_MESSAGE = `保存容量の上限 (${MAX_STORAGE_BYTES_PER_OWNER / (1024 * 1024)} MB) を超えます。不要な文書を削除してください。`;
+
+/** 文書の所有者。 */
+export interface DocumentOwner {
+  /** プロバイダ (`github` など)。 */
+  ownerProvider: string;
+  /** プロバイダでの利用者 ID。 */
+  ownerUserId: string;
+}
+
+/** 所有者の使用量。 */
+export interface StorageUsage {
+  /** 公開中の文書の数。 */
+  documentCount: number;
+  /** 公開中の文書の、本文と添付の合計の大きさ (バイト)。 */
+  totalBytes: number;
+}
+
+/** 要求で増える分。 */
+export interface StorageAddition {
+  /** 増える文書の数。 */
+  documents: number;
+  /** 増える大きさ (バイト)。 */
+  bytes: number;
+}
+
+/**
+ * 所有者の公開中の文書の数と、本文と添付の合計の大きさを求める。
+ *
+ * @param db - D1 データベース。
+ * @param owner - 所有者。
+ * @param now - 期限切れを判定する現在時刻。
+ * @param excludeDocumentId - 集計から除く文書の ID。更新と再公開で、対象の文書の以前の分を除くために使う。
+ * @returns 使用量。
+ * @throws {Error} D1 の参照に失敗した場合。
+ */
+export async function getOwnerStorageUsage(
+  db: D1Database,
+  owner: DocumentOwner,
+  now: Date,
+  excludeDocumentId = '',
+): Promise<StorageUsage> {
+  const row = await db
+    .prepare(
+      `SELECT
+        COUNT(*) AS document_count,
+        COALESCE(SUM(d.content_size + COALESCE(
+          (SELECT SUM(a.file_size) FROM attachments a WHERE a.document_id = d.id),
+          0
+        )), 0) AS total_bytes
+      FROM documents d
+      WHERE d.owner_provider = ?
+        AND d.owner_user_id = ?
+        AND d.status = 'published'
+        AND (d.expires_at IS NULL OR d.expires_at > ?)
+        AND d.id <> ?`,
+    )
+    .bind(
+      owner.ownerProvider,
+      owner.ownerUserId,
+      now.toISOString(),
+      excludeDocumentId,
+    )
+    .first<{ document_count: number; total_bytes: number }>();
+
+  return {
+    documentCount: Number(row?.document_count ?? 0),
+    totalBytes: Number(row?.total_bytes ?? 0),
+  };
+}
+
+/**
+ * 使用量に要求の分を足したときに超える上限の文言を返す。
+ *
+ * @param usage - 要求の前の使用量。
+ * @param addition - 要求で増える分。
+ * @returns 超える上限の文言。超えなければ `null`。文書数を先に判定する。
+ */
+export function findStorageQuotaViolation(
+  usage: StorageUsage,
+  addition: StorageAddition,
+): string | null {
+  if (usage.documentCount + addition.documents > MAX_DOCUMENTS_PER_OWNER) {
+    return DOCUMENT_COUNT_EXCEEDED_MESSAGE;
+  }
+  if (usage.totalBytes + addition.bytes > MAX_STORAGE_BYTES_PER_OWNER) {
+    return STORAGE_EXCEEDED_MESSAGE;
+  }
+  return null;
+}
+
+/**
+ * 所有者の使用量を求め、要求の分を足して超える上限の文言を返す。
+ *
+ * @param db - D1 データベース。
+ * @param owner - 所有者。
+ * @param addition - 要求で増える分。更新と再公開では、対象の文書を除いた使用量に足す新しい分を渡す。
+ * @param excludeDocumentId - 集計から除く文書の ID。
+ * @returns 超える上限の文言。超えなければ `null`。
+ * @throws {Error} D1 の参照に失敗した場合。
+ */
+export async function checkOwnerStorageQuota(
+  db: D1Database,
+  owner: DocumentOwner,
+  addition: StorageAddition,
+  excludeDocumentId?: string,
+): Promise<string | null> {
+  const usage = await getOwnerStorageUsage(
+    db,
+    owner,
+    new Date(),
+    excludeDocumentId,
+  );
+  return findStorageQuotaViolation(usage, addition);
+}
