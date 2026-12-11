@@ -1,4 +1,5 @@
 import {
+  CAPABILITY_TOKEN_PATTERN,
   RATE_LIMIT_UPLOAD_SIGN_LIMIT,
   RATE_LIMIT_UPLOAD_SIGN_WINDOW_SECONDS,
   uploadSignRequestSchema,
@@ -7,7 +8,11 @@ import {
   z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
+import { extractBearerToken } from '../lib/auth.ts';
+import {
+  canSignNeverWithDocumentToken,
+  NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
+} from '../lib/expiration-policy.ts';
 import { parseUserId } from '../lib/pat.ts';
 import { createPresignedPutUrl, generateR2Key } from '../lib/r2.ts';
 import { createOptionalPatOrTurnstileMiddleware } from '../middlewares/pat-auth.ts';
@@ -27,7 +32,9 @@ export const uploadRouter = new Hono<AppEnv>();
  * 本文は、画像の URL を置換した後の大きさを申告する必要がある。
  * 1分あたり最大10リクエストのレートリミットおよび Turnstile ボット検証を適用する。
  * 無期限 (`never`) の署名は、PAT かセッションで利用者を特定できる要求に限り、匿名なら 403 を返す。
- * セッションがあっても、PAT が無ければ Turnstile の検証は省かない。
+ * ただし、公開中の無期限の文書の ID (`documentId`) と、その文書の編集用・更新用のトークン
+ * (`Authorization`) を指定した要求は、既存の文書の更新として匿名でも許す。
+ * セッションや能力トークンがあっても、PAT が無ければ Turnstile の検証は省かない。
  */
 uploadRouter.post(
   '/sign',
@@ -66,7 +73,7 @@ uploadRouter.post(
       );
     }
 
-    const { files, expiration = '7days' } = parseResult.data;
+    const { files, expiration = '7days', documentId } = parseResult.data;
 
     // 無期限のキーは R2 のライフサイクルで消えないため、利用者を特定できる要求に限る。
     // 登録と同じく、PAT (ミドルウェアで検証済み) があれば PAT の利用者 ID を、無ければセッションを見る。
@@ -75,7 +82,23 @@ uploadRouter.post(
       const isUserIdentified = patUser
         ? parseUserId(patUser.userId) !== null
         : (await resolveSessionUser(c)) !== null;
+      let isDocumentUpdate = false;
       if (!isUserIdentified) {
+        try {
+          isDocumentUpdate = await isNeverDocumentUpdate(
+            c.env.DB,
+            documentId,
+            c.req.header('Authorization'),
+          );
+        } catch (error) {
+          console.error('D1ドキュメント認証クエリエラー:', error);
+          return c.json(
+            { error: { message: 'データベースの参照に失敗しました。' } },
+            500,
+          );
+        }
+      }
+      if (!isUserIdentified && !isDocumentUpdate) {
         return c.json(
           { error: { message: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } },
           403,
@@ -148,3 +171,24 @@ uploadRouter.post(
     }
   },
 );
+
+/**
+ * 要求が、文書の能力トークンによる既存の無期限の文書の更新かを判定する。
+ *
+ * @param db - D1 データベース。
+ * @param documentId - 要求で指定された文書の ID。
+ * @param authHeader - 要求の `Authorization` ヘッダーの値。
+ * @returns 無期限の文書の ID と、その文書の能力トークンがそろう場合は `true`。
+ * @throws {Error} D1 の参照に失敗した場合。
+ */
+async function isNeverDocumentUpdate(
+  db: D1Database,
+  documentId: string | undefined,
+  authHeader: string | undefined,
+): Promise<boolean> {
+  const token = extractBearerToken(authHeader);
+  if (!documentId || !token || !CAPABILITY_TOKEN_PATTERN.test(token)) {
+    return false;
+  }
+  return canSignNeverWithDocumentToken(db, documentId, token);
+}

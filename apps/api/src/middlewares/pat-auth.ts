@@ -1,6 +1,6 @@
 /** パーソナルアクセストークン(PAT)認可ミドルウェアおよびスコープ検証。 */
 
-import type { TokenScope } from '@patto-md/shared';
+import { CAPABILITY_TOKEN_PATTERN, type TokenScope } from '@patto-md/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import {
@@ -167,7 +167,9 @@ export function requirePatScope(
  *
  * リクエストヘッダー `Authorization` に正当な PAT(要求スコープ保有)が指定されている場合は、
  * CLI 等の外部連携クライアントと判定して Turnstile ボット検証をバイパスする。
- * トークン未指定時は、Web ブラウザからのアクセスとして Turnstile ボット検証を実行する。
+ * トークン未指定時と、文書の編集用・更新用のトークン (能力トークン) の指定時は、
+ * Web ブラウザからのアクセスとして Turnstile ボット検証を実行する。
+ * 能力トークンは、無期限の署名に限り後続の処理が照合し、それ以外では使わない。
  *
  * @param requiredScope - PAT 指定時に要求されるスコープ名(既定値: `documents:write`)。
  * @returns Hono ミドルウェアハンドラー。
@@ -181,7 +183,7 @@ export function createOptionalPatOrTurnstileMiddleware(
     const authHeader = c.req.header('Authorization');
     const token = extractBearerToken(authHeader);
 
-    if (token) {
+    if (token && !CAPABILITY_TOKEN_PATTERN.test(token)) {
       if (!isPat(token)) {
         return c.json(
           {
