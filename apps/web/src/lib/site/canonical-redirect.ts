@@ -1,6 +1,13 @@
 /** 転送の対象とするホスト名の接尾辞。 */
 const WORKERS_DEV_SUFFIX = '.workers.dev';
 
+/**
+ * 移行の画面のパス。
+ *
+ * `workers.dev` のオリジンに保存した情報を正規のオリジンへ移すため、このパスだけは転送しない。
+ */
+export const MIGRATION_PATH = '/migrate';
+
 /** 正規のオリジンへの転送の内容。 */
 export interface CanonicalRedirect {
   /** 転送先の URL (正規のオリジンに、要求のパスとクエリを付けたもの)。 */
@@ -14,7 +21,7 @@ export interface CanonicalRedirect {
  *
  * カスタムドメインへ移した後も、共有済みのリンク (`<web>.<account>.workers.dev/p/...`) を生かすために使う。
  * 転送するのは、要求のホスト名が `.workers.dev` で終わり、正規のオリジンが設定され、
- * そのホストが要求のホストと異なる場合に限る。
+ * そのホストが要求のホストと異なる場合に限る。移行の画面 (`MIGRATION_PATH`) は転送しない。
  *
  * @param requestUrl - Worker が受けた要求の完全な URL。
  * @param method - 要求のメソッド。
@@ -26,20 +33,17 @@ export function resolveCanonicalRedirect(
   method: string,
   siteOrigin: string | undefined,
 ): CanonicalRedirect | null {
-  const canonicalOrigin = parseHttpsOrigin(siteOrigin);
+  const canonicalOrigin = resolveWorkersDevCanonicalOrigin(
+    requestUrl,
+    siteOrigin,
+  );
   if (!canonicalOrigin) {
     return null;
   }
-
-  let request: URL;
-  try {
-    request = new URL(requestUrl);
-  } catch {
-    return null;
-  }
+  const request = new URL(requestUrl);
   if (
-    !request.hostname.endsWith(WORKERS_DEV_SUFFIX) ||
-    canonicalOrigin.host === request.host
+    request.pathname === MIGRATION_PATH ||
+    request.pathname === `${MIGRATION_PATH}/`
   ) {
     return null;
   }
@@ -49,6 +53,64 @@ export function resolveCanonicalRedirect(
     location: `${canonicalOrigin.origin}${request.pathname}${request.search}`,
     status: isSafeMethod ? 301 : 308,
   };
+}
+
+/**
+ * `workers.dev` で開いた移行の画面から、情報を送る先の URL を求める。
+ *
+ * @param requestUrl - 移行の画面の要求の完全な URL。
+ * @param siteOrigin - 正規のオリジン (環境変数 `FRONTEND_ORIGIN`)。
+ * @returns 正規のオリジンの移行の画面の URL。要求のホストが `workers.dev` でない場合や、
+ * 正規のオリジンが無効な場合、要求と同じホストの場合は `null`。
+ */
+export function resolveMigrationTarget(
+  requestUrl: string,
+  siteOrigin: string | undefined,
+): string | null {
+  const canonicalOrigin = resolveWorkersDevCanonicalOrigin(
+    requestUrl,
+    siteOrigin,
+  );
+  return canonicalOrigin ? `${canonicalOrigin.origin}${MIGRATION_PATH}` : null;
+}
+
+/**
+ * 要求のホストが `workers.dev` かを判定する。
+ *
+ * @param requestUrl - 要求の完全な URL。
+ * @returns ホスト名が `.workers.dev` で終わる場合は `true`。解釈できない URL は `false`。
+ */
+export function isWorkersDevUrl(requestUrl: string): boolean {
+  try {
+    return new URL(requestUrl).hostname.endsWith(WORKERS_DEV_SUFFIX);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `workers.dev` で受けた要求について、移る先の正規のオリジンを求める。
+ *
+ * @param requestUrl - 要求の完全な URL。
+ * @param siteOrigin - 正規のオリジン (環境変数 `FRONTEND_ORIGIN`)。
+ * @returns 正規のオリジン。要求のホストが `workers.dev` でない場合や、正規のオリジンが無効な場合、
+ * 要求と同じホストの場合は `null`。
+ */
+function resolveWorkersDevCanonicalOrigin(
+  requestUrl: string,
+  siteOrigin: string | undefined,
+): URL | null {
+  const canonicalOrigin = parseHttpsOrigin(siteOrigin);
+  if (!canonicalOrigin) {
+    return null;
+  }
+  if (
+    !isWorkersDevUrl(requestUrl) ||
+    canonicalOrigin.host === new URL(requestUrl).host
+  ) {
+    return null;
+  }
+  return canonicalOrigin;
 }
 
 /**

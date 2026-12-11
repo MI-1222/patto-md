@@ -137,6 +137,15 @@ function writeTokenMap(map: DocumentTokenMap): void {
 }
 
 /**
+ * 保存しているすべての文書のトークンを取得する。
+ *
+ * @returns 文書の ID をキーとするトークンの一覧。読み込みに失敗した場合は空のオブジェクト。
+ */
+export function getAllDocumentTokens(): DocumentTokenMap {
+  return readTokenMap();
+}
+
+/**
  * 指定されたドキュメントIDに対応する保持トークンを取得する。
  *
  * @param id - ドキュメントID(`slug`)。
@@ -197,6 +206,86 @@ export function saveDocumentTokens(
   } catch (error) {
     console.warn('myDocuments へのドキュメントID追加に失敗。', error);
   }
+}
+
+/** 別のオリジンから移した、1 件の文書のトークン。 */
+export interface ImportedDocumentTokens {
+  /** 文書の ID。 */
+  id: string;
+  /** 編集用のトークン。 */
+  editToken?: string;
+  /** 更新用のトークン。 */
+  modifyToken?: string;
+  /** 移行元で保存した日時 (ISO 8601)。 */
+  savedAt?: string;
+}
+
+/**
+ * 別のオリジンから移したトークンを、まとめて取り込む。
+ *
+ * 既に保存している種類のトークンは上書きせず、無い種類だけを足す。
+ * 悪意のある移行の情報で、正しいトークンを偽の値に置き換えられないようにするためである。
+ * 新しい文書の記録は、保存の上限 (100 件) の空きの範囲でだけ足し、既存の記録を押し出さない。
+ * 足した記録の保存日時は移行元の `savedAt` とし、解釈できない値は現在、未来の値は現在に丸める。
+ * 既存の記録の保存日時は変えない。作成した文書の一覧には加えない。
+ *
+ * @param entries - 取り込むトークン。
+ * @returns トークンを足した文書の ID (重複なし)。
+ */
+export function mergeImportedDocumentTokens(
+  entries: ImportedDocumentTokens[],
+): string[] {
+  const map = readTokenMap();
+  const addedIds: string[] = [];
+  const nowMs = Date.now();
+  let freeSlots = MAX_STORED_COUNT - Object.keys(map).length;
+
+  for (const entry of entries) {
+    if (!SLUG_PATTERN.test(entry.id)) {
+      continue;
+    }
+    const existing = map[entry.id];
+    if (!existing && freeSlots <= 0) {
+      continue;
+    }
+    const editToken =
+      !existing?.editToken &&
+      entry.editToken &&
+      EDIT_TOKEN_PATTERN.test(entry.editToken)
+        ? entry.editToken
+        : undefined;
+    const modifyToken =
+      !existing?.modifyToken &&
+      entry.modifyToken &&
+      MODIFY_TOKEN_PATTERN.test(entry.modifyToken)
+        ? entry.modifyToken
+        : undefined;
+    if (!editToken && !modifyToken) {
+      continue;
+    }
+
+    // 未来の日時を受け入れると、保存の上限で残す順序を乗っ取られるため、現在に丸める。
+    const parsedSavedAt = entry.savedAt ? Date.parse(entry.savedAt) : NaN;
+    const importedSavedAt = new Date(
+      Number.isNaN(parsedSavedAt) ? nowMs : Math.min(parsedSavedAt, nowMs),
+    ).toISOString();
+    if (!existing) {
+      freeSlots--;
+    }
+    map[entry.id] = {
+      editToken: existing?.editToken ?? editToken,
+      modifyToken: existing?.modifyToken ?? modifyToken,
+      viewToken: existing?.viewToken,
+      savedAt: existing?.savedAt ?? importedSavedAt,
+    };
+    addedIds.push(entry.id);
+  }
+
+  if (addedIds.length === 0) {
+    return [];
+  }
+  writeTokenMap(map);
+  return [...new Set(addedIds)];
 }
 
 /**
