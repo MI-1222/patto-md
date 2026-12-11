@@ -111,6 +111,13 @@ interface SelectedFileListProps {
   progressPercent?: number;
   /** 公開処理のエラーメッセージ。 */
   publishErrorMessage?: string | null;
+  /**
+   * 有効期限に無期限を選べるか。API は無期限の公開をログインした利用者に限るため、
+   * ログインを確かめられた場合だけ `true` にする。
+   * `false` は未ログインで、無期限を出さずにログインで選べることを示す。
+   * 省略 (`undefined`) はログインを確かめる前で、無期限も案内も出さない。
+   */
+  canSelectNeverExpiration?: boolean;
   /** 公開実行時のコールバック関数。 */
   onPublishClick?: (options: {
     expiration: ExpirationPreset;
@@ -146,6 +153,7 @@ export function SelectedFileList({
   progressMessage = '',
   progressPercent = 0,
   publishErrorMessage = null,
+  canSelectNeverExpiration,
   onPublishClick,
 }: SelectedFileListProps) {
   const { markdownFile, otherMarkdownFiles, assetFiles, totalSize } =
@@ -187,6 +195,14 @@ export function SelectedFileList({
     setConsentedMissingPaths(null);
   }
   const [expiration, setExpiration] = useState<ExpirationPreset>('7days');
+  // 無期限を選べなくなったら (props が変わった場合)、選択を既定に戻す。
+  if (canSelectNeverExpiration !== true && expiration === 'never') {
+    setExpiration('7days');
+  }
+  /** 現在の利用者が選べる有効期限の選択肢。 */
+  const expirationOptions = canSelectNeverExpiration
+    ? EXPIRATION_OPTIONS
+    : EXPIRATION_OPTIONS.filter((option) => option.value !== 'never');
   const [visibility, setVisibility] = useState<DocumentVisibility>('public');
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
@@ -830,7 +846,7 @@ export function SelectedFileList({
             </div>
           )}
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <label
               htmlFor="expiration-select"
               className="text-xs text-neutral-400"
@@ -839,6 +855,11 @@ export function SelectedFileList({
             </label>
             <select
               id="expiration-select"
+              aria-describedby={
+                canSelectNeverExpiration === false
+                  ? 'expiration-login-hint'
+                  : undefined
+              }
               disabled={isPublishing}
               value={expiration}
               onChange={(e) =>
@@ -846,12 +867,20 @@ export function SelectedFileList({
               }
               className="rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {EXPIRATION_OPTIONS.map((opt) => (
+              {expirationOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
             </select>
+            {canSelectNeverExpiration === false && (
+              <span
+                id="expiration-login-hint"
+                className="text-xs text-neutral-500"
+              >
+                無期限はログインすると選べます
+              </span>
+            )}
           </div>
 
           <button

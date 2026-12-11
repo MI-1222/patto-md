@@ -41,7 +41,7 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
   });
 
   /** 公開の操作部を描画する。 */
-  const renderList = async () => {
+  const renderList = async (canSelectNeverExpiration?: boolean) => {
     await act(async () => {
       root.render(
         <SelectedFileList
@@ -54,10 +54,69 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
           isReadyToPublish={false}
           onOpenMissingModal={() => {}}
           onReset={() => {}}
+          canSelectNeverExpiration={canSelectNeverExpiration}
         />,
       );
     });
   };
+
+  /** 有効期限の選択肢の値の一覧を返す。 */
+  const expirationValues = () =>
+    Array.from(
+      container.querySelectorAll<HTMLOptionElement>(
+        '#expiration-select option',
+      ),
+    ).map((option) => option.value);
+
+  it('無期限を選べない場合は、有効期限の選択肢に無期限を出さず、ログインで選べることを示す。', async () => {
+    await renderList(false);
+
+    expect(expirationValues()).toEqual(['1day', '7days', '30days']);
+    const hint = container.querySelector('#expiration-login-hint');
+    expect(hint?.textContent).toBe('無期限はログインすると選べます');
+    expect(
+      container
+        .querySelector('#expiration-select')
+        ?.getAttribute('aria-describedby'),
+    ).toBe('expiration-login-hint');
+  });
+
+  it('ログインを確かめる前は、無期限も案内も出さない。', async () => {
+    await renderList();
+
+    expect(expirationValues()).toEqual(['1day', '7days', '30days']);
+    expect(container.querySelector('#expiration-login-hint')).toBeNull();
+  });
+
+  it('無期限を選べる場合は、有効期限の選択肢に無期限を出す。', async () => {
+    await renderList(true);
+
+    expect(expirationValues()).toEqual(['1day', '7days', '30days', 'never']);
+    expect(container.textContent).not.toContain(
+      '無期限はログインすると選べます',
+    );
+  });
+
+  it('無期限を選んだ後に選べなくなった場合は、既定の 7 日に戻す。', async () => {
+    await renderList(true);
+    const select =
+      container.querySelector<HTMLSelectElement>('#expiration-select');
+    await act(async () => {
+      const nativeSetter = Object.getOwnPropertyDescriptor(
+        window.HTMLSelectElement.prototype,
+        'value',
+      )?.set;
+      nativeSetter?.call(select, 'never');
+      select!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(select!.value).toBe('never');
+
+    await renderList(false);
+
+    expect(
+      container.querySelector<HTMLSelectElement>('#expiration-select')!.value,
+    ).toBe('7days');
+  });
 
   it('パスコード保護を選んでも、通知の文言と操作群を同じ行に並べず、通知を操作群より前に置く。', async () => {
     await renderList();

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { fetchCurrentUser } from '../../lib/api/client';
 import { useFileDrop } from './useFileDrop';
 import { useMarkdownReconcile } from './useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
@@ -10,6 +11,7 @@ import { MissingAssetsModal } from './MissingAssetsModal';
  * 作成画面全体のファイル受付と状態管理を担うコンテナコンポーネント。
  * Reactアイランドとして動作し、ブラウザイベント、AST解析、仮想ファイルマップ突合、
  * およびDirect Uploadとコミット処理のパイプラインを統合管理する。
+ * 無期限の公開はログインした利用者に限るため、ログインを確かめられた場合だけ無期限を選べるようにする。
  *
  * @returns 作成画面のUIコンテナ。
  */
@@ -61,6 +63,23 @@ export function DropZoneContainer() {
   } = useDocumentPublish();
 
   const [isMissingModalOpen, setIsMissingModalOpen] = useState(false);
+
+  /**
+   * ログインしているか。確かめる前は `null`。
+   * 確かめられなかった場合 (API の障害など) は、未ログインとして `false` にする。
+   */
+  const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let isActive = true;
+    fetchCurrentUser().then((user) => {
+      if (isActive) {
+        setIsSignedIn(user !== null);
+      }
+    });
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const isReady =
     status === 'ready' &&
@@ -137,6 +156,7 @@ export function DropZoneContainer() {
             progressMessage={progressMessage}
             progressPercent={progressPercent}
             publishErrorMessage={publishErrorMessage}
+            canSelectNeverExpiration={isSignedIn ?? undefined}
             onOpenMissingModal={() => setIsMissingModalOpen(true)}
             onClearCandidateSelection={handleClearCandidateSelection}
             onRemoveAsset={handleRemoveAsset}

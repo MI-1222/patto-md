@@ -2,10 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import type { AuthUser } from '@patto-md/shared';
+import { fetchCurrentUser } from '../../../lib/api/client';
 import { DropZoneContainer } from '../DropZoneContainer';
 
 vi.mock('../../turnstile', () => ({
   TurnstileWidget: () => null,
+}));
+
+// ログインの状態は API に問い合わせず、テストごとに決める。既定は未ログイン。
+vi.mock('../../../lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/api/client')>()),
+  fetchCurrentUser: vi.fn(async () => null),
 }));
 
 // React 19 の act 環境フラグを有効化。
@@ -647,5 +655,73 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
       container.querySelector('img[src="/api/assets/doc/h.png"]'),
     ).not.toBeNull();
     expect(container.textContent).not.toContain('未解決画像:');
+  });
+});
+
+describe('DropZoneContainer 無期限の選択肢', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(
+      (blob) => `blob:${(blob as File).name}`,
+    );
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    // 実装を、モックの定義の既定 (未ログイン) へ戻す。
+    vi.mocked(fetchCurrentUser).mockReset();
+    vi.restoreAllMocks();
+  });
+
+  /** Markdown を選び、有効期限の選択肢の値の一覧を返す。 */
+  const expirationValuesAfterSelect = async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Markdownまたは添付ファイルを選択"]',
+    );
+    Object.defineProperty(input!, 'files', {
+      configurable: true,
+      value: [createFile('doc.md', '# 文書\n', 'text/markdown')],
+    });
+    await act(async () => {
+      input!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await vi.waitFor(() => {
+      expect(container.querySelector('#expiration-select')).not.toBeNull();
+    });
+    return Array.from(
+      container.querySelectorAll<HTMLOptionElement>(
+        '#expiration-select option',
+      ),
+    ).map((option) => option.value);
+  };
+
+  it('ログイン中の利用者を確かめられた場合は、無期限を選べる。', async () => {
+    const user: AuthUser = {
+      provider: 'github',
+      providerUserId: 'owner',
+      username: 'owner',
+      avatarUrl: null,
+    };
+    vi.mocked(fetchCurrentUser).mockResolvedValue(user);
+
+    expect(await expirationValuesAfterSelect()).toContain('never');
+  });
+
+  it('未ログインの場合は、無期限を選べず、ログインで選べることを示す。', async () => {
+    expect(await expirationValuesAfterSelect()).not.toContain('never');
+    expect(fetchCurrentUser).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('無期限はログインすると選べます');
   });
 });
