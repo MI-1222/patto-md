@@ -8,7 +8,8 @@
   "vars": {
     "DISCORD_CLIENT_ID": "1566018261005639740",
     "ENVIRONMENT": "production",
-    // `FRONTEND_ORIGIN`は、カスタムドメイン等を使用する場合に指定する。
+    // `FRONTEND_ORIGIN`は、カスタムドメイン等を使用する場合に、GitHub Actions の変数`FRONTEND_ORIGIN`で指定する。
+    // デプロイ時に`--var`で渡すため、ここは空のままにする。
     // 空の場合は、`apps/api/src/lib/origin.ts`が Web のオリジンを導出する。
     // CORS の許可、公開 URL、ログイン後のリダイレクト先は、このオリジンを使う。
     "FRONTEND_ORIGIN": "",

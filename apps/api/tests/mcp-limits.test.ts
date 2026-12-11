@@ -9,11 +9,16 @@ import { Buffer } from 'node:buffer';
 import test, { describe } from 'node:test';
 import {
   generatePat,
+  MAX_SINGLE_FILE_SIZE,
   hashPat,
   type UserApiTokenRecord,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/passcode.ts';
+import {
+  MAX_DOCUMENTS_PER_OWNER,
+  MAX_STORAGE_BYTES_PER_OWNER,
+} from '../src/lib/storage-quota.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 /** 固定ウィンドウの境界をまたがないように固定する現在時刻(ミリ秒)。 */
@@ -81,6 +86,10 @@ async function createProtectedDocument(
 function createTestApp(
   tokens: UserApiTokenRecord[],
   docs: AuthenticatedDocument[] = [],
+  /** R2 に保存された本文の大きさ (バイト)。 */
+  contentSize = 6,
+  /** 所有者の使用量の集計が返す値。 */
+  usage = { document_count: 0, total_bytes: 0 },
 ) {
   const putKeys: string[] = [];
   const putBodies = new Map<string, unknown>();
@@ -94,6 +103,9 @@ function createTestApp(
           return this;
         },
         async first() {
+          if (query.includes('document_count')) {
+            return usage;
+          }
           if (query.includes('user_api_tokens')) {
             return tokens.find((t) => t.token_hash === params[0]) ?? null;
           }
@@ -117,7 +129,7 @@ function createTestApp(
       putBodies.set(key, value);
     },
     async get() {
-      return { text: async () => '本文' };
+      return { size: contentSize, text: async () => '本文' };
     },
     async delete(key: string) {
       deletedKeys.push(key);
@@ -224,6 +236,23 @@ describe('MCP の JSON-RPC バッチ', () => {
     assert.equal(res.status, 400);
     const json = (await res.json()) as { error: { code: number } };
     assert.equal(json.error.code, -32700);
+  });
+});
+
+describe('MCP get_document の本文の読み込み', () => {
+  test('上限を超える本文は読み込まず、キーを含まない文言のエラーを返すこと。', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { token, record } = await createToken('github:oversized');
+    const doc = await createProtectedDocument('HUGEdoc00001');
+    const { app } = createTestApp([record], [doc], MAX_SINGLE_FILE_SIZE + 1);
+
+    const result = await callTool(app, token, 'get_document', {
+      id: doc.id,
+      passcode: PASSCODE,
+    });
+
+    assert.equal(result.isError, true);
+    assert.equal(result.text, 'ドキュメントの本文の読み込みに失敗しました。');
   });
 });
 
@@ -441,5 +470,112 @@ describe('MCP の画像パスを置換した後の本文の上限', () => {
         }),
       [doc.content_r2_key],
     );
+  });
+});
+
+describe('MCP の無期限の公開', () => {
+  // PAT の利用者 ID を解釈できないと、所有者の無い無期限の文書ができてしまう。
+  test('利用者を特定できない PAT による無期限の publish_document は、保存せずに失敗。', async () => {
+    const { token, record } = await createToken('broken');
+    const { app, putKeys } = createTestApp([record]);
+
+    const rejected = await callTool(app, token, 'publish_document', {
+      title: 't',
+      content: '本文',
+      expiration: 'never',
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /ログインが必要/);
+    assert.equal(putKeys.length, 0);
+  });
+
+  test('利用者を特定できる PAT による無期限の publish_document は成功。', async () => {
+    const { token, record } = await createToken('github:publish');
+    const { app, putKeys } = createTestApp([record]);
+
+    const accepted = await callTool(app, token, 'publish_document', {
+      title: 't',
+      content: '本文',
+      expiration: 'never',
+    });
+
+    assert.equal(accepted.isError, false);
+    assert.match(putKeys[0], /^permanent\/uploads\//);
+  });
+});
+
+describe('MCP の保存の上限', () => {
+  test('文書数が上限の利用者の publish_document は、保存せずに失敗。', async () => {
+    const { token, record } = await createToken('github:publish');
+    const { app, putKeys } = createTestApp([record], [], 6, {
+      document_count: MAX_DOCUMENTS_PER_OWNER,
+      total_bytes: 0,
+    });
+
+    const rejected = await callTool(app, token, 'publish_document', {
+      title: 't',
+      content: '本文',
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /文書数の上限/);
+    assert.equal(putKeys.length, 0);
+  });
+
+  test('文書数が上限の利用者の publish_document は、保存した画像を削除して失敗。', async () => {
+    const { token, record } = await createToken('github:quota-images');
+    const { app, putKeys, deletedKeys } = createTestApp([record], [], 6, {
+      document_count: MAX_DOCUMENTS_PER_OWNER,
+      total_bytes: 0,
+    });
+
+    const rejected = await callTool(app, token, 'publish_document', {
+      title: 't',
+      content: '![](a)',
+      images: [{ path: 'a', base64Data: 'AAAA', mimeType: 'image/png' }],
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.equal(putKeys.length, 1);
+    assert.ok(!putKeys[0].endsWith('/content.md'));
+    assert.deepEqual(deletedKeys, putKeys);
+  });
+
+  test('保存容量を超える update_document は、本文を保存せずに失敗。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = await createProtectedDocument('QUOTAdoc0001');
+    const content = '本文';
+    const { app, putKeys } = createTestApp([record], [doc], 6, {
+      document_count: 0,
+      total_bytes: MAX_STORAGE_BYTES_PER_OWNER - Buffer.byteLength(content) + 1,
+    });
+
+    const rejected = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content,
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /保存容量の上限/);
+    assert.equal(putKeys.length, 0);
+  });
+
+  test('上限ちょうどの update_document は成功。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = await createProtectedDocument('QUOTAdoc0002');
+    const content = '本文';
+    const { app, putKeys } = createTestApp([record], [doc], 6, {
+      document_count: 0,
+      total_bytes: MAX_STORAGE_BYTES_PER_OWNER - Buffer.byteLength(content),
+    });
+
+    const accepted = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content,
+    });
+
+    assert.equal(accepted.isError, false);
+    assert.equal(putKeys.length, 1);
   });
 });

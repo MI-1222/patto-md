@@ -5,6 +5,9 @@
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
+    // Web の正規のオリジン。設定すると、`workers.dev` で受けた要求 (静的なファイルを除く) を、このオリジンへ転送する。
+    // GitHub Actions の変数 `FRONTEND_ORIGIN` をデプロイ時に `--var` で渡すため、ここは空のままにする。
+    "FRONTEND_ORIGIN": "",
     // デプロイ環境のAPI URL。
     // 未指定時はローカルデフォルト、またはCI/CDから注入される。
     "PUBLIC_API_URL": "",

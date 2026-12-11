@@ -1,0 +1,122 @@
+---
+/**
+ * 新しいアドレスへの移行の画面。
+ *
+ * `workers.dev` で開いた場合は、このブラウザの `localStorage` に保存した編集用・更新用のトークンと、
+ * 作成した文書の一覧を、正規のオリジン (環境変数 `FRONTEND_ORIGIN`) の同じ画面へ渡す (移行元)。
+ * `workers.dev` で開いたが移行先が設定されていない場合は、その旨だけを示す。
+ * それ以外で開いた場合は、フラグメントで受け取った情報を取り込む (移行先)。
+ * このパスは、`workers.dev` からの転送の対象外である (`MIGRATION_PATH`)。
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import {
+  isWorkersDevUrl,
+  resolveMigrationTarget,
+} from '../lib/site/canonical-redirect';
+
+/** 実行時の環境変数。 */
+const runtimeEnv = (
+  Astro.locals as { runtime?: { env?: { FRONTEND_ORIGIN?: string } } }
+)?.runtime?.env;
+
+/** 移行先の画面の URL。移行元として開いた場合だけ値を持つ。 */
+const migrationTarget = resolveMigrationTarget(
+  Astro.request.url,
+  runtimeEnv?.FRONTEND_ORIGIN,
+);
+
+/** 移行元のアドレスで開いたが、移行先が無い場合は `true`。 */
+const isTargetMissing = !migrationTarget && isWorkersDevUrl(Astro.request.url);
+
+/** 移行先のトップページの URL。 */
+const targetHome = migrationTarget ? new URL('/', migrationTarget).href : null;
+
+// 日本語の段落の途中で改行すると、ブラウザによっては空白として表示されるため、文言は 1 行の文字列で持つ。
+/** 移行元の説明。 */
+const exportDescription =
+  'patto-md は新しいアドレスへ移りました。ブラウザの保存領域はアドレスごとに分かれるため、このアドレスで保存した文書の編集用・更新用のトークンと、作成した文書の一覧は、新しいアドレスから読めません。次のボタンで、新しいアドレスへ移せます。移行先で既に保存しているトークンは上書きしません。';
+/** 移行元のアドレスで、移行先が設定されていない場合の案内。 */
+const targetMissingMessage = '移行先のアドレスが設定されていません。';
+/** 移行先で、受け取った情報が無い場合の案内。 */
+const importEmptyMessage =
+  '受け取った情報はありません。以前のアドレスでこの画面 (/migrate) を開くと、そのブラウザに保存した情報を移せます。';
+---
+
+<BaseLayout
+  title="新しいアドレスへの移行 - patto-md"
+  description="以前のアドレスのブラウザに保存した、文書の編集用・更新用のトークンと一覧を、新しいアドレスへ移します。"
+  noindex={true}
+>
+  <div class="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+    <h1 class="mb-4 text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
+      新しいアドレスへの移行
+    </h1>
+
+    {isTargetMissing ? (
+      <p class="rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-3 text-sm text-neutral-200">
+        {targetMissingMessage}
+      </p>
+    ) : migrationTarget ? (
+      <section data-migration-export data-target={migrationTarget}>
+        <p class="mb-4 text-sm leading-relaxed text-neutral-300">
+          {exportDescription}
+        </p>
+        <p
+          class="mb-6 rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-3 text-sm text-neutral-200"
+          data-migration-summary
+        >
+          保存した情報を確認しています。
+        </p>
+        <div class="flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-2.5 text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-200"
+            data-migration-action
+            hidden
+          >
+            新しいアドレスへ移す
+          </button>
+          <a
+            href={targetHome}
+            class="text-sm text-neutral-400 underline underline-offset-4 hover:text-neutral-200"
+          >
+            移さずに新しいアドレスを開く
+          </a>
+        </div>
+      </section>
+    ) : (
+      <section data-migration-import>
+        <p
+          class="mb-6 rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-3 text-sm text-neutral-200"
+          data-migration-summary
+        >
+          {importEmptyMessage}
+        </p>
+        <div class="flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 rounded-lg bg-neutral-100 px-4 py-2.5 text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-200"
+            data-migration-action
+            hidden
+          >
+            このブラウザに取り込む
+          </button>
+          <a
+            href="/my"
+            class="text-sm text-neutral-400 underline underline-offset-4 hover:text-neutral-200"
+            data-migration-done
+            hidden
+          >
+            マイページを開く
+          </a>
+        </div>
+      </section>
+    )}
+  </div>
+</BaseLayout>
+
+<script>
+  import { initMigrationPage } from '../lib/site/migration-page';
+
+  initMigrationPage(document);
+</script>

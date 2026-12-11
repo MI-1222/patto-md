@@ -1,5 +1,7 @@
 import {
   MAX_DOCUMENT_LIST_IDS,
+  PRESIGNED_PUT_CONDITION_HEADER,
+  PRESIGNED_PUT_CONDITION_VALUE,
   TURNSTILE_TOKEN_HEADER,
   type AuthUser,
   type CreatePatRequest,
@@ -114,6 +116,14 @@ export class ApiError extends Error {
   }
 }
 
+/** 署名の要求で、更新する文書を示す情報。 */
+export interface UploadSignDocumentAuth {
+  /** 更新する文書の ID。 */
+  documentId: string;
+  /** 文書の編集用・更新用のトークン。 */
+  token: string;
+}
+
 /**
  * アップロード署名発行API (`POST /api/upload/sign`) を呼び出す。
  *
@@ -121,6 +131,7 @@ export class ApiError extends Error {
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @param turnstileToken - Cloudflare Turnstile ボット検証トークン。
  * @param expiration - 有効期限プリセット。指定時は対応するプレフィックスが付与されたキーを発行する。
+ * @param documentAuth - 更新する文書の ID とトークン。無期限の文書を、ログインせずにトークンで更新するときに指定する。
  * @returns 署名発行レスポンス。
  */
 export async function requestUploadSign(
@@ -128,6 +139,7 @@ export async function requestUploadSign(
   baseUrl: string = getApiBaseUrl(),
   turnstileToken?: string,
   expiration?: ExpirationPreset,
+  documentAuth?: UploadSignDocumentAuth,
 ): Promise<UploadSignResponse> {
   const url = `${baseUrl}/api/upload/sign`;
 
@@ -136,6 +148,9 @@ export async function requestUploadSign(
   };
   if (turnstileToken && turnstileToken.trim().length > 0) {
     headers[TURNSTILE_TOKEN_HEADER] = turnstileToken;
+  }
+  if (documentAuth) {
+    headers.Authorization = `Bearer ${documentAuth.token}`;
   }
 
   let response: Response;
@@ -146,7 +161,10 @@ export async function requestUploadSign(
       body: JSON.stringify({
         files,
         ...(expiration ? { expiration } : {}),
+        ...(documentAuth ? { documentId: documentAuth.documentId } : {}),
       }),
+      // API は別のオリジンにあるため、登録の要求と同じく、セッションの Cookie を明示して送る。
+      credentials: 'include',
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -175,7 +193,8 @@ export async function requestUploadSign(
 
 /**
  * R2のPresigned PUT URLに対してバイナリを直接アップロードする。
- * SigV4署名との不一致を防ぐため、追加ヘッダーは `Content-Type` のみに限定する。
+ * 署名に含まれるヘッダー (`Content-Type` と、上書きを禁じる `If-None-Match: *`) を付け、ほかのヘッダーは付けない。
+ * 同じキーにオブジェクトがあれば、R2 は 412 で拒否する。
  *
  * @param uploadUrl - 署名済みPUT URL。
  * @param fileOrBlob - アップロード対象のファイルまたはBlob実体。
@@ -192,6 +211,7 @@ export async function uploadToR2(
       method: 'PUT',
       headers: {
         'Content-Type': mimeType,
+        [PRESIGNED_PUT_CONDITION_HEADER]: PRESIGNED_PUT_CONDITION_VALUE,
       },
       body: fileOrBlob,
     });
@@ -231,6 +251,8 @@ export async function commitDocument(
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      // API は別のオリジンにあるため、ログイン中の公開を所有者に結び付けるようにセッションの Cookie を送る。
+      credentials: 'include',
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

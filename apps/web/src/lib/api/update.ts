@@ -9,7 +9,6 @@ import {
 import { requestUploadSign, uploadToR2, updateDocument } from './client';
 import {
   getBasename,
-  replaceMarkdownImageUrls,
   extractDescription,
   parseMarkdown,
   reconcileAssets,
@@ -22,6 +21,7 @@ import {
   MAX_RAW_TOTAL_FILE_SIZE,
 } from '../storage';
 import { resolveFileMimeType } from './publish';
+import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 
 /** 更新パイプラインの進行進捗情報の定義。 */
 export interface UpdateProgressInfo {
@@ -312,17 +312,17 @@ export async function executeUpdatePipeline(
     throw new Error('添付ファイルの合計サイズが上限(30MB)を超過しています。');
   }
 
-  onProgress?.({
-    stage: 'signing',
-    current: 0,
-    total: uniqueResolvedAssets.length + 1,
-    message: '署名を発行中...',
-    percent: 25,
+  /** 明示指定・既存添付ファイル・日時から判定した有効期限プリセット。 */
+  const resolvedExpiration = resolveUpdateExpiration({
+    explicitExpiration: params.expiration,
+    existingAttachments,
+    expiresAt: params.expiresAt,
+    createdAt: params.createdAt,
   });
 
-  /** 新規画像群および更新後本文Markdownの一括署名発行アイテムリスト。 */
-  const fileSignItems: UploadSignFileItem[] = [
-    ...uniqueResolvedAssets.map((asset) => {
+  /** 新規画像ごとの署名の要求 (`uniqueResolvedAssets` と同じ順)。 */
+  const assetSignItems: UploadSignFileItem[] = uniqueResolvedAssets.map(
+    (asset) => {
       const compressed = compressedAssetMap.get(asset.relativePath);
       const fallbackName =
         getBasename(asset.relativePath) || asset.file.name || 'image';
@@ -339,27 +339,52 @@ export async function executeUpdatePipeline(
         size: fileSize,
         type: mimeType,
       };
-    }),
+    },
+  );
+
+  /**
+   * 新規画像の URL を置換した後の本文の大きさ (バイト)。
+   * 署名にはアップロードする本体の大きさを申告する。
+   */
+  const markdownSize = measureReplacedMarkdownSize(
+    markdownContent,
+    newImageRefs,
+    reconciliation.resolved,
+    new Map(
+      uniqueResolvedAssets.map((asset, index) => [
+        asset.relativePath,
+        assetSignItems[index].name,
+      ]),
+    ),
+    resolvedExpiration,
+  );
+
+  onProgress?.({
+    stage: 'signing',
+    current: 0,
+    total: uniqueResolvedAssets.length + 1,
+    message: '署名を発行中...',
+    percent: 25,
+  });
+
+  /** 新規画像群および更新後本文Markdownの一括署名発行アイテムリスト。 */
+  const fileSignItems: UploadSignFileItem[] = [
+    ...assetSignItems,
     {
       name: 'content.md',
-      size: new Blob([markdownContent]).size,
+      size: markdownSize,
       type: 'text/markdown',
     },
   ];
 
-  /** 明示指定・既存添付ファイル・日時から判定した有効期限プリセット。 */
-  const resolvedExpiration = resolveUpdateExpiration({
-    explicitExpiration: params.expiration,
-    existingAttachments,
-    expiresAt: params.expiresAt,
-    createdAt: params.createdAt,
-  });
-
+  // 無期限の署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
+  // 有期の署名にはトークンを送らない。
   const signResponse = await requestUploadSign(
     fileSignItems,
     baseUrl,
     turnstileToken,
     resolvedExpiration,
+    resolvedExpiration === 'never' ? { documentId, token } : undefined,
   );
   const signedFiles = signResponse.files;
 
@@ -372,20 +397,17 @@ export async function executeUpdatePipeline(
     assetSignMap.set(asset.relativePath, signedFiles[index]);
   });
 
-  /** 本文内の新規画像参照を永続パス(`/api/assets/${r2Key}`)へ置換するためのマップ。 */
-  const urlMap = new Map<string, string>();
-  for (const [cleanPath, resolvedAsset] of reconciliation.resolved.entries()) {
-    const sign = assetSignMap.get(resolvedAsset.relativePath);
-    if (sign) {
-      urlMap.set(cleanPath, `/api/assets/${sign.r2Key}`);
-    }
-  }
-
   /** 新規画像参照が永続パスへ置換されたMarkdown本文。 */
-  const replacedMarkdown = replaceMarkdownImageUrls(
+  const replacedMarkdown = replaceAssetUrls(
     markdownContent,
     newImageRefs,
-    urlMap,
+    reconciliation.resolved,
+    new Map(
+      Array.from(assetSignMap, ([relativePath, sign]) => [
+        relativePath,
+        sign.r2Key,
+      ]),
+    ),
   );
 
   /** R2ストレージへ直接PUT送信するMarkdown本文Blob実体。 */

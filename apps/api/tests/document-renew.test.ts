@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
+  MAX_SINGLE_FILE_SIZE,
   type DocumentCommitResponse,
   type ExpirationPreset,
 } from '@patto-md/shared';
@@ -107,7 +108,11 @@ function createApi() {
       hooks.beforeGet?.(key);
       const body = objects.get(key);
       if (body === undefined) return null;
-      return { body, text: async () => body };
+      return {
+        body,
+        size: Buffer.byteLength(body),
+        text: async () => body,
+      };
     },
     put: async (key: string, body: string) => {
       await hooks.beforePut?.(key);
@@ -168,6 +173,13 @@ function createApi() {
     });
     assert.equal(res.status, 201);
     const { id, editToken } = (await res.json()) as DocumentCommitResponse;
+    // 無期限への再公開は所有者のいる文書に限るため、所有者を付けておく。
+    sqlite
+      .prepare(
+        `UPDATE documents SET owner_provider = 'github', owner_user_id = 'owner'
+         WHERE id = ?`,
+      )
+      .run(id);
     const renew = (expiration: ExpirationPreset) =>
       send(
         'POST',
@@ -416,6 +428,45 @@ describe('renew の D1 更新と旧キーの削除', () => {
     assert.deepEqual(written.sort(), [keys.content, keys.image].sort());
     assert.deepEqual(api.stored(id).attachmentKeys, [keys.image]);
     api.assertIntact(id);
+  });
+});
+
+describe('renew の本文の大きさ', () => {
+  // 画像の URL のプレフィックスが長くなると本文が大きくなる (`exp-7d/` から `permanent/` で 3 バイト)。
+  // 上限を超える本文を保存すると、閲覧も再公開も本文を読めなくなる。
+  test('置換で本文が上限を超える場合は 413 となり、D1 も実体も変わらない。', async () => {
+    const api = createApi();
+    const keys = keysOf('oversized');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    const reference = api.objects.get(keys.content)!;
+    api.objects.set(
+      keys.content,
+      reference +
+        'a'.repeat(MAX_SINGLE_FILE_SIZE - Buffer.byteLength(reference)),
+    );
+    const before = api.stored(id);
+    const keysBefore = [...api.objects.keys()].sort();
+
+    const res = await renew('never');
+
+    assert.equal(res.status, 413);
+    assert.deepEqual(api.stored(id), before);
+    assert.deepEqual([...api.objects.keys()].sort(), keysBefore);
+  });
+
+  test('保存済みの本文が上限を超える場合も 413 となり、D1 も実体も変わらない。', async () => {
+    const api = createApi();
+    const keys = keysOf('stored-oversized');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    api.objects.set(keys.content, 'a'.repeat(MAX_SINGLE_FILE_SIZE + 1));
+    const before = api.stored(id);
+    const keysBefore = [...api.objects.keys()].sort();
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 413);
+    assert.deepEqual(api.stored(id), before);
+    assert.deepEqual([...api.objects.keys()].sort(), keysBefore);
   });
 });
 

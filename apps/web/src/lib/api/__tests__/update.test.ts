@@ -14,9 +14,11 @@ import type { Image } from 'mdast';
 import { visit } from 'unist-util-visit';
 import { parseMarkdown } from '../../markdown';
 import { buildImageMarkdown } from '../../../components/editor/imageMarkdown';
-import type {
-  UploadSignResponse,
-  DocumentUpdateResponse,
+import {
+  generateR2Key,
+  type DocumentUpdateResponse,
+  type ExpirationPreset,
+  type UploadSignResponse,
 } from '@patto-md/shared';
 
 describe('ドキュメント更新パイプラインの統合テスト', () => {
@@ -790,5 +792,198 @@ describe('resolveUpdateExpiration 有効期限判定関数の検証', () => {
       globalThis.createImageBitmap = originalCreateImageBitmap;
       globalThis.OffscreenCanvas = originalOffscreenCanvas;
     }
+  });
+});
+
+describe('更新で本文の署名に申告する大きさ', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('新しい画像の URL を置換した後の本文の大きさを申告。', async () => {
+    const documentId = 'test-slug-123';
+    const markdownContent =
+      '# 更新\n\n![既存](/api/assets/exp-30d/uploads/old/old.png)\n\n![新規](<新しい 図.png>)\n';
+
+    /** 署名で申告した本文の大きさ。 */
+    let declaredMarkdownSize: number | undefined;
+    /** 本文の PUT の URL。 */
+    let markdownUploadUrl: string | undefined;
+    /** PUT した本体。キーは URL。 */
+    const uploadedBodies = new Map<string, Blob>();
+
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          const body = JSON.parse(init?.body as string) as {
+            files: { name: string; size: number; type: string }[];
+            expiration?: ExpirationPreset;
+          };
+          const response: UploadSignResponse = {
+            files: body.files.map((f, i) => {
+              const fileId = crypto.randomUUID();
+              const uploadUrl = `https://r2.example.com/upload/${i}`;
+              if (f.type === 'text/markdown') {
+                declaredMarkdownSize = f.size;
+                markdownUploadUrl = uploadUrl;
+              }
+              return {
+                fileId,
+                fileName: f.name,
+                // API と同じ規則でキーを作る。
+                r2Key: generateR2Key(fileId, f.name, body.expiration),
+                uploadUrl,
+              };
+            }),
+          };
+          return Response.json(response);
+        }
+        if (url.startsWith('https://r2.example.com/upload/')) {
+          uploadedBodies.set(url, init?.body as Blob);
+          return new Response(null, { status: 200 });
+        }
+        if (url.includes(`/api/documents/${documentId}`)) {
+          const response: DocumentUpdateResponse = {
+            id: documentId,
+            url: `https://example.com/p/${documentId}`,
+            title: '更新',
+            visibility: 'public',
+            description: '更新',
+            expiresAt: '2026-11-01T00:00:00.000Z',
+            createdAt: '2026-10-31T00:00:00.000Z',
+            updatedAt: '2026-10-31T10:00:00.000Z',
+          };
+          return Response.json(response);
+        }
+        return new Response(null, { status: 404 });
+      });
+
+    await executeUpdatePipeline({
+      documentId,
+      token: 'patto_mod_0123456789abcdef0123456789abcdef',
+      title: '更新',
+      markdownContent,
+      existingAttachments: [
+        {
+          id: 'att-old-1',
+          fileName: 'old.png',
+          fileSize: 1024,
+          mimeType: 'image/png',
+          r2Key: 'exp-30d/uploads/old/old.png',
+        },
+      ],
+      newFiles: [
+        new File([buildPng()], '新しい 図.png', { type: 'image/png' }),
+      ],
+      baseUrl: 'http://localhost:8787',
+    });
+
+    const uploaded = uploadedBodies.get(markdownUploadUrl!)!;
+    expect(await uploaded.text()).toContain('/api/assets/exp-30d/uploads/');
+    expect(declaredMarkdownSize).toBe(uploaded.size);
+  });
+});
+
+describe('無期限の文書の更新の署名', () => {
+  const originalFetch = globalThis.fetch;
+  const documentId = 'AbCdEf123456';
+  /** 実在する形式 (`pt_mod_` と 43 文字) の更新用のトークン。 */
+  const token = `pt_mod_${'a'.repeat(43)}`;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  /** 本文だけを更新し、署名の要求のヘッダーと本体を返す。 */
+  const updateAndCaptureSign = async (
+    timing: Pick<
+      Parameters<typeof executeUpdatePipeline>[0],
+      'expiresAt' | 'createdAt'
+    >,
+  ) => {
+    let signInit: RequestInit | undefined;
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          signInit = init;
+          const body = JSON.parse(init?.body as string) as {
+            files: { name: string }[];
+            expiration?: ExpirationPreset;
+          };
+          const response: UploadSignResponse = {
+            files: body.files.map((f, i) => {
+              const fileId = crypto.randomUUID();
+              return {
+                fileId,
+                fileName: f.name,
+                r2Key: generateR2Key(fileId, f.name, body.expiration),
+                uploadUrl: `https://r2.example.com/upload/${i}`,
+              };
+            }),
+          };
+          return Response.json(response);
+        }
+        if (url.startsWith('https://r2.example.com/upload/')) {
+          return new Response(null, { status: 200 });
+        }
+        if (url.includes(`/api/documents/${documentId}`)) {
+          const response: DocumentUpdateResponse = {
+            id: documentId,
+            url: `https://example.com/p/${documentId}`,
+            title: '更新',
+            visibility: 'public',
+            description: '更新',
+            expiresAt: timing.expiresAt ?? null,
+            createdAt: '2026-10-31T00:00:00.000Z',
+            updatedAt: '2026-10-31T10:00:00.000Z',
+          };
+          return Response.json(response);
+        }
+        return new Response(null, { status: 404 });
+      });
+
+    await executeUpdatePipeline({
+      documentId,
+      token,
+      title: '更新',
+      markdownContent: '# 更新\n',
+      existingAttachments: [],
+      baseUrl: 'http://localhost:8787',
+      ...timing,
+    });
+
+    return {
+      headers: signInit?.headers as Record<string, string>,
+      body: JSON.parse(signInit?.body as string) as {
+        expiration?: ExpirationPreset;
+        documentId?: string;
+      },
+    };
+  };
+
+  // ログインしていない共同編集者でも、トークンで無期限の文書を更新できるようにする。
+  it('無期限の文書は、文書の ID とトークンを付けて無期限の署名を要求。', async () => {
+    const { headers, body } = await updateAndCaptureSign({ expiresAt: null });
+
+    expect(body.expiration).toBe('never');
+    expect(body.documentId).toBe(documentId);
+    expect(headers.Authorization).toBe(`Bearer ${token}`);
+  });
+
+  it('有期の文書は、文書の ID もトークンも付けずに署名を要求。', async () => {
+    const { headers, body } = await updateAndCaptureSign({
+      createdAt: '2026-10-31T00:00:00.000Z',
+      expiresAt: '2026-11-07T00:00:00.000Z',
+    });
+
+    expect(body.expiration).toBe('7days');
+    expect(body.documentId).toBeUndefined();
+    expect(headers.Authorization).toBeUndefined();
   });
 });

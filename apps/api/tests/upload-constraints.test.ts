@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  AUTH_SESSION_COOKIE_NAME,
   documentAttachmentCommitSchema,
   documentCommitRequestSchema,
   documentUpdateRequestSchema,
+  EXPIRATION_PRESETS,
+  type ExpirationPreset,
+  generatePlaceholderR2Key,
+  MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
   TURNSTILE_TOKEN_HEADER,
@@ -13,6 +18,7 @@ import {
 import { AwsV4Signer } from 'aws4fetch';
 import { Hono } from 'hono';
 import { headR2Object } from '../src/lib/r2.ts';
+import { createSessionToken } from '../src/lib/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
@@ -24,6 +30,23 @@ const signingEnv = {
   R2_SECRET_ACCESS_KEY: 'dummy',
   R2_BUCKET_NAME: 'patto-md-r2',
 };
+
+/** セッションの署名に使う秘密鍵。 */
+const JWT_SECRET = 'test-jwt-secret';
+
+/** ログイン中の利用者のセッションの Cookie を返す。 */
+async function sessionCookie(): Promise<Record<string, string>> {
+  const { token } = await createSessionToken(
+    {
+      provider: 'github',
+      providerUserId: 'owner',
+      username: 'owner',
+      avatarUrl: null,
+    },
+    JWT_SECRET,
+  );
+  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
+}
 
 /**
  * 指定のヘッダーを付けた PUT として署名を計算し直し、URL の署名と一致するかを返す。
@@ -61,38 +84,57 @@ async function acceptsPut(
   return signed.url.searchParams.get('X-Amz-Signature') === signature;
 }
 
-/** 署名発行 API を呼び、ファイルごとの発行結果を返す。 */
-async function requestSign(
-  files: Array<{ name: string; size: number; type: string }>,
-): Promise<UploadSignResponse['files']> {
+/** 署名の要求で申告するファイル。 */
+type SignFile = { name: string; size: number; type: string };
+
+/** 署名のレート制限を避けるために、要求ごとに変える送信元の番号。 */
+let signClientNumber = 0;
+
+/** 署名発行 API を呼び、応答をそのまま返す。 */
+async function postSign(
+  files: SignFile[],
+  expiration?: ExpirationPreset,
+  headers: Record<string, string> = {},
+): Promise<Response> {
   // ボット検証の通信を差し替える。外部へは送らない。
+  // 同じテストで複数回呼ぶと差し替えが重なり、`mock.restoreAll()` で元に戻らないため、先に戻す。
+  mock.restoreAll();
   mock.method(globalThis, 'fetch', async () =>
     Response.json({ success: true }),
   );
   const app = new Hono<AppEnv>();
   app.route('/api/upload', uploadRouter);
 
-  const res = await app.request(
+  return app.request(
     '/api/upload/sign',
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'cf-connecting-ip': `198.51.100.${++signClientNumber}`,
         [TURNSTILE_TOKEN_HEADER]: 'dummy',
+        ...headers,
       },
-      body: JSON.stringify({ files }),
+      body: JSON.stringify({ files, expiration }),
     },
-    { ...signingEnv, TURNSTILE_SECRET_KEY: 'dummy' },
+    { ...signingEnv, TURNSTILE_SECRET_KEY: 'dummy', JWT_SECRET },
   );
+}
+
+/** 署名発行 API を呼び、ファイルごとの発行結果を返す。 */
+async function requestSign(
+  files: SignFile[],
+  expiration?: ExpirationPreset,
+  headers: Record<string, string> = {},
+): Promise<UploadSignResponse['files']> {
+  const res = await postSign(files, expiration, headers);
   assert.strictEqual(res.status, 200);
   const body = (await res.json()) as UploadSignResponse;
   return body.files;
 }
 
 /** 署名発行 API を呼び、ファイルごとの署名付き URL を返す。 */
-async function signFiles(
-  files: Array<{ name: string; size: number; type: string }>,
-): Promise<string[]> {
+async function signFiles(files: SignFile[]): Promise<string[]> {
   return (await requestSign(files)).map((file) => file.uploadUrl);
 }
 
@@ -110,11 +152,15 @@ describe('署名付き PUT の条件', () => {
     const [url] = await signFiles([
       { name: 'a.png', size: 1024, type: 'image/png' },
     ]);
-    const declared = { 'content-type': 'image/png', 'content-length': '1024' };
+    const declared = {
+      'content-type': 'image/png',
+      'content-length': '1024',
+      'if-none-match': '*',
+    };
 
     assert.strictEqual(
       signedHeadersOf(url),
-      'content-length;content-type;host',
+      'content-length;content-type;host;if-none-match',
     );
     assert.strictEqual(await acceptsPut(url, declared), true);
     assert.strictEqual(
@@ -144,28 +190,189 @@ describe('署名付き PUT の条件', () => {
     assert.strictEqual(result.success, true, signed.fileId);
   });
 
-  // 本文は置換後の大きさが署名時に分からないため、型だけを縛る。
-  test('本文は型だけを署名し、SVG は画像として大きさも署名。', async () => {
-    const [markdown, text, svg] = await signFiles([
+  // クライアントは画像の URL を置換した後の大きさを申告するため、本文も大きさを縛る。
+  test('本文も、申告した型と大きさの PUT だけに一致。', async () => {
+    const [markdown] = await signFiles([
       { name: 'a.md', size: 100, type: 'text/markdown' },
-      { name: 'a.txt', size: 100, type: 'text/plain' },
-      { name: 'a.svg', size: 100, type: 'image/svg+xml' },
     ]);
+    const [text] = await signFiles([
+      { name: 'a.txt', size: 100, type: 'text/plain' },
+    ]);
+    const declared = {
+      'content-type': 'text/markdown',
+      'content-length': '100',
+      'if-none-match': '*',
+    };
 
-    assert.strictEqual(signedHeadersOf(markdown), 'content-type;host');
-    assert.strictEqual(signedHeadersOf(text), 'content-type;host');
     assert.strictEqual(
-      signedHeadersOf(svg),
-      'content-length;content-type;host',
+      signedHeadersOf(markdown),
+      'content-length;content-type;host;if-none-match',
     );
     assert.strictEqual(
-      await acceptsPut(markdown, { 'content-type': 'text/markdown' }),
-      true,
+      signedHeadersOf(text),
+      'content-length;content-type;host;if-none-match',
     );
+    assert.strictEqual(await acceptsPut(markdown, declared), true);
     assert.strictEqual(
-      await acceptsPut(markdown, { 'content-type': 'image/png' }),
+      await acceptsPut(markdown, { ...declared, 'content-length': '101' }),
       false,
     );
+    assert.strictEqual(
+      await acceptsPut(markdown, { ...declared, 'content-type': 'image/png' }),
+      false,
+    );
+  });
+
+  // 署名 URL の有効期限の間に同じキーへ PUT し直し、登録の検査の後に中身を差し替えられないように、
+  // オブジェクトが無い場合に限って書き込ませる。
+  test('既存のオブジェクトへの上書きを禁じる条件 (If-None-Match: *) の PUT だけに一致。', async () => {
+    const [url] = await signFiles([
+      { name: 'a.md', size: 100, type: 'text/markdown' },
+    ]);
+    const declared = {
+      'content-type': 'text/markdown',
+      'content-length': '100',
+      'if-none-match': '*',
+    };
+    const { 'if-none-match': _omitted, ...unconditional } = declared;
+
+    assert.strictEqual(await acceptsPut(url, declared), true);
+    assert.strictEqual(await acceptsPut(url, unconditional), false);
+    assert.strictEqual(
+      await acceptsPut(url, { ...declared, 'if-none-match': '"etag"' }),
+      false,
+    );
+  });
+
+  // クライアントは、署名の前に仮のキーで本文を置換して大きさを申告する。
+  // 長さが食い違うと、本文の PUT が署名の大きさと合わずに拒否される。
+  test('発行するキーは、仮のキーと同じ長さ。', async () => {
+    // 無期限の署名はログインした利用者に限るため、セッションを付ける。
+    const headers = await sessionCookie();
+    for (const expiration of [...EXPIRATION_PRESETS, undefined]) {
+      const files: SignFile[] = [
+        { name: '図 1.png', size: 1, type: 'image/png' },
+        { name: 'a#b+c.md', size: 1, type: 'text/markdown' },
+      ];
+      const signed = await requestSign(files, expiration, headers);
+
+      signed.forEach((item, index) => {
+        assert.strictEqual(
+          item.r2Key.length,
+          generatePlaceholderR2Key(files[index].name, expiration).length,
+          `${expiration}: ${item.r2Key}`,
+        );
+      });
+    }
+  });
+});
+
+/** 指定の件数の画像を申告する。 */
+function imagesOf(count: number): SignFile[] {
+  return Array.from({ length: count }, (_, index) => ({
+    name: `${index}.png`,
+    size: 1,
+    type: 'image/png',
+  }));
+}
+
+/** 署名の検証に失敗した応答から、ファイル一覧に対する理由を返す。 */
+async function fileErrorsOf(res: Response): Promise<string[] | undefined> {
+  const body = (await res.json()) as {
+    error: { details: { fieldErrors: { files?: string[] } } };
+  };
+  return body.error.details.fieldErrors.files;
+}
+
+/** 本文を申告する。 */
+const markdownFile: SignFile = { name: 'a.md', size: 1, type: 'text/markdown' };
+
+describe('無期限の署名', () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  // 匿名で無期限の URL を発行すると、登録しないままライフサイクルで消えないオブジェクトを置ける。
+  test('匿名の無期限の署名は 403 で拒否し、URL を発行しない。', async () => {
+    const res = await postSign([markdownFile], 'never');
+
+    assert.strictEqual(res.status, 403);
+    const body = (await res.json()) as {
+      files?: unknown;
+      error: { message: string };
+    };
+    assert.strictEqual(body.files, undefined);
+    assert.match(body.error.message, /ログインが必要/);
+  });
+
+  test('検証できないセッションの Cookie による無期限の署名は 403 で拒否。', async () => {
+    const res = await postSign([markdownFile], 'never', {
+      Cookie: `${AUTH_SESSION_COOKIE_NAME}=invalid`,
+    });
+
+    assert.strictEqual(res.status, 403);
+  });
+
+  test('ログイン中の無期限の署名は、無期限のキーの発行に成功。', async () => {
+    const [signed] = await requestSign(
+      [markdownFile],
+      'never',
+      await sessionCookie(),
+    );
+
+    assert.match(signed.r2Key, /^permanent\/uploads\//);
+  });
+
+  test('匿名でも有期の署名は成功。', async () => {
+    const [signed] = await requestSign([markdownFile], '30days');
+
+    assert.match(signed.r2Key, /^exp-30d\/uploads\//);
+  });
+});
+
+describe('1 回の署名で発行する件数', () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  test('本文 1 件と添付の上限の件数の画像は、署名に成功。', async () => {
+    const res = await postSign([
+      markdownFile,
+      ...imagesOf(MAX_ATTACHMENTS_PER_DOCUMENT),
+    ]);
+
+    assert.strictEqual(res.status, 200);
+    const body = (await res.json()) as UploadSignResponse;
+    assert.strictEqual(body.files.length, MAX_ATTACHMENTS_PER_DOCUMENT + 1);
+  });
+
+  test('添付の上限を超える件数の画像は、本文の有無によらず署名を拒否。', async () => {
+    for (const files of [
+      imagesOf(MAX_ATTACHMENTS_PER_DOCUMENT + 1),
+      [markdownFile, ...imagesOf(MAX_ATTACHMENTS_PER_DOCUMENT + 1)],
+    ]) {
+      const res = await postSign(files);
+
+      assert.strictEqual(res.status, 400, `${files.length} 件`);
+      assert.deepStrictEqual(await fileErrorsOf(res), [
+        `画像は${MAX_ATTACHMENTS_PER_DOCUMENT}件までです。`,
+      ]);
+    }
+  });
+
+  // 本文は文書 1 件に 1 つのため、1 回の検証で複数の文書の本文を得られないようにする。
+  test('本文を 2 件含む要求は、署名を拒否。', async () => {
+    for (const second of [
+      markdownFile,
+      { name: 'b.txt', size: 1, type: 'text/plain' },
+    ]) {
+      const res = await postSign([markdownFile, second]);
+
+      assert.strictEqual(res.status, 400, second.name);
+      assert.deepStrictEqual(await fileErrorsOf(res), [
+        '本文のファイルは1件までです。',
+      ]);
+    }
   });
 });
 

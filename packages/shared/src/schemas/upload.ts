@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import {
   ALLOWED_MIME_TYPES,
+  ALLOWED_TEXT_MIME_TYPES,
   EXPIRATION_PRESETS,
+  MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
+  SLUG_PATTERN,
 } from '../constants/limits.ts';
 
 /** アップロード署名要求における単一ファイルのバリデーションスキーマ。 */
@@ -33,12 +36,34 @@ export const uploadSignFileItemSchema = z.object({
 /** アップロード署名要求における単一ファイルの型。 */
 export type UploadSignFileItem = z.infer<typeof uploadSignFileItemSchema>;
 
-/** R2 Presigned PUT 署名発行要求(POST /api/upload/sign)のバリデーションスキーマ。 */
+/** ファイルがテキスト (本文の型) かを返す。 */
+function isTextFile(file: UploadSignFileItem): boolean {
+  return (ALLOWED_TEXT_MIME_TYPES as readonly string[]).includes(file.type);
+}
+
+/**
+ * R2 Presigned PUT 署名発行要求(POST /api/upload/sign)のバリデーションスキーマ。
+ *
+ * 1 回の要求は文書 1 件分 (本文 1 件と添付の上限の件数) に限る。
+ * テキストは本文の 1 件まで、画像は添付の上限の件数までとし、
+ * 1 回のボット検証で複数の文書の本文を得られないようにする。
+ */
 export const uploadSignRequestSchema = z.object({
   /** 署名を要求するファイル一覧。 */
   files: z
     .array(uploadSignFileItemSchema)
     .min(1, '少なくとも1つのファイルを指定する必要がある。')
+    .refine((files) => files.filter(isTextFile).length <= 1, {
+      message: '本文のファイルは1件までです。',
+    })
+    .refine(
+      (files) =>
+        files.filter((file) => !isTextFile(file)).length <=
+        MAX_ATTACHMENTS_PER_DOCUMENT,
+      {
+        message: `画像は${MAX_ATTACHMENTS_PER_DOCUMENT}件までです。`,
+      },
+    )
     .refine(
       (files) => {
         const totalSize = files.reduce((sum, file) => sum + file.size, 0);
@@ -54,6 +79,17 @@ export const uploadSignRequestSchema = z.object({
     .enum(EXPIRATION_PRESETS, {
       error: '無効な有効期限の指定。',
     })
+    .optional(),
+
+  /**
+   * 更新する文書の ID (任意)。
+   * 無期限の文書を、ログインせずに編集用・更新用のトークンで更新するときに、
+   * `Authorization: Bearer` の能力トークン (`pt_edt_` か `pt_mod_`) とともに指定する。
+   * それ以外の要求では使われない。値が無いときは、キーごと省く。
+   */
+  documentId: z
+    .string()
+    .regex(SLUG_PATTERN, '無効なドキュメント識別子です。')
     .optional(),
 });
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
+  AUTH_SESSION_COOKIE_NAME,
   generateCapabilityToken,
   hashToken,
   TURNSTILE_TEST_SECRET_KEY_PASS,
@@ -17,6 +18,7 @@ import {
   relocateR2Key,
   resolveDocumentExpectedPrefix,
 } from '../src/lib/r2.ts';
+import { createSessionToken } from '../src/lib/session.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
@@ -235,6 +237,7 @@ describe('POST /api/upload/sign (有効期限プレフィックス連動)', () =
     R2_SECRET_ACCESS_KEY: 'test-secret-access-key',
     R2_BUCKET_NAME: 'patto-md-r2',
     TURNSTILE_SECRET_KEY: TURNSTILE_TEST_SECRET_KEY_PASS,
+    JWT_SECRET: 'test-jwt-secret',
   };
 
   /** テスト用 Hono アプリケーションを構築する。 */
@@ -330,11 +333,22 @@ describe('POST /api/upload/sign (有効期限プレフィックス連動)', () =
 
   test('有効期限 `never` 指定時は `permanent/` プレフィックスで署名が発行されること。', async () => {
     const app = buildUploadTestApp();
+    // 無期限の署名はログインした利用者に限るため、セッションを付ける。
+    const { token } = await createSessionToken(
+      {
+        provider: 'github',
+        providerUserId: 'owner',
+        username: 'owner',
+        avatarUrl: null,
+      },
+      'test-jwt-secret',
+    );
     const res = await app.request('http://localhost/api/upload/sign', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         [TURNSTILE_TOKEN_HEADER]: 'dummy-token',
+        Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}`,
       },
       body: JSON.stringify({
         expiration: 'never',
@@ -622,7 +636,9 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
             return null;
           },
           all: async () => {
-            if (query.startsWith('SELECT id, r2_key FROM attachments')) {
+            if (
+              query.startsWith('SELECT id, r2_key, file_size FROM attachments')
+            ) {
               return { results: attachmentRecords };
             }
             return { results: [] };
@@ -796,7 +812,9 @@ describe('POST /api/documents/:id/renew (Markdown本文内画像URL置換およ�
             return null;
           },
           all: async () => {
-            if (query.startsWith('SELECT id, r2_key FROM attachments')) {
+            if (
+              query.startsWith('SELECT id, r2_key, file_size FROM attachments')
+            ) {
               return { results: attachmentRecords };
             }
             return { results: [] };

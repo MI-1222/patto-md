@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import {
   documentClaimRequestSchema,
   documentCommitRequestSchema,
@@ -6,6 +7,7 @@ import {
   documentUpdateRequestSchema,
   documentVerifyPasscodeRequestSchema,
   MAX_DOCUMENT_LIST_IDS,
+  MAX_SINGLE_FILE_SIZE,
   RATE_LIMIT_DOCUMENT_CLAIM_LIMIT,
   RATE_LIMIT_DOCUMENT_CLAIM_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
@@ -39,13 +41,20 @@ import {
   z,
 } from '@patto-md/shared';
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import { calculateDocumentCacheControl } from '../lib/cache.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
+import {
+  NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
+  NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
+} from '../lib/expiration-policy.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
-import { resolvePatAuth } from '../middlewares/pat-auth.ts';
+import {
+  createPatUserRateLimitMiddleware,
+  resolvePatAuth,
+} from '../middlewares/pat-auth.ts';
 import {
   copyR2Object,
   createUniqueR2Key,
@@ -55,6 +64,8 @@ import {
   isAcceptableContentObject,
   isValidR2Key,
   matchesDeclaredAttachment,
+  R2ContentTooLargeError,
+  readR2ObjectText,
   relocateR2Key,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
@@ -77,6 +88,11 @@ import {
   resolveViewTokenSecret,
   verifyViewToken,
 } from '../lib/view-token.ts';
+import {
+  checkOwnerStorageQuota,
+  type DocumentOwner,
+  type StorageAddition,
+} from '../lib/storage-quota.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
@@ -87,17 +103,57 @@ import type { AppEnv } from '../types.ts';
 export const documentsRouter = new Hono<AppEnv>();
 
 /**
+ * 所有者の保存容量と文書数の上限を確かめ、超える場合は 403、確かめられない場合は 500 の応答を返す。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param owner - 所有者。
+ * @param addition - 要求で増える分。
+ * @param excludeDocumentId - 集計から除く文書の ID (更新と再公開の対象)。
+ * @returns 拒否の応答。上限を超えなければ `null`。
+ */
+async function respondIfStorageQuotaExceeded(
+  c: Context<AppEnv>,
+  owner: DocumentOwner,
+  addition: StorageAddition,
+  excludeDocumentId?: string,
+): Promise<Response | null> {
+  let violation: string | null;
+  try {
+    violation = await checkOwnerStorageQuota(
+      c.env.DB,
+      owner,
+      addition,
+      excludeDocumentId,
+    );
+  } catch (error) {
+    console.error('D1保存容量集計エラー:', error);
+    return c.json(
+      { error: { message: 'データベースの参照に失敗しました。' } },
+      500,
+    );
+  }
+  return violation ? c.json({ error: { message: violation } }, 403) : null;
+}
+
+/**
  * ドキュメントコミットエンドポイント。
  *
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
- * 1分あたり最大3リクエストのレートリミットを適用する。
+ * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
+ * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
+ * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
  */
 documentsRouter.post(
   '/',
   createRateLimitMiddleware({
     action: 'document-commit',
+    limit: RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'document-commit-pat-user',
     limit: RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
     windowSeconds: RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
   }),
@@ -139,6 +195,61 @@ documentsRouter.post(
       visibility = 'public',
       passcode,
     } = parseResult.data;
+
+    // 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とする。
+    let ownerUserId: string | null = null;
+    let ownerProvider: OwnerProvider | null = null;
+
+    const authHeader = c.req.header('Authorization');
+    const bearer = extractBearerToken(authHeader);
+
+    if (bearer && isPat(bearer)) {
+      const patUser = await resolvePatAuth(c);
+
+      if (!patUser) {
+        return c.json(
+          {
+            error: {
+              message: '無効または有効期限切れのPATトークンです。',
+            },
+          },
+          401,
+        );
+      }
+
+      if (!patUser.scopes.includes('documents:write')) {
+        return c.json(
+          {
+            error: {
+              message:
+                '操作に必要な権限(スコープ: documents:write)がありません。',
+            },
+          },
+          403,
+        );
+      }
+
+      const parsed = parseUserId(patUser.userId);
+      if (parsed) {
+        ownerUserId = parsed.providerUserId;
+        ownerProvider = parsed.provider;
+      }
+    } else {
+      const sessionUser = await resolveSessionUser(c);
+      if (sessionUser) {
+        ownerUserId = sessionUser.providerUserId;
+        ownerProvider = sessionUser.provider;
+      }
+    }
+
+    // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる要求に限る。
+    // R2 の確認より前に拒否し、匿名の要求で R2 を読ませない。
+    if (expiration === 'never' && !ownerUserId) {
+      return c.json(
+        { error: { message: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } },
+        403,
+      );
+    }
 
     // R2オブジェクトキーの形式およびパストラバーサル検証。
     if (!isValidR2Key(contentR2Key)) {
@@ -196,6 +307,8 @@ documentsRouter.post(
     }
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
+    /** 本文の大きさ (バイト)。実体の確認で得る。 */
+    let contentSize = 0;
 
     // R2上のMarkdown本文実体の確認と照合(ローカル開発時S3フォールバック対応)。
     // 不一致でもオブジェクトは削除しない。キーの所有を確認していないため、他の文書の実体を消せてしまう。
@@ -226,6 +339,7 @@ documentsRouter.post(
           400,
         );
       }
+      contentSize = contentObject.size;
 
       // 添付ファイル群の実体確認と照合。
       if (attachments.length > 0) {
@@ -279,48 +393,21 @@ documentsRouter.post(
       );
     }
 
-    let ownerUserId: string | null = null;
-    let ownerProvider: OwnerProvider | null = null;
-
-    const authHeader = c.req.header('Authorization');
-    const bearer = extractBearerToken(authHeader);
-
-    if (bearer && isPat(bearer)) {
-      const patUser = await resolvePatAuth(c);
-
-      if (!patUser) {
-        return c.json(
-          {
-            error: {
-              message: '無効または有効期限切れのPATトークンです。',
-            },
-          },
-          401,
-        );
-      }
-
-      if (!patUser.scopes.includes('documents:write')) {
-        return c.json(
-          {
-            error: {
-              message:
-                '操作に必要な権限(スコープ: documents:write)がありません。',
-            },
-          },
-          403,
-        );
-      }
-
-      const parsed = parseUserId(patUser.userId);
-      if (parsed) {
-        ownerUserId = parsed.providerUserId;
-        ownerProvider = parsed.provider;
-      }
-    } else {
-      const sessionUser = await resolveSessionUser(c);
-      if (sessionUser) {
-        ownerUserId = sessionUser.providerUserId;
-        ownerProvider = sessionUser.provider;
+    // 所有者のいる文書は、保存容量と文書数の上限を確かめる。
+    // 添付の大きさは、実体と照合済みの申告の値を使う。
+    if (ownerUserId && ownerProvider) {
+      const rejected = await respondIfStorageQuotaExceeded(
+        c,
+        { ownerProvider, ownerUserId },
+        {
+          documents: 1,
+          bytes:
+            contentSize +
+            attachments.reduce((sum, att) => sum + att.fileSize, 0),
+        },
+      );
+      if (rejected) {
+        return rejected;
       }
     }
 
@@ -331,6 +418,7 @@ documentsRouter.post(
         title,
         description,
         contentR2Key,
+        contentSize,
         expiration,
         visibility,
         passcode,
@@ -888,12 +976,18 @@ documentsRouter.get('/:id', async (c) => {
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
  * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
+ * 回数は、IP と PAT の利用者の単位で制限する。
  * 更新完了後は `Cache-Control: no-store` を返却する。
  */
 documentsRouter.put(
   '/:id',
   createRateLimitMiddleware({
     action: 'document-update',
+    limit: RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'document-update-pat-user',
     limit: RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
     windowSeconds: RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   }),
@@ -1077,6 +1171,27 @@ documentsRouter.put(
       }
     }
 
+    // 所有者のいる文書は、この文書の以前の分を除いた使用量に、新しい本文と添付を足して確かめる。
+    if (authDoc.owner_user_id && authDoc.owner_provider) {
+      const rejected = await respondIfStorageQuotaExceeded(
+        c,
+        {
+          ownerProvider: authDoc.owner_provider,
+          ownerUserId: authDoc.owner_user_id,
+        },
+        {
+          documents: 0,
+          bytes:
+            contentObject.size +
+            attachments.reduce((sum, att) => sum + att.fileSize, 0),
+        },
+        id,
+      );
+      if (rejected) {
+        return rejected;
+      }
+    }
+
     const finalVisibility = visibility ?? authDoc.visibility;
     let finalPasscodeHash = authDoc.passcode_hash;
 
@@ -1124,7 +1239,8 @@ documentsRouter.put(
           description = ?,
           content_r2_key = ?,
           ${changesProtection ? 'visibility = ?, passcode_hash = ?,' : ''}
-          updated_at = ?
+          updated_at = ?,
+          content_size = ?
       WHERE id = ? AND ${keysUnused.sql}`,
     ).bind(
       title,
@@ -1132,6 +1248,7 @@ documentsRouter.put(
       contentR2Key,
       ...(changesProtection ? [finalVisibility, finalPasscodeHash] : []),
       updatedAt,
+      contentObject.size,
       id,
       ...keysUnused.params,
     );
@@ -1271,6 +1388,8 @@ documentsRouter.delete(
  * 旧キーの実体は D1 の更新後に削除し、いずれかの文書が参照するキーは残す。削除の失敗は応答に影響しない。
  *
  * 本文か添付の実体が無い場合は 410、処理中に文書が変更された場合は 409 を返す。
+ * 本文が上限を超える場合 (画像の URL の置換で超える場合を含む) は、何も書き込まずに 413 を返す。
+ * 所有者のいない文書を無期限 (`never`) へ再公開する要求は、何も書き込まずに 403 を返す。
  * いずれの場合も D1 は変更せず、旧キーを削除しない。
  */
 documentsRouter.post(
@@ -1313,6 +1432,16 @@ documentsRouter.post(
     }
 
     const { expiration } = parsed.data;
+
+    // 匿名の文書を無期限にすると、R2 のライフサイクルで消えなくなる。
+    // 編集用トークンを持っていても、文書をアカウントに保存してからに限る。
+    if (expiration === 'never' && !authDoc.owner_user_id) {
+      return c.json(
+        { error: { message: NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE } },
+        403,
+      );
+    }
+
     const now = new Date();
     const newExpiresAt = calculateExpiresAt(expiration, now);
     const updatedAt = now.toISOString();
@@ -1351,6 +1480,17 @@ documentsRouter.post(
       );
     };
 
+    /** 本文が上限を超える場合の応答。 */
+    const respondContentTooLarge = () =>
+      c.json(
+        {
+          error: {
+            message: `本文が上限 (${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB) を超えるため、再公開できません。`,
+          },
+        },
+        413,
+      );
+
     /** 参照を付け替えた後に削除する旧キー。 */
     let replacedKeys: string[] = [];
 
@@ -1359,17 +1499,17 @@ documentsRouter.post(
       const contentObject = await c.env.BUCKET.get(oldContentKey);
       /** 置換対象となる Markdown 本文テキスト。 */
       let updatedContentText = contentObject
-        ? await contentObject.text()
+        ? await readR2ObjectText(oldContentKey, contentObject)
         : await getR2Text(c.env.BUCKET, oldContentKey, r2Creds);
       if (updatedContentText === null) {
         return await respondMissingSource();
       }
 
       const { results: attachments } = await c.env.DB.prepare(
-        'SELECT id, r2_key FROM attachments WHERE document_id = ?',
+        'SELECT id, r2_key, file_size FROM attachments WHERE document_id = ?',
       )
         .bind(id)
-        .all<{ id: string; r2_key: string }>();
+        .all<{ id: string; r2_key: string; file_size: number }>();
 
       /** 旧キーから新キーへの対応。同じキーを複数回持つ文書があるため、重複を除く。 */
       const keyMigrations = new Map(
@@ -1395,6 +1535,47 @@ documentsRouter.post(
         newR2Key: keyMigrations.get(att.r2_key)!,
       }));
 
+      for (const { oldR2Key, newR2Key } of attachmentMigrations) {
+        if (oldR2Key !== newR2Key) {
+          updatedContentText = updatedContentText
+            .replaceAll(`/api/assets/${oldR2Key}`, `/api/assets/${newR2Key}`)
+            .replaceAll(
+              `/api/assets/${encodeURI(oldR2Key)}`,
+              `/api/assets/${encodeURI(newR2Key)}`,
+            );
+        }
+      }
+
+      // 画像の URL のプレフィックスが長くなると、本文が大きくなる。上限を超える本文は読み込めなくなるため、
+      // コピーの前に断り、何も書き込まない。
+      /** 置換した後の本文の大きさ (バイト)。 */
+      const newContentSize = Buffer.byteLength(updatedContentText, 'utf8');
+      if (newContentSize > MAX_SINGLE_FILE_SIZE) {
+        return respondContentTooLarge();
+      }
+
+      // 再公開した文書は公開中として数える。期限切れの文書を戻す場合は、文書数も増える。
+      // コピーの前に確かめ、何も書き込まない。
+      if (authDoc.owner_user_id && authDoc.owner_provider) {
+        const rejected = await respondIfStorageQuotaExceeded(
+          c,
+          {
+            ownerProvider: authDoc.owner_provider,
+            ownerUserId: authDoc.owner_user_id,
+          },
+          {
+            documents: 1,
+            bytes:
+              newContentSize +
+              attachments.reduce((sum, att) => sum + att.file_size, 0),
+          },
+          id,
+        );
+        if (rejected) {
+          return rejected;
+        }
+      }
+
       const copied = await Promise.all(
         [...keyMigrations]
           // 本文は画像 URL を置換して保存するため、コピーの対象から除く。
@@ -1407,16 +1588,6 @@ documentsRouter.post(
         return await respondMissingSource();
       }
 
-      for (const { oldR2Key, newR2Key } of attachmentMigrations) {
-        if (oldR2Key !== newR2Key) {
-          updatedContentText = updatedContentText
-            .replaceAll(`/api/assets/${oldR2Key}`, `/api/assets/${newR2Key}`)
-            .replaceAll(
-              `/api/assets/${encodeURI(oldR2Key)}`,
-              `/api/assets/${encodeURI(newR2Key)}`,
-            );
-        }
-      }
       await c.env.BUCKET.put(newContentKey, updatedContentText, {
         httpMetadata: {
           contentType: 'text/markdown; charset=utf-8',
@@ -1443,9 +1614,17 @@ documentsRouter.post(
         SET expires_at = ?,
             status = 'published',
             updated_at = ?,
-            content_r2_key = ?
+            content_r2_key = ?,
+            content_size = ?
         WHERE id = ? AND ${unchanged.sql}`,
-      ).bind(newExpiresAt, updatedAt, newContentKey, id, ...unchanged.params);
+      ).bind(
+        newExpiresAt,
+        updatedAt,
+        newContentKey,
+        newContentSize,
+        id,
+        ...unchanged.params,
+      );
 
       const batchResults = await c.env.DB.batch([
         ...attachmentStatements,
@@ -1459,6 +1638,9 @@ documentsRouter.post(
         .filter(([oldKey, newKey]) => oldKey !== newKey)
         .map(([oldKey]) => oldKey);
     } catch (error) {
+      if (error instanceof R2ContentTooLargeError) {
+        return respondContentTooLarge();
+      }
       console.error('ドキュメント有効期限延長・ストレージ移行エラー:', error);
       return c.json(
         {

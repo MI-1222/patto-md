@@ -1,6 +1,6 @@
 /** パーソナルアクセストークン(PAT)認可ミドルウェアおよびスコープ検証。 */
 
-import type { TokenScope } from '@patto-md/shared';
+import { CAPABILITY_TOKEN_PATTERN, type TokenScope } from '@patto-md/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import {
@@ -9,6 +9,10 @@ import {
   safelyGetExecutionCtx,
   verifyAndResolvePat,
 } from '../lib/pat.ts';
+import {
+  createRateLimitMiddleware,
+  type RateLimitMiddlewareOptions,
+} from './rate-limit.ts';
 import { createTurnstileMiddleware } from './turnstile.ts';
 import type { AppEnv, PatAuthContext } from '../types.ts';
 
@@ -167,7 +171,9 @@ export function requirePatScope(
  *
  * リクエストヘッダー `Authorization` に正当な PAT(要求スコープ保有)が指定されている場合は、
  * CLI 等の外部連携クライアントと判定して Turnstile ボット検証をバイパスする。
- * トークン未指定時は、Web ブラウザからのアクセスとして Turnstile ボット検証を実行する。
+ * トークン未指定時と、文書の編集用・更新用のトークン (能力トークン) の指定時は、
+ * Web ブラウザからのアクセスとして Turnstile ボット検証を実行する。
+ * 能力トークンは、無期限の署名に限り後続の処理が照合し、それ以外では使わない。
  *
  * @param requiredScope - PAT 指定時に要求されるスコープ名(既定値: `documents:write`)。
  * @returns Hono ミドルウェアハンドラー。
@@ -181,7 +187,7 @@ export function createOptionalPatOrTurnstileMiddleware(
     const authHeader = c.req.header('Authorization');
     const token = extractBearerToken(authHeader);
 
-    if (token) {
+    if (token && !CAPABILITY_TOKEN_PATTERN.test(token)) {
       if (!isPat(token)) {
         return c.json(
           {
@@ -220,5 +226,36 @@ export function createOptionalPatOrTurnstileMiddleware(
     }
 
     return turnstileMiddleware(c, next);
+  };
+}
+
+/**
+ * PAT の要求に限り、PAT の利用者の単位で回数を制限するミドルウェアを生成する。
+ *
+ * IP の単位の制限は、複数の IP から送れば回避できる。PAT を発行し直しても回避できないように、
+ * トークンではなく利用者の単位で数える。IP の単位の制限と併せて使う。
+ * PAT の無い要求と、無効な PAT の要求は数えずに後続へ渡す (無効な PAT は後続が拒否する)。
+ *
+ * @param options - 制限の設定。キーは PAT の利用者 ID で、`keyGenerator` は指定できない。
+ * @returns Hono ミドルウェアハンドラー。
+ */
+export function createPatUserRateLimitMiddleware(
+  options: Omit<RateLimitMiddlewareOptions, 'keyGenerator'>,
+): MiddlewareHandler<AppEnv> {
+  const limiter = createRateLimitMiddleware<AppEnv>({
+    ...options,
+    keyGenerator: (c) => (c as Context<AppEnv>).get('patUser')!.userId,
+  });
+
+  return async (c, next) => {
+    const token = extractBearerToken(c.req.header('Authorization'));
+    if (!token || !isPat(token)) {
+      return next();
+    }
+    const patUser = await resolvePatAuth(c);
+    if (!patUser) {
+      return next();
+    }
+    return limiter(c, next);
   };
 }

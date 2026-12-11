@@ -45,6 +45,12 @@ import {
   type AssetPathMapping,
   type ProcessedMcpAttachmentRecord,
 } from '../lib/mcp.ts';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
+import {
+  checkOwnerStorageQuota,
+  type DocumentOwner,
+  type StorageAddition,
+} from '../lib/storage-quota.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -294,6 +300,20 @@ mcpRouter.post('/', async (c) => {
         images = [],
       } = parseResult.data;
 
+      const parsedUser = parseUserId(patUser.userId);
+      const ownerUserId = parsedUser?.providerUserId ?? null;
+      const ownerProvider = parsedUser?.provider ?? null;
+
+      // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる場合に限る。
+      if (expiration === 'never' && !ownerUserId) {
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE },
+          ],
+        };
+      }
+
       const expectedPrefix = getExpirationPrefix(expiration);
       const docUuid = crypto.randomUUID();
       const contentR2Key = `${expectedPrefix}uploads/${docUuid}/content.md`;
@@ -338,6 +358,30 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
+      /** 本文の大きさ (バイト)。 */
+      const contentSize = Buffer.byteLength(finalMarkdown, 'utf8');
+
+      // 所有者のいる文書は、保存容量と文書数の上限を確かめる。超える場合は、保存した画像を消す。
+      if (ownerUserId && ownerProvider) {
+        const quotaError = await findMcpStorageQuotaError(
+          c.env.DB,
+          { ownerProvider, ownerUserId },
+          {
+            documents: 1,
+            bytes:
+              contentSize +
+              attachmentRecords.reduce((sum, att) => sum + att.fileSize, 0),
+          },
+        );
+        if (quotaError) {
+          await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+          return {
+            isError: true,
+            content: [{ type: 'text', text: quotaError }],
+          };
+        }
+      }
+
       try {
         await c.env.BUCKET.put(contentR2Key, finalMarkdown, {
           httpMetadata: { contentType: 'text/markdown; charset=utf-8' },
@@ -356,16 +400,13 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
-      const parsedUser = parseUserId(patUser.userId);
-      const ownerUserId = parsedUser?.providerUserId ?? null;
-      const ownerProvider = parsedUser?.provider ?? null;
-
       let createResult;
       try {
         createResult = await createDocument(c.env.DB, {
           title,
           description,
           contentR2Key,
+          contentSize,
           expiration,
           visibility,
           passcode,
@@ -595,6 +636,48 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
+      const existingAttachments = await c.env.DB.prepare(
+        'SELECT id, r2_key, file_size FROM attachments WHERE document_id = ?',
+      )
+        .bind(id)
+        .all<{ id: string; r2_key: string; file_size: number }>();
+
+      /** 新しい本文が参照しない既存の添付。更新で外す。 */
+      const unusedAttachments = (existingAttachments.results ?? []).filter(
+        (att) => !finalMarkdown.includes(att.r2_key),
+      );
+      /** 新しい本文の大きさ (バイト)。 */
+      const contentSize = Buffer.byteLength(finalMarkdown, 'utf8');
+
+      // 所有者の使用量から、この文書の以前の分を除き、新しい本文と残す添付と新しい画像を足して確かめる。
+      if (doc.owner_user_id && doc.owner_provider) {
+        const keptBytes = (existingAttachments.results ?? [])
+          .filter((att) => !unusedAttachments.includes(att))
+          .reduce((sum, att) => sum + att.file_size, 0);
+        const quotaError = await findMcpStorageQuotaError(
+          c.env.DB,
+          {
+            ownerProvider: doc.owner_provider,
+            ownerUserId: doc.owner_user_id,
+          },
+          {
+            documents: 0,
+            bytes:
+              contentSize +
+              keptBytes +
+              newAttachments.reduce((sum, att) => sum + att.fileSize, 0),
+          },
+          id,
+        );
+        if (quotaError) {
+          await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+          return {
+            isError: true,
+            content: [{ type: 'text', text: quotaError }],
+          };
+        }
+      }
+
       // 公開中の本文は D1 の更新が確定するまで書き換えない。
       // 新しいキーへ保存し、D1 で参照を切り替える。
       const oldContentKey = doc.content_r2_key;
@@ -635,6 +718,7 @@ mcpRouter.post('/', async (c) => {
           title = ?,
           description = ?,
           content_r2_key = ?,
+          content_size = ?,
           visibility = ?,
           passcode_hash = ?,
           updated_at = ?
@@ -643,6 +727,7 @@ mcpRouter.post('/', async (c) => {
         nextTitle,
         nextDescription,
         newContentKey,
+        contentSize,
         nextVisibility,
         nextPasscodeHash,
         updatedAt,
@@ -650,20 +735,7 @@ mcpRouter.post('/', async (c) => {
         ...unchanged.params,
       );
 
-      const existingAttachments = await c.env.DB.prepare(
-        'SELECT id, r2_key FROM attachments WHERE document_id = ?',
-      )
-        .bind(id)
-        .all<{ id: string; r2_key: string }>();
-
-      const unusedAttachmentIds: string[] = [];
-      for (const att of existingAttachments.results ?? []) {
-        if (!finalMarkdown.includes(att.r2_key)) {
-          unusedAttachmentIds.push(att.id);
-        }
-      }
-
-      const deleteUnusedStatements = unusedAttachmentIds.map((attId) =>
+      const deleteUnusedStatements = unusedAttachments.map(({ id: attId }) =>
         c.env.DB.prepare(
           `DELETE FROM attachments WHERE id = ? AND ${unchanged.sql}`,
         ).bind(attId, ...unchanged.params),
@@ -880,11 +952,29 @@ mcpRouter.post('/', async (c) => {
 
       const r2Creds = resolveR2FallbackCredentials(c.env);
 
-      const markdownText = await getR2Text(
-        c.env.BUCKET,
-        doc.content_r2_key,
-        r2Creds,
-      );
+      /** 本文。読み込みに失敗した場合は undefined。 */
+      let markdownText: string | null | undefined;
+      try {
+        markdownText = await getR2Text(
+          c.env.BUCKET,
+          doc.content_r2_key,
+          r2Creds,
+        );
+      } catch (error) {
+        console.error('MCP の本文の読み込みに失敗しました:', error);
+      }
+
+      if (markdownText === undefined) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'ドキュメントの本文の読み込みに失敗しました。',
+            },
+          ],
+        };
+      }
 
       if (markdownText === null) {
         return {
@@ -989,3 +1079,26 @@ mcpRouter.post('/', async (c) => {
     parsedBody: parsed.message,
   });
 });
+
+/**
+ * 所有者の保存容量と文書数の上限を確かめ、超える場合や確かめられない場合の文言を返す。
+ *
+ * @param db - D1 データベース。
+ * @param owner - 所有者。
+ * @param addition - 要求で増える分。
+ * @param excludeDocumentId - 集計から除く文書の ID (更新の対象)。
+ * @returns ツールの応答に入れる文言。上限を超えなければ `null`。
+ */
+async function findMcpStorageQuotaError(
+  db: D1Database,
+  owner: DocumentOwner,
+  addition: StorageAddition,
+  excludeDocumentId?: string,
+): Promise<string | null> {
+  try {
+    return await checkOwnerStorageQuota(db, owner, addition, excludeDocumentId);
+  } catch (error) {
+    console.error('MCP 保存容量集計エラー:', error);
+    return '保存容量の確認に失敗しました。';
+  }
+}

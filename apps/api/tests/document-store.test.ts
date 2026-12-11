@@ -296,6 +296,7 @@ function createDatabase(
     '0001_initial_schema.sql',
     '0002_add_description.sql',
     '0003_security_and_auth.sql',
+    '0007_storage_quota.sql',
   ]) {
     sqlite.exec(
       readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8'),

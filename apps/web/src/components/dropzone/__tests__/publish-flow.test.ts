@@ -13,9 +13,11 @@ import {
   resolveFileMimeType,
   type PublishProgressInfo,
 } from '../../../lib/api/publish';
-import type {
-  UploadSignResponse,
-  DocumentCommitResponse,
+import {
+  generateR2Key,
+  type DocumentCommitResponse,
+  type ExpirationPreset,
+  type UploadSignResponse,
 } from '@patto-md/shared';
 
 /**
@@ -204,9 +206,18 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
 
     expect(putCalls.length).toBe(3);
 
-    expect(putCalls[0].headers).toEqual({ 'Content-Type': 'image/png' });
-    expect(putCalls[1].headers).toEqual({ 'Content-Type': 'image/png' });
-    expect(putCalls[2].headers).toEqual({ 'Content-Type': 'text/markdown' });
+    expect(putCalls[0].headers).toEqual({
+      'Content-Type': 'image/png',
+      'If-None-Match': '*',
+    });
+    expect(putCalls[1].headers).toEqual({
+      'Content-Type': 'image/png',
+      'If-None-Match': '*',
+    });
+    expect(putCalls[2].headers).toEqual({
+      'Content-Type': 'text/markdown',
+      'If-None-Match': '*',
+    });
 
     const uploadedBlob = putCalls[2].body as Blob;
     const uploadedText = await uploadedBlob.text();
@@ -1011,5 +1022,106 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         globalThis.OffscreenCanvas = originalOffscreenCanvas;
       }
     });
+  });
+});
+
+describe('本文の署名で申告する大きさ', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('画像の URL を置換した後の本文の大きさを申告。', async () => {
+    const mdContent =
+      '# 図の一覧\n\n![図](<images/図 1.png>)\n\n![b](images/b.png "title")\n';
+    const markdownVirtualFile: VirtualFile = {
+      file: new File([mdContent], 'spec.md', { type: 'text/markdown' }),
+      relativePath: 'spec.md',
+      isSizeExceeded: false,
+      isTypeUnsupported: false,
+    };
+    const assetFiles = new Map<string, VirtualFile>([
+      ['images/図 1.png', createVirtualFile('images/図 1.png')],
+      ['images/b.png', createVirtualFile('images/b.png')],
+    ]);
+    const parseResult = await parseMarkdown(mdContent, {
+      basePath: 'spec.md',
+      fallbackTitle: 'spec',
+    });
+    const reconciliation = reconcileAssets(parseResult.imageRefs, assetFiles);
+    expect(reconciliation.isComplete).toBe(true);
+
+    /** 署名で申告した本文の大きさ。 */
+    let declaredMarkdownSize: number | undefined;
+    /** 本文の PUT の URL。 */
+    let markdownUploadUrl: string | undefined;
+    /** PUT した本体。キーは URL。 */
+    const uploadedBodies = new Map<string, Blob>();
+
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          const body = JSON.parse(init?.body as string) as {
+            files: { name: string; size: number; type: string }[];
+            expiration?: ExpirationPreset;
+          };
+          const response: UploadSignResponse = {
+            files: body.files.map((f, i) => {
+              const fileId = crypto.randomUUID();
+              const uploadUrl = `https://r2.example.com/put-${i}`;
+              if (f.type === 'text/markdown') {
+                declaredMarkdownSize = f.size;
+                markdownUploadUrl = uploadUrl;
+              }
+              return {
+                fileId,
+                fileName: f.name,
+                // API と同じ規則でキーを作る。
+                r2Key: generateR2Key(fileId, f.name, body.expiration),
+                uploadUrl,
+              };
+            }),
+          };
+          return Response.json(response);
+        }
+        if (url.startsWith('https://r2.example.com/')) {
+          uploadedBodies.set(url, init?.body as Blob);
+          return new Response(null, { status: 200 });
+        }
+        if (url.includes('/api/documents')) {
+          const response: DocumentCommitResponse = {
+            id: 'testSlug123',
+            url: '/p/testSlug123',
+            title: '図の一覧',
+            editToken: 'pt_edt_0123456789abcdef0123456789abcdef0123456789a',
+            modifyToken: 'pt_mod_0123456789abcdef0123456789abcdef0123456789a',
+            expiresAt: null,
+            createdAt: '2026-10-29T00:00:00.000Z',
+          };
+          return Response.json(response, { status: 201 });
+        }
+        return new Response(null, { status: 404 });
+      });
+
+    await executePublishPipeline({
+      parsedFiles: {
+        markdownFile: markdownVirtualFile,
+        assetFiles,
+        otherMarkdownFiles: [],
+        totalSize: 0,
+      },
+      reconciliation,
+      parseResult,
+      markdownContent: mdContent,
+      expiration: 'never',
+      baseUrl: 'http://localhost:8787',
+    });
+
+    const uploaded = uploadedBodies.get(markdownUploadUrl!)!;
+    expect(await uploaded.text()).toContain('/api/assets/permanent/uploads/');
+    expect(declaredMarkdownSize).toBe(uploaded.size);
   });
 });

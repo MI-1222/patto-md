@@ -1,27 +1,22 @@
 import {
   ALLOWED_TEXT_MIME_TYPES,
   createAssetHeaders,
-  EXPIRATION_R2_PREFIX_MAP,
   MAX_SINGLE_FILE_SIZE,
+  PRESIGNED_PUT_CONDITION_HEADER,
+  PRESIGNED_PUT_CONDITION_VALUE,
   PRESIGNED_URL_EXPIRATION_SECONDS,
-  type ExpirationPreset,
 } from '@patto-md/shared';
 import { AwsClient } from 'aws4fetch';
 
-export { isValidR2Key } from '@patto-md/shared';
+export {
+  generateR2Key,
+  getExpirationPrefix,
+  isValidR2Key,
+  sanitizeFileName,
+} from '@patto-md/shared';
 
 /** デフォルトのR2バケット名。 */
 export const DEFAULT_R2_BUCKET_NAME = 'patto-md-r2';
-
-/**
- * 有効期限プリセットに対応するR2オブジェクトキーのプレフィックスを取得する。
- *
- * @param expiration - 有効期限プリセット。
- * @returns R2オブジェクトキーのプレフィックス。
- */
-export function getExpirationPrefix(expiration: ExpirationPreset): string {
-  return EXPIRATION_R2_PREFIX_MAP[expiration] ?? 'exp-7d/';
-}
 
 /**
  * R2オブジェクトキーから有効期限プレフィックスを抽出する。
@@ -145,53 +140,6 @@ export async function copyR2Object(
   return true;
 }
 
-/**
- * ファイル名をサニタイズし、パストラバーサルや不正文字を排除する。
- *
- * 結果は、署名 URL、本文の `/api/assets/<key>`、配信の URL にエンコードせず埋め込まれる。
- * `#` は断片の開始とみなされ、`+` は署名で空白と扱われるため、ASCII の文字は
- * 英数字と `.`、`_`、`-` だけを残す。非 ASCII の文字は、制御文字、空白、対にならないサロゲートを除いて残す。
- * 対にならないサロゲートは、URL では U+FFFD になり、キーと保存先がずれる。
- * 連続するドットは、`isValidR2Key` がキーを拒否するため 1 つにまとめる。
- *
- * @param fileName 元のファイル名。
- * @returns サニタイズされた安全なファイル名。
- */
-export function sanitizeFileName(fileName: string): string {
-  /** パス区切り文字で分割し、最後の要素(ファイル名部分)を取得したベースファイル名。 */
-  const baseName = fileName.split(/[/\\]/).pop() ?? '';
-
-  /** 空白、記号、制御文字、対にならないサロゲートをアンダースコアに置換し、先頭のドットや端のアンダースコアを除去したファイル名。 */
-  const sanitized = baseName
-    .replace(/\s+/g, '_')
-    .replace(/(?![A-Za-z0-9._-])\p{ASCII}|[\p{Cc}\p{Cs}]/gu, '_')
-    .replace(/\.{2,}/g, '.')
-    .replace(/^\.+/, '')
-    .replace(/^_+|_+$/g, '');
-
-  // ドットだけの名前は、URL のパスでは階層の移動とみなされる。
-  return sanitized.length > 0 && !/^\.+$/.test(sanitized) ? sanitized : 'file';
-}
-
-/**
- * R2上に配置するオブジェクトキーを生成する。
- * 指定された有効期限プリセットに応じたライフサイクルプレフィックスを先頭に付与する。
- *
- * @param fileId - 一意なファイル識別子(UUID)。
- * @param fileName - 元のファイル名。
- * @param expiration - 有効期限プリセット(未指定時は `'7days'`)。
- * @returns R2オブジェクトキー。
- */
-export function generateR2Key(
-  fileId: string,
-  fileName: string,
-  expiration: ExpirationPreset = '7days',
-): string {
-  const safeName = sanitizeFileName(fileName);
-  const prefix = getExpirationPrefix(expiration);
-  return `${prefix}uploads/${fileId}/${safeName}`;
-}
-
 /** Presigned PUT URL生成のパラメータ定義。 */
 export interface CreatePresignedPutUrlParams {
   /** Cloudflare アカウントID。 */
@@ -222,6 +170,11 @@ export interface CreatePresignedPutUrlParams {
 /**
  * R2への直接アップロード(HTTP PUT)用Presigned URLを生成する。
  *
+ * 署名は `Content-Type`、`Content-Length` (指定時) と `If-None-Match: *` を含む。
+ * PUT はこれらのヘッダーを同じ値で送る必要があり、R2 は同じキーにオブジェクトがあれば 412 で拒否する。
+ * 有効期限の間に同じ URL で PUT し直して、登録の検査の後に中身を差し替えることを防ぐ。
+ * 拒否される PUT も R2 には届くため、要求の回数そのものは減らせない。
+ *
  * @param params 署名生成パラメータ。
  * @returns 署名済みアップロードURL。
  */
@@ -245,6 +198,7 @@ export async function createPresignedPutUrl(
 
   const headers: Record<string, string> = {
     'Content-Type': params.contentType,
+    [PRESIGNED_PUT_CONDITION_HEADER]: PRESIGNED_PUT_CONDITION_VALUE,
   };
   if (params.contentLength !== undefined) {
     headers['Content-Length'] = String(params.contentLength);
@@ -416,7 +370,7 @@ export function matchesDeclaredAttachment(
 /**
  * 保存されたオブジェクトを、本文として登録できるかを判定する。
  *
- * 本文は署名で大きさを縛らず、登録の申告にも大きさと型が無いため、上限と許可する型で判定する。
+ * 登録の申告には本文の大きさと型が無いため、上限と許可する型で判定する。
  * 型のパラメータ (`charset` 等) は無視する。
  *
  * @param object - 保存されたオブジェクトの属性。
@@ -430,31 +384,81 @@ export function isAcceptableContentObject(object: R2ObjectAttributes): boolean {
   );
 }
 
+/** 本文として読み込める大きさ (`MAX_SINGLE_FILE_SIZE`) を超えるオブジェクトを示すエラー。 */
+export class R2ContentTooLargeError extends Error {
+  /**
+   * @param key - 読み込もうとしたR2キー。
+   * @param size - オブジェクトの大きさ (バイト)。
+   */
+  constructor(key: string, size: number) {
+    super(`本文が読み込める大きさを超えています (${key}: ${size} バイト)。`);
+    this.name = 'R2ContentTooLargeError';
+  }
+}
+
+/**
+ * 大きさが本文の上限 (`MAX_SINGLE_FILE_SIZE`) 以下かを確かめる。
+ *
+ * 上限を超える本文を読み込むと、Worker のメモリを使い切る。
+ * 署名は本文の大きさを縛るが、それ以前に保存された本文は大きさが縛られていない。
+ *
+ * @param key - 読み込むR2キー。
+ * @param size - オブジェクトの大きさ (バイト)。
+ * @throws {R2ContentTooLargeError} 上限を超える場合。
+ */
+function assertReadableContentSize(key: string, size: number): void {
+  if (size > MAX_SINGLE_FILE_SIZE) {
+    throw new R2ContentTooLargeError(key, size);
+  }
+}
+
+/**
+ * R2 のオブジェクトの本体を、大きさを確かめてからテキストで読む。
+ *
+ * @param key - 読み込むR2キー。
+ * @param object - バインディングの `get` で得たオブジェクト。
+ * @returns テキスト文字列。
+ * @throws {R2ContentTooLargeError} 大きさが本文の上限を超える場合 (本体は読まない)。
+ */
+export async function readR2ObjectText(
+  key: string,
+  object: Pick<R2ObjectBody, 'size' | 'text'>,
+): Promise<string> {
+  assertReadableContentSize(key, object.size);
+  return object.text();
+}
+
 /**
  * R2からオブジェクトのテキスト(Markdown本文等)を取得する。
  * Workersバインディングを優先し、検出できず `creds` がある場合はS3互換APIからフォールバック取得する。
+ * どちらの経路も、大きさを確かめてから本体を読む。
  *
  * @param bucket - Workers R2バケットバインディング。
  * @param key - 取得対象のR2キー文字列。
  * @param creds - `resolveR2FallbackCredentials` で解決した資格情報。
  * @returns テキスト文字列。取得できなかった場合は null。
+ * @throws {R2ContentTooLargeError} 大きさが本文の上限を超える場合。
  */
 export async function getR2Text(
   bucket: R2Bucket,
   key: string,
   creds?: R2ClientCredentials,
 ): Promise<string | null> {
+  /** バインディングで取得したオブジェクト。 */
+  let object: R2ObjectBody | null = null;
   try {
-    const object = await bucket.get(key);
-    if (object !== null) {
-      return await object.text();
-    }
+    object = await bucket.get(key);
   } catch (error) {
     console.warn(`バインディング経由のテキスト取得エラー (${key}):`, error);
+  }
+  if (object !== null) {
+    return readR2ObjectText(key, object);
   }
 
   // ローカル開発環境向けフォールバック: S3互換APIによる実ストレージGET取得。
   if (creds?.accountId && creds?.accessKeyId && creds?.secretAccessKey) {
+    /** S3 互換 API の応答。 */
+    let response: Response | null = null;
     try {
       const bucketName = creds.bucketName || DEFAULT_R2_BUCKET_NAME;
       const url = createS3ObjectUrl(creds.accountId, bucketName, key);
@@ -464,15 +468,25 @@ export async function getR2Text(
         service: 's3',
         region: 'auto',
       });
-      const response = await client.fetch(url, { method: 'GET' });
-      if (response.status === 200) {
-        return await response.text();
-      }
+      response = await client.fetch(url, { method: 'GET' });
     } catch (fallbackError) {
       console.warn(
         `S3互換GETフォールバック取得エラー (${key}):`,
         fallbackError,
       );
+    }
+    if (response?.status === 200) {
+      // ヘッダーが無い応答は大きさを確かめられないため、そのまま読む (開発環境に限る経路)。
+      const contentLength = response.headers.get('Content-Length');
+      if (contentLength !== null) {
+        try {
+          assertReadableContentSize(key, Number(contentLength));
+        } catch (error) {
+          await response.body?.cancel();
+          throw error;
+        }
+      }
+      return await response.text();
     }
   }
 

@@ -68,6 +68,41 @@ export function addMyDocumentId(id: string): void {
 }
 
 /**
+ * 別のオリジンから移した文書の ID を、一覧の後ろに加える。
+ *
+ * 既にある ID は加えない。一覧の上限に達したら、残りは加えない。既存の項目は消さない。
+ *
+ * @param ids - 加える文書の ID (新しい順)。
+ * @returns 加えた ID の数。
+ */
+export function appendMyDocumentIds(ids: string[]): number {
+  if (typeof window === 'undefined') {
+    return 0;
+  }
+
+  try {
+    const current = getMyDocumentIds();
+    const updated = [...current];
+    for (const id of ids) {
+      if (updated.length >= MAX_STORED_COUNT) {
+        break;
+      }
+      if (SLUG_PATTERN.test(id) && !updated.includes(id)) {
+        updated.push(id);
+      }
+    }
+    window.localStorage.setItem(
+      MY_DOCUMENTS_STORAGE_KEY,
+      JSON.stringify(updated),
+    );
+    return updated.length - current.length;
+  } catch (error) {
+    console.warn('localStorage へのドキュメントID保存に失敗。', error);
+    return 0;
+  }
+}
+
+/**
  * 指定したドキュメントIDをローカル履歴から除外する。
  *
  * @param id - 除外対象のドキュメントID(`slug`)。

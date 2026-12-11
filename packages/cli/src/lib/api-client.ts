@@ -1,11 +1,13 @@
-import type {
-  AuthMeResponse,
-  AuthUser,
-  DocumentCommitRequest,
-  DocumentCommitResponse,
-  ExpirationPreset,
-  UploadSignFileItem,
-  UploadSignResponse,
+import {
+  PRESIGNED_PUT_CONDITION_HEADER,
+  PRESIGNED_PUT_CONDITION_VALUE,
+  type AuthMeResponse,
+  type AuthUser,
+  type DocumentCommitRequest,
+  type DocumentCommitResponse,
+  type ExpirationPreset,
+  type UploadSignFileItem,
+  type UploadSignResponse,
 } from '@patto-md/shared';
 import { readConfigFile } from './config.ts';
 
@@ -182,7 +184,8 @@ export async function requestUploadSign(
 
 /**
  * R2 Presigned PUT URL に対してバイナリを直接アップロードする。
- * SigV4 署名の整合性を保つため、ヘッダーは `Content-Type` のみに限定する。
+ * SigV4 署名の整合性を保つため、署名に含まれるヘッダー (`Content-Type` と、上書きを禁じる `If-None-Match: *`) だけを付ける。
+ * 同じキーにオブジェクトがあれば、R2 は 412 で拒否する。
  *
  * @param uploadUrl - 署名済みPUT URL。
  * @param body - アップロードするバイナリデータ (`Buffer` または `Uint8Array`)。
@@ -199,6 +202,7 @@ export async function uploadDirectToR2(
       method: 'PUT',
       headers: {
         'Content-Type': mimeType,
+        [PRESIGNED_PUT_CONDITION_HEADER]: PRESIGNED_PUT_CONDITION_VALUE,
       },
       body: body as unknown as BodyInit,
     });
