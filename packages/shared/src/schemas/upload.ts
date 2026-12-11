@@ -6,6 +6,7 @@ import {
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
+  SLUG_PATTERN,
 } from '../constants/limits.ts';
 
 /** アップロード署名要求における単一ファイルのバリデーションスキーマ。 */
@@ -78,6 +79,17 @@ export const uploadSignRequestSchema = z.object({
     .enum(EXPIRATION_PRESETS, {
       error: '無効な有効期限の指定。',
     })
+    .optional(),
+
+  /**
+   * 更新する文書の ID (任意)。
+   * 無期限の文書を、ログインせずに編集用・更新用のトークンで更新するときに、
+   * `Authorization: Bearer` の能力トークン (`pt_edt_` か `pt_mod_`) とともに指定する。
+   * それ以外の要求では使われない。値が無いときは、キーごと省く。
+   */
+  documentId: z
+    .string()
+    .regex(SLUG_PATTERN, '無効なドキュメント識別子です。')
     .optional(),
 });
 
