@@ -198,6 +198,48 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       );
       expect(result).toEqual(mockResponse);
     });
+
+    it('更新する文書を指定すると、文書の ID を本体に、トークンを Authorization に付けて送信する。', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ files: [] }),
+      } as unknown as Response);
+      globalThis.fetch = fetchMock;
+
+      const items: UploadSignFileItem[] = [
+        { name: 'content.md', size: 1, type: 'text/markdown' },
+      ];
+
+      await requestUploadSign(
+        items,
+        'http://localhost:8787',
+        'turnstile',
+        'never',
+        {
+          documentId: 'AbCdEf123456',
+          token: `pt_edt_${'a'.repeat(43)}`,
+        },
+      );
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://localhost:8787/api/upload/sign',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-turnstile-token': 'turnstile',
+            Authorization: `Bearer pt_edt_${'a'.repeat(43)}`,
+          },
+          body: JSON.stringify({
+            files: items,
+            expiration: 'never',
+            documentId: 'AbCdEf123456',
+          }),
+          credentials: 'include',
+        },
+      );
+    });
   });
 
   describe('uploadToR2', () => {

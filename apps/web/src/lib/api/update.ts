@@ -377,11 +377,14 @@ export async function executeUpdatePipeline(
     },
   ];
 
+  // 無期限の署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
+  // 有期の署名にはトークンを送らない。
   const signResponse = await requestUploadSign(
     fileSignItems,
     baseUrl,
     turnstileToken,
     resolvedExpiration,
+    resolvedExpiration === 'never' ? { documentId, token } : undefined,
   );
   const signedFiles = signResponse.files;
 

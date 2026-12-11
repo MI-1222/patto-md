@@ -116,6 +116,14 @@ export class ApiError extends Error {
   }
 }
 
+/** 署名の要求で、更新する文書を示す情報。 */
+export interface UploadSignDocumentAuth {
+  /** 更新する文書の ID。 */
+  documentId: string;
+  /** 文書の編集用・更新用のトークン。 */
+  token: string;
+}
+
 /**
  * アップロード署名発行API (`POST /api/upload/sign`) を呼び出す。
  *
@@ -123,6 +131,7 @@ export class ApiError extends Error {
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @param turnstileToken - Cloudflare Turnstile ボット検証トークン。
  * @param expiration - 有効期限プリセット。指定時は対応するプレフィックスが付与されたキーを発行する。
+ * @param documentAuth - 更新する文書の ID とトークン。無期限の文書を、ログインせずにトークンで更新するときに指定する。
  * @returns 署名発行レスポンス。
  */
 export async function requestUploadSign(
@@ -130,6 +139,7 @@ export async function requestUploadSign(
   baseUrl: string = getApiBaseUrl(),
   turnstileToken?: string,
   expiration?: ExpirationPreset,
+  documentAuth?: UploadSignDocumentAuth,
 ): Promise<UploadSignResponse> {
   const url = `${baseUrl}/api/upload/sign`;
 
@@ -138,6 +148,9 @@ export async function requestUploadSign(
   };
   if (turnstileToken && turnstileToken.trim().length > 0) {
     headers[TURNSTILE_TOKEN_HEADER] = turnstileToken;
+  }
+  if (documentAuth) {
+    headers.Authorization = `Bearer ${documentAuth.token}`;
   }
 
   let response: Response;
@@ -148,6 +161,7 @@ export async function requestUploadSign(
       body: JSON.stringify({
         files,
         ...(expiration ? { expiration } : {}),
+        ...(documentAuth ? { documentId: documentAuth.documentId } : {}),
       }),
       // API は別のオリジンにあるため、登録の要求と同じく、セッションの Cookie を明示して送る。
       credentials: 'include',
