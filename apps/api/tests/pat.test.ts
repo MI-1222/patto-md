@@ -1176,6 +1176,67 @@ describe('ドキュメント認可・API統合 (PAT とのハイブリッド連�
     assert.strictEqual(body.files[0]?.fileName, 'test.md');
   });
 
+  // 無期限の署名は、利用者を特定できる PAT に限る。登録と同じ基準にし、登録で拒否される署名を発行しない。
+  // 登録と同じく PAT を優先するため、正しいセッションの Cookie が付いていても PAT で判定する。
+  for (const [userId, expectedStatus] of [
+    ['github:user-github-12345', 200],
+    ['broken', 403],
+  ] as const) {
+    test(`POST /api/upload/sign で利用者 ID が ${userId} の PAT による無期限の署名は ${expectedStatus}。`, async () => {
+      const plainToken = generatePat();
+      const mockDb = createMockD1Database([
+        {
+          id: 'pat-uploader',
+          user_id: userId,
+          name: 'Uploader PAT',
+          token_hash: await hashPat(plainToken),
+          scopes: JSON.stringify(['documents:write']),
+          expires_at: null,
+          last_used_at: null,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+
+      const app = new Hono<AppEnv>();
+      app.use('*', async (c, next) => {
+        c.env = {
+          ...c.env,
+          DB: mockDb,
+          CLOUDFLARE_ACCOUNT_ID: 'dummy-account',
+          R2_ACCESS_KEY_ID: 'dummy-key',
+          R2_SECRET_ACCESS_KEY: 'dummy-secret',
+          R2_BUCKET_NAME: 'dummy-bucket',
+          JWT_SECRET: TEST_JWT_SECRET,
+        };
+        await next();
+      });
+      app.route('/api/upload', uploadRouter);
+      const { token: sessionToken } = await createSessionToken(
+        testUserA,
+        TEST_JWT_SECRET,
+      );
+
+      const res = await app.request('/api/upload/sign', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${plainToken}`,
+          Cookie: `${AUTH_SESSION_COOKIE_NAME}=${sessionToken}`,
+        },
+        body: JSON.stringify({
+          files: [{ name: 'test.md', size: 1024, type: 'text/markdown' }],
+          expiration: 'never',
+        }),
+      });
+
+      assert.strictEqual(res.status, expectedStatus);
+      if (expectedStatus === 200) {
+        const body = (await res.json()) as UploadSignResponse;
+        assert.match(body.files[0]?.r2Key ?? '', /^permanent\/uploads\//);
+      }
+    });
+  }
+
   test('POST /api/documents で PAT(documents:write) を付与した場合、所有者情報が自動設定されること。', async () => {
     const plainToken = generatePat();
     const hash = await hashPat(plainToken);

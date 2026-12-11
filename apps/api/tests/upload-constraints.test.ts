@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  AUTH_SESSION_COOKIE_NAME,
   documentAttachmentCommitSchema,
   documentCommitRequestSchema,
   documentUpdateRequestSchema,
@@ -17,6 +18,7 @@ import {
 import { AwsV4Signer } from 'aws4fetch';
 import { Hono } from 'hono';
 import { headR2Object } from '../src/lib/r2.ts';
+import { createSessionToken } from '../src/lib/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
@@ -28,6 +30,23 @@ const signingEnv = {
   R2_SECRET_ACCESS_KEY: 'dummy',
   R2_BUCKET_NAME: 'patto-md-r2',
 };
+
+/** セッションの署名に使う秘密鍵。 */
+const JWT_SECRET = 'test-jwt-secret';
+
+/** ログイン中の利用者のセッションの Cookie を返す。 */
+async function sessionCookie(): Promise<Record<string, string>> {
+  const { token } = await createSessionToken(
+    {
+      provider: 'github',
+      providerUserId: 'owner',
+      username: 'owner',
+      avatarUrl: null,
+    },
+    JWT_SECRET,
+  );
+  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
+}
 
 /**
  * 指定のヘッダーを付けた PUT として署名を計算し直し、URL の署名と一致するかを返す。
@@ -75,6 +94,7 @@ let signClientNumber = 0;
 async function postSign(
   files: SignFile[],
   expiration?: ExpirationPreset,
+  headers: Record<string, string> = {},
 ): Promise<Response> {
   // ボット検証の通信を差し替える。外部へは送らない。
   // 同じテストで複数回呼ぶと差し替えが重なり、`mock.restoreAll()` で元に戻らないため、先に戻す。
@@ -93,10 +113,11 @@ async function postSign(
         'Content-Type': 'application/json',
         'cf-connecting-ip': `198.51.100.${++signClientNumber}`,
         [TURNSTILE_TOKEN_HEADER]: 'dummy',
+        ...headers,
       },
       body: JSON.stringify({ files, expiration }),
     },
-    { ...signingEnv, TURNSTILE_SECRET_KEY: 'dummy' },
+    { ...signingEnv, TURNSTILE_SECRET_KEY: 'dummy', JWT_SECRET },
   );
 }
 
@@ -104,8 +125,9 @@ async function postSign(
 async function requestSign(
   files: SignFile[],
   expiration?: ExpirationPreset,
+  headers: Record<string, string> = {},
 ): Promise<UploadSignResponse['files']> {
-  const res = await postSign(files, expiration);
+  const res = await postSign(files, expiration, headers);
   assert.strictEqual(res.status, 200);
   const body = (await res.json()) as UploadSignResponse;
   return body.files;
@@ -225,12 +247,14 @@ describe('署名付き PUT の条件', () => {
   // クライアントは、署名の前に仮のキーで本文を置換して大きさを申告する。
   // 長さが食い違うと、本文の PUT が署名の大きさと合わずに拒否される。
   test('発行するキーは、仮のキーと同じ長さ。', async () => {
+    // 無期限の署名はログインした利用者に限るため、セッションを付ける。
+    const headers = await sessionCookie();
     for (const expiration of [...EXPIRATION_PRESETS, undefined]) {
       const files: SignFile[] = [
         { name: '図 1.png', size: 1, type: 'image/png' },
         { name: 'a#b+c.md', size: 1, type: 'text/markdown' },
       ];
-      const signed = await requestSign(files, expiration);
+      const signed = await requestSign(files, expiration, headers);
 
       signed.forEach((item, index) => {
         assert.strictEqual(
@@ -262,6 +286,49 @@ async function fileErrorsOf(res: Response): Promise<string[] | undefined> {
 
 /** 本文を申告する。 */
 const markdownFile: SignFile = { name: 'a.md', size: 1, type: 'text/markdown' };
+
+describe('無期限の署名', () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  // 匿名で無期限の URL を発行すると、登録しないままライフサイクルで消えないオブジェクトを置ける。
+  test('匿名の無期限の署名は 403 で拒否し、URL を発行しない。', async () => {
+    const res = await postSign([markdownFile], 'never');
+
+    assert.strictEqual(res.status, 403);
+    const body = (await res.json()) as {
+      files?: unknown;
+      error: { message: string };
+    };
+    assert.strictEqual(body.files, undefined);
+    assert.match(body.error.message, /ログインが必要/);
+  });
+
+  test('検証できないセッションの Cookie による無期限の署名は 403 で拒否。', async () => {
+    const res = await postSign([markdownFile], 'never', {
+      Cookie: `${AUTH_SESSION_COOKIE_NAME}=invalid`,
+    });
+
+    assert.strictEqual(res.status, 403);
+  });
+
+  test('ログイン中の無期限の署名は、無期限のキーの発行に成功。', async () => {
+    const [signed] = await requestSign(
+      [markdownFile],
+      'never',
+      await sessionCookie(),
+    );
+
+    assert.match(signed.r2Key, /^permanent\/uploads\//);
+  });
+
+  test('匿名でも有期の署名は成功。', async () => {
+    const [signed] = await requestSign([markdownFile], '30days');
+
+    assert.match(signed.r2Key, /^exp-30d\/uploads\//);
+  });
+});
 
 describe('1 回の署名で発行する件数', () => {
   afterEach(() => {

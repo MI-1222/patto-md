@@ -45,6 +45,10 @@ import { Hono } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import { calculateDocumentCacheControl } from '../lib/cache.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
+import {
+  NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
+  NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
+} from '../lib/expiration-policy.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
@@ -96,6 +100,8 @@ export const documentsRouter = new Hono<AppEnv>();
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
+ * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
+ * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
  * 1分あたり最大3リクエストのレートリミットを適用する。
  */
 documentsRouter.post(
@@ -143,6 +149,61 @@ documentsRouter.post(
       visibility = 'public',
       passcode,
     } = parseResult.data;
+
+    // 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とする。
+    let ownerUserId: string | null = null;
+    let ownerProvider: OwnerProvider | null = null;
+
+    const authHeader = c.req.header('Authorization');
+    const bearer = extractBearerToken(authHeader);
+
+    if (bearer && isPat(bearer)) {
+      const patUser = await resolvePatAuth(c);
+
+      if (!patUser) {
+        return c.json(
+          {
+            error: {
+              message: '無効または有効期限切れのPATトークンです。',
+            },
+          },
+          401,
+        );
+      }
+
+      if (!patUser.scopes.includes('documents:write')) {
+        return c.json(
+          {
+            error: {
+              message:
+                '操作に必要な権限(スコープ: documents:write)がありません。',
+            },
+          },
+          403,
+        );
+      }
+
+      const parsed = parseUserId(patUser.userId);
+      if (parsed) {
+        ownerUserId = parsed.providerUserId;
+        ownerProvider = parsed.provider;
+      }
+    } else {
+      const sessionUser = await resolveSessionUser(c);
+      if (sessionUser) {
+        ownerUserId = sessionUser.providerUserId;
+        ownerProvider = sessionUser.provider;
+      }
+    }
+
+    // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる要求に限る。
+    // R2 の確認より前に拒否し、匿名の要求で R2 を読ませない。
+    if (expiration === 'never' && !ownerUserId) {
+      return c.json(
+        { error: { message: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } },
+        403,
+      );
+    }
 
     // R2オブジェクトキーの形式およびパストラバーサル検証。
     if (!isValidR2Key(contentR2Key)) {
@@ -281,51 +342,6 @@ documentsRouter.post(
         },
         500,
       );
-    }
-
-    let ownerUserId: string | null = null;
-    let ownerProvider: OwnerProvider | null = null;
-
-    const authHeader = c.req.header('Authorization');
-    const bearer = extractBearerToken(authHeader);
-
-    if (bearer && isPat(bearer)) {
-      const patUser = await resolvePatAuth(c);
-
-      if (!patUser) {
-        return c.json(
-          {
-            error: {
-              message: '無効または有効期限切れのPATトークンです。',
-            },
-          },
-          401,
-        );
-      }
-
-      if (!patUser.scopes.includes('documents:write')) {
-        return c.json(
-          {
-            error: {
-              message:
-                '操作に必要な権限(スコープ: documents:write)がありません。',
-            },
-          },
-          403,
-        );
-      }
-
-      const parsed = parseUserId(patUser.userId);
-      if (parsed) {
-        ownerUserId = parsed.providerUserId;
-        ownerProvider = parsed.provider;
-      }
-    } else {
-      const sessionUser = await resolveSessionUser(c);
-      if (sessionUser) {
-        ownerUserId = sessionUser.providerUserId;
-        ownerProvider = sessionUser.provider;
-      }
     }
 
     // D1 へのドキュメント永続化および Slug 採番。
@@ -1276,6 +1292,7 @@ documentsRouter.delete(
  *
  * 本文か添付の実体が無い場合は 410、処理中に文書が変更された場合は 409 を返す。
  * 本文が上限を超える場合 (画像の URL の置換で超える場合を含む) は、何も書き込まずに 413 を返す。
+ * 所有者のいない文書を無期限 (`never`) へ再公開する要求は、何も書き込まずに 403 を返す。
  * いずれの場合も D1 は変更せず、旧キーを削除しない。
  */
 documentsRouter.post(
@@ -1318,6 +1335,16 @@ documentsRouter.post(
     }
 
     const { expiration } = parsed.data;
+
+    // 匿名の文書を無期限にすると、R2 のライフサイクルで消えなくなる。
+    // 編集用トークンを持っていても、文書をアカウントに保存してからに限る。
+    if (expiration === 'never' && !authDoc.owner_user_id) {
+      return c.json(
+        { error: { message: NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE } },
+        403,
+      );
+    }
+
     const now = new Date();
     const newExpiresAt = calculateExpiresAt(expiration, now);
     const updatedAt = now.toISOString();

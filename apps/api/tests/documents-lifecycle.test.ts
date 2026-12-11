@@ -446,7 +446,10 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
     });
 
     test('無期限 (never) への更新ができること。', async () => {
-      const { doc, editToken } = await createFixtureDoc();
+      const { doc, editToken } = await createFixtureDoc({
+        owner_user_id: 'owner',
+        owner_provider: 'github',
+      });
       const { app, getDoc } = buildTestApp(doc);
 
       const res = await app.request(
@@ -467,6 +470,36 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       const body = (await res.json()) as DocumentRenewResponse;
       assert.strictEqual(body.expiresAt, null);
       assert.strictEqual(getDoc()?.expires_at, null);
+    });
+
+    // 匿名の文書を無期限にすると、R2 のライフサイクルで消えない文書を誰でも作れる。
+    test('所有者のいない文書の無期限への延長は 403 で拒否し、D1 を変更しない。', async () => {
+      const { doc, editToken } = await createFixtureDoc();
+      const { app, getDoc, getBatchStatements, getRunStatements } =
+        buildTestApp(doc);
+
+      const res = await app.request(
+        `http://localhost/api/documents/${dummySlug}/renew`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${editToken}`,
+            // 同じスイートの再公開のレート制限を消費しないように、送信元を分ける。
+            'cf-connecting-ip': '192.0.2.200',
+          },
+          body: JSON.stringify({
+            expiration: 'never',
+          }),
+        },
+      );
+
+      assert.strictEqual(res.status, 403);
+      const body = (await res.json()) as { error: { message: string } };
+      assert.match(body.error.message, /アカウントに保存/);
+      assert.strictEqual(getDoc()?.expires_at, doc.expires_at);
+      assert.strictEqual(getBatchStatements().length, 0);
+      assert.strictEqual(getRunStatements().length, 0);
     });
 
     test('modifyToken では延長権限がなく 403 を返却すること。', async () => {

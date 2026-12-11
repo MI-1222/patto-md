@@ -463,3 +463,35 @@ describe('MCP の画像パスを置換した後の本文の上限', () => {
     );
   });
 });
+
+describe('MCP の無期限の公開', () => {
+  // PAT の利用者 ID を解釈できないと、所有者の無い無期限の文書ができてしまう。
+  test('利用者を特定できない PAT による無期限の publish_document は、保存せずに失敗。', async () => {
+    const { token, record } = await createToken('broken');
+    const { app, putKeys } = createTestApp([record]);
+
+    const rejected = await callTool(app, token, 'publish_document', {
+      title: 't',
+      content: '本文',
+      expiration: 'never',
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /ログインが必要/);
+    assert.equal(putKeys.length, 0);
+  });
+
+  test('利用者を特定できる PAT による無期限の publish_document は成功。', async () => {
+    const { token, record } = await createToken('github:publish');
+    const { app, putKeys } = createTestApp([record]);
+
+    const accepted = await callTool(app, token, 'publish_document', {
+      title: 't',
+      content: '本文',
+      expiration: 'never',
+    });
+
+    assert.equal(accepted.isError, false);
+    assert.match(putKeys[0], /^permanent\/uploads\//);
+  });
+});

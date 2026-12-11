@@ -45,6 +45,7 @@ import {
   type AssetPathMapping,
   type ProcessedMcpAttachmentRecord,
 } from '../lib/mcp.ts';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -294,6 +295,20 @@ mcpRouter.post('/', async (c) => {
         images = [],
       } = parseResult.data;
 
+      const parsedUser = parseUserId(patUser.userId);
+      const ownerUserId = parsedUser?.providerUserId ?? null;
+      const ownerProvider = parsedUser?.provider ?? null;
+
+      // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる場合に限る。
+      if (expiration === 'never' && !ownerUserId) {
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE },
+          ],
+        };
+      }
+
       const expectedPrefix = getExpirationPrefix(expiration);
       const docUuid = crypto.randomUUID();
       const contentR2Key = `${expectedPrefix}uploads/${docUuid}/content.md`;
@@ -355,10 +370,6 @@ mcpRouter.post('/', async (c) => {
           ],
         };
       }
-
-      const parsedUser = parseUserId(patUser.userId);
-      const ownerUserId = parsedUser?.providerUserId ?? null;
-      const ownerProvider = parsedUser?.provider ?? null;
 
       let createResult;
       try {

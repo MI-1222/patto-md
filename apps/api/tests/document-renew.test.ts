@@ -173,6 +173,13 @@ function createApi() {
     });
     assert.equal(res.status, 201);
     const { id, editToken } = (await res.json()) as DocumentCommitResponse;
+    // 無期限への再公開は所有者のいる文書に限るため、所有者を付けておく。
+    sqlite
+      .prepare(
+        `UPDATE documents SET owner_provider = 'github', owner_user_id = 'owner'
+         WHERE id = ?`,
+      )
+      .run(id);
     const renew = (expiration: ExpirationPreset) =>
       send(
         'POST',

@@ -7,9 +7,12 @@ import {
   z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
+import { parseUserId } from '../lib/pat.ts';
 import { createPresignedPutUrl, generateR2Key } from '../lib/r2.ts';
 import { createOptionalPatOrTurnstileMiddleware } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
+import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
 
 /** ファイルアップロード関連のサブルーター。 */
@@ -23,6 +26,8 @@ export const uploadRouter = new Hono<AppEnv>();
  * 署名は申告された型と大きさを含み、異なる型や大きさの PUT は R2 が拒否する。
  * 本文は、画像の URL を置換した後の大きさを申告する必要がある。
  * 1分あたり最大10リクエストのレートリミットおよび Turnstile ボット検証を適用する。
+ * 無期限 (`never`) の署名は、PAT かセッションで利用者を特定できる要求に限り、匿名なら 403 を返す。
+ * セッションがあっても、PAT が無ければ Turnstile の検証は省かない。
  */
 uploadRouter.post(
   '/sign',
@@ -62,6 +67,21 @@ uploadRouter.post(
     }
 
     const { files, expiration = '7days' } = parseResult.data;
+
+    // 無期限のキーは R2 のライフサイクルで消えないため、利用者を特定できる要求に限る。
+    // 登録と同じく、PAT (ミドルウェアで検証済み) があれば PAT の利用者 ID を、無ければセッションを見る。
+    if (expiration === 'never') {
+      const patUser = c.get('patUser');
+      const isUserIdentified = patUser
+        ? parseUserId(patUser.userId) !== null
+        : (await resolveSessionUser(c)) !== null;
+      if (!isUserIdentified) {
+        return c.json(
+          { error: { message: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } },
+          403,
+        );
+      }
+    }
 
     // 署名生成に必要な環境変数の存在確認。
     const accountId = c.env.CLOUDFLARE_ACCOUNT_ID;
