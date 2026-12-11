@@ -15,7 +15,10 @@ import {
 } from '../lib/expiration-policy.ts';
 import { parseUserId } from '../lib/pat.ts';
 import { createPresignedPutUrl, generateR2Key } from '../lib/r2.ts';
-import { createOptionalPatOrTurnstileMiddleware } from '../middlewares/pat-auth.ts';
+import {
+  createOptionalPatOrTurnstileMiddleware,
+  createPatUserRateLimitMiddleware,
+} from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
@@ -30,7 +33,7 @@ export const uploadRouter = new Hono<AppEnv>();
  * ブラウザから R2 へ直接 PUT するための短命な署名付き URL を発行する。
  * 署名は申告された型と大きさを含み、異なる型や大きさの PUT は R2 が拒否する。
  * 本文は、画像の URL を置換した後の大きさを申告する必要がある。
- * 1分あたり最大10リクエストのレートリミットおよび Turnstile ボット検証を適用する。
+ * 1分あたり最大10リクエストのレートリミットを IP と PAT の利用者の単位で適用し、Turnstile ボット検証を行う。
  * 無期限 (`never`) の署名は、PAT かセッションで利用者を特定できる要求に限り、匿名なら 403 を返す。
  * ただし、公開中の無期限の文書の ID (`documentId`) と、その文書の編集用・更新用のトークン
  * (`Authorization`) を指定した要求は、既存の文書の更新として匿名でも許す。
@@ -40,6 +43,11 @@ uploadRouter.post(
   '/sign',
   createRateLimitMiddleware({
     action: 'upload-sign',
+    limit: RATE_LIMIT_UPLOAD_SIGN_LIMIT,
+    windowSeconds: RATE_LIMIT_UPLOAD_SIGN_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'upload-sign-pat-user',
     limit: RATE_LIMIT_UPLOAD_SIGN_LIMIT,
     windowSeconds: RATE_LIMIT_UPLOAD_SIGN_WINDOW_SECONDS,
   }),

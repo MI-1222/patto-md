@@ -51,7 +51,10 @@ import {
 } from '../lib/expiration-policy.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
-import { resolvePatAuth } from '../middlewares/pat-auth.ts';
+import {
+  createPatUserRateLimitMiddleware,
+  resolvePatAuth,
+} from '../middlewares/pat-auth.ts';
 import {
   copyR2Object,
   createUniqueR2Key,
@@ -140,12 +143,17 @@ async function respondIfStorageQuotaExceeded(
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
  * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
- * 1分あたり最大3リクエストのレートリミットを適用する。
+ * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
  */
 documentsRouter.post(
   '/',
   createRateLimitMiddleware({
     action: 'document-commit',
+    limit: RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'document-commit-pat-user',
     limit: RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
     windowSeconds: RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
   }),
@@ -968,12 +976,18 @@ documentsRouter.get('/:id', async (c) => {
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
  * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
+ * 回数は、IP と PAT の利用者の単位で制限する。
  * 更新完了後は `Cache-Control: no-store` を返却する。
  */
 documentsRouter.put(
   '/:id',
   createRateLimitMiddleware({
     action: 'document-update',
+    limit: RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'document-update-pat-user',
     limit: RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
     windowSeconds: RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   }),

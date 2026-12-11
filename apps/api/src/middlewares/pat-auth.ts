@@ -9,6 +9,10 @@ import {
   safelyGetExecutionCtx,
   verifyAndResolvePat,
 } from '../lib/pat.ts';
+import {
+  createRateLimitMiddleware,
+  type RateLimitMiddlewareOptions,
+} from './rate-limit.ts';
 import { createTurnstileMiddleware } from './turnstile.ts';
 import type { AppEnv, PatAuthContext } from '../types.ts';
 
@@ -222,5 +226,36 @@ export function createOptionalPatOrTurnstileMiddleware(
     }
 
     return turnstileMiddleware(c, next);
+  };
+}
+
+/**
+ * PAT の要求に限り、PAT の利用者の単位で回数を制限するミドルウェアを生成する。
+ *
+ * IP の単位の制限は、複数の IP から送れば回避できる。PAT を発行し直しても回避できないように、
+ * トークンではなく利用者の単位で数える。IP の単位の制限と併せて使う。
+ * PAT の無い要求と、無効な PAT の要求は数えずに後続へ渡す (無効な PAT は後続が拒否する)。
+ *
+ * @param options - 制限の設定。キーは PAT の利用者 ID で、`keyGenerator` は指定できない。
+ * @returns Hono ミドルウェアハンドラー。
+ */
+export function createPatUserRateLimitMiddleware(
+  options: Omit<RateLimitMiddlewareOptions, 'keyGenerator'>,
+): MiddlewareHandler<AppEnv> {
+  const limiter = createRateLimitMiddleware<AppEnv>({
+    ...options,
+    keyGenerator: (c) => (c as Context<AppEnv>).get('patUser')!.userId,
+  });
+
+  return async (c, next) => {
+    const token = extractBearerToken(c.req.header('Authorization'));
+    if (!token || !isPat(token)) {
+      return next();
+    }
+    const patUser = await resolvePatAuth(c);
+    if (!patUser) {
+      return next();
+    }
+    return limiter(c, next);
   };
 }
