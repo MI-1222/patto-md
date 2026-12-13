@@ -130,17 +130,22 @@ export function isValidR2Key(key: string): boolean {
  * それ以外は `application/octet-stream` の添付ファイルにする。
  * SVG は画像として表示できる必要があるため許可し、直接開いた場合のスクリプトは CSP の `sandbox` で止める。
  *
+ * `Cache-Control` は、配信の可否を確かめた側が決める。
+ * 削除や凍結を配信に反映できるように、長期のキャッシュを既定にしない。
+ *
  * @param storedContentType - 配信元が持つ `Content-Type`。
  * @param etag - オブジェクトの `ETag`。
+ * @param cacheControl - 応答の `Cache-Control`。
  * @returns 応答ヘッダー。
  */
 export function createAssetHeaders(
   storedContentType: string | null | undefined,
   etag: string | null | undefined,
+  cacheControl: string,
 ): Headers {
   const mimeType = storedContentType?.split(';')[0].trim().toLowerCase();
   const headers = new Headers({
-    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Cache-Control': cacheControl,
     'Content-Security-Policy':
       "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     'X-Content-Type-Options': 'nosniff',

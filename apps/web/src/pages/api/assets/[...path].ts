@@ -51,7 +51,8 @@ function parseAssetKey(path: string | undefined): string | null {
  * ブラウザはAPIへ直接アクセスする。本エンドポイントはセーフティネットとして動作する。
  *
  * 中継先がアセット配信の外へ出ないように、キーの形式を検証し、区間ごとにエンコードして連結する。
- * 応答ヘッダーは上流の値を引き継がず、API の配信と同じ関数で組み立てる。
+ * 応答ヘッダーは、API の配信と同じ関数で組み立てる。上流から引き継ぐのは、
+ * 型と `ETag` に加えて `Cache-Control` だけである。`Cache-Control` は、API が文書の状態から決めた時間を保つ。
  * エラー応答では、上流の本文と型を引き継がない。
  */
 export const GET: APIRoute = async ({ params, locals }) => {
@@ -84,6 +85,7 @@ export const GET: APIRoute = async ({ params, locals }) => {
       headers: createAssetHeaders(
         apiResponse.headers.get('Content-Type'),
         apiResponse.headers.get('ETag'),
+        apiResponse.headers.get('Cache-Control') ?? 'no-cache',
       ),
     });
   } catch (error) {
