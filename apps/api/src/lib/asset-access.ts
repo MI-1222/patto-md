@@ -1,0 +1,46 @@
+/**
+ * アセットの配信の可否を、D1 の文書の状態から判定する。
+ */
+
+/** 配信できるアセットの情報。 */
+export interface ServableAsset {
+  /** アセットを参照する文書の有効期限 (ISO 8601形式)。無期限の場合は `null`。 */
+  expiresAt: string | null;
+}
+
+/** 配信の可否を引く SQL。実行計画の検査からも参照する。 */
+export const SERVABLE_ASSET_SQL = `SELECT d.expires_at
+  FROM attachments a
+  JOIN documents d ON d.id = a.document_id
+  WHERE a.r2_key = ?
+    AND d.status = 'published'
+    AND (d.expires_at IS NULL OR d.expires_at > ?)
+  LIMIT 1`;
+
+/**
+ * R2 のキーが、配信してよいアセットかを D1 で確かめる。
+ *
+ * 配信できるのは、公開中 (`published`) で期限内の文書に添付として登録されたキーだけである。
+ * 未登録のオブジェクト、削除・凍結・期限切れの文書の添付、文書の本文のキーは対象外とする。
+ * 同じキーは、登録時の検査で複数の文書に登録できない。重複がある場合は、1 つでも配信できる文書があれば配信し、
+ * 有効期限はそのうちのいずれかの文書の値になる。
+ *
+ * 照会は `attachments(r2_key)` の索引と `documents` の主キーだけで引くため、読む行数はキー 1 件あたり数行に収まる。
+ *
+ * @param db - D1 データベース。
+ * @param key - 検証済みの R2 オブジェクトキー。
+ * @param now - 有効期限の判定に使う現在日時。
+ * @returns 配信できる場合はアセットの情報。配信できない場合は `null`。
+ */
+export async function findServableAsset(
+  db: D1Database,
+  key: string,
+  now: Date,
+): Promise<ServableAsset | null> {
+  const row = await db
+    .prepare(SERVABLE_ASSET_SQL)
+    .bind(key, now.toISOString())
+    .first<{ expires_at: string | null }>();
+
+  return row ? { expiresAt: row.expires_at } : null;
+}

@@ -500,12 +500,14 @@ export async function getR2Text(
  * @param bucket - Workers R2バケットバインディング。
  * @param key - 取得対象のR2キー文字列。
  * @param creds - `resolveR2FallbackCredentials` で解決した資格情報。
+ * @param cacheControl - 応答の `Cache-Control` (省略時はキャッシュを使わせない)。
  * @returns Response オブジェクトまたは null。
  */
 export async function getR2AssetResponse(
   bucket: R2Bucket,
   key: string,
   creds?: R2ClientCredentials,
+  cacheControl = 'no-cache',
 ): Promise<Response | null> {
   try {
     const object = await bucket.get(key);
@@ -513,6 +515,7 @@ export async function getR2AssetResponse(
       const headers = createAssetHeaders(
         object.httpMetadata?.contentType,
         object.httpEtag,
+        cacheControl,
       );
       return new Response(object.body, { headers });
     }
@@ -536,6 +539,7 @@ export async function getR2AssetResponse(
         const headers = createAssetHeaders(
           response.headers.get('Content-Type'),
           response.headers.get('ETag'),
+          cacheControl,
         );
         return new Response(response.body, {
           status: 200,

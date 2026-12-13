@@ -116,7 +116,11 @@ describe('アセット中継の応答ヘッダー', () => {
     const { response } = await callProxy(
       'exp-7d/uploads/a/x.svg',
       new Response('<svg/>', {
-        headers: { 'Content-Type': 'image/svg+xml', ETag: '"abc"' },
+        headers: {
+          'Content-Type': 'image/svg+xml',
+          ETag: '"abc"',
+          'Cache-Control': 'public, max-age=120',
+        },
       }),
     );
 
@@ -126,10 +130,18 @@ describe('アセット中継の応答ヘッダー', () => {
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(response.headers.get('Content-Disposition')).toBeNull();
     expect(response.headers.get('ETag')).toBe('"abc"');
-    expect(response.headers.get('Cache-Control')).toBe(
-      'public, max-age=31536000, immutable',
-    );
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=120');
     expect(await response.text()).toBe('<svg/>');
+  });
+
+  it('上流がキャッシュ指定を返さない場合は、キャッシュを使わせない', async () => {
+    const { response } = await callProxy(
+      'exp-7d/uploads/a/x.png',
+      new Response('png', { headers: { 'Content-Type': 'image/png' } }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-cache');
   });
 
   it('許可外の型は添付ファイルに変更', async () => {
