@@ -140,6 +140,27 @@ export const RATE_LIMIT_VERIFY_PASSCODE_LIMIT = 5;
 /** パスコード照合APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS = 60;
 
+/**
+ * 文書の閲覧 API のレートリミット上限(1分あたりの最大リクエスト数、IP 単位)。
+ *
+ * Web の SSR 経由の要求は数えず、API の直接の呼び出しだけを数える。
+ */
+export const RATE_LIMIT_DOCUMENT_VIEW_LIMIT = 60;
+
+/** 文書の閲覧 API のレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS = 60;
+
+/**
+ * 文書の一覧 API のレートリミット上限(1分あたりの最大リクエスト数、IP 単位)。
+ *
+ * 一覧は D1 の読み取りが多いため、閲覧より低く抑える。
+ * Web の SSR 経由の要求は数えず、API の直接の呼び出しだけを数える。
+ */
+export const RATE_LIMIT_DOCUMENT_LIST_LIMIT = 30;
+
+/** 文書の一覧 API のレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_DOCUMENT_LIST_WINDOW_SECONDS = 60;
+
 /** MCP エンドポイントのレートリミット上限(1分あたりの最大リクエスト数、ユーザー単位)。 */
 export const RATE_LIMIT_MCP_REQUEST_LIMIT = 60;
 

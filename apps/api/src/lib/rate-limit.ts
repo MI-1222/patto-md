@@ -264,6 +264,21 @@ export function getClientIp(c: Context): string {
 }
 
 /**
+ * Cloudflare のエッジを通ってクライアントから直接届いた要求かを判定する。
+ *
+ * エッジは `cf-connecting-ip` を必ず上書きするため、クライアントは偽れない。
+ * Web の Worker から Service Binding で呼ばれた要求には付かず、
+ * クライアントの IP を知らない要求を IP 単位で数えると、全員が 1 つの枠を共有してしまう。
+ * その判定に使う。
+ *
+ * @param c - Hono コンテキスト。
+ * @returns `cf-connecting-ip` を持つ場合は `true`。
+ */
+export function hasCloudflareClientIp(c: Context): boolean {
+  return (c.req.header('cf-connecting-ip')?.trim().length ?? 0) > 0;
+}
+
+/**
  * クライアント IP を、レートリミットの集計単位へ変換する。
  *
  * IPv6 は利用者が /64 の範囲でアドレスを自由に変えられるため、上位 64 ビットに丸める。
@@ -402,12 +417,14 @@ export interface RateLimitMiddlewareOptions {
   now?: () => number;
   /** 制限する単位のキーを返す関数。未指定時は `getRateLimitIpKey` を使用。 */
   keyGenerator?: (c: Context) => string;
+  /** `true` を返した要求は数えず、そのまま通す。未指定時はすべて数える。 */
+  skip?: (c: Context) => boolean;
 }
 
 /**
  * エッジ環境で高速にリクエスト数を制限する Hono ミドルウェアを生成する。
  *
- * CORS プリフライト(`OPTIONS`)リクエストはカウント対象外としてスキップする。
+ * CORS プリフライト(`OPTIONS`)リクエストと、`skip` が `true` を返す要求はカウント対象外とする。
  * 制限上限内であれば残枠数ヘッダー(`X-RateLimit-*`, `RateLimit-*`)を付与して後続処理へ進め、
  * 制限超過時は `429 Too Many Requests` レスポンスおよび `Retry-After` ヘッダーを即時返却する。
  * `RateLimit-Reset` はリセットまでの残り秒数、`X-RateLimit-Reset` はリセット時刻(UNIX エポック秒)。
@@ -425,10 +442,11 @@ export function createRateLimitMiddleware<E extends Env = Env>(
     store = defaultCacheStore,
     now = Date.now,
     keyGenerator = getRateLimitIpKey,
+    skip,
   } = options;
 
   return async (c, next) => {
-    if (c.req.method === 'OPTIONS') {
+    if (c.req.method === 'OPTIONS' || skip?.(c as unknown as Context)) {
       return await next();
     }
 

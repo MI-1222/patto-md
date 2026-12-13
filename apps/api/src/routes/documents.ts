@@ -20,6 +20,10 @@ import {
   RATE_LIMIT_DOCUMENT_REPORT_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_LIST_LIMIT,
+  RATE_LIMIT_DOCUMENT_LIST_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
+  RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
   verifyTokenHash,
@@ -70,7 +74,11 @@ import {
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
-import { getClientIp, getRateLimitIpKey } from '../lib/rate-limit.ts';
+import {
+  getClientIp,
+  getRateLimitIpKey,
+  hasCloudflareClientIp,
+} from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
 import {
   buildR2KeysUnusedCondition,
@@ -496,6 +504,24 @@ interface DocumentListRow {
 }
 
 /**
+ * 一覧の取得に、IP 単位のレートリミットを適用する。
+ *
+ * 一覧は D1 の読み取りが多く、繰り返し呼ばれると無料枠を使い切る。
+ * Web の SSR は Service Binding で呼び、クライアントの IP を渡さないため、
+ * `cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
+ * SSR 経由のページの閲覧は、エッジの WAF のレート制限で抑える。
+ */
+documentsRouter.get(
+  '/',
+  createRateLimitMiddleware({
+    action: 'document-list',
+    limit: RATE_LIMIT_DOCUMENT_LIST_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_LIST_WINDOW_SECONDS,
+    skip: (c) => !hasCloudflareClientIp(c),
+  }),
+);
+
+/**
  * ドキュメント一覧取得エンドポイント。
  *
  * 公開中で有効期限内のドキュメント一覧を新着順でページネーション返却する。
@@ -710,6 +736,24 @@ documentsRouter.get('/', async (c) => {
     );
   }
 });
+
+/**
+ * 閲覧の取得に、IP 単位のレートリミットを適用する。
+ *
+ * 閲覧は D1 と R2 を読むため、繰り返し呼ばれると無料枠を消費する。
+ * Web の SSR は Service Binding で呼び、クライアントの IP を渡さないため、
+ * `cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
+ * SSR 経由のページの閲覧は、エッジの WAF のレート制限で抑える。
+ */
+documentsRouter.get(
+  '/:id',
+  createRateLimitMiddleware({
+    action: 'document-view',
+    limit: RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
+    skip: (c) => !hasCloudflareClientIp(c),
+  }),
+);
 
 /**
  * ドキュメント詳細取得およびコンテンツ配信エンドポイント。
