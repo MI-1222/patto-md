@@ -544,7 +544,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(json.result.serverInfo.name, 'patto-md');
   });
 
-  test('`tools/list` リクエストで `publish_document`, `update_document`, `get_document`, `whoami` が返却されること。', async () => {
+  test('`tools/list` リクエストで `publish_document`, `update_document`, `get_document`, `list_documents`, `whoami` が返却されること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',
       headers: {
@@ -567,6 +567,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(toolNames.includes('publish_document'), true);
     assert.strictEqual(toolNames.includes('update_document'), true);
     assert.strictEqual(toolNames.includes('get_document'), true);
+    assert.strictEqual(toolNames.includes('list_documents'), true);
     assert.strictEqual(toolNames.includes('whoami'), true);
   });
 

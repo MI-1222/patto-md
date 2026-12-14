@@ -7,7 +7,7 @@
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
- * 取得(`get_document`)、および認証情報確認(`whoami`)の4つのツールを公開する。
+ * 取得(`get_document`)、一覧(`list_documents`)、および認証情報確認(`whoami`)のツールを公開する。
  *
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
@@ -22,6 +22,8 @@ import {
   MAX_MCP_CONTENT_BYTES,
   MAX_TOTAL_FILE_SIZE,
   mcpGetDocumentSchema,
+  mcpListDocumentsSchema,
+  MCP_LIST_DEFAULT_LIMIT,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
   mcpUpdateDocumentBaseSchema,
@@ -60,7 +62,9 @@ import {
   type DocumentOwner,
   type StorageAddition,
 } from '../lib/storage-quota.ts';
-import { findFolderById } from '../lib/folder-store.ts';
+import { findFolderById, findFolderBySlug } from '../lib/folder-store.ts';
+import { listManagedDocuments } from '../lib/managed-documents.ts';
+import { formatManagedDocument } from '../lib/mcp-format.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -1192,6 +1196,141 @@ mcpRouter.post('/', async (c) => {
           },
         ],
       };
+    },
+  );
+
+  server.registerTool(
+    'list_documents',
+    {
+      description:
+        '自分が管理する文書の一覧を取得します。folder を省くと自分が所有する文書、folder に自分が所有するフォルダを指定するとそのフォルダの全文書(他の利用者の投稿を含む)を返します。tag と expiry(approaching: 期限が近い、grace: 期限切れで猶予期間中、never: 無期限)で絞り込めます。有効期限を過ぎて猶予期間内の文書も含みます。本文は get_document で取得してください。',
+      inputSchema: mcpListDocumentsSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:read')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:read)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = mcpListDocumentsSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const {
+        folder: folderRef,
+        tag,
+        expiry,
+        page = 1,
+        limit = MCP_LIST_DEFAULT_LIMIT,
+      } = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '文書の一覧には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+      const owner = {
+        ownerProvider: requester.provider,
+        ownerUserId: requester.providerUserId,
+      };
+
+      try {
+        // フォルダの指定は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
+        let folderId: string | undefined;
+        if (folderRef) {
+          const lookup = await findFolderBySlug(c.env.DB, folderRef);
+          if (
+            !lookup ||
+            lookup.folder.owner_user_id !== owner.ownerUserId ||
+            lookup.folder.owner_provider !== owner.ownerProvider
+          ) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'フォルダが見つからないか、フォルダの所有者ではありません。',
+                },
+              ],
+            };
+          }
+          folderId = lookup.folder.id;
+        }
+
+        const now = new Date();
+        const result = await listManagedDocuments(c.env.DB, {
+          owner,
+          folderId,
+          tag,
+          expiry,
+          page,
+          limit,
+          now,
+        });
+        const totalPages = Math.max(1, Math.ceil(result.total / limit));
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `該当: ${result.total}件 (ページ ${page} / ${totalPages}、1 ページ ${limit}件)`,
+                page > totalPages ? '指定のページは範囲外です。' : '',
+                result.rows.length === 0
+                  ? ''
+                  : result.rows
+                      .map((row) =>
+                        formatManagedDocument(row, {
+                          publicUrl: resolvePublicUrl(
+                            c.req.url,
+                            c.env.FRONTEND_ORIGIN,
+                            row.id,
+                          ),
+                          isOwnedByRequester:
+                            row.owner_user_id === owner.ownerUserId &&
+                            row.owner_provider === owner.ownerProvider,
+                          tags: result.tagsByDocument.get(row.id) ?? [],
+                          now,
+                        }),
+                      )
+                      .join('\n'),
+              ]
+                .filter((line) => line !== '')
+                .join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP 文書一覧の取得エラー:', error);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: '文書一覧の取得に失敗しました。' }],
+        };
+      }
     },
   );
 
