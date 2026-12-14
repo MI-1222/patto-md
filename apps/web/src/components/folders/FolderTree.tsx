@@ -13,6 +13,7 @@ import {
   type TreeFolder,
   type TreeRow,
 } from '../../lib/folders/folderTree';
+import { describeFolderCounts } from '../../lib/folders/folderView';
 import {
   ChevronRightIcon,
   DocumentIcon,
@@ -57,15 +58,9 @@ export function describeFolderHover(folder: TreeFolder): string {
   if (folder.description) {
     lines.push(folder.description);
   }
-  const counts: string[] = [];
-  if (folder.documentCount !== null) {
-    counts.push(`文書 ${folder.documentCount} 件`);
-  }
-  if (folder.childCount > 0) {
-    counts.push(`子フォルダ ${folder.childCount} 件`);
-  }
-  if (counts.length > 0) {
-    lines.push(counts.join(' ・ '));
+  const counts = describeFolderCounts(folder);
+  if (counts) {
+    lines.push(counts);
   }
   if (folder.acceptSubmissions) {
     lines.push('投稿受付中');
