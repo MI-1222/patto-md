@@ -24,6 +24,10 @@ import {
   mcpPublishDocumentSchema,
   mcpUpdateDocumentBaseSchema,
   mcpUpdateDocumentSchema,
+  RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
+  RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
+  RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_EXCEEDED_MESSAGE,
   RATE_LIMIT_MCP_REQUEST_LIMIT,
   RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS,
@@ -278,6 +282,21 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
+      // 保存の回数を、REST と同じ値で利用者ごとに数える。MCP 全体の制限は、書き込みに対して緩い。
+      const { allowed } = await checkRateLimit({
+        action: 'mcp-publish-document',
+        key: patUser.userId,
+        limit: RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
+        windowSeconds: RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+        };
+      }
+
       const parseResult = mcpPublishDocumentSchema.safeParse(params);
       if (!parseResult.success) {
         return {
@@ -496,6 +515,21 @@ mcpRouter.post('/', async (c) => {
               text: '操作に必要な権限(スコープ: documents:write)がありません。',
             },
           ],
+        };
+      }
+
+      // 保存の回数を、REST と同じ値で利用者ごとに数える。MCP 全体の制限は、書き込みに対して緩い。
+      const { allowed } = await checkRateLimit({
+        action: 'mcp-update-document',
+        key: patUser.userId,
+        limit: RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
+        windowSeconds: RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
         };
       }
 

@@ -229,6 +229,11 @@ export class CacheRateLimitStore implements RateLimitStore {
       resetAt,
     };
   }
+
+  /** メモリのフォールバックのカウンタを破棄する(テスト用)。Cache API のカウンタは破棄しない。 */
+  clear(): void {
+    this.fallbackStore.clear();
+  }
 }
 
 /** アプリケーション全体で共有する既定のインメモリストアインスタンス。 */

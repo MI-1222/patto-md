@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { describe } from 'node:test';
+import test, { beforeEach, describe } from 'node:test';
 import {
   generatePat,
   hashPat,
@@ -10,8 +10,14 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode, verifyPasscode } from '../src/lib/passcode.ts';
+import { defaultCacheStore } from '../src/lib/rate-limit.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
+
+// 公開と更新の回数の制限が、テスト間で持ち越されないようにする。
+beforeEach(() => {
+  defaultCacheStore.clear();
+});
 
 /** テスト用 PAT トークン(正規仕様のBase62 43文字エントロピー)。 */
 const TEST_VALID_PAT_ALL = generatePat();
