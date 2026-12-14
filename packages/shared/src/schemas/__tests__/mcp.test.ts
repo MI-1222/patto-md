@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_FOLDER_TITLE_LENGTH,
   MAX_TAGS_PER_DOCUMENT,
   MCP_LIST_MAX_LIMIT,
 } from '../../constants/limits.ts';
@@ -7,6 +9,7 @@ import {
   mcpDeleteDocumentSchema,
   mcpListDocumentsSchema,
   mcpListFoldersSchema,
+  mcpManageFolderSchema,
   mcpPublishDocumentSchema,
   mcpUpdateDocumentSchema,
 } from '../mcp.ts';
@@ -228,5 +231,113 @@ describe('mcpDeleteDocumentSchema', () => {
     ['形式の不正な ID', { id: 'short', confirm: true }],
   ])('%s の検証に失敗。', (_name, input) => {
     expect(mcpDeleteDocumentSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('mcpManageFolderSchema', () => {
+  it('作成は、名前だけの入力の検証に成功。', () => {
+    const result = mcpManageFolderSchema.parse({
+      action: 'create',
+      title: ' 設計メモ ',
+    });
+    expect(result.title).toBe('設計メモ');
+    expect(result.visibility).toBeUndefined();
+  });
+
+  it('作成は、説明と公開範囲 (public、unlisted) の検証に成功。', () => {
+    for (const visibility of ['public', 'unlisted'] as const) {
+      const result = mcpManageFolderSchema.parse({
+        action: 'create',
+        title: 'メモ',
+        description: '説明',
+        visibility,
+      });
+      expect(result.visibility).toBe(visibility);
+    }
+  });
+
+  it('変更は、名前だけ、説明だけ、説明を消す null の検証に成功。', () => {
+    for (const fields of [
+      { title: '新しい名前' },
+      { description: '新しい説明' },
+      { description: null },
+    ]) {
+      expect(
+        mcpManageFolderSchema.safeParse({
+          action: 'update',
+          folderId: 'folder-1',
+          ...fields,
+        }).success,
+      ).toBe(true);
+    }
+  });
+
+  it('説明の前後の空白を除いた長さで、上限を検査する。', () => {
+    const result = mcpManageFolderSchema.safeParse({
+      action: 'create',
+      title: 'a',
+      description: `${'b'.repeat(MAX_DESCRIPTION_LENGTH)}\n`,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('名前と説明の長さの上限の検証に成功し、超えると失敗。', () => {
+    const at = (title: number, description: number) =>
+      mcpManageFolderSchema.safeParse({
+        action: 'create',
+        title: 'a'.repeat(title),
+        description: 'b'.repeat(description),
+      }).success;
+    expect(at(MAX_FOLDER_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH)).toBe(true);
+    expect(at(MAX_FOLDER_TITLE_LENGTH + 1, 1)).toBe(false);
+    expect(at(1, MAX_DESCRIPTION_LENGTH + 1)).toBe(false);
+  });
+
+  it.each([
+    ['名前の無い作成', { action: 'create' }, /名前の指定が必要/],
+    [
+      'folderId を指定した作成',
+      { action: 'create', title: 'a', folderId: 'f1' },
+      /folderId を指定できません/,
+    ],
+    [
+      '説明に null を指定した作成',
+      { action: 'create', title: 'a', description: null },
+      /null を指定できません/,
+    ],
+    [
+      'パスコード保護の作成',
+      { action: 'create', title: 'a', visibility: 'protected' },
+      /public と unlisted/,
+    ],
+    ['空の名前の作成', { action: 'create', title: '   ' }, /フォルダ名は必須/],
+    [
+      'folderId の無い変更',
+      { action: 'update', title: 'a' },
+      /folderId の指定が必要/,
+    ],
+    [
+      '公開範囲を指定した変更',
+      { action: 'update', folderId: 'f1', visibility: 'public' },
+      /公開範囲は、MCP から変更できません/,
+    ],
+    ['項目の無い変更', { action: 'update', folderId: 'f1' }, /変更する項目/],
+    [
+      '空の説明',
+      { action: 'update', folderId: 'f1', description: '' },
+      /null を指定してください/,
+    ],
+    [
+      '空白だけの説明',
+      { action: 'update', folderId: 'f1', description: '   ' },
+      /1 文字以上/,
+    ],
+    ['未知の操作', { action: 'delete', folderId: 'f1' }, /無効な操作/],
+  ])('%sの検証に失敗。', (_name, input, message) => {
+    const result = mcpManageFolderSchema.safeParse(input);
+    expect(result.success).toBe(false);
+    expect(
+      result.error?.issues.map((issue) => issue.message).join('\n'),
+    ).toMatch(message);
   });
 });

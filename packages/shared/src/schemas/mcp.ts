@@ -21,7 +21,7 @@ import {
   SLUG_PATTERN,
 } from '../constants/limits.ts';
 import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
-import { documentListFilterInputSchema } from './folder.ts';
+import { documentListFilterInputSchema, folderTitleSchema } from './folder.ts';
 import { documentTagsSchema } from './tag.ts';
 
 /** タグの指定の説明に共通する、件数と長さの制限。 */
@@ -440,3 +440,120 @@ export const mcpDeleteDocumentSchema = z.object({
 
 /** 文書削除ツールの入力型。 */
 export type McpDeleteDocumentInput = z.infer<typeof mcpDeleteDocumentSchema>;
+
+/** フォルダ管理ツール(`manage_folder`)の操作。 */
+export const MCP_FOLDER_ACTIONS = ['create', 'update'] as const;
+
+/** フォルダ管理ツールの操作の型。 */
+export type McpFolderAction = (typeof MCP_FOLDER_ACTIONS)[number];
+
+/** MCP からフォルダを作るときに指定できる公開範囲。パスコード保護は、MCP から設定できない。 */
+export const MCP_FOLDER_CREATE_VISIBILITIES = ['public', 'unlisted'] as const;
+
+/** フォルダ管理ツールの入力オブジェクトスキーマ。ツールの登録には、この形を使う。 */
+export const mcpManageFolderBaseSchema = z.object({
+  /** 操作。`create` は作成、`update` は名前と説明の変更。 */
+  action: z
+    .enum(MCP_FOLDER_ACTIONS, { error: '無効な操作の指定です。' })
+    .describe(
+      '操作。create: フォルダを作成する。update: 自分が所有するフォルダの名前と説明を変更する',
+    ),
+
+  /** 変更するフォルダの ID。`update` で必須。 */
+  folderId: documentFolderIdSchema
+    .optional()
+    .describe(
+      '変更するフォルダの ID(update で必須。list_folders で確かめる。create では指定しない)',
+    ),
+
+  /** フォルダの名前。`create` で必須。 */
+  title: folderTitleSchema
+    .optional()
+    .describe('フォルダの名前(create で必須。update では指定した場合だけ変更)'),
+
+  /** フォルダの説明。`update` では `null` で消す。 */
+  description: z
+    .string()
+    .trim()
+    .min(
+      1,
+      '説明は 1 文字以上で指定してください。説明が無い場合は省略し、update で消すには、空の文字列ではなく null を指定してください。',
+    )
+    .max(
+      MAX_DESCRIPTION_LENGTH,
+      `説明は ${MAX_DESCRIPTION_LENGTH} 文字以下で入力してください。`,
+    )
+    .nullable()
+    .optional()
+    .describe(
+      'フォルダの説明(任意。update では null で消す。未指定時は変更しない)',
+    ),
+
+  /** 作成するフォルダの公開範囲。`create` だけで指定できる。 */
+  visibility: z
+    .enum(MCP_FOLDER_CREATE_VISIBILITIES, {
+      error:
+        'MCP から指定できる公開範囲は public と unlisted です。パスコード保護は、MCP からは設定できません。人間に依頼してください。',
+    })
+    .optional()
+    .describe(
+      '作成するフォルダの公開範囲(create のみ。public: 公開の一覧に載る、unlisted: URL を知る人だけが見られる。既定値: unlisted)。作成の後は、MCP から変更できない',
+    ),
+});
+
+/**
+ * フォルダ管理ツールの完成バリデーションスキーマ。
+ * 操作ごとに必須の項目と、指定できない項目を検査する。
+ */
+export const mcpManageFolderSchema = mcpManageFolderBaseSchema.superRefine(
+  (data, context) => {
+    if (data.action === 'create') {
+      if (data.title === undefined) {
+        context.addIssue({
+          code: 'custom',
+          message: 'フォルダを作成するには、名前の指定が必要です。',
+          path: ['title'],
+        });
+      }
+      if (data.folderId !== undefined) {
+        context.addIssue({
+          code: 'custom',
+          message: 'フォルダの作成では、folderId を指定できません。',
+          path: ['folderId'],
+        });
+      }
+      if (data.description === null) {
+        context.addIssue({
+          code: 'custom',
+          message: 'フォルダの作成では、description に null を指定できません。',
+          path: ['description'],
+        });
+      }
+      return;
+    }
+
+    if (data.folderId === undefined) {
+      context.addIssue({
+        code: 'custom',
+        message: 'フォルダを変更するには、folderId の指定が必要です。',
+        path: ['folderId'],
+      });
+    }
+    if (data.visibility !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        message: '公開範囲は、MCP から変更できません。人間に依頼してください。',
+        path: ['visibility'],
+      });
+    }
+    if (data.title === undefined && data.description === undefined) {
+      context.addIssue({
+        code: 'custom',
+        message: '変更する項目(title か description)を指定してください。',
+      });
+    }
+  },
+);
+
+/** フォルダ管理ツールの入力型。 */
+export type McpManageFolderInput = z.infer<typeof mcpManageFolderSchema>;

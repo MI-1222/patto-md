@@ -68,7 +68,7 @@ export const folderSlugReferenceSchema = z
   .transform((result) => (result.ok ? result.slug : ''));
 
 /** フォルダの名前のスキーマ。 */
-const folderTitleSchema = z
+export const folderTitleSchema = z
   .string()
   .trim()
   .min(MIN_FOLDER_TITLE_LENGTH, 'フォルダ名は必須です。')
