@@ -1,0 +1,568 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_FOLDER_TITLE_LENGTH,
+  MAX_PASSCODE_LENGTH,
+  MAX_TAGS_PER_DOCUMENT,
+  MIN_PASSCODE_LENGTH,
+} from '../../constants/limits.ts';
+import {
+  documentListFilterInputSchema,
+  documentListFilterSchema,
+  documentTagsSchema,
+  folderAliasCreateRequestSchema,
+  folderCreateRequestSchema,
+  folderCreateResponseSchema,
+  folderListResponseSchema,
+  folderResponseSchema,
+  folderResolveResponseSchema,
+  folderSlugReferenceSchema,
+  folderSlugSchema,
+  folderSubmissionSettingsSchema,
+  folderUpdateRequestSchema,
+  tagSchema,
+} from '../folder.ts';
+
+/** 検証に成功した場合の値を返す。失敗した場合はテストを失敗させる。 */
+function parsed<T>(result: {
+  success: boolean;
+  data?: T;
+  error?: { issues: unknown[] };
+}): T {
+  expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+  return result.data as T;
+}
+
+describe('folderSlugSchema', () => {
+  it('大文字と前後の空白を正規化しても検証に成功。', () => {
+    expect(folderSlugSchema.parse('  Team-Notes ')).toBe('team-notes');
+  });
+
+  it.each(['ab', 'a_b', '-abc', 'admin', 'Settings', '', 'あいう'])(
+    '%j の検証に失敗。',
+    (input) => {
+      expect(folderSlugSchema.safeParse(input).success).toBe(false);
+    },
+  );
+
+  it.each([
+    ['ab', '3'],
+    ['a_b', '小文字'],
+    ['admin', '予約'],
+  ])('%j の拒否の文言に理由を含める。', (input, keyword) => {
+    const result = folderSlugSchema.safeParse(input);
+    expect(result.error?.issues[0]?.message).toContain(keyword);
+  });
+
+  it('文字列以外の検証に失敗。', () => {
+    expect(folderSlugSchema.safeParse(123).success).toBe(false);
+    expect(folderSlugSchema.safeParse(null).success).toBe(false);
+  });
+});
+
+describe('folderSlugReferenceSchema', () => {
+  it('予約語も、既存の参照としても検証に成功。', () => {
+    expect(folderSlugReferenceSchema.parse('Admin')).toBe('admin');
+  });
+
+  it.each(['ab', 'a_b', ''])('%j の検証に失敗。', (input) => {
+    expect(folderSlugReferenceSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('tagSchema と documentTagsSchema', () => {
+  it('タグを正規化しても検証に成功。', () => {
+    expect(tagSchema.parse(' ＡＩ ')).toBe('ai');
+  });
+
+  it.each(['', 'a b', 'a,b', 'x'.repeat(33)])(
+    'タグ %j の検証に失敗。',
+    (tag) => {
+      expect(tagSchema.safeParse(tag).success).toBe(false);
+    },
+  );
+
+  it('タグの配列から、正規化後に重複するタグを除く。順序は最初の出現を保つ。', () => {
+    expect(documentTagsSchema.parse(['b', 'AI', 'ai', 'ＡＩ', 'a'])).toEqual([
+      'b',
+      'ai',
+      'a',
+    ]);
+  });
+
+  it('重複を除く前の件数が、上限の 3 倍を超える配列の検証に失敗。', () => {
+    const tags = Array.from(
+      { length: MAX_TAGS_PER_DOCUMENT * 3 + 1 },
+      () => 'same',
+    );
+    expect(documentTagsSchema.safeParse(tags).success).toBe(false);
+  });
+
+  it('空の配列の検証に成功。', () => {
+    expect(documentTagsSchema.parse([])).toEqual([]);
+  });
+
+  it('上限ちょうどの件数を受け付け、超える件数の検証に失敗。', () => {
+    const tags = Array.from(
+      { length: MAX_TAGS_PER_DOCUMENT },
+      (_, i) => `t${i}`,
+    );
+    expect(documentTagsSchema.safeParse(tags).success).toBe(true);
+    expect(documentTagsSchema.safeParse([...tags, 'extra']).success).toBe(
+      false,
+    );
+  });
+
+  it('重複を除いた件数で上限を判定する。', () => {
+    const tags = Array.from(
+      { length: MAX_TAGS_PER_DOCUMENT },
+      (_, i) => `t${i}`,
+    );
+    expect(documentTagsSchema.safeParse([...tags, 'T0', 'T1']).success).toBe(
+      true,
+    );
+  });
+
+  it('1 つでも不正なタグを含む配列の検証に失敗。', () => {
+    expect(documentTagsSchema.safeParse(['ok', 'a b']).success).toBe(false);
+  });
+});
+
+describe('folderCreateRequestSchema', () => {
+  it('名前だけの要求を受け付ける。公開、投稿の受付なしが既定になり、slug は無い。', () => {
+    const data = parsed(folderCreateRequestSchema.safeParse({ title: '資料' }));
+    expect(data).toEqual({
+      title: '資料',
+      visibility: 'public',
+      acceptSubmissions: false,
+    });
+  });
+
+  it('カスタム slug を正規化しても検証に成功。', () => {
+    const data = parsed(
+      folderCreateRequestSchema.safeParse({ title: '資料', slug: 'My-Docs' }),
+    );
+    expect(data.slug).toBe('my-docs');
+  });
+
+  it('名前の前後の空白を除く。', () => {
+    const data = parsed(
+      folderCreateRequestSchema.safeParse({ title: '  資料  ' }),
+    );
+    expect(data.title).toBe('資料');
+  });
+
+  it.each([
+    ['空の名前', { title: '' }],
+    ['空白だけの名前', { title: '   ' }],
+    ['長すぎる名前', { title: 'あ'.repeat(MAX_FOLDER_TITLE_LENGTH + 1) }],
+    ['予約語の slug', { title: '資料', slug: 'admin' }],
+    ['範囲外の公開範囲', { title: '資料', visibility: 'private' }],
+    ['真偽値でない投稿の受付', { title: '資料', acceptSubmissions: 'yes' }],
+    ['長すぎる説明', { title: '資料', description: 'あ'.repeat(501) }],
+  ])('%s の検証に失敗。', (_name, body) => {
+    expect(folderCreateRequestSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('名前の最大の長さの検証に成功。', () => {
+    const title = 'あ'.repeat(MAX_FOLDER_TITLE_LENGTH);
+    expect(folderCreateRequestSchema.safeParse({ title }).success).toBe(true);
+  });
+
+  it('保護の公開範囲にはパスコードが要る。', () => {
+    expect(
+      folderCreateRequestSchema.safeParse({
+        title: '資料',
+        visibility: 'protected',
+      }).success,
+    ).toBe(false);
+    expect(
+      folderCreateRequestSchema.safeParse({
+        title: '資料',
+        visibility: 'protected',
+        passcode: 'a'.repeat(MIN_PASSCODE_LENGTH),
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['短すぎる', 'a'.repeat(MIN_PASSCODE_LENGTH - 1)],
+    ['長すぎる', 'a'.repeat(MAX_PASSCODE_LENGTH + 1)],
+    ['空白だけ', '    '],
+  ])('保護のパスコードが%sと検証に失敗。', (_name, passcode) => {
+    expect(
+      folderCreateRequestSchema.safeParse({
+        title: '資料',
+        visibility: 'protected',
+        passcode,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('パスコードの前後の空白を除いて受け付ける。', () => {
+    const data = parsed(
+      folderCreateRequestSchema.safeParse({
+        title: '資料',
+        visibility: 'protected',
+        passcode: '  abcd  ',
+      }),
+    );
+    expect(data.passcode).toBe('abcd');
+  });
+
+  it.each(['public', 'unlisted'])(
+    '%s の公開範囲に、空のパスコードを付けた要求は、未指定としても検証に成功。',
+    (visibility) => {
+      const data = parsed(
+        folderCreateRequestSchema.safeParse({
+          title: '資料',
+          visibility,
+          passcode: '',
+        }),
+      );
+      expect(data.passcode).toBeUndefined();
+    },
+  );
+
+  it.each(['public', 'unlisted'])(
+    '%s の公開範囲にパスコードを付けた要求の検証に失敗。',
+    (visibility) => {
+      expect(
+        folderCreateRequestSchema.safeParse({
+          title: '資料',
+          visibility,
+          passcode: 'abcd',
+        }).success,
+      ).toBe(false);
+    },
+  );
+});
+
+describe('folderUpdateRequestSchema', () => {
+  it.each([
+    ['名前', { title: '新しい名前' }],
+    ['説明の消去', { description: null }],
+    ['slug', { slug: 'new-slug' }],
+    ['投稿の受付', { acceptSubmissions: true }],
+    ['投稿の受付の停止', { acceptSubmissions: false }],
+    ['公開範囲 (保護以外)', { visibility: 'unlisted' }],
+    ['公開範囲とパスコード', { visibility: 'protected', passcode: 'abcd' }],
+    ['保護に変えず、パスコードだけ', { passcode: 'abcd' }],
+  ])('%s だけの更新の検証に成功。', (_name, body) => {
+    expect(folderUpdateRequestSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('何も指定しない更新の検証に失敗。', () => {
+    expect(folderUpdateRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('未知の項目だけの更新の検証に失敗。', () => {
+    expect(folderUpdateRequestSchema.safeParse({ foo: 1 }).success).toBe(false);
+  });
+
+  it.each([
+    ['予約語の slug', { slug: 'admin' }],
+    ['空の名前', { title: '' }],
+    ['短いパスコード', { passcode: 'abc' }],
+    ['公開にしながらパスコード', { visibility: 'public', passcode: 'abcd' }],
+    ['範囲外の公開範囲', { visibility: 'x' }],
+  ])('%s の検証に失敗。', (_name, body) => {
+    expect(folderUpdateRequestSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe('folderUpdateRequestSchema の値の正規化と境界', () => {
+  it('slug の正規化、名前の trim、パスコードの trim を行う。', () => {
+    const data = parsed(
+      folderUpdateRequestSchema.safeParse({
+        title: '  新しい名前  ',
+        slug: ' New-Slug ',
+        visibility: 'protected',
+        passcode: '  abcd  ',
+      }),
+    );
+    expect(data).toEqual({
+      title: '新しい名前',
+      slug: 'new-slug',
+      visibility: 'protected',
+      passcode: 'abcd',
+    });
+  });
+
+  it('名前の最大の長さを受け付け、超える長さの検証に失敗。', () => {
+    expect(
+      folderUpdateRequestSchema.safeParse({
+        title: 'あ'.repeat(MAX_FOLDER_TITLE_LENGTH),
+      }).success,
+    ).toBe(true);
+    expect(
+      folderUpdateRequestSchema.safeParse({
+        title: 'あ'.repeat(MAX_FOLDER_TITLE_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('説明の最大の長さ (500 文字) を受け付け、超える長さの検証に失敗。', () => {
+    expect(
+      folderUpdateRequestSchema.safeParse({ description: 'あ'.repeat(500) })
+        .success,
+    ).toBe(true);
+    expect(
+      folderUpdateRequestSchema.safeParse({ description: 'あ'.repeat(501) })
+        .success,
+    ).toBe(false);
+  });
+
+  it('パスコードの最大の長さを受け付け、超える長さの検証に失敗。', () => {
+    expect(
+      folderUpdateRequestSchema.safeParse({
+        passcode: 'a'.repeat(MAX_PASSCODE_LENGTH),
+      }).success,
+    ).toBe(true);
+    expect(
+      folderUpdateRequestSchema.safeParse({
+        passcode: 'a'.repeat(MAX_PASSCODE_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('空のパスコードは未指定として扱う。', () => {
+    // 空のパスコードだけの更新は、更新する項目が無いため拒否する。
+    expect(folderUpdateRequestSchema.safeParse({ passcode: '' }).success).toBe(
+      false,
+    );
+    expect(
+      folderUpdateRequestSchema.parse({ title: '資料', passcode: '  ' })
+        .passcode,
+    ).toBeUndefined();
+  });
+});
+
+describe('folderSubmissionSettingsSchema', () => {
+  it.each([true, false])('投稿の受付 %s の検証に成功。', (value) => {
+    expect(
+      folderSubmissionSettingsSchema.parse({ acceptSubmissions: value }),
+    ).toEqual({ acceptSubmissions: value });
+  });
+
+  it.each([{}, { acceptSubmissions: 1 }, { acceptSubmissions: 'true' }])(
+    '%j の検証に失敗。',
+    (body) => {
+      expect(folderSubmissionSettingsSchema.safeParse(body).success).toBe(
+        false,
+      );
+    },
+  );
+});
+
+describe('folderAliasCreateRequestSchema', () => {
+  it('別名を正規化しても検証に成功。', () => {
+    expect(folderAliasCreateRequestSchema.parse({ alias: 'Old-Name' })).toEqual(
+      { alias: 'old-name' },
+    );
+  });
+
+  it.each([{ alias: 'admin' }, { alias: 'ab' }, {}])(
+    '%j の検証に失敗。',
+    (body) => {
+      expect(folderAliasCreateRequestSchema.safeParse(body).success).toBe(
+        false,
+      );
+    },
+  );
+});
+
+describe('応答のスキーマ', () => {
+  const folder = {
+    id: 'folder-1',
+    slug: 'team-notes',
+    title: '資料',
+    description: null,
+    visibility: 'public',
+    isProtected: false,
+    acceptSubmissions: false,
+    ownerUserId: null,
+    ownerProvider: null,
+    aliases: [],
+    createdAt: '2026-12-14T00:00:00.000Z',
+    updatedAt: '2026-12-14T00:00:00.000Z',
+  };
+
+  it.each([
+    ['作成日時', { createdAt: '2026-12-14 00:00:00' }],
+    ['最終更新日時', { updatedAt: 'yesterday' }],
+    ['公開範囲', { visibility: 'private' }],
+    ['所有者のプロバイダ', { ownerProvider: 'gitlab' }],
+  ])('詳細の応答の不正な%sの検証に失敗。', (_name, override) => {
+    expect(
+      folderResponseSchema.safeParse({ ...folder, ...override }).success,
+    ).toBe(false);
+    expect(folderResponseSchema.safeParse(folder).success).toBe(true);
+  });
+
+  it('作成の応答に、管理用トークンが要る。', () => {
+    const editToken = `pt_edt_${'a'.repeat(43)}`;
+    expect(
+      folderCreateResponseSchema.safeParse({
+        ...folder,
+        url: '/f/team-notes',
+        editToken,
+      }).success,
+    ).toBe(true);
+    expect(
+      folderCreateResponseSchema.safeParse({ ...folder, url: '/f/team-notes' })
+        .success,
+    ).toBe(false);
+    expect(
+      folderCreateResponseSchema.safeParse({
+        ...folder,
+        url: '/f/team-notes',
+        editToken: 'invalid',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('一覧の応答の形を検証する。', () => {
+    expect(
+      folderListResponseSchema.safeParse({
+        items: [
+          {
+            id: 'folder-1',
+            slug: 'team-notes',
+            title: '資料',
+            description: null,
+            visibility: 'public',
+            acceptSubmissions: true,
+            documentCount: 3,
+            createdAt: '2026-12-14T00:00:00.000Z',
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 12,
+        totalPages: 1,
+      }).success,
+    ).toBe(true);
+    const validList = {
+      items: [],
+      total: 0,
+      page: 1,
+      limit: 12,
+      totalPages: 0,
+    };
+    expect(folderListResponseSchema.safeParse(validList).success).toBe(true);
+    expect(
+      folderListResponseSchema.safeParse({ ...validList, total: -1 }).success,
+    ).toBe(false);
+    expect(
+      folderListResponseSchema.safeParse({
+        ...validList,
+        items: [
+          {
+            id: 'folder-1',
+            slug: 'team-notes',
+            title: '資料',
+            description: null,
+            visibility: 'public',
+            acceptSubmissions: true,
+            documentCount: -1,
+            createdAt: '2026-12-14T00:00:00.000Z',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('別名の解決の応答の形を検証する。', () => {
+    expect(
+      folderResolveResponseSchema.safeParse({
+        id: 'folder-1',
+        slug: 'team-notes',
+        requestedSlug: 'old-name',
+        isAlias: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      folderResolveResponseSchema.safeParse({ id: 'folder-1' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('documentListFilterInputSchema', () => {
+  it('MCP の入力に使う shape が、3 つの絞り込みの項目を持つ。', () => {
+    expect(Object.keys(documentListFilterInputSchema.shape).sort()).toEqual([
+      'folder',
+      'mine',
+      'tag',
+    ]);
+  });
+});
+
+describe('documentListFilterSchema', () => {
+  it('何も指定しない場合は、絞り込みなしになる。', () => {
+    expect(documentListFilterSchema.parse({})).toStrictEqual({});
+  });
+
+  it.each([
+    ['1', true],
+    ['true', true],
+    ['TRUE', true],
+    [true, true],
+    ['0', false],
+    ['false', false],
+    [false, false],
+  ])('mine に %j を指定すると %s になる。', (input, expected) => {
+    expect(documentListFilterSchema.parse({ mine: input }).mine).toBe(expected);
+  });
+
+  it.each(['yes', '2', 'mine', 1])(
+    'mine に %j を指定すると検証に失敗。',
+    (input) => {
+      expect(documentListFilterSchema.safeParse({ mine: input }).success).toBe(
+        false,
+      );
+    },
+  );
+
+  it('mine とタグを AND で組み合わせて指定できる。', () => {
+    expect(documentListFilterSchema.parse({ mine: '1', tag: 'ＡＩ' })).toEqual({
+      mine: true,
+      tag: 'ai',
+    });
+  });
+
+  it('mine、タグ、フォルダを同時に指定できる。', () => {
+    expect(
+      documentListFilterSchema.parse({
+        mine: 'true',
+        tag: 'メモ',
+        folder: 'Team-Notes',
+      }),
+    ).toEqual({ mine: true, tag: 'メモ', folder: 'team-notes' });
+  });
+
+  it('空文字列の項目は、指定なしとして扱う。', () => {
+    expect(
+      documentListFilterSchema.parse({ mine: '', tag: '', folder: '' }),
+    ).toStrictEqual({});
+  });
+
+  it('予約語のフォルダ slug も、参照としても検証に成功。', () => {
+    expect(documentListFilterSchema.parse({ folder: 'admin' }).folder).toBe(
+      'admin',
+    );
+  });
+
+  it.each([
+    ['不正なタグ', { tag: 'a b' }],
+    ['不正なフォルダ slug', { folder: 'a_b' }],
+    ['短すぎるフォルダ slug', { folder: 'ab' }],
+  ])('%s の検証に失敗。', (_name, query) => {
+    expect(documentListFilterSchema.safeParse(query).success).toBe(false);
+  });
+
+  it('未知の項目は無視する。ページ番号など、他の問い合わせの項目と同じ入れ物で渡せる。', () => {
+    expect(
+      documentListFilterSchema.parse({ page: '2', limit: '12', mine: '1' }),
+    ).toStrictEqual({ mine: true });
+  });
+});

@@ -93,7 +93,7 @@ describe('validateFolderSlug', () => {
     ['数字で始まる', '2026-notes'],
     ['大文字は小文字にそろえて許可', 'Team-Notes'],
     ['前後の空白は除いて許可', '  team-notes '],
-  ])('%s を受け付ける。', (_name, input) => {
+  ])('%s の検証に成功。', (_name, input) => {
     expect(validateFolderSlug(input)).toEqual({
       ok: true,
       slug: normalizeFolderSlug(input),
@@ -116,7 +116,7 @@ describe('validateFolderSlug', () => {
     ['全角の英数字', 'ＡＢＣ', 'format'],
     ['予約語', 'admin', 'reserved'],
     ['大文字の予約語', 'Settings', 'reserved'],
-  ])('%s を拒否する。', (_name, input, reason) => {
+  ])('%s の検証に失敗。', (_name, input, reason) => {
     expect(validateFolderSlug(input)).toEqual({ ok: false, reason });
   });
 
@@ -227,7 +227,7 @@ describe('generateRandomFolderSlug', () => {
     ['ランダム生成の最小の長さ未満', MIN_RANDOM_FOLDER_SLUG_LENGTH - 1],
     ['最大の長さ超過', MAX_FOLDER_SLUG_LENGTH + 1],
     ['巨大な値', 100000],
-  ])('長さに %s を指定すると拒否する。', (_name, length) => {
+  ])('長さに %s を指定すると検証に失敗。', (_name, length) => {
     expect(() => generateRandomFolderSlug(length)).toThrow(RangeError);
   });
 
@@ -279,7 +279,7 @@ describe('validateTag', () => {
       '正規化で短くなる入力 (元は 64 文字で、正規化後は上限ちょうど)',
       'か\u3099'.repeat(MAX_TAG_LENGTH),
     ],
-  ])('%s を受け付ける。', (_name, input) => {
+  ])('%s の検証に成功。', (_name, input) => {
     expect(validateTag(input)).toEqual({ ok: true, tag: normalizeTag(input) });
   });
 
@@ -311,7 +311,7 @@ describe('validateTag', () => {
     ],
     ['制御文字', 'a\u0007b', 'format'],
     ['改行', 'a\nb', 'format'],
-  ])('%s を拒否する。', (_name, input, reason) => {
+  ])('%s の検証に失敗。', (_name, input, reason) => {
     expect(validateTag(input)).toEqual({ ok: false, reason });
   });
 

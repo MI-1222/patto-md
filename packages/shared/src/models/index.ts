@@ -4,3 +4,4 @@
 
 export * from './document.ts';
 export * from './pat.ts';
+export * from './folder.ts';

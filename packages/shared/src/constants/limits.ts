@@ -364,3 +364,18 @@ export const RESERVED_FOLDER_SLUGS = [
 
 /** タグの最大文字数 (正規化の後のコードポイント数)。 */
 export const MAX_TAG_LENGTH = 32;
+
+/** フォルダの公開範囲の選択肢リスト。文書の公開範囲と同じ値を使う。 */
+export const FOLDER_VISIBILITIES = DOCUMENT_VISIBILITIES;
+
+/** 1 つのフォルダに付けられる別名の最大件数。 */
+export const MAX_FOLDER_ALIASES = 5;
+
+/** フォルダの名前の最小文字数。文書のタイトルと同じ値を使う。 */
+export const MIN_FOLDER_TITLE_LENGTH = MIN_TITLE_LENGTH;
+
+/** フォルダの名前の最大文字数。文書のタイトルと同じ値を使う。 */
+export const MAX_FOLDER_TITLE_LENGTH = MAX_TITLE_LENGTH;
+
+/** 1 つの文書に付けられるタグの最大件数。 */
+export const MAX_TAGS_PER_DOCUMENT = 10;
