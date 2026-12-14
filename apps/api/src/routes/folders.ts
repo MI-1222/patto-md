@@ -2,6 +2,7 @@
 
 import {
   CAPABILITY_TOKEN_PATTERN,
+  type DocumentVerifyPasscodeResponse,
   type FolderCreateResponse,
   type FolderDeleteResponse,
   type FolderListResponse,
@@ -15,6 +16,9 @@ import {
   RATE_LIMIT_FOLDER_CREATE_WINDOW_SECONDS,
   RATE_LIMIT_FOLDER_UPDATE_LIMIT,
   RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
+  RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
+  RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+  documentVerifyPasscodeRequestSchema,
   folderAliasCreateRequestSchema,
   folderCreateRequestSchema,
   folderUpdateRequestSchema,
@@ -43,6 +47,7 @@ import {
   updateFolder,
   type FolderOwner,
 } from '../lib/folder-store.ts';
+import { verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
 import {
@@ -51,6 +56,14 @@ import {
 } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
+import {
+  buildFolderPasscodeSetCookieHeader,
+  createViewToken,
+  extractFolderViewTokenFromCookie,
+  getFolderViewSubject,
+  resolveViewTokenSecret,
+  verifyViewToken,
+} from '../lib/view-token.ts';
 import type { AppEnv } from '../types.ts';
 
 /** フォルダ関連のサブルーター。 */
@@ -471,10 +484,40 @@ foldersRouter.get('/:slug/resolve', async (c) => {
 });
 
 /**
+ * 要求が、保護のフォルダの閲覧認証 (パスコード照合で発行した閲覧トークン) を持つかを確かめる。
+ *
+ * トークンは、フォルダ専用の Cookie か、`Authorization` の Bearer で受け取る。
+ * 署名の鍵に現在のパスコードのハッシュを含むため、パスコードを変えると発行済みのトークンは無効になる。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param folder - 対象のフォルダ。
+ * @returns 有効な閲覧認証があれば `true`。
+ */
+async function hasFolderViewAccess(
+  c: Context<AppEnv>,
+  folder: FolderRecord,
+): Promise<boolean> {
+  if (!folder.passcode_hash) {
+    return false;
+  }
+  const secret = resolveViewTokenSecret(c.env, folder.passcode_hash);
+  const subject = getFolderViewSubject(folder.id);
+  const cookieToken = extractFolderViewTokenFromCookie(
+    c.req.header('Cookie'),
+    folder.id,
+  );
+  if (cookieToken && (await verifyViewToken(cookieToken, subject, secret))) {
+    return true;
+  }
+  const bearer = extractBearerToken(c.req.header('Authorization'));
+  return Boolean(bearer && (await verifyViewToken(bearer, subject, secret)));
+}
+
+/**
  * フォルダの取得 (`GET /api/folders/:slug`)。
  *
  * 正規の slug と別名のどちらでも引ける。応答の `slug` は常に正規の値である。
- * 保護のフォルダは、管理者でない要求に対して、名前と保護の状態だけを 401 で返す。
+ * 保護のフォルダは、管理者でも、パスコード照合の済んだ要求でもない場合、名前と保護の状態だけを 401 で返す。
  */
 foldersRouter.get('/:slug', async (c) => {
   const slug = parseSlugParam(c.req.param('slug'));
@@ -492,7 +535,10 @@ foldersRouter.get('/:slug', async (c) => {
 
     if (folder.visibility === 'protected') {
       c.header('Cache-Control', 'private, no-cache, no-store');
-      const admin = await authorizeFolderAdmin(c, folder, 'documents:read');
+      const viewed = await hasFolderViewAccess(c, folder);
+      const admin = viewed
+        ? { ok: true as const }
+        : await authorizeFolderAdmin(c, folder, 'documents:read');
       if (!admin.ok) {
         return c.json(
           {
@@ -521,6 +567,112 @@ foldersRouter.get('/:slug', async (c) => {
     return c.json(errorBody('フォルダの取得に失敗しました。'), 500);
   }
 });
+
+/**
+ * パスコード照合の対象のフォルダを引き、後続の処理へ渡す。
+ *
+ * 総当たりの回数をフォルダ単位で数えるため、レートリミットより前に実行する。
+ * slug の表記の揺れ (前後の空白、大文字) や別名で、枠を分けられないようにするためである。
+ * フォルダの存在を探る要求は、取得と同じ枠 (IP 単位) で数える。
+ */
+foldersRouter.post(
+  '/:slug/verify-passcode',
+  createRateLimitMiddleware({
+    action: 'folder-verify-lookup',
+    limit: RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
+  }),
+  async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    const slug = parseSlugParam(c.req.param('slug'));
+    if (!slug) {
+      return respondFolderNotFound(c);
+    }
+    try {
+      const found = await findFolderBySlug(c.env.DB, slug);
+      if (!found) {
+        return respondFolderNotFound(c);
+      }
+      c.set('verifyTargetFolder', found.folder);
+    } catch (error) {
+      console.error('D1フォルダ照合クエリエラー:', error);
+      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+    }
+    await next();
+  },
+);
+
+/**
+ * 保護のフォルダのパスコード照合 (`POST /api/folders/:slug/verify-passcode`)。
+ *
+ * 入力されたパスコードを保存済みのハッシュと照合し、成功すると短期の閲覧トークンを
+ * Cookie と本文で返す。総当たりを抑えるため、IP とフォルダの組ごとにレートリミットを適用する。
+ * フォルダは ID で数えるため、別名や slug の表記を変えても、枠は共有する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、試行回数の上限は保証しない。
+ */
+foldersRouter.post(
+  '/:slug/verify-passcode',
+  createRateLimitMiddleware<AppEnv>({
+    action: 'folder-verify-passcode',
+    limit: RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
+    windowSeconds: RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+    keyGenerator: (c) =>
+      `${getRateLimitIpKey(c)}:${(c as Context<AppEnv>).get('verifyTargetFolder')?.id ?? 'unknown'}`,
+  }),
+  async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const folder = c.get('verifyTargetFolder');
+    if (!folder) {
+      return respondFolderNotFound(c);
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
+    }
+    const parsed = documentVerifyPasscodeRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: {
+            message: 'パスコードが入力されていません。',
+            details: z.flattenError(parsed.error),
+          },
+        },
+        400,
+      );
+    }
+
+    if (folder.visibility !== 'protected' || !folder.passcode_hash) {
+      return c.json(
+        errorBody('このフォルダはパスコードで保護されていません。'),
+        400,
+      );
+    }
+
+    if (!(await verifyPasscode(parsed.data.passcode, folder.passcode_hash))) {
+      return c.json(errorBody('パスコードが一致しません。'), 401);
+    }
+
+    const secret = resolveViewTokenSecret(c.env, folder.passcode_hash);
+    const { token, expiresAt } = await createViewToken(
+      getFolderViewSubject(folder.id),
+      secret,
+    );
+    c.header(
+      'Set-Cookie',
+      buildFolderPasscodeSetCookieHeader(folder.id, token),
+    );
+    const payload: DocumentVerifyPasscodeResponse = {
+      success: true,
+      token,
+      expiresAt,
+    };
+    return c.json(payload, 200);
+  },
+);
 
 /**
  * 更新系の操作に、IP と PAT の利用者の単位のレートリミットを適用する。

@@ -4,6 +4,7 @@ import type {
   AuthUser,
   CapabilityTokenType,
   DocumentVisibility,
+  FolderRecord,
   OwnerProvider,
   TokenScope,
 } from '@patto-md/shared';
@@ -99,5 +100,7 @@ export type AppEnv = {
     user?: AuthUser | null;
     /** PAT認可ミドルウェアによって解決されたPATユーザー情報。 */
     patUser?: PatAuthContext | null;
+    /** パスコード照合の前段で解決された、対象のフォルダ。 */
+    verifyTargetFolder?: FolderRecord;
   };
 };
