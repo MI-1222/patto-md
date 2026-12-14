@@ -905,8 +905,10 @@ describe('無期限の文書の更新の署名', () => {
       Parameters<typeof executeUpdatePipeline>[0],
       'expiresAt' | 'createdAt'
     >,
+    updateToken: string | null = token,
   ) => {
     let signInit: RequestInit | undefined;
+    let updateInit: RequestInit | undefined;
     globalThis.fetch = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
@@ -933,6 +935,7 @@ describe('無期限の文書の更新の署名', () => {
           return new Response(null, { status: 200 });
         }
         if (url.includes(`/api/documents/${documentId}`)) {
+          updateInit = init;
           const response: DocumentUpdateResponse = {
             id: documentId,
             url: `https://example.com/p/${documentId}`,
@@ -950,7 +953,7 @@ describe('無期限の文書の更新の署名', () => {
 
     await executeUpdatePipeline({
       documentId,
-      token,
+      token: updateToken ?? undefined,
       title: '更新',
       markdownContent: '# 更新\n',
       existingAttachments: [],
@@ -959,6 +962,7 @@ describe('無期限の文書の更新の署名', () => {
     });
 
     return {
+      updateInit,
       headers: signInit?.headers as Record<string, string>,
       body: JSON.parse(signInit?.body as string) as {
         expiration?: ExpirationPreset;
@@ -974,6 +978,22 @@ describe('無期限の文書の更新の署名', () => {
     expect(body.expiration).toBe('never');
     expect(body.documentId).toBe(documentId);
     expect(headers.Authorization).toBe(`Bearer ${token}`);
+  });
+
+  // トークンを持たないログイン中の所有者は、セッションの Cookie で署名と更新を認可される。
+  it('トークンが無い場合は、文書の ID もトークンも付けずに署名と更新を要求し、Cookie を送る。', async () => {
+    const { headers, body, updateInit } = await updateAndCaptureSign(
+      { expiresAt: null },
+      null,
+    );
+
+    expect(body.expiration).toBe('never');
+    expect(body.documentId).toBeUndefined();
+    expect(headers.Authorization).toBeUndefined();
+    expect(updateInit?.credentials).toBe('include');
+    expect(
+      (updateInit?.headers as Record<string, string>).Authorization,
+    ).toBeUndefined();
   });
 
   it('有期の文書は、文書の ID もトークンも付けずに署名を要求。', async () => {

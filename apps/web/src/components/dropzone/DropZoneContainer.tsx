@@ -71,11 +71,17 @@ export function DropZoneContainer() {
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null);
   useEffect(() => {
     let isActive = true;
-    fetchCurrentUser().then((user) => {
-      if (isActive) {
-        setIsSignedIn(user !== null);
-      }
-    });
+    fetchCurrentUser()
+      .then((user) => user !== null)
+      .catch((error) => {
+        console.warn('ログイン状態の取得に失敗。未ログインとして扱う。', error);
+        return false;
+      })
+      .then((signedIn) => {
+        if (isActive) {
+          setIsSignedIn(signedIn);
+        }
+      });
     return () => {
       isActive = false;
     };

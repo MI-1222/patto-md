@@ -470,6 +470,64 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expect(container.textContent).toContain('Discordでログイン');
     });
 
+    it('ログイン状態の取得が API の障害で失敗した場合は、ログインを促さず、エラーと再試行を表示し、復旧後の再試行で一覧を表示する。', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let isApiDown = true;
+      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/api/auth/me')) {
+          return Promise.resolve({
+            ok: !isApiDown,
+            status: isApiDown ? 503 : 200,
+            json: async () => ({ user: mockUser }),
+          } as unknown as Response);
+        }
+        if (url.includes('/api/user/tokens')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              tokens: [
+                {
+                  id: 'tok-retry',
+                  name: 'Retry Token',
+                  tokenMasked: 'pmd_pat_...2222',
+                  scopes: ['documents:read'],
+                  expiresAt: null,
+                  lastUsedAt: null,
+                  createdAt: '2026-11-01T00:00:00.000Z',
+                },
+              ],
+            }),
+          } as unknown as Response);
+        }
+        return Promise.reject(new Error(`Unhandled URL: ${url}`));
+      });
+
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={null}
+          />,
+        );
+      });
+
+      expect(container.textContent).not.toContain('GitHubでログイン');
+      expect(container.textContent).toContain('ログイン状態の取得に失敗');
+      const retryButton = Array.from(container.querySelectorAll('button')).find(
+        (button) => button.textContent === '再試行',
+      );
+      expect(retryButton).toBeDefined();
+
+      isApiDown = false;
+      await act(async () => {
+        retryButton!.click();
+      });
+
+      expect(container.textContent).not.toContain('ログイン状態の取得に失敗');
+      expect(container.textContent).toContain('Retry Token');
+    });
+
     it('認証済みユーザーの場合にトークン一覧を取得・表示する。', async () => {
       globalThis.fetch = vi.fn().mockImplementation((url: string) => {
         if (url.includes('/api/auth/me')) {

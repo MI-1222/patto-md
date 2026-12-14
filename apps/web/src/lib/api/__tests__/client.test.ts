@@ -9,6 +9,8 @@ import {
   verifyPasscode,
   claimDocument,
   fetchCurrentUser,
+  fetchDocumentOwnership,
+  updateDocument,
   reportDocument,
   logout,
   fetchUserTokens,
@@ -401,6 +403,23 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       const calls = vi.mocked(globalThis.fetch).mock.calls;
       expect((calls[0][1] as RequestInit).credentials).toBe('omit');
       expect(calls[1][1]).not.toHaveProperty('credentials');
+    });
+
+    it('`includeCredentials` を指定した場合、別のオリジンの API へセッションの Cookie を送る設定でGETリクエストを送信する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ id: 'AbCdEf123456' }),
+      } as unknown as Response);
+
+      await fetchDocument('AbCdEf123456', 'http://localhost:8787', undefined, {
+        includeCredentials: true,
+      });
+
+      const init = vi.mocked(globalThis.fetch).mock.calls[0][1] as RequestInit;
+      expect(init.credentials).toBe('include');
+      expect(init.headers).not.toHaveProperty('Authorization');
     });
 
     it('存在しないまたは期限切れドキュメントの場合に404のApiErrorをthrowする。', async () => {
@@ -810,6 +829,168 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
       const user = await fetchCurrentUser('http://localhost:8787');
       expect(user).toBeNull();
+    });
+
+    it('401 の応答は、未ログインとして null を返却する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: { message: 'ログインが必要です。' } }),
+      } as unknown as Response);
+
+      expect(await fetchCurrentUser('http://localhost:8787')).toBeNull();
+    });
+
+    it('5xx の応答は、未ログインとして扱わず、ステータスを保持した ApiError を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({}),
+      } as unknown as Response);
+
+      await expect(
+        fetchCurrentUser('http://localhost:8787'),
+      ).rejects.toMatchObject({ name: 'ApiError', status: 503 });
+    });
+
+    it('通信に失敗した場合は、未ログインとして扱わず、status が 0 の ApiError を送出する。', async () => {
+      globalThis.fetch = vi
+        .fn()
+        .mockRejectedValue(new TypeError('Failed to fetch'));
+
+      await expect(
+        fetchCurrentUser('http://localhost:8787'),
+      ).rejects.toMatchObject({ name: 'ApiError', status: 0 });
+    });
+
+    it('応答の本文を解釈できない場合は、未ログインとして扱わず ApiError を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token');
+        },
+      } as unknown as Response);
+
+      await expect(
+        fetchCurrentUser('http://localhost:8787'),
+      ).rejects.toBeInstanceOf(ApiError);
+    });
+  });
+
+  describe('fetchDocumentOwnership', () => {
+    it('所有者の照会 API へ Cookie 付きで GET し、結果の真偽値を返す。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ isOwner: true }),
+      } as unknown as Response);
+
+      const isOwner = await fetchDocumentOwnership(
+        'AbCdEf123456',
+        'http://localhost:8787',
+      );
+
+      expect(isOwner).toBe(true);
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'http://localhost:8787/api/documents/AbCdEf123456/ownership',
+        { method: 'GET', credentials: 'include' },
+      );
+    });
+
+    it('所有者でない場合は false を返す。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ isOwner: false }),
+      } as unknown as Response);
+
+      expect(
+        await fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
+      ).toBe(false);
+    });
+
+    it('エラー応答と通信の失敗では、所有者でないとは扱わず ApiError を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: { message: '障害です。' } }),
+      } as unknown as Response);
+      await expect(
+        fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
+      ).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 500,
+        message: '障害です。',
+      });
+
+      globalThis.fetch = vi
+        .fn()
+        .mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(
+        fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
+      ).rejects.toMatchObject({ name: 'ApiError', status: 0 });
+    });
+
+    it('応答が契約の形でない場合は、ApiError を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ isOwner: 'yes' }),
+      } as unknown as Response);
+
+      await expect(
+        fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
+      ).rejects.toBeInstanceOf(ApiError);
+    });
+  });
+
+  describe('updateDocument', () => {
+    const payload = {
+      title: 'タイトル',
+      contentR2Key: 'k.md',
+      attachments: [],
+    };
+
+    it('トークンを指定すると Authorization に付け、セッションの Cookie も送る設定で PUT する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      } as unknown as Response);
+
+      await updateDocument(
+        'AbCdEf123456',
+        payload,
+        'pt_edt_x',
+        'http://localhost:8787',
+      );
+
+      const init = vi.mocked(globalThis.fetch).mock.calls[0][1] as RequestInit;
+      expect(init.method).toBe('PUT');
+      expect(init.credentials).toBe('include');
+      expect((init.headers as Record<string, string>).Authorization).toBe(
+        'Bearer pt_edt_x',
+      );
+    });
+
+    it('トークンが null のときは Authorization を付けず、Cookie のセッションで認可させる。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({}),
+      } as unknown as Response);
+
+      await updateDocument(
+        'AbCdEf123456',
+        payload,
+        null,
+        'http://localhost:8787',
+      );
+
+      const init = vi.mocked(globalThis.fetch).mock.calls[0][1] as RequestInit;
+      expect(init.credentials).toBe('include');
+      expect(init.headers).not.toHaveProperty('Authorization');
     });
   });
 

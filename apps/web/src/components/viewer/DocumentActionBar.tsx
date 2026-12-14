@@ -27,6 +27,7 @@ import {
 import {
   claimDocument,
   fetchCurrentUser,
+  fetchDocumentOwnership,
   getApiBaseUrl,
 } from '../../lib/api/client';
 import {
@@ -177,6 +178,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const [tokenRole, setTokenRole] = useState<DocumentTokenRole>(null);
   const [isMounted, setIsMounted] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  /**
+   * トークンを持たず、ログイン中のアカウントが文書の所有者であるか。
+   * API の照会が済んで所有者と答えた場合だけ `true` になる。照会が失敗した場合は `false` のままとする。
+   */
+  const [isSessionOwner, setIsSessionOwner] = useState(false);
   const [claimedOwner, setClaimedOwner] = useState<{
     ownerUserId: string;
     ownerProvider: OwnerProvider;
@@ -242,9 +248,30 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     setTokenRole(role);
     setIsMounted(true);
 
-    fetchCurrentUser().then((user) => {
-      setCurrentUser(user);
-    });
+    let isCancelled = false;
+    void (async () => {
+      try {
+        const user = await fetchCurrentUser();
+        if (isCancelled) {
+          return;
+        }
+        setCurrentUser(user);
+        // トークンを持たない端末でも、ログイン中の所有者には編集の権限を与える。
+        if (user && !role) {
+          const isOwner = await fetchDocumentOwnership(documentId);
+          if (!isCancelled) {
+            setIsSessionOwner(isOwner);
+          }
+        }
+      } catch (error) {
+        // ログイン状態や所有者を確かめられない場合は、追加の権限を与えず、閲覧のみの表示にする。
+        console.warn('ログイン状態または所有者の確認に失敗。', error);
+      }
+    })();
+
+    return () => {
+      isCancelled = true;
+    };
   }, [documentId]);
 
   /** 通知を消すタイマーと、同じ文言を入れ直すタイマーを兼ねる。予約は常に 1 つだけ持つ。 */
@@ -413,7 +440,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
   const isOwner = tokenRole === 'edit';
   const isEditor = tokenRole === 'modify';
-  const hasManagementPermission = isOwner || isEditor;
+  const hasManagementPermission = isOwner || isEditor || isSessionOwner;
 
   return (
     <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
@@ -447,15 +474,16 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           {isMounted && hasManagementPermission && (
             <div
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                isOwner
+                isOwner || isSessionOwner
                   ? 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
                   : 'border border-cyan-500/20 bg-cyan-500/10 text-cyan-300'
               }`}
             >
-              {isOwner ? (
+              {isOwner || isSessionOwner ? (
                 <>
                   <ShieldCheckIcon className="size-3 text-emerald-400" />
-                  <span>作成者</span>
+                  {/* 管理用のトークンを持たない所有者は、トークンの保持者である作成者とは区別する。 */}
+                  <span>{isOwner ? '作成者' : '所有者'}</span>
                 </>
               ) : (
                 <>

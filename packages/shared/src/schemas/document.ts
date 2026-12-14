@@ -522,3 +522,14 @@ export const documentClaimResponseSchema = z.object({
 
 /** ドキュメント所有権移譲レスポンスの型。 */
 export type DocumentClaimResponse = z.infer<typeof documentClaimResponseSchema>;
+
+/** 文書の所有者の照会レスポンス (`GET /api/documents/:id/ownership`) の `Zod` スキーマ。 */
+export const documentOwnershipResponseSchema = z.object({
+  /** 要求のセッションのユーザーが、文書の所有者であれば `true`。未ログインや所有者以外は `false`。 */
+  isOwner: z.boolean(),
+});
+
+/** 文書の所有者の照会レスポンスの型。 */
+export type DocumentOwnershipResponse = z.infer<
+  typeof documentOwnershipResponseSchema
+>;

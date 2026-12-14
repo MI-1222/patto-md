@@ -76,8 +76,11 @@ export interface ExistingAttachmentItem {
 export interface ExecuteUpdatePipelineParams {
   /** ドキュメントID(`Slug`)。 */
   documentId: string;
-  /** 認可トークン(`edit` または `modify` トークン)。 */
-  token: string;
+  /**
+   * 認可トークン(`edit` または `modify` トークン)。
+   * トークンを持たないログイン中の所有者は省き、セッションの Cookie で認可させる。
+   */
+  token?: string;
   /** 編集後のタイトル文字列。 */
   title: string;
   /** 編集後のMarkdownテキスト文字列。 */
@@ -357,13 +360,13 @@ export async function executeUpdatePipeline(
   ];
 
   // 無期限の署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
-  // 有期の署名にはトークンを送らない。
+  // 有期の署名と、トークンを持たない所有者の署名 (セッションで認可する) には、トークンを送らない。
   const signResponse = await requestUploadSign(
     fileSignItems,
     baseUrl,
     turnstileToken,
     resolvedExpiration,
-    resolvedExpiration === 'never' ? { documentId, token } : undefined,
+    resolvedExpiration === 'never' && token ? { documentId, token } : undefined,
   );
   const signedFiles = signResponse.files;
 
@@ -503,7 +506,7 @@ export async function executeUpdatePipeline(
       contentR2Key: markdownSign.r2Key,
       attachments: finalAttachments,
     },
-    token,
+    token ?? null,
     baseUrl,
   );
 

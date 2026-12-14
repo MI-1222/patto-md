@@ -575,3 +575,161 @@ describe('DocumentActionBar の描画', () => {
     });
   });
 });
+
+describe('DocumentActionBar のトークンを持たない所有者', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  /** `fetch` の呼び出し先 URL の一覧。 */
+  let requestedUrls: string[];
+
+  /**
+   * `fetch` を差し替え、ログインの状態と所有者の照会の応答を決める。
+   *
+   * @param options.user - `/api/auth/me` が返すユーザー。`null` は未ログイン。
+   * @param options.authStatus - `/api/auth/me` が返すステータス。
+   * @param options.isOwner - 所有者の照会が返す値。
+   * @param options.ownershipStatus - 所有者の照会が返すステータス。
+   */
+  function stubApi(options: {
+    user: object | null;
+    authStatus?: number;
+    isOwner?: boolean;
+    ownershipStatus?: number;
+  }) {
+    requestedUrls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        requestedUrls.push(url);
+        if (url.endsWith('/api/auth/me')) {
+          return Response.json(
+            { user: options.user },
+            { status: options.authStatus ?? 200 },
+          );
+        }
+        if (url.endsWith('/ownership')) {
+          return Response.json(
+            { isOwner: options.isOwner ?? false },
+            { status: options.ownershipStatus ?? 200 },
+          );
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+  }
+
+  /** 部品を描画する。 */
+  async function renderBar() {
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          rawMarkdown="# 見出し"
+          expiresAt={null}
+          createdAt="2026-12-01T00:00:00.000Z"
+          ownerUserId="gh-owner-1"
+          ownerProvider="github"
+        />,
+      );
+    });
+  }
+
+  /** 画面に出ているボタンの文言の一覧。 */
+  function buttonLabels(): string[] {
+    return Array.from(container.querySelectorAll('button')).map((button) =>
+      getVisibleLabel(button),
+    );
+  }
+
+  const LOGGED_IN_USER = {
+    provider: 'github',
+    providerUserId: 'gh-owner-1',
+    username: 'owner',
+    avatarUrl: null,
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it('ログイン中で、API が所有者と答えた場合は、「作成者」のバッジと「編集」のボタンを出す。', async () => {
+    stubApi({ user: LOGGED_IN_USER, isOwner: true });
+
+    await renderBar();
+
+    expect(buttonLabels()).toContain('編集');
+    // 管理用のトークンを持たないため、作成者 (トークンの保持者) とは区別する。
+    expect(container.textContent).toContain('所有者');
+    expect(container.textContent).not.toContain('作成者');
+    expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(true);
+  });
+
+  it('トークンが要る操作 (管理URL、延長、削除) は、トークンの無い所有者には出さない。', async () => {
+    stubApi({ user: LOGGED_IN_USER, isOwner: true });
+
+    await renderBar();
+
+    const labels = buttonLabels();
+    expect(labels).not.toContain('管理URL');
+    expect(labels).not.toContain('延長');
+    expect(labels).not.toContain('削除');
+  });
+
+  it('API が所有者でないと答えた場合は、編集のボタンを出さない。', async () => {
+    stubApi({ user: LOGGED_IN_USER, isOwner: false });
+
+    await renderBar();
+
+    expect(buttonLabels()).not.toContain('編集');
+    expect(container.textContent).not.toContain('所有者');
+  });
+
+  it('未ログインの場合は、所有者を照会しない。', async () => {
+    stubApi({ user: null });
+
+    await renderBar();
+
+    expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(false);
+    expect(buttonLabels()).not.toContain('編集');
+  });
+
+  it('トークンを保持している場合は、所有者を照会しない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { modifyToken: MODIFY_TOKEN });
+    stubApi({ user: LOGGED_IN_USER, isOwner: true });
+
+    await renderBar();
+
+    expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(false);
+    expect(container.textContent).toContain('共同編集');
+  });
+
+  it('ログイン状態の取得や所有者の照会が失敗しても、編集のボタンを出さず、画面は壊れない。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stubApi({ user: null, authStatus: 503 });
+    await renderBar();
+    expect(buttonLabels()).not.toContain('編集');
+    expect(buttonLabels()).toContain('Markdown');
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    stubApi({ user: LOGGED_IN_USER, ownershipStatus: 500 });
+    await renderBar();
+    expect(buttonLabels()).not.toContain('編集');
+    expect(buttonLabels()).toContain('Markdown');
+  });
+});
