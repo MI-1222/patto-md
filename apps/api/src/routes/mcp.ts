@@ -1183,6 +1183,8 @@ mcpRouter.post('/', async (c) => {
       // パスコード保護のフォルダの文書は、フォルダの保護を継承する。
       // 文書の所有者かフォルダの所有者でなければ、フォルダのパスコードを指定する。
       // 文書自身も保護されている場合は、同じパスコードが両方に一致する必要がある。
+      /** 応答に含めるフォルダ。限定公開とパスコード保護のフォルダの slug は手がかりになるため、所有者以外には含めない。 */
+      let revealedFolder: FolderRecord | null = null;
       if (doc.folder_id) {
         const folder = await findFolderById(c.env.DB, doc.folder_id);
         if (!folder) {
@@ -1191,17 +1193,23 @@ mcpRouter.post('/', async (c) => {
             content: [{ type: 'text', text: 'ドキュメントが見つかりません。' }],
           };
         }
+        const folderUser = parseUserId(patUser.userId);
+        const isDocumentOwner =
+          folderUser &&
+          doc.owner_user_id === folderUser.providerUserId &&
+          doc.owner_provider === folderUser.provider;
+        const isFolderOwner =
+          folderUser &&
+          folder.owner_user_id === folderUser.providerUserId &&
+          folder.owner_provider === folderUser.provider;
+        if (
+          folder.visibility === 'public' ||
+          isDocumentOwner ||
+          isFolderOwner
+        ) {
+          revealedFolder = folder;
+        }
         if (folder.visibility === 'protected') {
-          const folderUser = parseUserId(patUser.userId);
-          const isDocumentOwner =
-            folderUser &&
-            doc.owner_user_id === folderUser.providerUserId &&
-            doc.owner_provider === folderUser.provider;
-          const isFolderOwner =
-            folderUser &&
-            folder.owner_user_id === folderUser.providerUserId &&
-            folder.owner_provider === folderUser.provider;
-
           if (!isDocumentOwner && !isFolderOwner) {
             if (!passcode) {
               return {
@@ -1351,12 +1359,25 @@ mcpRouter.post('/', async (c) => {
 
       const publicUrl = resolvePublicUrl(c.req.url, c.env.FRONTEND_ORIGIN, id);
 
+      /** 文書のタグ (タグ順)。読み取りに失敗した場合は、タグを応答に含めない。 */
+      let documentTags: string[] | null = null;
+      try {
+        const tagResult = await c.env.DB.prepare(
+          'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+        )
+          .bind(id)
+          .all<{ tag: string }>();
+        documentTags = (tagResult.results ?? []).map((row) => row.tag);
+      } catch (error) {
+        console.error('MCP タグの取得エラー:', error);
+      }
+
       return {
         content: [
           {
             type: 'text',
             text: [
-              `# ${doc.title}`,
+              `# ${toSingleLine(doc.title)}`,
               '',
               `- ドキュメントID: ${doc.id}`,
               `- 公開URL: ${publicUrl}`,
@@ -1369,7 +1390,15 @@ mcpRouter.post('/', async (c) => {
               expiryState === 'grace' && doc.expires_at
                 ? `- 猶予期間: 有効期限切れのため一般には公開されていません。${calculateGraceEndsAt(doc.expires_at)} までに再公開しないと、実体が削除されます`
                 : null,
-              doc.description ? `- 概要: ${doc.description}` : null,
+              revealedFolder
+                ? `- フォルダ: ${toSingleLine(revealedFolder.title)} (slug: ${revealedFolder.slug}, ID: ${revealedFolder.id})`
+                : null,
+              documentTags && documentTags.length > 0
+                ? `- タグ: ${documentTags.join(', ')}`
+                : null,
+              doc.description
+                ? `- 概要: ${toSingleLine(doc.description)}`
+                : null,
               attachmentList.length > 0
                 ? `- 添付ファイル数: ${attachmentList.length}件`
                 : null,

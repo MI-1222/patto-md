@@ -79,9 +79,21 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
   const app = new Hono<AppEnv>();
   app.route('/api/mcp', mcpRouter);
   /** `batch` の直前に 1 度だけ実行する処理。確認の後に起きる別の操作を再現する。 */
-  const hooks: { beforeBatch: (() => void) | null } = { beforeBatch: null };
+  const hooks: {
+    beforeBatch: (() => void) | null;
+    /** 真を返す SQL の `prepare` を、送出させる。 */
+    failPrepare: ((query: string) => boolean) | null;
+  } = { beforeBatch: null, failPrepare: null };
   const racingDb = new Proxy(db, {
     get(target, property, receiver) {
+      if (property === 'prepare') {
+        return (query: string) => {
+          if (hooks.failPrepare?.(query)) {
+            throw new Error('D1 の準備に失敗: テストで注入');
+          }
+          return target.prepare(query);
+        };
+      }
       if (property === 'batch') {
         return (...args: Parameters<typeof db.batch>) => {
           const hook = hooks.beforeBatch;
@@ -1546,5 +1558,183 @@ describe('MCP update_document のフォルダとタグ', () => {
     assert.strictEqual(rowOf(api, 'docupdate001').folder_id, null);
     assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['old']);
     assert.strictEqual(api.bucket.store.size, 0);
+  });
+});
+
+describe('MCP get_document のタグとフォルダ', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  /** 本文を R2 に置いた文書を登録する。 */
+  const seedWithBody = async (
+    api: Api,
+    id: string,
+    options: Parameters<Api['seedDocument']>[1] = {},
+  ) => {
+    await api.seedDocument(id, options);
+    api.bucket.store.set(`exp-7d/uploads/${id}/content.md`, '# 本文');
+  };
+
+  test('タグを表示する。タグが無ければ行を含めない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seedWithBody(api, 'docget000001', { tags: ['memo', 'design'] });
+    await seedWithBody(api, 'docget000002');
+
+    const tagged = await api.call(pat, 'get_document', { id: 'docget000001' });
+    const plain = await api.call(pat, 'get_document', { id: 'docget000002' });
+
+    assert.strictEqual(tagged.isError, false);
+    assert.match(tagged.text, /^- タグ: design, memo$/m);
+    assert.doesNotMatch(plain.text, /タグ:/);
+    assert.doesNotMatch(plain.text, /フォルダ:/);
+  });
+
+  test('公開のフォルダは、所有者以外にも表示する。', async () => {
+    const api = createMcpApi();
+    const stranger = await api.issuePat('github:user-c');
+    await api.seedFolder('folder-1', { visibility: 'public' });
+    await seedWithBody(api, 'docget000001', { folderId: 'folder-1' });
+
+    const result = await api.call(stranger, 'get_document', {
+      id: 'docget000001',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(
+      result.text,
+      /^- フォルダ: フォルダ folder-1 \(slug: slug-folder-1, ID: folder-1\)$/m,
+    );
+  });
+
+  test('限定公開のフォルダの slug は、文書とフォルダの所有者だけに表示する。', async () => {
+    const api = createMcpApi();
+    const stranger = await api.issuePat('github:user-c');
+    const documentOwner = await api.issuePat('github:user-b');
+    const folderOwner = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1', { visibility: 'unlisted' });
+    await seedWithBody(api, 'docget000001', {
+      folderId: 'folder-1',
+      owner: 'user-b',
+    });
+
+    const asStranger = await api.call(stranger, 'get_document', {
+      id: 'docget000001',
+    });
+    const asDocumentOwner = await api.call(documentOwner, 'get_document', {
+      id: 'docget000001',
+    });
+    const asFolderOwner = await api.call(folderOwner, 'get_document', {
+      id: 'docget000001',
+    });
+
+    assert.strictEqual(asStranger.isError, false);
+    assert.doesNotMatch(asStranger.text, /slug-folder-1|フォルダ:/);
+    assert.match(asDocumentOwner.text, /slug: slug-folder-1/);
+    assert.match(asFolderOwner.text, /slug: slug-folder-1/);
+  });
+
+  test('パスコード保護のフォルダの slug は、パスコードを照合した利用者にも表示しない。', async () => {
+    const api = createMcpApi();
+    const stranger = await api.issuePat('github:user-c');
+    await api.seedFolder('folder-1', { visibility: 'protected' });
+    await seedWithBody(api, 'docget000001', {
+      folderId: 'folder-1',
+      owner: 'user-b',
+    });
+
+    const result = await api.call(stranger, 'get_document', {
+      id: 'docget000001',
+      passcode: 'folder-pass-1234',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /--- 本文開始 ---/);
+    assert.doesNotMatch(result.text, /slug-folder-1|フォルダ:/);
+  });
+
+  test('パスコード保護のフォルダの slug は、文書とフォルダの所有者には表示する。', async () => {
+    const api = createMcpApi();
+    const documentOwner = await api.issuePat('github:user-b');
+    const folderOwner = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1', { visibility: 'protected' });
+    await seedWithBody(api, 'docget000001', {
+      folderId: 'folder-1',
+      owner: 'user-b',
+    });
+
+    const asDocumentOwner = await api.call(documentOwner, 'get_document', {
+      id: 'docget000001',
+      passcode: 'folder-pass-1234',
+    });
+    const asFolderOwner = await api.call(folderOwner, 'get_document', {
+      id: 'docget000001',
+    });
+
+    assert.match(asDocumentOwner.text, /slug: slug-folder-1/);
+    assert.match(asFolderOwner.text, /slug: slug-folder-1/);
+  });
+
+  test('同じ ID で別のプロバイダの利用者には、限定公開のフォルダの slug を表示しない。', async () => {
+    const api = createMcpApi();
+    const sameIdAsFolderOwner = await api.issuePat('discord:user-a');
+    const sameIdAsDocumentOwner = await api.issuePat('discord:user-b');
+    await api.seedFolder('folder-1', { visibility: 'unlisted' });
+    await seedWithBody(api, 'docget000001', {
+      folderId: 'folder-1',
+      owner: 'user-b',
+    });
+
+    const first = await api.call(sameIdAsFolderOwner, 'get_document', {
+      id: 'docget000001',
+    });
+    const second = await api.call(sameIdAsDocumentOwner, 'get_document', {
+      id: 'docget000001',
+    });
+
+    assert.strictEqual(first.isError, false);
+    assert.strictEqual(second.isError, false);
+    assert.doesNotMatch(first.text, /slug-folder-1/);
+    assert.doesNotMatch(second.text, /slug-folder-1/);
+  });
+
+  test('フォルダ名の改行は、空白に置き換える。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-c');
+    await api.seedFolder('folder-1', { visibility: 'public' });
+    api.sqlite
+      .prepare('UPDATE folders SET title = ? WHERE id = ?')
+      .run('名前\n- 偽の行', 'folder-1');
+    await seedWithBody(api, 'docget000001', { folderId: 'folder-1' });
+
+    const result = await api.call(pat, 'get_document', { id: 'docget000001' });
+
+    assert.match(result.text, /^- フォルダ: 名前 - 偽の行 \(slug:/m);
+  });
+
+  test('タグの読み取りに失敗しても、文書を取得でき、タグの行は含めない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seedWithBody(api, 'docget000001', { tags: ['memo'] });
+    api.hooks.failPrepare = (query) => query.includes('FROM document_tags');
+
+    const result = await api.call(pat, 'get_document', { id: 'docget000001' });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /--- 本文開始 ---/);
+    assert.doesNotMatch(result.text, /タグ:/);
+  });
+
+  test('他の利用者が書いたタイトルと概要の改行は、空白に置き換える。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-c');
+    await seedWithBody(api, 'docget000001', {
+      owner: 'user-b',
+      title: '題名\n- 公開範囲: public',
+      description: '概要\n- 有効期限: 無期限',
+    });
+
+    const result = await api.call(pat, 'get_document', { id: 'docget000001' });
+
+    assert.match(result.text, /^# 題名 - 公開範囲: public$/m);
+    assert.match(result.text, /^- 概要: 概要 - 有効期限: 無期限$/m);
   });
 });

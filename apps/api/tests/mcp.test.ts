@@ -1213,6 +1213,8 @@ describe('MCP get_document ツール', () => {
       mockDb._folderStore.push(
         {
           id: 'folder-grace',
+          slug: 'slug-folder-grace',
+          title: 'フォルダ folder-grace',
           visibility: 'public',
           passcode_hash: null,
           owner_user_id: '999999',
@@ -1220,6 +1222,8 @@ describe('MCP get_document ツール', () => {
         },
         {
           id: 'folder-grace-other',
+          slug: 'slug-folder-grace-other',
+          title: 'フォルダ folder-grace-other',
           visibility: 'public',
           passcode_hash: null,
           owner_user_id: '777777',
@@ -1307,6 +1311,8 @@ describe('MCP get_document ツール', () => {
       mockDb._folderStore.push(
         {
           id: 'folder-protected',
+          slug: 'slug-folder-protected',
+          title: 'フォルダ folder-protected',
           visibility: 'protected',
           passcode_hash: folderPasscodeHash,
           owner_user_id: '555555',
@@ -1314,6 +1320,8 @@ describe('MCP get_document ツール', () => {
         },
         {
           id: 'folder-owned-by-b',
+          slug: 'slug-folder-owned-by-b',
+          title: 'フォルダ folder-owned-by-b',
           visibility: 'protected',
           passcode_hash: folderPasscodeHash,
           owner_user_id: '999999',
@@ -1321,6 +1329,8 @@ describe('MCP get_document ツール', () => {
         },
         {
           id: 'folder-public',
+          slug: 'slug-folder-public',
+          title: 'フォルダ folder-public',
           visibility: 'public',
           passcode_hash: null,
           owner_user_id: '555555',
