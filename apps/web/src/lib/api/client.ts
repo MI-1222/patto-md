@@ -19,6 +19,7 @@ import {
   type DocumentUpdateResponse,
   type DocumentVerifyPasscodeResponse,
   type ExpirationPreset,
+  type TagCountResponse,
   type UploadSignFileItem,
   type UploadSignResponse,
   type UserApiTokenListResponse,
@@ -539,6 +540,17 @@ export interface FetchDocumentsParams {
   ids?: string[];
   /** ログイン中ユーザー自身の所有ドキュメントのみを取得するかどうか。 */
   mine?: boolean;
+  /**
+   * タグで絞る式(タグ1件の指定も可)。
+   *
+   * 空白区切りは AND、`|` は OR、括弧はグループ、タグの直前の `-` は除外。
+   * 前後が空白だけの場合は、指定がないものとして扱う。
+   */
+  tag?: string;
+  /** このフォルダ(正規の slug または別名)の文書だけに絞る。 */
+  folder?: string;
+  /** `folder` の子孫のフォルダの文書も含めるかどうか。`folder` を指定しない場合は無視される。 */
+  descendants?: boolean;
   /** 接続先APIのベースURL。 */
   baseUrl?: string;
   /** リクエスト送信に使用するカスタム fetch 関数(Service Binding 等)。 */
@@ -567,6 +579,9 @@ export async function fetchDocuments(
     limit,
     ids,
     mine,
+    tag,
+    folder,
+    descendants,
     baseUrl = getApiBaseUrl(),
     customFetch = fetch,
   } = params;
@@ -584,6 +599,16 @@ export async function fetchDocuments(
     const limitedIds = [...new Set(ids)].slice(0, MAX_DOCUMENT_LIST_IDS);
     query.set('ids', limitedIds.join(','));
   }
+  const trimmedTag = tag?.trim();
+  if (trimmedTag) {
+    query.set('tag', trimmedTag);
+  }
+  if (folder) {
+    query.set('folder', folder);
+    if (descendants) {
+      query.set('descendants', 'true');
+    }
+  }
 
   const queryString = query.toString();
   /** リクエスト先のエンドポイントURL。 */
@@ -594,7 +619,8 @@ export async function fetchDocuments(
     const fetchOptions: RequestInit = {
       method: 'GET',
     };
-    if (mine) {
+    // 自分の文書と、パスコード保護のフォルダの閲覧には、Cookie が要る。
+    if (mine || folder) {
       fetchOptions.credentials = 'include';
     }
     response = await customFetch(url, fetchOptions);
@@ -628,6 +654,106 @@ export async function fetchDocuments(
     data,
     cacheControl,
   };
+}
+
+/** タグの件数の取得オプションの定義。 */
+export interface FetchTagCountsParams {
+  /** ログイン中ユーザー自身の所有ドキュメントの範囲で数えるかどうか。 */
+  mine?: boolean;
+  /** このフォルダ(正規の slug または別名)の文書の範囲で数える。 */
+  folder?: string;
+  /** `folder` の子孫のフォルダの文書も数えるかどうか。`folder` を指定しない場合は無視される。 */
+  descendants?: boolean;
+  /** このタグの先頭の文字列で絞る(前方一致)。 */
+  q?: string;
+  /** 返すタグの最大件数。 */
+  limit?: number;
+  /** 接続先APIのベースURL。 */
+  baseUrl?: string;
+  /** リクエスト送信に使用するカスタム fetch 関数(Service Binding 等)。 */
+  customFetch?: typeof fetch;
+}
+
+/** タグの件数の取得結果の型定義。 */
+export interface FetchTagCountsResult {
+  /** タグと件数の一覧と、件数を数えた範囲の種類。 */
+  data: TagCountResponse;
+  /** レスポンスの `Cache-Control` ヘッダー値。 */
+  cacheControl: string | null;
+}
+
+/**
+ * タグの件数取得API (`GET /api/tags`) を呼び出し、範囲の文書に付くタグを件数の多い順に取得する。
+ *
+ * 件数は、範囲の文書全体で数える(タグの絞り込みの式では絞らない)。
+ * 通信の回数を抑えるため、呼び出し側は、利用者が候補の一覧を開いたときに一度だけ呼び、結果を範囲ごとに覚える。
+ *
+ * @param params - 取得オプション。
+ * @returns 件数の一覧および `Cache-Control` ヘッダー値を含むオブジェクト。
+ */
+export async function fetchTagCounts(
+  params: FetchTagCountsParams = {},
+): Promise<FetchTagCountsResult> {
+  const {
+    mine,
+    folder,
+    descendants,
+    q,
+    limit,
+    baseUrl = getApiBaseUrl(),
+    customFetch = fetch,
+  } = params;
+
+  const query = new URLSearchParams();
+  if (mine) {
+    query.set('mine', 'true');
+  }
+  if (folder) {
+    query.set('folder', folder);
+    if (descendants) {
+      query.set('descendants', 'true');
+    }
+  }
+  if (q) {
+    query.set('q', q);
+  }
+  if (limit !== undefined && limit > 0) {
+    query.set('limit', String(limit));
+  }
+
+  const queryString = query.toString();
+  /** リクエスト先のエンドポイントURL。 */
+  const url = `${baseUrl}/api/tags${queryString ? `?${queryString}` : ''}`;
+
+  let response: Response;
+  try {
+    const fetchOptions: RequestInit = { method: 'GET' };
+    if (mine || folder) {
+      fetchOptions.credentials = 'include';
+    }
+    response = await customFetch(url, fetchOptions);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ApiError(`タグの件数取得APIへの接続に失敗しました: ${detail}`, 0);
+  }
+
+  if (!response.ok) {
+    let errorMessage = 'タグの件数の取得に失敗しました。';
+    let details: unknown;
+    try {
+      const errorJson = (await response.json()) as {
+        error?: { message?: string; details?: unknown };
+      };
+      if (errorJson.error?.message) {
+        errorMessage = errorJson.error.message;
+      }
+      details = errorJson.error?.details;
+    } catch {}
+    throw new ApiError(errorMessage, response.status, details);
+  }
+
+  const data = (await response.json()) as TagCountResponse;
+  return { data, cacheControl: response.headers.get('cache-control') };
 }
 
 /**

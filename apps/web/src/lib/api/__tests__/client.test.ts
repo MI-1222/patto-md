@@ -6,6 +6,7 @@ import {
   commitDocument,
   fetchDocument,
   fetchDocuments,
+  fetchTagCounts,
   verifyPasscode,
   claimDocument,
   fetchCurrentUser,
@@ -623,6 +624,119 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
   });
 
+  describe('fetchTagCounts', () => {
+    const okResponse = {
+      items: [
+        { tag: '議事録', count: 8 },
+        { tag: 'rust', count: 4 },
+      ],
+      basis: 'all',
+    };
+
+    it('範囲の指定をクエリへ付け、件数の一覧と Cache-Control を返す。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'Cache-Control': 'public, max-age=30' }),
+        json: async () => okResponse,
+      } as unknown as Response);
+
+      const result = await fetchTagCounts({
+        folder: 'study-memo',
+        descendants: true,
+        q: 'ru',
+        limit: 100,
+        baseUrl: 'http://localhost:8787',
+      });
+
+      const [url, options] = vi.mocked(globalThis.fetch).mock.calls[0];
+      const requestedUrl = new URL(url as string);
+      expect(requestedUrl.pathname).toBe('/api/tags');
+      expect(requestedUrl.searchParams.get('folder')).toBe('study-memo');
+      expect(requestedUrl.searchParams.get('descendants')).toBe('true');
+      expect(requestedUrl.searchParams.get('q')).toBe('ru');
+      expect(requestedUrl.searchParams.get('limit')).toBe('100');
+      expect(options).toEqual({ method: 'GET', credentials: 'include' });
+      expect(result.data).toEqual(okResponse);
+      expect(result.cacheControl).toBe('public, max-age=30');
+    });
+
+    it('範囲を指定しない公開一覧の件数は、credentials を付けずに取得する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ items: [], basis: 'recent' }),
+      } as unknown as Response);
+
+      await fetchTagCounts({ baseUrl: 'http://localhost:8787' });
+
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'http://localhost:8787/api/tags',
+        { method: 'GET' },
+      );
+    });
+
+    it('mine: true の件数は、mine=true と credentials: include を付けて取得する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => okResponse,
+      } as unknown as Response);
+
+      await fetchTagCounts({ mine: true, baseUrl: 'http://localhost:8787' });
+
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'http://localhost:8787/api/tags?mine=true',
+        { method: 'GET', credentials: 'include' },
+      );
+    });
+
+    it('APIがエラーを返した場合、本文のメッセージを持つ `ApiError` を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+        json: async () => ({ error: { message: 'ログインが必要です。' } }),
+      } as unknown as Response);
+
+      await expect(
+        fetchTagCounts({ mine: true, baseUrl: 'http://localhost:8787' }),
+      ).rejects.toMatchObject({
+        name: 'ApiError',
+        status: 401,
+        message: 'ログインが必要です。',
+      });
+    });
+
+    it('本文が読めないエラー応答では、既定のメッセージを持つ `ApiError` を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        headers: new Headers(),
+        json: async () => {
+          throw new Error('invalid json');
+        },
+      } as unknown as Response);
+
+      await expect(
+        fetchTagCounts({ baseUrl: 'http://localhost:8787' }),
+      ).rejects.toMatchObject({
+        status: 500,
+        message: 'タグの件数の取得に失敗しました。',
+      });
+    });
+
+    it('ネットワーク障害時は、ステータス 0 の `ApiError` を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error('offline'));
+
+      await expect(
+        fetchTagCounts({ baseUrl: 'http://localhost:8787' }),
+      ).rejects.toMatchObject({ status: 0 });
+    });
+  });
+
   describe('fetchDocuments', () => {
     it('正常時にドキュメント一覧とキャッシュ制御ヘッダーを取得する。', async () => {
       const mockListResponse = {
@@ -747,6 +861,91 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         'http://localhost:8787/api/documents?mine=true',
         { method: 'GET', credentials: 'include' },
       );
+    });
+
+    it('tag、folder、descendants を指定するとクエリへ付け、フォルダの指定では credentials: include を付与する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+      } as unknown as Response);
+
+      await fetchDocuments({
+        folder: 'study-memo',
+        descendants: true,
+        tag: '(rust | wasm) -tokio',
+        baseUrl: 'http://localhost:8787',
+      });
+
+      const [url, options] = vi.mocked(globalThis.fetch).mock.calls[0];
+      const requestedUrl = new URL(url as string);
+      expect(requestedUrl.searchParams.get('folder')).toBe('study-memo');
+      expect(requestedUrl.searchParams.get('descendants')).toBe('true');
+      expect(requestedUrl.searchParams.get('tag')).toBe('(rust | wasm) -tokio');
+      expect(options).toEqual({ method: 'GET', credentials: 'include' });
+    });
+
+    it('mine とタグの式を同時に指定すると、AND の絞り込みとしてクエリへ付ける。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+      } as unknown as Response);
+
+      await fetchDocuments({
+        mine: true,
+        tag: 'rust 議事録',
+        baseUrl: 'http://localhost:8787',
+      });
+
+      const requestedUrl = new URL(
+        vi.mocked(globalThis.fetch).mock.calls[0][0] as string,
+      );
+      expect(requestedUrl.searchParams.get('mine')).toBe('true');
+      expect(requestedUrl.searchParams.get('tag')).toBe('rust 議事録');
+    });
+
+    it('folder を指定しない descendants は、クエリへ付けず、credentials も付与しない。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+      } as unknown as Response);
+
+      await fetchDocuments({
+        descendants: true,
+        baseUrl: 'http://localhost:8787',
+      });
+
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'http://localhost:8787/api/documents',
+        { method: 'GET' },
+      );
+    });
+
+    it('前後が空白だけのタグの式と、descendants: false は、クエリへ付けない。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+      } as unknown as Response);
+
+      await fetchDocuments({
+        tag: '   ',
+        folder: 'study-memo',
+        descendants: false,
+        baseUrl: 'http://localhost:8787',
+      });
+
+      const requestedUrl = new URL(
+        vi.mocked(globalThis.fetch).mock.calls[0][0] as string,
+      );
+      expect(requestedUrl.searchParams.has('tag')).toBe(false);
+      expect(requestedUrl.searchParams.has('descendants')).toBe(false);
     });
 
     it('APIエラー時に適切な `ApiError` を送出する。', async () => {
