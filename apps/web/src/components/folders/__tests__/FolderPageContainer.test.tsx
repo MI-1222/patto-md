@@ -397,6 +397,115 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     expect(container.textContent).toContain('パスコードで保護されています。');
   });
 
+  describe('パスコードの入力', () => {
+    /** 制御された入力欄へ、値を入れる。 */
+    function typePasscode(value: string) {
+      const input = container.querySelector<HTMLInputElement>('input')!;
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!;
+      act(() => {
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    /** 保護のフォルダの、401 の応答。 */
+    const lockedResponse = () =>
+      json(
+        {
+          error: { message: '認証が必要です。' },
+          folder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
+        },
+        401,
+      );
+
+    it('入力欄を出し、照合に成功したら、フォルダを取り直して中身を出す。', async () => {
+      routes['/api/folders/r'] = lockedResponse;
+      await render({
+        protectedFolder: {
+          id: 'r',
+          slug: 'r',
+          title: '秘密',
+          isProtected: true,
+        },
+      });
+      expect(container.querySelector('input')).not.toBeNull();
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+
+      routes['/api/folders/r/verify-passcode'] = () => json({ success: true });
+      typePasscode('abcd');
+      routes['/api/folders/r'] = () => json(detailOf('r'));
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[type="submit"]')
+          ?.click(),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+      expect(tableRows()).toEqual([expect.stringContaining('文書 d1')]);
+    });
+
+    it('照合に成功しても保護のままなら、認証が保たれなかった可能性を知らせる。', async () => {
+      routes['/api/folders/r'] = lockedResponse;
+      routes['/api/folders/r/verify-passcode'] = () => json({ success: true });
+      await render({
+        protectedFolder: {
+          id: 'r',
+          slug: 'r',
+          title: '秘密',
+          isProtected: true,
+        },
+      });
+      typePasscode('abcd');
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[type="submit"]')
+          ?.click(),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('input')).not.toBeNull();
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        '保存できなかった可能性',
+      );
+    });
+  });
+
+  it('投稿を受け付けているフォルダでは、ツリーの下に案内を出す。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents([]));
+    await render({ initialDetail: detailOf('r') });
+    expect(container.textContent).toContain('投稿を受け付けています');
+  });
+
+  it('投稿を受け付けていない子フォルダを選ぶと、案内を出さない。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents([]));
+    routes['/api/folders/a'] = () =>
+      json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+    routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+      json(documents([]));
+    await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+    expect(container.textContent).toContain('投稿を受け付けています');
+
+    const target = container.querySelector<HTMLElement>(
+      '[role="tree"] [data-tree-key="f:a"]',
+    );
+    await act(async () => target?.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('h1')?.textContent).toBe('子 a');
+    expect(container.textContent).not.toContain('投稿を受け付けています');
+  });
+
   it('保護のフォルダでも、ブラウザに認証の Cookie があれば、取り直して中身を出す。', async () => {
     routes['/api/folders/r'] = () => json(detailOf('r'));
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>

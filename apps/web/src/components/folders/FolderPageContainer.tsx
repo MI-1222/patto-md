@@ -20,6 +20,8 @@ import {
   type FolderContentsTableProps,
 } from './FolderContentsTable';
 import { FolderHeader } from './FolderHeader';
+import { FolderPasscodeForm } from './FolderPasscodeForm';
+import { FolderSubmissionNotice } from './FolderSubmissionNotice';
 import { FolderToolbar } from './FolderToolbar';
 import { FolderTree } from './FolderTree';
 import {
@@ -189,15 +191,20 @@ const FolderWorkspace: FC<{
         onSelectFolder={selectFolder}
       />
       <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <FolderTree
-          rows={tree.rows}
-          selectedFolderId={entry.folder.id}
-          onToggleFolder={tree.toggle}
-          onSelectFolder={selectFolder}
-          onOpenDocument={(document) => openDocument(document.id)}
-          onLoadMore={tree.loadMore}
-          onRetry={tree.retry}
-        />
+        <div className="min-w-0 space-y-3">
+          <FolderTree
+            rows={tree.rows}
+            selectedFolderId={entry.folder.id}
+            onToggleFolder={tree.toggle}
+            onSelectFolder={selectFolder}
+            onOpenDocument={(document) => openDocument(document.id)}
+            onLoadMore={tree.loadMore}
+            onRetry={tree.retry}
+          />
+          <FolderSubmissionNotice
+            acceptSubmissions={entry.folder.acceptSubmissions}
+          />
+        </div>
         <div className="min-w-0 space-y-3">
           <FolderToolbar
             tagFilter={tagFilter}
@@ -236,7 +243,12 @@ const FolderWorkspace: FC<{
 type FolderLoadState =
   | { phase: 'ready'; detail: FolderDetailResponse }
   | { phase: 'checking' }
-  | { phase: 'locked'; folder: ProtectedFolderSummary }
+  | {
+      phase: 'locked';
+      folder: ProtectedFolderSummary;
+      /** 照合に成功した後も、保護が解けなかったか。 */
+      afterUnlock: boolean;
+    }
   | { phase: 'notFound' }
   | { phase: 'error'; message: string };
 
@@ -260,27 +272,35 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
       : { phase: 'checking' },
   );
 
-  const load = useCallback(async () => {
-    setLoadState({ phase: 'checking' });
-    try {
-      const { data } = await fetchFolder({ slug, baseUrl: apiBaseUrl });
-      setLoadState({ phase: 'ready', detail: data });
-    } catch (error) {
-      if (error instanceof ProtectedFolderError) {
-        setLoadState({ phase: 'locked', folder: error.folder });
-      } else if (error instanceof ApiError && error.status === 404) {
-        setLoadState({ phase: 'notFound' });
-      } else {
-        setLoadState({
-          phase: 'error',
-          message:
-            error instanceof Error && error.message
-              ? error.message
-              : 'フォルダの読み込みに失敗しました。',
-        });
+  /**
+   * フォルダを、ブラウザから取得する。
+   *
+   * @param afterUnlock - パスコードの照合に成功した直後の取得か。このとき保護のままなら、認証が保たれなかったことを知らせる。
+   */
+  const load = useCallback(
+    async (afterUnlock = false) => {
+      setLoadState({ phase: 'checking' });
+      try {
+        const { data } = await fetchFolder({ slug, baseUrl: apiBaseUrl });
+        setLoadState({ phase: 'ready', detail: data });
+      } catch (error) {
+        if (error instanceof ProtectedFolderError) {
+          setLoadState({ phase: 'locked', folder: error.folder, afterUnlock });
+        } else if (error instanceof ApiError && error.status === 404) {
+          setLoadState({ phase: 'notFound' });
+        } else {
+          setLoadState({
+            phase: 'error',
+            message:
+              error instanceof Error && error.message
+                ? error.message
+                : 'フォルダの読み込みに失敗しました。',
+          });
+        }
       }
-    }
-  }, [slug, apiBaseUrl]);
+    },
+    [slug, apiBaseUrl],
+  );
 
   useEffect(() => {
     if (!initialDetail) void load();
@@ -306,14 +326,18 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
       );
     case 'locked':
       return (
-        <section className="space-y-2">
-          <h1 className="text-lg font-semibold text-neutral-100">
-            {loadState.folder.title}
-          </h1>
-          <p className="text-sm text-neutral-400">
-            このフォルダはパスコードで保護されています。
-          </p>
-        </section>
+        <FolderPasscodeForm
+          key={loadState.folder.id}
+          title={loadState.folder.title}
+          slug={slug}
+          apiBaseUrl={apiBaseUrl}
+          onUnlocked={() => void load(true)}
+          notice={
+            loadState.afterUnlock
+              ? 'パスコードは一致しましたが、ブラウザが認証の情報を保存できなかった可能性があります。Cookie の設定を確認して、もう一度お試しください。'
+              : null
+          }
+        />
       );
     case 'notFound':
       return (
