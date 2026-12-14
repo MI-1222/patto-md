@@ -68,14 +68,15 @@ describe('アプリ全体のアクセスログ', () => {
 
   test('OAuth のコールバックの code と state を、ログに残さないこと。', async () => {
     const env = { FRONTEND_ORIGIN: '' } as unknown as AppBindings;
-    await app.request(
-      'https://patto-md-api.example-user.workers.dev/api/health?code=oauth-code-value&state=oauth-state-value',
+    const res = await app.request(
+      'https://patto-md-api.example-user.workers.dev/api/auth/github/callback?code=oauth-code-value&state=oauth-state-value',
       undefined,
       env,
     );
-    assert.ok(printed.length >= 1);
-    for (const line of printed) {
-      assert.doesNotMatch(line, /oauth-code-value|oauth-state-value|\?/);
-    }
+    // Cookie の `state` が無いため、実際のコールバックのルートが検証に失敗して転送する。
+    assert.strictEqual(res.status, 302);
+    assert.strictEqual(printed.length, 1);
+    assert.match(printed[0], /^GET \/api\/auth\/github\/callback 302 \d+ms$/);
+    assert.doesNotMatch(printed[0], /oauth-code-value|oauth-state-value|\?/);
   });
 });
