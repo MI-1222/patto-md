@@ -435,6 +435,18 @@ export const MAX_FOLDER_TITLE_LENGTH = MAX_TITLE_LENGTH;
  */
 export const MAX_TAGS_PER_DOCUMENT = 30;
 
+/** タグの絞り込みの式の最大文字数 (UTF-16 のコード単位)。 */
+export const MAX_TAG_FILTER_LENGTH = 500;
+
+/**
+ * タグの絞り込みの式に書けるタグの最大数 (同じタグの重複も数える)。
+ * 1 つのタグが 1 つの束縛変数になるため、D1 の 1 クエリの束縛変数の上限 (100 個) に収まる値にする。
+ */
+export const MAX_TAG_FILTER_TERMS = 20;
+
+/** タグの絞り込みの式で、括弧を入れ子にできる最大の深さ。SQL の入れ子の深さを抑える。 */
+export const MAX_TAG_FILTER_DEPTH = 5;
+
 /** フォルダ作成 API のレートリミット上限 (1 分あたりの最大リクエスト数)。 */
 export const RATE_LIMIT_FOLDER_CREATE_LIMIT = 3;
 
