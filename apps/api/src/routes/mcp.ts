@@ -7,7 +7,7 @@
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
- * 取得(`get_document`)、文書の一覧(`list_documents`)、フォルダの一覧(`list_folders`)、フォルダの作成と変更(`manage_folder`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
+ * 取得(`get_document`)、文書の一覧(`list_documents`)、タグの一覧(`list_tags`)、フォルダの一覧(`list_folders`)、フォルダの作成と変更(`manage_folder`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
  *
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
@@ -22,12 +22,14 @@ import {
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_FOLDERS_PER_OWNER,
   MAX_MCP_CONTENT_BYTES,
+  MAX_TAG_COUNT_LIMIT,
   MAX_TOTAL_FILE_SIZE,
   mcpDeleteDocumentSchema,
   mcpGetDocumentSchema,
   mcpListDocumentsBaseSchema,
   mcpListDocumentsSchema,
   mcpListFoldersSchema,
+  mcpListTagsSchema,
   MCP_LIST_DEFAULT_LIMIT,
   mcpManageFolderBaseSchema,
   mcpManageFolderSchema,
@@ -50,6 +52,7 @@ import {
   RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+  tagCountQuerySchema,
 } from '@patto-md/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
@@ -87,7 +90,11 @@ import {
   listFolders,
   updateFolder,
 } from '../lib/folder-store.ts';
-import { listManagedDocuments } from '../lib/managed-documents.ts';
+import {
+  buildManagedScope,
+  listManagedDocuments,
+} from '../lib/managed-documents.ts';
+import { countTags } from '../lib/tag-counts.ts';
 import {
   formatFolder,
   formatManagedDocument,
@@ -1678,6 +1685,120 @@ mcpRouter.post('/', async (c) => {
           content: [
             { type: 'text', text: 'フォルダ一覧の取得に失敗しました。' },
           ],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_tags',
+    {
+      description:
+        '自分が管理する文書に付いているタグと、そのタグを持つ文書の件数を、件数の多い順に取得します。タグを付ける前に、既存のタグを確かめて、表記の揺れ(大文字小文字、全角半角、言い換え)を増やさないために使います。folder を省くと自分の文書、folder に自分が所有するフォルダを指定するとそのフォルダの全文書(他の利用者の投稿を含む)のタグを返します。q でタグの先頭の文字列(前方一致)、limit で返す件数を指定できます。有効期限を過ぎて猶予期間内の文書も数えます。',
+      inputSchema: mcpListTagsSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:read')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:read)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = tagCountQuerySchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { folder: folderRef, q, limit } = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'タグの一覧には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+      const owner = {
+        ownerProvider: requester.provider,
+        ownerUserId: requester.providerUserId,
+      };
+
+      try {
+        // フォルダの指定は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
+        let folderId: string | undefined;
+        if (folderRef) {
+          const lookup = await findFolderBySlug(c.env.DB, folderRef);
+          if (
+            !lookup ||
+            lookup.folder.owner_user_id !== owner.ownerUserId ||
+            lookup.folder.owner_provider !== owner.ownerProvider
+          ) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'フォルダが見つからないか、フォルダの所有者ではありません。',
+                },
+              ],
+            };
+          }
+          folderId = lookup.folder.id;
+        }
+
+        const items = await countTags(c.env.DB, {
+          scope: buildManagedScope({ owner, folderId, now: new Date() }),
+          recentLimit: null,
+          excludeProtected: false,
+          prefix: q,
+          limit,
+        });
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `タグ: ${items.length}件 (文書の件数の多い順)`,
+                items.length >= limit
+                  ? `返すタグの上限 (${limit}件) に達しました。${
+                      limit < MAX_TAG_COUNT_LIMIT
+                        ? 'q で絞るか、limit を増やしてください。'
+                        : 'q で絞ってください。'
+                    }`
+                  : '',
+                ...items.map((item) => `- ${item.tag} (${item.count})`),
+              ]
+                .filter((line) => line !== '')
+                .join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP タグ一覧の取得エラー:', error);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'タグ一覧の取得に失敗しました。' }],
         };
       }
     },

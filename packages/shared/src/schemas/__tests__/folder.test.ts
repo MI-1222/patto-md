@@ -638,6 +638,16 @@ describe('tagCountQuerySchema', () => {
     );
   });
 
+  it('q が長すぎるときの文言は、日本語である。', () => {
+    for (const q of ['a'.repeat(MAX_TAG_LENGTH + 1), 'a'.repeat(1000)]) {
+      const result = tagCountQuerySchema.safeParse({ q });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe(
+        `タグの先頭の文字列は ${MAX_TAG_LENGTH} 文字までです。`,
+      );
+    }
+  });
+
   it('q は、タグの最大文字数を超えると検証に失敗。', () => {
     expect(
       tagCountQuerySchema.safeParse({ q: 'a'.repeat(MAX_TAG_LENGTH + 1) })

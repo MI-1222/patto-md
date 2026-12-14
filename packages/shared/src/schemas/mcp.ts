@@ -10,6 +10,7 @@ import {
   MAX_MCP_IMAGES_PER_REQUEST,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
+  MAX_TAG_COUNT_LIMIT,
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_DOCUMENT,
   MAX_TITLE_LENGTH,
@@ -19,6 +20,7 @@ import {
   MIN_PASSCODE_LENGTH,
   MIN_TITLE_LENGTH,
   SLUG_PATTERN,
+  TAG_COUNT_DEFAULT_LIMIT,
 } from '../constants/limits.ts';
 import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
 import {
@@ -427,6 +429,41 @@ export const mcpListDocumentsSchema = mcpListDocumentsBaseSchema.extend({
 
 /** 文書一覧ツールの入力型。 */
 export type McpListDocumentsInput = z.infer<typeof mcpListDocumentsSchema>;
+
+/**
+ * タグの件数ツール(`list_tags`)の入力オブジェクトスキーマ。
+ *
+ * `folder` を省くと、自分の文書のタグを返す。`folder` を指定すると、自分が所有するフォルダの文書のタグを、
+ * 所有者を問わず数える。`q` の正規化と、`limit` の既定値は、ハンドラが `tagCountQuerySchema` で行う。
+ */
+export const mcpListTagsSchema = z.object({
+  /** このフォルダ(自分が所有するフォルダの slug または別名)の文書のタグに絞る。 */
+  folder: documentListFilterInputSchema.shape.folder.describe(
+    '自分が所有するフォルダ(slug または別名)の文書のタグに絞る。省くと、自分の文書のタグを返す',
+  ),
+
+  /** タグの先頭の文字列 (前方一致)。 */
+  q: z
+    .string()
+    .optional()
+    .describe(
+      `このタグの先頭の文字列で絞る(前方一致。最大${MAX_TAG_LENGTH}文字。表記は正規化される)`,
+    ),
+
+  /** 返すタグの最大件数。 */
+  limit: z
+    .number()
+    .int('件数は整数で指定してください。')
+    .min(1, '件数は 1 以上で指定してください。')
+    .max(MAX_TAG_COUNT_LIMIT, `件数は最大${MAX_TAG_COUNT_LIMIT}件までです。`)
+    .optional()
+    .describe(
+      `返すタグの最大件数(最大${MAX_TAG_COUNT_LIMIT}件。既定値: ${TAG_COUNT_DEFAULT_LIMIT})`,
+    ),
+});
+
+/** タグの件数ツールの入力型。 */
+export type McpListTagsInput = z.infer<typeof mcpListTagsSchema>;
 
 /** フォルダ一覧ツール(`list_folders`)の入力オブジェクトスキーマ。自分が所有するフォルダを返す。 */
 export const mcpListFoldersSchema = z.object(mcpPagingShape);

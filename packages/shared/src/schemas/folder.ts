@@ -437,6 +437,9 @@ export const documentListFilterSchema = documentListFilterInputSchema.transform(
  */
 const MAX_TAG_COUNT_QUERY_INPUT_LENGTH = MAX_TAG_LENGTH * 8;
 
+/** タグの件数の `q` が長すぎるときの文言。 */
+const Q_TOO_LONG_MESSAGE = `タグの先頭の文字列は ${MAX_TAG_LENGTH} 文字までです。`;
+
 /**
  * タグの件数の一覧の入力のスキーマ (整形前)。MCP の入力には、この `shape` を使う。
  *
@@ -451,9 +454,9 @@ export const tagCountQueryInputSchema = documentListFilterInputSchema
       emptyToUndefined,
       z
         .string()
-        .max(MAX_TAG_COUNT_QUERY_INPUT_LENGTH)
+        .max(MAX_TAG_COUNT_QUERY_INPUT_LENGTH, Q_TOO_LONG_MESSAGE)
         .transform(normalizeTag)
-        .pipe(z.string().max(MAX_TAG_LENGTH))
+        .pipe(z.string().max(MAX_TAG_LENGTH, Q_TOO_LONG_MESSAGE))
         .transform((value) => (value === '' ? undefined : value))
         .optional()
         .describe('このタグの先頭の文字列で絞る (前方一致)。'),

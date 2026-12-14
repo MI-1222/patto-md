@@ -1022,6 +1022,190 @@ const IMAGE = {
   mimeType: 'image/png',
 };
 
+describe('MCP list_tags ツール', () => {
+  test('自分の文書のタグを、件数の多い順に返す。猶予の期間内の分を含め、他の利用者の文書と削除済みは含めない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('doc-active-01', { tags: ['ai', 'メモ'] });
+    await api.seedDocument('doc-grace-001', {
+      expiresAt: daysFromNow(-1),
+      tags: ['ai'],
+    });
+    await api.seedDocument('doc-purged-01', {
+      expiresAt: daysFromNow(-EXPIRATION_GRACE_PERIOD_DAYS - 1),
+      tags: ['purged'],
+    });
+    await api.seedDocument('doc-deleted-1', {
+      status: 'deleted',
+      tags: ['gone'],
+    });
+    await api.seedDocument('doc-other-001', {
+      owner: 'user-b',
+      tags: ['ai', 'other'],
+    });
+    await api.seedDocument('doc-protected', {
+      visibility: 'protected',
+      tags: ['secret'],
+    });
+
+    const result = await api.call(pat, 'list_tags');
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /タグ: 3件/);
+    assert.match(result.text, /^- ai \(2\)$/m);
+    assert.match(result.text, /^- secret \(1\)$/m);
+    assert.match(result.text, /^- メモ \(1\)$/m);
+    assert.ok(
+      result.text.indexOf('- ai (2)') < result.text.indexOf('- secret (1)'),
+    );
+    assert.doesNotMatch(result.text, /purged|gone|other/);
+  });
+
+  test('自分が所有するフォルダを指定すると、他の利用者の投稿も含めて、そのフォルダの文書のタグを返す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('fld-own-0001', { visibility: 'protected' });
+    await api.seedDocument('doc-in-own-01', {
+      folderId: 'fld-own-0001',
+      tags: ['in'],
+    });
+    await api.seedDocument('doc-in-own-02', {
+      folderId: 'fld-own-0001',
+      owner: 'user-b',
+      tags: ['in', 'guest'],
+    });
+    await api.seedDocument('doc-outside-1', { tags: ['out'] });
+
+    const result = await api.call(pat, 'list_tags', {
+      folder: 'slug-fld-own-0001',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /^- in \(2\)$/m);
+    assert.match(result.text, /^- guest \(1\)$/m);
+    assert.doesNotMatch(result.text, /out/);
+  });
+
+  test('他の利用者のフォルダと、存在しないフォルダは、区別せずに拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('fld-other-01', { ownerUserId: 'user-b' });
+    await api.seedDocument('doc-in-other1', {
+      folderId: 'fld-other-01',
+      owner: 'user-b',
+      tags: ['secret'],
+    });
+
+    for (const folder of ['slug-fld-other-01', 'no-such-folder']) {
+      const result = await api.call(pat, 'list_tags', { folder });
+      assert.strictEqual(result.isError, true, folder);
+      assert.match(result.text, /フォルダが見つからないか/);
+      assert.doesNotMatch(result.text, /secret/);
+    }
+  });
+
+  test('前方一致 (q) と件数の上限 (limit) で絞り、上限で打ち切ったことを示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('doc-aaaaaaaa1', { tags: ['design', 'dev', 'ops'] });
+    await api.seedDocument('doc-aaaaaaaa2', { tags: ['design', 'dev'] });
+    await api.seedDocument('doc-aaaaaaaa3', { tags: ['design'] });
+
+    const prefixed = await api.call(pat, 'list_tags', { q: 'DE' });
+    assert.match(prefixed.text, /タグ: 2件/);
+    assert.doesNotMatch(prefixed.text, /ops/);
+
+    const limited = await api.call(pat, 'list_tags', { limit: 1 });
+    assert.match(limited.text, /^- design \(3\)$/m);
+    assert.doesNotMatch(limited.text, /dev/);
+    assert.match(limited.text, /上限/);
+  });
+
+  test('同じ ID の別のプロバイダの利用者のフォルダは、所有者として扱わない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    api.sqlite
+      .prepare("UPDATE folders SET owner_provider = 'discord' WHERE id = ?")
+      .run('folder-1');
+    await api.seedDocument('doc-in-folder', {
+      folderId: 'folder-1',
+      provider: 'discord',
+      tags: ['secret'],
+    });
+
+    const result = await api.call(pat, 'list_tags', {
+      folder: 'slug-folder-1',
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.doesNotMatch(result.text, /secret/);
+  });
+
+  test('件数の多い順に並べる。同数ならタグの順。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('doc-aaaaaaaa1', { tags: ['zzz', 'bbb', 'aaa'] });
+    await api.seedDocument('doc-aaaaaaaa2', { tags: ['zzz', 'bbb'] });
+    await api.seedDocument('doc-aaaaaaaa3', { tags: ['zzz'] });
+
+    const result = await api.call(pat, 'list_tags');
+
+    const order = result.text.match(/^- (\S+) \((\d+)\)$/gm);
+    assert.deepEqual(order, ['- zzz (3)', '- bbb (2)', '- aaa (1)']);
+  });
+
+  test('上限に達しないときは上限を知らせず、上限が最大のときは q での絞り込みだけを促す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('doc-aaaaaaaa1', { tags: ['a', 'b'] });
+
+    const below = await api.call(pat, 'list_tags', { limit: 3 });
+    assert.doesNotMatch(below.text, /上限/);
+
+    const reached = await api.call(pat, 'list_tags', { limit: 2 });
+    assert.match(reached.text, /limit を増やしてください/);
+
+    await api.seedDocument('doc-aaaaaaaa2', {
+      tags: Array.from(
+        { length: 100 },
+        (_, i) => `t${String(i).padStart(3, '0')}`,
+      ),
+    });
+    const atMax = await api.call(pat, 'list_tags', { limit: 100 });
+    assert.match(atMax.text, /q で絞ってください/);
+    assert.doesNotMatch(atMax.text, /limit を増やしてください/);
+  });
+
+  test('件数の上限と前方一致の入力が不正なら、日本語の文言で拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+
+    const tooMany = await api.call(pat, 'list_tags', { limit: 101 });
+    assert.strictEqual(tooMany.isError, true);
+
+    const tooLong = await api.call(pat, 'list_tags', { q: 'a'.repeat(33) });
+    assert.strictEqual(tooLong.isError, true);
+    assert.match(tooLong.text, /タグの先頭の文字列は 32 文字までです/);
+  });
+
+  test('文書が無ければ、タグが無いことを示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    const result = await api.call(pat, 'list_tags');
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /タグ: 0件/);
+  });
+
+  test('documents:read のスコープが無い PAT は拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a', ['documents:write']);
+    const result = await api.call(pat, 'list_tags');
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /documents:read/);
+  });
+});
+
 describe('MCP publish_document のフォルダとタグ', () => {
   /** 文書の件数。 */
   const countDocuments = (api: ReturnType<typeof createMcpApi>) =>

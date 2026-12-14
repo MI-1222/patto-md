@@ -1,5 +1,5 @@
 /**
- * MCP の文書一覧 (`list_documents`) が使う、管理対象の文書の問い合わせ。
+ * MCP の文書一覧 (`list_documents`) とタグの一覧 (`list_tags`) が使う、管理対象の文書の問い合わせ。
  *
  * 公開向けの一覧 (`GET /api/documents`) と異なり、利用者が管理できる文書を、期限切れを含めて返す。
  * 管理できる文書は、利用者が所有する文書と、利用者が所有するフォルダに所属する文書である。
@@ -13,6 +13,7 @@ import {
   type McpDocumentExpiryFilter,
   type TagFilterNode,
 } from '@patto-md/shared';
+import type { DocumentScope } from './document-scope.ts';
 import type { FolderOwner } from './folder-store.ts';
 import { buildTagFilterCondition } from './tag-filter-sql.ts';
 
@@ -77,20 +78,17 @@ export interface ManagedDocumentPage {
 }
 
 /**
- * 管理対象の文書を、条件に合うものだけ引く。
+ * 管理対象の文書の範囲を絞る条件を組み立てる。表の別名は `d`。
  *
- * 有効期限の絞り込みを指定した場合は、期限の近い順に並べる。指定しない場合は、新着順に並べる。
+ * 削除済みと、猶予の期間も過ぎた文書 (実体が消える) を除く。`folderId` を指定すると、そのフォルダの文書を
+ * 所有者を問わず対象にし、省くと `owner` の文書を対象にする。呼び出し側が、フォルダの所有者であることを確かめてから渡す。
  *
- * @param db - D1 データベース。
- * @param query - 引く条件。
- * @returns 該当ページの行、総件数、行ごとのタグ。
+ * @param query - 範囲の指定。
+ * @returns 条件と束縛値。
  */
-export async function listManagedDocuments(
-  db: D1Database,
-  query: ManagedDocumentQuery,
-): Promise<ManagedDocumentPage> {
-  const nowIso = query.now.toISOString();
-  // 猶予の期間も過ぎた文書は、実体が消えるため含めない。
+export function buildManagedScope(
+  query: Pick<ManagedDocumentQuery, 'owner' | 'folderId' | 'now'>,
+): DocumentScope {
   const conditions = [
     "d.status != 'deleted'",
     '(d.expires_at IS NULL OR d.expires_at > ?)',
@@ -104,6 +102,26 @@ export async function listManagedDocuments(
     conditions.push('d.owner_user_id = ? AND d.owner_provider = ?');
     params.push(query.owner.ownerUserId, query.owner.ownerProvider);
   }
+  return { where: conditions.join(' AND '), params };
+}
+
+/**
+ * 管理対象の文書を、条件に合うものだけ引く。
+ *
+ * 有効期限の絞り込みを指定した場合は、期限の近い順に並べる。指定しない場合は、新着順に並べる。
+ *
+ * @param db - D1 データベース。
+ * @param query - 引く条件。
+ * @returns 該当ページの行、総件数、行ごとのタグ。
+ */
+export async function listManagedDocuments(
+  db: D1Database,
+  query: ManagedDocumentQuery,
+): Promise<ManagedDocumentPage> {
+  const nowIso = query.now.toISOString();
+  const scope = buildManagedScope(query);
+  const conditions = [scope.where];
+  const params: unknown[] = [...scope.params];
 
   if (query.tag) {
     const tagCondition = buildTagFilterCondition(query.tag, 'd.id');
