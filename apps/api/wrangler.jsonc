@@ -16,6 +16,16 @@
     "GITHUB_CLIENT_ID": "Ov23lic6V2usSo1HogLR",
     "R2_BUCKET_NAME": "patto-md-r2"
   },
+  // Workers Logs の設定。`console` の出力と、障害の後の調査に使うログを保存する。
+  // 呼び出しログは、リクエスト URL をクエリ文字列ごと記録する。
+  // OAuth のコールバックの `code` と `state` は、マスクの対象の名前に当たらないため、無効にする。
+  // 要求ごとの記録は、クエリ文字列を除いて 1 行にする `src/middlewares/request-logger.ts` が代わりに出す。
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "invocation_logs": false
+    }
+  },
   // D1 データベースのバインディング定義。
   "d1_databases": [
     {

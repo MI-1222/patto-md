@@ -19,6 +19,12 @@
       "service": "patto-md-api"
     }
   ],
+  // Workers Logs の設定。`console` の出力と、障害の後の調査に使うログを保存する。
+  // 呼び出しログには、リクエスト URL のクエリ文字列も含まれる。
+  // Web の URL には認証情報を載せない (編集用トークンは、サーバーへ送られないフラグメントで渡す)。
+  "observability": {
+    "enabled": true
+  },
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist"
