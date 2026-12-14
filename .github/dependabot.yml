@@ -1,0 +1,35 @@
+# 依存パッケージと GitHub Actions の更新の PR を、週に 1 回作る。
+# npm のマイナーとパッチは 1 本の PR にまとめ、メジャーは依存ごとの PR にする。Actions はすべて 1 本にまとめる。
+# 公開から 7 日未満の版は提案しない (cooldown)。手元の pnpm の minimum-release-age と同じ期間である。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm-minor-and-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+    ignore:
+      # typescript-eslint などとの対応を確かめるまで、メジャーは上げない。
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns: ['*']
