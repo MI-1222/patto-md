@@ -471,5 +471,11 @@ export const RATE_LIMIT_FOLDER_UPDATE_LIMIT = 10;
 /** フォルダの更新、削除、別名の操作 API のレートリミットウィンドウ秒数 (1 分)。 */
 export const RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS = 60;
 
-/** 1 人が所有できるフォルダの最大件数。 */
-export const MAX_FOLDERS_PER_OWNER = 50;
+/** 1 人が所有できるフォルダの最大件数 (階層の子フォルダも含む)。 */
+export const MAX_FOLDERS_PER_OWNER = 100;
+
+/**
+ * フォルダの階層の最大の段数。最上位のフォルダを 1 段として数える。
+ * 最上位の深さが 0 なので、深さは 0 以上 `MAX_FOLDER_DEPTH` 未満になる。
+ */
+export const MAX_FOLDER_DEPTH = 10;
