@@ -367,3 +367,83 @@ export const FlagIcon: FC<SVGProps<SVGSVGElement>> = ({
     <path d="M5 21V4h9l.4 2H20v10h-7l-.4-2H7v7H5Z" />
   </svg>
 );
+
+/** タグなどの絞り込み用のフィルターSVGアイコン。 */
+export const FilterIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    {...props}
+  >
+    <path d="M11,20q-0.42,0-0.71-0.29Q10,19.43 10,19V13L4.2,5.6Q3.83,5.1 4.09,4.55T5,4H19q0.65,0 0.91,0.55T19.8,5.6L14,13v6q0,0.43-0.29,0.71T13,20H11Zm1-7.7L16.95,6H7.05L12,12.3Zm0,0Z" />
+  </svg>
+);
+
+/** 閉じたフォルダ用のSVGアイコン。 */
+export const FolderIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    {...props}
+  >
+    <path d="M4,20q-0.82,0-1.41-0.59T2,18V6Q2,5.18 2.59,4.59T4,4h6l2,2h8q0.83,0 1.41,0.59Q22,7.18 22,8V18q0,0.82-0.59,1.41T20,20H4Zm0-2H20V8H11.18l-2-2H4V18Zm0,0V6V8V18Z" />
+  </svg>
+);
+
+/** 開いたフォルダ用のSVGアイコン。 */
+export const FolderOpenIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    {...props}
+  >
+    <path d="M4,20q-0.82,0-1.41-0.59T2,18V6Q2,5.18 2.59,4.59T4,4h6l2,2h8q0.83,0 1.41,0.59Q22,7.18 22,8H11.18l-2-2H4V18l2.4-8H23.5l-2.57,8.57q-0.2,0.65-0.74,1.04T19,20H4Zm2.1-2H19l1.8-6H7.9L6.1,18Zm0,0l1.8-6L6.1,18ZM4,8V6V8Z" />
+  </svg>
+);
+
+/** 文書1件を表すSVGアイコン。 */
+export const DocumentIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    {...props}
+  >
+    <path d="M8,18h8V16H8v2Zm0-4h8V12H8v2ZM6,22q-0.82,0-1.41-0.59T4,20V4Q4,3.17 4.59,2.59T6,2h8l6,6V20q0,0.82-0.59,1.41T18,22H6ZM13,9V4H6V20H18V9H13ZM6,4V9V4V9V20V4Z" />
+  </svg>
+);
+
+/** 右向きの山括弧SVGアイコン。ツリーの開閉は、呼び出し側で回転させて示す。 */
+export const ChevronRightIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    {...props}
+  >
+    <path d="M8.03,22L6.25,20.23L14.48,12L6.25,3.77L8.03,2l10,10l-10,10Z" />
+  </svg>
+);
