@@ -1024,6 +1024,8 @@ documentsRouter.get('/:id', async (c) => {
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
  * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
+ * 認可の後に文書が変更された場合 (有効期限の延長など) も、何も変更せず 409 を返す。
+ * 認可の後に削除された場合は 404、凍結された場合は 403 を返す。
  * 回数は、IP と PAT の利用者の単位で制限する。
  * 更新完了後は `Cache-Control: no-store` を返却する。
  */
@@ -1280,6 +1282,17 @@ documentsRouter.put(
       ...attachments.map((attachment) => attachment.r2Key),
     ]);
 
+    // 認可した後に文書が変更された場合や、公開中でなくなった場合は、どの文も行を変更しない。
+    // 有効期限の延長などが付け替えたキーや、別の操作が変えた保護の設定を、古い読み取りで上書きしないためである。
+    // 文書の更新は `updated_at` を変えるため、batch の最後に置く。
+    const unchanged = {
+      sql: `EXISTS (
+        SELECT 1 FROM documents
+        WHERE id = ? AND updated_at = ? AND status = 'published'
+      )`,
+      params: [id, authDoc.updated_at],
+    };
+
     const documentStatement = c.env.DB.prepare(
       `UPDATE documents
       SET title = ?,
@@ -1288,7 +1301,7 @@ documentsRouter.put(
           ${changesProtection ? 'visibility = ?, passcode_hash = ?,' : ''}
           updated_at = ?,
           content_size = ?
-      WHERE id = ? AND ${keysUnused.sql}`,
+      WHERE id = ? AND ${keysUnused.sql} AND ${unchanged.sql}`,
     ).bind(
       title,
       description ?? null,
@@ -1298,11 +1311,13 @@ documentsRouter.put(
       contentObject.size,
       id,
       ...keysUnused.params,
+      ...unchanged.params,
     );
 
     const deleteAttachmentsStatement = c.env.DB.prepare(
-      `DELETE FROM attachments WHERE document_id = ? AND ${keysUnused.sql}`,
-    ).bind(id, ...keysUnused.params);
+      `DELETE FROM attachments
+      WHERE document_id = ? AND ${keysUnused.sql} AND ${unchanged.sql}`,
+    ).bind(id, ...keysUnused.params, ...unchanged.params);
 
     const insertAttachmentStatements = attachments.map((att) => {
       return c.env.DB.prepare(
@@ -1315,7 +1330,7 @@ documentsRouter.put(
           r2_key,
           created_at
         ) SELECT ?, ?, ?, ?, ?, ?, ?
-        WHERE ${keysUnused.sql}`,
+        WHERE ${keysUnused.sql} AND ${unchanged.sql}`,
       ).bind(
         att.id,
         id,
@@ -1325,16 +1340,54 @@ documentsRouter.put(
         att.r2Key,
         updatedAt,
         ...keysUnused.params,
+        ...unchanged.params,
       );
     });
 
     try {
-      const [documentResult] = await c.env.DB.batch([
-        documentStatement,
+      const batchResults = await c.env.DB.batch([
         deleteAttachmentsStatement,
         ...insertAttachmentStatements,
+        documentStatement,
       ]);
-      if (documentResult?.meta.changes === 0) {
+      if (batchResults.at(-1)?.meta.changes === 0) {
+        // どの文も書き込まれていない。原因を読み直して、応答を分ける。
+        const current = await c.env.DB.prepare(
+          'SELECT status, updated_at FROM documents WHERE id = ?',
+        )
+          .bind(id)
+          .first<{ status: DocumentRecord['status']; updated_at: string }>();
+
+        if (!current || current.status === 'deleted') {
+          return c.json(
+            { error: { message: 'ドキュメントが見つかりません。' } },
+            404,
+          );
+        }
+        if (current.status === 'suspended') {
+          return c.json(
+            {
+              error: {
+                message: '規約違反の通報により凍結されています。',
+              },
+            },
+            403,
+          );
+        }
+        if (
+          current.status !== 'published' ||
+          current.updated_at !== authDoc.updated_at
+        ) {
+          return c.json(
+            {
+              error: {
+                message:
+                  '他の操作と競合したため、更新を中止しました。再度お試しください。',
+              },
+            },
+            409,
+          );
+        }
         return c.json(
           {
             error: {

@@ -113,7 +113,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
             }
             if (
               query.includes('UPDATE documents') &&
-              query.includes("status = 'published'")
+              query.includes("status = 'published',")
             ) {
               if (doc) {
                 doc.status = 'published';
