@@ -1,16 +1,19 @@
 /**
  * 利用者ごとの保存容量と文書数の上限。
  *
- * 所有する公開中の文書 (削除済み、凍結、期限切れを除く) の本文と添付の大きさを合計し、
- * 登録、更新、再公開、MCP の公開と更新で、上限を超える要求を拒否する。
+ * 所有する公開中の文書 (削除済み、凍結、猶予の期間も過ぎた期限切れを除く) の本文と添付の
+ * 大きさを合計し、登録、更新、再公開、MCP の公開と更新で、上限を超える要求を拒否する。
+ * 有効期限を過ぎて猶予の期間内にある文書は、R2 に実体が残り再公開もできるため、数えに含める。
  * 確認と書き込みは別の文で行うため、同時の要求で上限をわずかに超えうる。
  * 上限を設ける前の文書は本文の大きさが 0 で、次の更新か再公開で記録する。
  */
 
-/** 1 人が所有できる公開中の文書の数。 */
+import { calculateGraceCutoff } from '@patto-md/shared';
+
+/** 1 人が所有できる公開中の文書 (猶予の期間内の期限切れを含む) の数。 */
 export const MAX_DOCUMENTS_PER_OWNER = 500;
 
-/** 1 人が所有できる公開中の文書の、本文と添付の合計の大きさ (バイト)。 */
+/** 1 人が所有できる公開中の文書 (猶予の期間内の期限切れを含む) の、本文と添付の合計の大きさ (バイト)。 */
 export const MAX_STORAGE_BYTES_PER_OWNER = 500 * 1024 * 1024;
 
 /** 文書数の上限を超えるときの文言。 */
@@ -29,9 +32,9 @@ export interface DocumentOwner {
 
 /** 所有者の使用量。 */
 export interface StorageUsage {
-  /** 公開中の文書の数。 */
+  /** 公開中の文書 (猶予の期間内の期限切れを含む) の数。 */
   documentCount: number;
-  /** 公開中の文書の、本文と添付の合計の大きさ (バイト)。 */
+  /** 公開中の文書 (猶予の期間内の期限切れを含む) の、本文と添付の合計の大きさ (バイト)。 */
   totalBytes: number;
 }
 
@@ -46,9 +49,11 @@ export interface StorageAddition {
 /**
  * 所有者の公開中の文書の数と、本文と添付の合計の大きさを求める。
  *
+ * 有効期限を過ぎても、猶予の期間内の文書は数える。猶予の期間も過ぎた文書は数えない。
+ *
  * @param db - D1 データベース。
  * @param owner - 所有者。
- * @param now - 期限切れを判定する現在時刻。
+ * @param now - 猶予の期間の終わりを判定する現在時刻。
  * @param excludeDocumentId - 集計から除く文書の ID。更新と再公開で、対象の文書の以前の分を除くために使う。
  * @returns 使用量。
  * @throws {Error} D1 の参照に失敗した場合。
@@ -77,7 +82,7 @@ export async function getOwnerStorageUsage(
     .bind(
       owner.ownerProvider,
       owner.ownerUserId,
-      now.toISOString(),
+      calculateGraceCutoff(now),
       excludeDocumentId,
     )
     .first<{ document_count: number; total_bytes: number }>();

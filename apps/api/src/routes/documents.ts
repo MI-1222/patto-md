@@ -2397,7 +2397,7 @@ documentsRouter.post(
         return respondContentTooLarge();
       }
 
-      // 再公開した文書は公開中として数える。期限切れの文書を戻す場合は、文書数も増える。
+      // 再公開する文書は、集計から除いて、新しい本文と添付の分を足す。猶予の期間も過ぎた文書を戻す場合は、文書数も増える。
       // コピーの前に確かめ、何も書き込まない。
       if (authDoc.owner_user_id && authDoc.owner_provider) {
         const rejected = await respondIfStorageQuotaExceeded(

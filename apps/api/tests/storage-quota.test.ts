@@ -1,7 +1,7 @@
 /**
  * 利用者ごとの保存容量と文書数の上限の検査。
  *
- * 所有する公開中の文書 (期限切れと削除済みを除く) の本文と添付の大きさを合計し、
+ * 所有する公開中の文書 (猶予の期間も過ぎた期限切れと削除済みを除く) の本文と添付の大きさを合計し、
  * 登録、更新、再公開で上限を超える要求を拒否する。
  */
 
@@ -13,6 +13,7 @@ import test, { describe } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
   type DocumentCommitResponse,
+  EXPIRATION_GRACE_PERIOD_DAYS,
   type ExpirationPreset,
   getExpirationPrefix,
 } from '@patto-md/shared';
@@ -261,7 +262,11 @@ describe('所有者の使用量の集計', () => {
         `exp-7d/uploads/${crypto.randomUUID()}/a.png`,
         new Date().toISOString(),
       );
-    // 数えない文書: 期限切れ、削除済み、凍結、他の利用者、匿名。
+    // 猶予の期間内の期限切れは数える。
+    api.seed(1, 200, {
+      expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+    });
+    // 数えない文書: 猶予の期間も過ぎた期限切れ、削除済み、凍結、他の利用者、匿名。
     api.seed(1, 1000, { expiresAt: '2000-01-01T00:00:00.000Z' });
     api.seed(1, 1000, { status: 'deleted' });
     api.seed(1, 1000, { status: 'suspended' });
@@ -273,13 +278,34 @@ describe('所有者の使用量の集計', () => {
       ownerUserId: OWNER.providerUserId,
     };
     assert.deepEqual(await getOwnerStorageUsage(api.db, owner, new Date()), {
-      documentCount: 1,
-      totalBytes: 150,
+      documentCount: 2,
+      totalBytes: 350,
     });
     assert.deepEqual(
       await getOwnerStorageUsage(api.db, owner, new Date(), counted),
-      { documentCount: 0, totalBytes: 0 },
+      { documentCount: 1, totalBytes: 200 },
     );
+  });
+
+  test('猶予の期間の終わりの前後で、集計に数えるかが切り替わる。', async () => {
+    const api = createApi();
+    const now = new Date('2026-12-14T00:00:00.000Z');
+    const graceMs = EXPIRATION_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
+    const minuteMs = 60 * 1000;
+    api.seed(1, 10, {
+      expiresAt: new Date(now.getTime() - graceMs + minuteMs).toISOString(),
+    });
+    api.seed(1, 1000, {
+      expiresAt: new Date(now.getTime() - graceMs - minuteMs).toISOString(),
+    });
+
+    const usage = await getOwnerStorageUsage(
+      api.db,
+      { ownerProvider: OWNER.provider, ownerUserId: OWNER.providerUserId },
+      now,
+    );
+
+    assert.deepEqual(usage, { documentCount: 1, totalBytes: 10 });
   });
 
   // 添付を全件走査すると、判定 1 回で D1 の読み取り行数が利用者全体の添付の数に比例する。
@@ -320,6 +346,29 @@ describe('登録の上限', () => {
     assert.equal(res.status, 403);
     assert.match(await messageOf(res), /文書数の上限 \(500 件\)/);
     assert.equal(api.documentCount(), before);
+  });
+
+  test('猶予の期間内の期限切れの文書は、文書数に数えて登録を拒否。', async () => {
+    const api = createApi();
+    api.seed(MAX_DOCUMENTS_PER_OWNER - 1, 1);
+    api.seed(1, 1, {
+      expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+    });
+
+    const res = await commitOwned(api, 10);
+
+    assert.equal(res.status, 403);
+    assert.match(await messageOf(res), /文書数の上限/);
+  });
+
+  test('猶予の期間も過ぎた期限切れの文書は、文書数に数えず登録に成功。', async () => {
+    const api = createApi();
+    api.seed(MAX_DOCUMENTS_PER_OWNER - 1, 1);
+    api.seed(1, 1, { expiresAt: '2000-01-01T00:00:00.000Z' });
+
+    const res = await commitOwned(api, 10);
+
+    assert.equal(res.status, 201);
   });
 
   test('保存容量を超える登録は 403 で拒否。', async () => {
@@ -508,6 +557,19 @@ describe('再公開の上限', () => {
     assert.match(await messageOf(res), /文書数の上限/);
     assert.deepEqual(api.row(id), before);
     assert.deepEqual([...api.objects.keys()].sort(), keysBefore);
+  });
+
+  test('猶予の期間内の文書の再公開は、自分を二重に数えず、文書数が上限ちょうどでも成功。', async () => {
+    const api = createApi();
+    const { id, renew } = await commitAndRenew(api);
+    api.sqlite
+      .prepare('UPDATE documents SET expires_at = ? WHERE id = ?')
+      .run(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), id);
+    api.seed(MAX_DOCUMENTS_PER_OWNER - 1, 0);
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 200);
   });
 
   test('公開中の文書の再公開は、文書数が上限でも成功し、本文の大きさを記録。', async () => {
