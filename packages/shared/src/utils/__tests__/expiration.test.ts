@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EXPIRATION_APPROACHING_DAYS,
   EXPIRATION_GRACE_PERIOD_DAYS,
   EXPIRATION_PRESETS,
   EXPIRATION_R2_PREFIX_MAP,
@@ -7,6 +8,7 @@ import {
   R2_LIFECYCLE_DELETE_DAYS_MAP,
 } from '../../constants/limits.ts';
 import {
+  calculateApproachingCutoff,
   calculateGraceCutoff,
   calculateGraceEndsAt,
   extractExpirationPrefix,
@@ -153,5 +155,14 @@ describe('猶予の期間', () => {
           : seconds / 86400 + EXPIRATION_GRACE_PERIOD_DAYS,
       );
     }
+  });
+});
+
+describe('calculateApproachingCutoff', () => {
+  it('現在日時の 3 日後を返す。', () => {
+    expect(EXPIRATION_APPROACHING_DAYS).toBe(3);
+    expect(
+      calculateApproachingCutoff(new Date('2026-12-01T00:00:00.000Z')),
+    ).toBe('2026-12-04T00:00:00.000Z');
   });
 });

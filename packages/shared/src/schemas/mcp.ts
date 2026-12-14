@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   DOCUMENT_VISIBILITIES,
+  EXPIRATION_APPROACHING_DAYS,
   EXPIRATION_PRESETS,
   MAX_DESCRIPTION_LENGTH,
   MAX_FILE_NAME_LENGTH,
@@ -9,13 +10,22 @@ import {
   MAX_MCP_IMAGES_PER_REQUEST,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
+  MAX_TAG_LENGTH,
+  MAX_TAGS_PER_DOCUMENT,
   MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
+  MCP_LIST_DEFAULT_LIMIT,
+  MCP_LIST_MAX_LIMIT,
   MIN_PASSCODE_LENGTH,
   MIN_TITLE_LENGTH,
   SLUG_PATTERN,
 } from '../constants/limits.ts';
-import { passcodeInputSchema } from './document.ts';
+import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
+import { documentListFilterInputSchema } from './folder.ts';
+import { documentTagsSchema } from './tag.ts';
+
+/** タグの指定の説明に共通する、件数と長さの制限。 */
+const TAG_LIMIT_DESCRIPTION = `最大${MAX_TAGS_PER_DOCUMENT}件、1 件${MAX_TAG_LENGTH}文字以内。空白、カンマ、見えない文字は使えない。正規化して重複を除く`;
 
 /** MCP の Markdown 本文の上限(MiB 単位、メッセージ表示用)。 */
 const MAX_MCP_CONTENT_MIB = MAX_MCP_CONTENT_BYTES / (1024 * 1024);
@@ -159,6 +169,18 @@ export const mcpPublishDocumentBaseSchema = z.object({
     .describe(
       `添付画像リスト(最大${MAX_MCP_IMAGES_PER_REQUEST}件、単一最大${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB、合計最大${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MB)`,
     ),
+
+  /** 所属させるフォルダの ID(任意)。 */
+  folderId: documentFolderIdSchema
+    .optional()
+    .describe(
+      '所属させるフォルダの ID(任意。`list_folders` で確かめた `id`。slug ではない)。自分が所有するフォルダに登録できる。他の利用者のフォルダには、投稿を受け付けていて、パスコード保護でない場合に限り登録できる',
+    ),
+
+  /** 文書に付けるタグ(任意)。 */
+  tags: documentTagsSchema
+    .optional()
+    .describe(`文書に付けるタグ(任意。${TAG_LIMIT_DESCRIPTION})`),
 });
 
 /**
@@ -262,6 +284,21 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     )
     .optional()
     .describe('新規追加する添付画像リスト(任意)'),
+
+  /** 付け替え後のフォルダの ID(任意)。`null` でフォルダから外す。 */
+  folderId: documentFolderIdSchema
+    .nullable()
+    .optional()
+    .describe(
+      '移動先のフォルダの ID(任意。未指定時は現在のフォルダを維持し、`null` でフォルダから外す。移動先には、フォルダの公開と同じ権限が要る)',
+    ),
+
+  /** 付け替え後のタグの全体(任意)。 */
+  tags: documentTagsSchema
+    .optional()
+    .describe(
+      `付け替え後のタグの全体(任意。未指定時は現在のタグを維持し、空の配列ですべて外す。指定した内容で置き換える。${TAG_LIMIT_DESCRIPTION})`,
+    ),
 });
 
 /** ドキュメント更新ツールの完成バリデーションスキーマ。項目をまたぐ検査は無い。 */
@@ -296,3 +333,95 @@ export const mcpGetDocumentSchema = z.object({
 
 /** ドキュメント取得ツールの入力型。 */
 export type McpGetDocumentInput = z.infer<typeof mcpGetDocumentSchema>;
+
+/** 一覧の絞り込みで指定できる、有効期限の状態。 */
+export const MCP_DOCUMENT_EXPIRY_FILTERS = [
+  'approaching',
+  'grace',
+  'never',
+] as const;
+
+/** 一覧の絞り込みの有効期限の状態の型。 */
+export type McpDocumentExpiryFilter =
+  (typeof MCP_DOCUMENT_EXPIRY_FILTERS)[number];
+
+/** 一覧のページ番号と件数の入力。`list_documents` と `list_folders` で共通する。 */
+const mcpPagingShape = {
+  /** ページ番号(1 始まり)。 */
+  page: z
+    .number()
+    .int('ページ番号は整数で指定してください。')
+    .min(1, 'ページ番号は 1 以上で指定してください。')
+    .optional()
+    .describe('ページ番号(1 始まり。既定値: 1)'),
+
+  /** 1 ページあたりの件数。 */
+  limit: z
+    .number()
+    .int('件数は整数で指定してください。')
+    .min(1, '件数は 1 以上で指定してください。')
+    .max(MCP_LIST_MAX_LIMIT, `件数は最大${MCP_LIST_MAX_LIMIT}件までです。`)
+    .optional()
+    .describe(
+      `1 ページあたりの件数(最大${MCP_LIST_MAX_LIMIT}件。既定値: ${MCP_LIST_DEFAULT_LIMIT})`,
+    ),
+};
+
+/**
+ * 文書一覧ツール(`list_documents`)の入力オブジェクトスキーマ。
+ *
+ * `folder` を省くと、自分の文書を返す。`folder` を指定すると、自分が所有するフォルダの文書を、
+ * 所有者を問わず返す。`tag` と `expiry` は、`folder` と AND で組み合わせられる。
+ */
+export const mcpListDocumentsSchema = z.object({
+  /** このフォルダ(自分が所有するフォルダの slug または別名)の文書に絞る。 */
+  folder: documentListFilterInputSchema.shape.folder.describe(
+    '自分が所有するフォルダ(slug または別名)の文書に絞る。省くと、自分の文書を返す',
+  ),
+
+  /** このタグを持つ文書に絞る。 */
+  tag: documentListFilterInputSchema.shape.tag,
+
+  /** 有効期限の状態で絞る。 */
+  expiry: z
+    .enum(MCP_DOCUMENT_EXPIRY_FILTERS, {
+      error: '無効な有効期限の状態の指定です。',
+    })
+    .optional()
+    .describe(
+      `有効期限の状態で絞る。approaching: 期限が近い(有効期限内で、残りが${EXPIRATION_APPROACHING_DAYS}日以内)、grace: 期限を過ぎて猶予の期間内にある、never: 無期限`,
+    ),
+
+  ...mcpPagingShape,
+});
+
+/** 文書一覧ツールの入力型。 */
+export type McpListDocumentsInput = z.infer<typeof mcpListDocumentsSchema>;
+
+/** フォルダ一覧ツール(`list_folders`)の入力オブジェクトスキーマ。自分が所有するフォルダを返す。 */
+export const mcpListFoldersSchema = z.object(mcpPagingShape);
+
+/** フォルダ一覧ツールの入力型。 */
+export type McpListFoldersInput = z.infer<typeof mcpListFoldersSchema>;
+
+/** 文書削除ツール(`delete_document`)の入力バリデーションスキーマ。 */
+export const mcpDeleteDocumentSchema = z.object({
+  /** 削除対象ドキュメントの Slug(12文字)。 */
+  id: z
+    .string()
+    .regex(SLUG_PATTERN, '無効なドキュメントID形式です。')
+    .describe('削除対象ドキュメントのID(Slug 12文字)'),
+
+  /** 削除の意思の確認。`true` のみ受け付ける。 */
+  confirm: z
+    .literal(true, {
+      error:
+        '削除するには、利用者に確認した上で confirm に true を指定する必要があります。',
+    })
+    .describe(
+      '削除の確認。人間の利用者が、この文書の削除を明示的に承認した場合に限り true を指定する',
+    ),
+});
+
+/** 文書削除ツールの入力型。 */
+export type McpDeleteDocumentInput = z.infer<typeof mcpDeleteDocumentSchema>;

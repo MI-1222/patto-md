@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_TAGS_PER_DOCUMENT,
+  MCP_LIST_MAX_LIMIT,
+} from '../../constants/limits.ts';
+import {
+  mcpDeleteDocumentSchema,
+  mcpListDocumentsSchema,
+  mcpListFoldersSchema,
+  mcpPublishDocumentSchema,
+  mcpUpdateDocumentSchema,
+} from '../mcp.ts';
+
+const BASE_PUBLISH = { title: '題名', content: '本文' };
+const BASE_UPDATE = { id: 'abcdef123456', content: '本文' };
+
+describe('mcpPublishDocumentSchema のフォルダとタグ', () => {
+  it('フォルダとタグを指定しない入力の検証に成功。', () => {
+    const result = mcpPublishDocumentSchema.parse(BASE_PUBLISH);
+    expect(result.folderId).toBeUndefined();
+    expect(result.tags).toBeUndefined();
+  });
+
+  it('フォルダの ID とタグの検証に成功。タグは正規化し、重複を除く。', () => {
+    const result = mcpPublishDocumentSchema.parse({
+      ...BASE_PUBLISH,
+      folderId: 'folder-1',
+      tags: ['Memo', 'memo', '設計'],
+    });
+    expect(result.folderId).toBe('folder-1');
+    expect(result.tags).toEqual(['memo', '設計']);
+  });
+
+  it.each([
+    ['空のフォルダの ID', { folderId: '' }],
+    ['null のフォルダの ID', { folderId: null }],
+    ['空白を含むタグ', { tags: ['a b'] }],
+    [
+      'タグの件数の超過',
+      {
+        tags: Array.from(
+          { length: MAX_TAGS_PER_DOCUMENT + 1 },
+          (_, i) => `tag${i}`,
+        ),
+      },
+    ],
+  ])('%s の検証に失敗。', (_name, extra) => {
+    expect(
+      mcpPublishDocumentSchema.safeParse({ ...BASE_PUBLISH, ...extra }).success,
+    ).toBe(false);
+  });
+});
+
+describe('mcpUpdateDocumentSchema のフォルダとタグ', () => {
+  it('フォルダを外す null と、空のタグの配列の検証に成功。', () => {
+    const result = mcpUpdateDocumentSchema.parse({
+      ...BASE_UPDATE,
+      folderId: null,
+      tags: [],
+    });
+    expect(result.folderId).toBeNull();
+    expect(result.tags).toEqual([]);
+  });
+
+  it('フォルダとタグを指定しない入力は、未指定のまま返す。', () => {
+    const result = mcpUpdateDocumentSchema.parse(BASE_UPDATE);
+    expect(result.folderId).toBeUndefined();
+    expect(result.tags).toBeUndefined();
+  });
+
+  it('文字列のフォルダの ID の検証に成功。', () => {
+    expect(
+      mcpUpdateDocumentSchema.parse({ ...BASE_UPDATE, folderId: 'folder-1' })
+        .folderId,
+    ).toBe('folder-1');
+  });
+
+  it('タグは正規化して重複を除く。', () => {
+    expect(
+      mcpUpdateDocumentSchema.parse({ ...BASE_UPDATE, tags: ['Memo', 'memo'] })
+        .tags,
+    ).toEqual(['memo']);
+  });
+
+  it.each([
+    ['空のフォルダの ID', { folderId: '' }],
+    ['空白を含むタグ', { tags: ['a b'] }],
+    [
+      'タグの件数の超過',
+      {
+        tags: Array.from(
+          { length: MAX_TAGS_PER_DOCUMENT + 1 },
+          (_, i) => `tag${i}`,
+        ),
+      },
+    ],
+  ])('%s の検証に失敗。', (_name, extra) => {
+    expect(
+      mcpUpdateDocumentSchema.safeParse({ ...BASE_UPDATE, ...extra }).success,
+    ).toBe(false);
+  });
+});
+
+describe('mcpListDocumentsSchema', () => {
+  it('絞り込みを何も指定しない入力の検証に成功。', () => {
+    const result = mcpListDocumentsSchema.parse({});
+    expect(result.folder).toBeUndefined();
+    expect(result.tag).toBeUndefined();
+    expect(result.expiry).toBeUndefined();
+    expect(result.page).toBeUndefined();
+    expect(result.limit).toBeUndefined();
+  });
+
+  it('フォルダ、タグ、有効期限の状態、ページの指定の検証に成功。', () => {
+    const result = mcpListDocumentsSchema.parse({
+      folder: 'notes',
+      tag: 'Memo',
+      expiry: 'approaching',
+      page: 2,
+      limit: 10,
+    });
+    expect(result).toMatchObject({
+      folder: 'notes',
+      tag: 'memo',
+      expiry: 'approaching',
+      page: 2,
+      limit: 10,
+    });
+  });
+
+  it.each(['approaching', 'grace', 'never'])(
+    '有効期限の状態 %s の検証に成功。',
+    (expiry) => {
+      expect(mcpListDocumentsSchema.parse({ expiry }).expiry).toBe(expiry);
+    },
+  );
+
+  it.each([1, MCP_LIST_MAX_LIMIT])('件数 %i の検証に成功。', (limit) => {
+    expect(mcpListDocumentsSchema.parse({ limit }).limit).toBe(limit);
+  });
+
+  it('フォルダの slug は、小文字に正規化する。', () => {
+    expect(mcpListDocumentsSchema.parse({ folder: 'Notes' }).folder).toBe(
+      'notes',
+    );
+  });
+
+  it.each([
+    ['不正な有効期限の状態', { expiry: 'expired' }],
+    ['不正なフォルダの slug', { folder: 'bad slug!' }],
+    ['0 のページ番号', { page: 0 }],
+    ['小数のページ番号', { page: 1.5 }],
+    ['0 の件数', { limit: 0 }],
+    ['上限を超える件数', { limit: MCP_LIST_MAX_LIMIT + 1 }],
+    ['空白を含むタグ', { tag: 'a b' }],
+  ])('%s の検証に失敗。', (_name, input) => {
+    expect(mcpListDocumentsSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('mcpListFoldersSchema', () => {
+  it('ページと件数の検証に成功。', () => {
+    expect(mcpListFoldersSchema.parse({ page: 1, limit: 5 })).toEqual({
+      page: 1,
+      limit: 5,
+    });
+  });
+
+  it.each([
+    ['上限を超える件数', { limit: MCP_LIST_MAX_LIMIT + 1 }],
+    ['0 のページ番号', { page: 0 }],
+    ['小数のページ番号', { page: 1.5 }],
+  ])('%s の検証に失敗。', (_name, input) => {
+    expect(mcpListFoldersSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('mcpDeleteDocumentSchema', () => {
+  it('確認の true を伴う入力の検証に成功。', () => {
+    expect(
+      mcpDeleteDocumentSchema.parse({ id: 'abcdef123456', confirm: true }),
+    ).toEqual({ id: 'abcdef123456', confirm: true });
+  });
+
+  it.each([
+    ['確認の省略', { id: 'abcdef123456' }],
+    ['確認の false', { id: 'abcdef123456', confirm: false }],
+    ['確認の文字列', { id: 'abcdef123456', confirm: 'true' }],
+    ['形式の不正な ID', { id: 'short', confirm: true }],
+  ])('%s の検証に失敗。', (_name, input) => {
+    expect(mcpDeleteDocumentSchema.safeParse(input).success).toBe(false);
+  });
+});

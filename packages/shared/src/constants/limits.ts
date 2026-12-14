@@ -93,6 +93,17 @@ export const EXPIRATION_GRACE_PERIOD_MS =
   EXPIRATION_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
 
 /**
+ * 有効期限が近いとみなす日数。
+ *
+ * 有効期限までの残りがこの日数以内の文書を、一覧の絞り込みで期限接近として扱う。
+ */
+export const EXPIRATION_APPROACHING_DAYS = 3;
+
+/** 期限接近とみなす期間を、ミリ秒で表した値。 */
+export const EXPIRATION_APPROACHING_MS =
+  EXPIRATION_APPROACHING_DAYS * 24 * 60 * 60 * 1000;
+
+/**
  * 有効期限プリセットごとの、R2 のライフサイクルルールが物理削除するまでの日数。
  *
  * 有効期限の日数に猶予の日数を足した値である。`never` は削除しない。
@@ -219,6 +230,12 @@ export const RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS = 60;
  * MCP で保存した本文は、そのまま `update_document` に渡せる大きさになる。
  */
 export const MAX_MCP_CONTENT_BYTES = 1024 * 1024;
+
+/** MCP の一覧の取得 (`list_documents`、`list_folders`) の、1 ページあたりの既定の件数。 */
+export const MCP_LIST_DEFAULT_LIMIT = 20;
+
+/** MCP の一覧の取得の、1 ページあたりの最大件数。 */
+export const MCP_LIST_MAX_LIMIT = 50;
 
 /** 文書の公開状態の選択肢リスト。 */
 export const DOCUMENT_STATUSES = [

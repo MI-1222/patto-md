@@ -5,6 +5,7 @@
  */
 
 import {
+  EXPIRATION_APPROACHING_MS,
   EXPIRATION_GRACE_PERIOD_MS,
   EXPIRATION_PRESETS,
   EXPIRATION_R2_PREFIX_MAP,
@@ -140,4 +141,17 @@ export function resolveExpiryState(
  */
 export function calculateGraceCutoff(now: Date): string {
   return new Date(now.getTime() - EXPIRATION_GRACE_PERIOD_MS).toISOString();
+}
+
+/**
+ * 期限接近の文書を引くための、有効期限の上限を求める。
+ *
+ * `expires_at > 現在日時 AND expires_at <= 上限` を満たす文書は、有効期限内で、
+ * 期限までの残りが `EXPIRATION_APPROACHING_DAYS` 以内にある。
+ *
+ * @param now - 判定に使う現在日時。
+ * @returns 上限の ISO 8601 文字列。
+ */
+export function calculateApproachingCutoff(now: Date): string {
+  return new Date(now.getTime() + EXPIRATION_APPROACHING_MS).toISOString();
 }
