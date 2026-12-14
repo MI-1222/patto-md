@@ -16,7 +16,9 @@
 
 import { Buffer } from 'node:buffer';
 import {
+  MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_MCP_CONTENT_BYTES,
+  MAX_TOTAL_FILE_SIZE,
   mcpGetDocumentSchema,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
@@ -576,8 +578,9 @@ mcpRouter.post('/', async (c) => {
       const nextVisibility =
         visibility !== undefined ? visibility : doc.visibility;
 
+      // 更新後の公開範囲が protected なら、公開範囲を省いた更新でもパスコードを変える。
       let nextPasscodeHash = doc.passcode_hash;
-      if (visibility === 'protected' && passcode) {
+      if (nextVisibility === 'protected' && passcode) {
         nextPasscodeHash = await hashPasscode(passcode);
       } else if (visibility && visibility !== 'protected') {
         nextPasscodeHash = null;
@@ -648,12 +651,36 @@ mcpRouter.post('/', async (c) => {
       );
       /** 新しい本文の大きさ (バイト)。 */
       const contentSize = Buffer.byteLength(finalMarkdown, 'utf8');
+      /** 更新後も残す既存の添付。 */
+      const keptAttachments = (existingAttachments.results ?? []).filter(
+        (att) => !unusedAttachments.includes(att),
+      );
+      const keptBytes = keptAttachments.reduce(
+        (sum, att) => sum + att.file_size,
+        0,
+      );
+
+      // 更新後の添付が、Web の更新と同じ件数と合計サイズの上限を超えないようにする。
+      // 呼び出しを繰り返すと、上限を超える文書ができる。
+      const attachmentCount = keptAttachments.length + newAttachments.length;
+      const attachmentBytes =
+        keptBytes + newAttachments.reduce((sum, att) => sum + att.fileSize, 0);
+      const attachmentLimitError =
+        attachmentCount > MAX_ATTACHMENTS_PER_DOCUMENT
+          ? `添付画像は 1 つの文書に ${MAX_ATTACHMENTS_PER_DOCUMENT} 件までです (更新後: ${attachmentCount} 件)。`
+          : attachmentBytes > MAX_TOTAL_FILE_SIZE
+            ? `添付画像の合計サイズは 1 つの文書に ${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MB までです (更新後: ${(attachmentBytes / (1024 * 1024)).toFixed(1)}MB)。`
+            : null;
+      if (attachmentLimitError) {
+        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: attachmentLimitError }],
+        };
+      }
 
       // 所有者の使用量から、この文書の以前の分を除き、新しい本文と残す添付と新しい画像を足して確かめる。
       if (doc.owner_user_id && doc.owner_provider) {
-        const keptBytes = (existingAttachments.results ?? [])
-          .filter((att) => !unusedAttachments.includes(att))
-          .reduce((sum, att) => sum + att.file_size, 0);
         const quotaError = await findMcpStorageQuotaError(
           c.env.DB,
           {
