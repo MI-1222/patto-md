@@ -525,7 +525,28 @@ describe('documentListFilterSchema', () => {
   it('mine とタグを AND で組み合わせて指定できる。', () => {
     expect(documentListFilterSchema.parse({ mine: '1', tag: 'ＡＩ' })).toEqual({
       mine: true,
-      tag: 'ai',
+      tag: { kind: 'tag', tag: 'ai' },
+    });
+  });
+
+  it('タグの指定は、空白区切りの AND、縦棒の OR、括弧、除外の式として解釈する。', () => {
+    expect(
+      documentListFilterSchema.parse({ tag: '(設計 | 運用) mcp -古い' }),
+    ).toEqual({
+      tag: {
+        kind: 'and',
+        operands: [
+          {
+            kind: 'or',
+            operands: [
+              { kind: 'tag', tag: '設計' },
+              { kind: 'tag', tag: '運用' },
+            ],
+          },
+          { kind: 'tag', tag: 'mcp' },
+          { kind: 'not', operand: { kind: 'tag', tag: '古い' } },
+        ],
+      },
     });
   });
 
@@ -536,7 +557,11 @@ describe('documentListFilterSchema', () => {
         tag: 'メモ',
         folder: 'Team-Notes',
       }),
-    ).toEqual({ mine: true, tag: 'メモ', folder: 'team-notes' });
+    ).toEqual({
+      mine: true,
+      tag: { kind: 'tag', tag: 'メモ' },
+      folder: 'team-notes',
+    });
   });
 
   it('空文字列の項目は、指定なしとして扱う。', () => {
@@ -552,12 +577,28 @@ describe('documentListFilterSchema', () => {
   });
 
   it.each([
-    ['不正なタグ', { tag: 'a b' }],
+    ['不正なタグ', { tag: 'a,b' }],
+    ['括弧が閉じていないタグの式', { tag: '(a' }],
+    ['縦棒の後が空のタグの式', { tag: 'a |' }],
+    ['空白だけのタグの式', { tag: '   ' }],
     ['不正なフォルダ slug', { folder: 'a_b' }],
     ['短すぎるフォルダ slug', { folder: 'ab' }],
   ])('%s の検証に失敗。', (_name, query) => {
     expect(documentListFilterSchema.safeParse(query).success).toBe(false);
   });
+
+  it.each([
+    ['括弧', '(a', '括弧'],
+    ['縦棒', 'a |', 'タグまたは括弧'],
+    ['タグの文字', 'a b,c', '3 文字目'],
+  ])(
+    'タグの式の失敗の理由に、%s の問題と位置を示す。',
+    (_name, tag, expected) => {
+      const result = documentListFilterSchema.safeParse({ tag });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toContain(expected);
+    },
+  );
 
   it('未知の項目は無視する。ページ番号など、他の問い合わせの項目と同じ入れ物で渡せる。', () => {
     expect(

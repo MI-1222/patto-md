@@ -7,6 +7,7 @@ import {
 } from '../../constants/limits.ts';
 import {
   mcpDeleteDocumentSchema,
+  mcpListDocumentsBaseSchema,
   mcpListDocumentsSchema,
   mcpListFoldersSchema,
   mcpManageFolderSchema,
@@ -163,7 +164,7 @@ describe('mcpListDocumentsSchema', () => {
     });
     expect(result).toMatchObject({
       folder: 'notes',
-      tag: 'memo',
+      tag: { kind: 'tag', tag: 'memo' },
       expiry: 'approaching',
       page: 2,
       limit: 10,
@@ -187,6 +188,30 @@ describe('mcpListDocumentsSchema', () => {
     );
   });
 
+  it('登録用の入力のスキーマは、タグの式を変換せず文字列のまま通す。', () => {
+    const base = mcpListDocumentsBaseSchema.parse({ tag: 'A | b -c' });
+    expect(base.tag).toBe('A | b -c');
+    expect(mcpListDocumentsSchema.parse(base).tag).toEqual(
+      mcpListDocumentsSchema.parse({ tag: 'A | b -c' }).tag,
+    );
+  });
+
+  it('タグの式 (AND、OR、括弧、除外) の検証に成功。', () => {
+    expect(mcpListDocumentsSchema.parse({ tag: 'a | b -c' }).tag).toEqual({
+      kind: 'or',
+      operands: [
+        { kind: 'tag', tag: 'a' },
+        {
+          kind: 'and',
+          operands: [
+            { kind: 'tag', tag: 'b' },
+            { kind: 'not', operand: { kind: 'tag', tag: 'c' } },
+          ],
+        },
+      ],
+    });
+  });
+
   it.each([
     ['不正な有効期限の状態', { expiry: 'expired' }],
     ['不正なフォルダの slug', { folder: 'bad slug!' }],
@@ -194,7 +219,8 @@ describe('mcpListDocumentsSchema', () => {
     ['小数のページ番号', { page: 1.5 }],
     ['0 の件数', { limit: 0 }],
     ['上限を超える件数', { limit: MCP_LIST_MAX_LIMIT + 1 }],
-    ['空白を含むタグ', { tag: 'a b' }],
+    ['カンマを含むタグ', { tag: 'a,b' }],
+    ['括弧が閉じていないタグの式', { tag: '(a b' }],
   ])('%s の検証に失敗。', (_name, input) => {
     expect(mcpListDocumentsSchema.safeParse(input).success).toBe(false);
   });

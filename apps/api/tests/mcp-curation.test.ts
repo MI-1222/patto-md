@@ -542,6 +542,39 @@ describe('MCP list_documents ツール', () => {
     assert.doesNotMatch(result.text, /doc-plain-001/);
   });
 
+  test('タグの式 (AND、OR、括弧、除外) で絞り込める。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('doc-abc-00001', { tags: ['a', 'b', 'c'] });
+    await api.seedDocument('doc-a-000001', { tags: ['a'] });
+    await api.seedDocument('doc-bc-00001', { tags: ['b', 'c'] });
+    await api.seedDocument('doc-none-001');
+
+    const idsOf = async (tag: string) => {
+      const result = await api.call(pat, 'list_documents', { tag });
+      return [...result.text.matchAll(/ID: (doc-[a-z0-9-]+)/g)]
+        .map((match) => match[1])
+        .sort();
+    };
+    assert.deepEqual(await idsOf('a b'), ['doc-abc-00001']);
+    assert.deepEqual(await idsOf('a | b'), [
+      'doc-a-000001',
+      'doc-abc-00001',
+      'doc-bc-00001',
+    ]);
+    assert.deepEqual(await idsOf('(a | b) -c'), ['doc-a-000001']);
+    assert.deepEqual(await idsOf('-(a | b | c)'), ['doc-none-001']);
+  });
+
+  test('不正なタグの式は、理由と位置を示して拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    const result = await api.call(pat, 'list_documents', { tag: '(a | b' });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /括弧が対応していません/);
+    assert.match(result.text, /1 文字目/);
+  });
+
   describe('有効期限の状態での絞り込み', () => {
     const seed = async () => {
       const api = createMcpApi();

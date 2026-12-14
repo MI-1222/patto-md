@@ -11,8 +11,10 @@ import {
   calculateGraceCutoff,
   type DocumentVisibility,
   type McpDocumentExpiryFilter,
+  type TagFilterNode,
 } from '@patto-md/shared';
 import type { FolderOwner } from './folder-store.ts';
+import { buildTagFilterCondition } from './tag-filter-sql.ts';
 
 /** 管理対象の文書を引く条件。 */
 export interface ManagedDocumentQuery {
@@ -20,8 +22,8 @@ export interface ManagedDocumentQuery {
   owner: FolderOwner;
   /** 指定すると、このフォルダに所属する文書を、所有者を問わず返す。省くと、`owner` が所有する文書を返す。 */
   folderId?: string;
-  /** 指定すると、このタグを持つ文書に絞る。 */
-  tag?: string;
+  /** 指定すると、このタグの式を満たす文書に絞る。 */
+  tag?: TagFilterNode;
   /** 指定すると、有効期限の状態で絞る。 */
   expiry?: McpDocumentExpiryFilter;
   /** ページ番号 (1 始まり)。 */
@@ -104,10 +106,9 @@ export async function listManagedDocuments(
   }
 
   if (query.tag) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM document_tags t WHERE t.document_id = d.id AND t.tag = ?)`,
-    );
-    params.push(query.tag);
+    const tagCondition = buildTagFilterCondition(query.tag, 'd.id');
+    conditions.push(tagCondition.sql);
+    params.push(...tagCondition.params);
   }
 
   if (query.expiry === 'approaching') {

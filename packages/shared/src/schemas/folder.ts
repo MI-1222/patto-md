@@ -18,7 +18,7 @@ import {
   validateFolderSlug,
 } from '../utils/folder.ts';
 import { passcodeInputSchema } from './document.ts';
-import { tagSchema } from './tag.ts';
+import { tagFilterSchema } from './tag.ts';
 
 /** slug の検証で拒否された理由ごとの文言。 */
 const FOLDER_SLUG_MESSAGES = {
@@ -368,6 +368,10 @@ const booleanQuerySchema = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+/** タグの絞り込みの式を受け取る項目の説明。API の説明文と、MCP のツールの入力の説明に使う。 */
+export const TAG_FILTER_DESCRIPTION =
+  'タグで絞る式。空白区切りは AND、縦棒は OR、括弧はグループ、タグの直前のハイフンは除外。例: (設計 | 運用) mcp -古い';
+
 /**
  * 文書一覧の絞り込みの入力のスキーマ (整形前)。
  *
@@ -384,10 +388,13 @@ export const documentListFilterInputSchema = z.object({
       .describe('ログイン中の利用者の文書だけに絞る。'),
   ),
 
-  /** このタグを持つ文書だけに絞る。 */
+  /**
+   * タグで絞る式。タグ 1 件の指定も、そのまま使える。
+   * 空白区切りは AND、縦棒は OR、括弧はグループ、タグの直前のハイフンは除外である。
+   */
   tag: z.preprocess(
     emptyToUndefined,
-    tagSchema.optional().describe('このタグを持つ文書だけに絞る。'),
+    tagFilterSchema.optional().describe(TAG_FILTER_DESCRIPTION),
   ),
 
   /** このフォルダ (正規の slug または別名) の文書だけに絞る。 */

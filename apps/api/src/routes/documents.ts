@@ -126,6 +126,7 @@ import {
   type DocumentOwner,
   type StorageAddition,
 } from '../lib/storage-quota.ts';
+import { buildTagFilterCondition } from '../lib/tag-filter-sql.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
@@ -647,7 +648,8 @@ documentsRouter.get(
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
  * 絞り込みは `mine`、`tag`、`folder` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
  * - `mine=true` (旧来の `owner=me` も同じ): ログイン中ユーザーが所有する全ドキュメントを抽出する
- * - `tag`: そのタグを持つ文書に絞る
+ * - `tag`: タグの式で絞る。タグ 1 件のほか、空白区切りの AND、縦棒の OR、括弧、タグの直前のハイフンの除外を使える
+ *   (`parseTagFilter`)。パスコード保護の文書は、除外の式でも、`mine` を除いて照合させない
  * - `folder`: そのフォルダ (slug または別名) の文書に絞る。存在しないフォルダは空の一覧を返す。
  *   パスコード保護のフォルダは、フォルダ管理者かフォルダの閲覧認証が無いと 401 を返す (`mine` との併用を除く)。
  *   フォルダ管理者には、そのフォルダの文書を公開範囲によらず返す
@@ -869,9 +871,9 @@ documentsRouter.get('/', async (c) => {
       queryParams.push(filterFolder.id);
     }
     if (filter.tag) {
-      whereClause += ` AND EXISTS (
-        SELECT 1 FROM document_tags t WHERE t.document_id = d.id AND t.tag = ?)`;
-      queryParams.push(filter.tag);
+      const tagCondition = buildTagFilterCondition(filter.tag, 'd.id');
+      whereClause += ` AND ${tagCondition.sql}`;
+      queryParams.push(...tagCondition.params);
       if (!isMine) {
         // パスコード保護の文書は一覧でタグを伏せるため、タグの絞り込みでも照合させない。
         whereClause += " AND d.visibility != 'protected'";

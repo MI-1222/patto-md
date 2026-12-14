@@ -212,9 +212,101 @@ describe('タグによる絞り込み', () => {
     assert.equal(noTag.items[0]?.description, null);
   });
 
-  test('不正なタグと、不正な mine の指定は 400。', async () => {
+  test('空白区切りの複数のタグは AND で、すべてのタグを持つ文書だけを返す。', async () => {
     const api = createApi();
-    assert.equal((await api.list('tag=a%20b')).status, 400);
+    api.seedDocument('docAaaaaaa01', { tags: ['a', 'b', 'c'] });
+    api.seedDocument('docAaaaaaa02', { tags: ['a'] });
+    api.seedDocument('docAaaaaaa03', { tags: ['b', 'c'] });
+    api.seedDocument('docAaaaaaa04');
+    assert.deepEqual(await listIds(await api.list('tag=a%20b')), [
+      'docAaaaaaa01',
+    ]);
+    assert.deepEqual(await listIds(await api.list('tag=a+b')), [
+      'docAaaaaaa01',
+    ]);
+    assert.deepEqual(await listIds(await api.list('tag=b%20c')), [
+      'docAaaaaaa03',
+      'docAaaaaaa01',
+    ]);
+    assert.deepEqual(await listIds(await api.list('tag=a%20b%20none')), []);
+  });
+
+  test('縦棒の OR、括弧、除外の式で絞り込める。', async () => {
+    const api = createApi();
+    api.seedDocument('docAaaaaaa01', { tags: ['a', 'b', 'c'] });
+    api.seedDocument('docAaaaaaa02', { tags: ['a'] });
+    api.seedDocument('docAaaaaaa03', { tags: ['b', 'c'] });
+    api.seedDocument('docAaaaaaa04', { tags: ['c'] });
+    api.seedDocument('docAaaaaaa05');
+    const ids = async (expression: string) =>
+      (
+        await listIds(await api.list(`tag=${encodeURIComponent(expression)}`))
+      ).sort();
+    assert.deepEqual(await ids('a | b'), [
+      'docAaaaaaa01',
+      'docAaaaaaa02',
+      'docAaaaaaa03',
+    ]);
+    assert.deepEqual(await ids('(a | b) c'), ['docAaaaaaa01', 'docAaaaaaa03']);
+    assert.deepEqual(await ids('c -a'), ['docAaaaaaa03', 'docAaaaaaa04']);
+    assert.deepEqual(await ids('-(a | b | c)'), ['docAaaaaaa05']);
+    assert.deepEqual(await ids('（a｜b）　－ｃ'), ['docAaaaaaa02']);
+  });
+
+  test('除外の式でも、パスコード保護の文書は、タグの絞り込みに照合させない。', async () => {
+    const api = createApi();
+    api.seedDocument('docPublic0001', { tags: ['memo'] });
+    api.seedDocument('docPublic0002');
+    api.seedDocument('docProtect01', { tags: ['x'], visibility: 'protected' });
+    const ids = (await listIds(await api.list('tag=-secret'))).sort();
+    assert.deepEqual(ids, ['docPublic0001', 'docPublic0002']);
+  });
+
+  test('式の絞り込みを、フォルダと mine の指定と AND で組み合わせられる。', async () => {
+    const api = createApi();
+    await api.seedFolder('fld000000001', 'public');
+    api.seedDocument('docInFolder01', {
+      folderId: 'fld000000001',
+      tags: ['a'],
+    });
+    api.seedDocument('docInFolder02', {
+      folderId: 'fld000000001',
+      tags: ['b'],
+    });
+    api.seedDocument('docInFolder03', { folderId: 'fld000000001' });
+    api.seedDocument('docNoFolder01', { tags: ['a'] });
+    api.seedDocument('docMine000001', { ownerUserId: 'me', tags: ['b'] });
+    const cookie = await sessionCookie('me');
+    assert.deepEqual(
+      (
+        await listIds(await api.list('folder=slug-fld000000001&tag=a%7Cb'))
+      ).sort(),
+      ['docInFolder01', 'docInFolder02'],
+    );
+    assert.deepEqual(
+      await listIds(await api.list('folder=slug-fld000000001&tag=-a%20-b')),
+      ['docInFolder03'],
+    );
+    assert.deepEqual(
+      await listIds(await api.list('mine=1&tag=a%7Cb', cookie)),
+      ['docMine000001'],
+    );
+  });
+
+  test('不正なタグの式と、不正な mine の指定は 400。', async () => {
+    const api = createApi();
+    for (const expression of ['a,b', '(a', 'a%20%7C', '%20%20', '--a']) {
+      assert.equal(
+        (await api.list(`tag=${expression}`)).status,
+        400,
+        `式: ${expression}`,
+      );
+    }
+    const tooMany = Array.from({ length: 21 }, (_, index) => `t${index}`);
+    assert.equal(
+      (await api.list(`tag=${encodeURIComponent(tooMany.join(' '))}`)).status,
+      400,
+    );
     assert.equal((await api.list('mine=yes')).status, 400);
     assert.equal((await api.list('folder=%E3%81%82%20')).status, 400);
   });

@@ -25,6 +25,7 @@ import {
   MAX_TOTAL_FILE_SIZE,
   mcpDeleteDocumentSchema,
   mcpGetDocumentSchema,
+  mcpListDocumentsBaseSchema,
   mcpListDocumentsSchema,
   mcpListFoldersSchema,
   MCP_LIST_DEFAULT_LIMIT,
@@ -1460,8 +1461,8 @@ mcpRouter.post('/', async (c) => {
     'list_documents',
     {
       description:
-        '自分が管理する文書の一覧を取得します。folder を省くと自分が所有する文書、folder に自分が所有するフォルダを指定するとそのフォルダの全文書(他の利用者の投稿を含む)を返します。tag と expiry(approaching: 期限が近い、grace: 期限切れで猶予期間中、never: 無期限)で絞り込めます。有効期限を過ぎて猶予期間内の文書も含みます。本文は get_document で取得してください。',
-      inputSchema: mcpListDocumentsSchema.shape,
+        '自分が管理する文書の一覧を取得します。folder を省くと自分が所有する文書、folder に自分が所有するフォルダを指定するとそのフォルダの全文書(他の利用者の投稿を含む)を返します。tag(タグ 1 件、または空白区切りの AND、縦棒の OR、括弧、ハイフンの除外の式。例: (設計 | 運用) mcp -古い)と expiry(approaching: 期限が近い、grace: 期限切れで猶予期間中、never: 無期限)で絞り込めます。有効期限を過ぎて猶予期間内の文書も含みます。本文は get_document で取得してください。',
+      inputSchema: mcpListDocumentsBaseSchema.shape,
     },
     async (params) => {
       if (!patUser.scopes.includes('documents:read')) {

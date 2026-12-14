@@ -21,7 +21,11 @@ import {
   SLUG_PATTERN,
 } from '../constants/limits.ts';
 import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
-import { documentListFilterInputSchema, folderTitleSchema } from './folder.ts';
+import {
+  documentListFilterInputSchema,
+  folderTitleSchema,
+  TAG_FILTER_DESCRIPTION,
+} from './folder.ts';
 import { documentTagsSchema } from './tag.ts';
 
 /** タグの指定の説明に共通する、件数と長さの制限。 */
@@ -383,19 +387,19 @@ const mcpPagingShape = {
 };
 
 /**
- * 文書一覧ツール(`list_documents`)の入力オブジェクトスキーマ。
+ * 文書一覧ツール(`list_documents`)の、ツールの登録に使う入力オブジェクトスキーマ。
  *
- * `folder` を省くと、自分の文書を返す。`folder` を指定すると、自分が所有するフォルダの文書を、
- * 所有者を問わず返す。`tag` と `expiry` は、`folder` と AND で組み合わせられる。
+ * `tag` の式の構文解析は、値を変換するため、1 回しかかけられない。MCP の SDK は登録した `shape` で、
+ * ハンドラは `mcpListDocumentsSchema` で入力を検証するため、登録には式を文字列のまま通すこのスキーマを使う。
  */
-export const mcpListDocumentsSchema = z.object({
+export const mcpListDocumentsBaseSchema = z.object({
   /** このフォルダ(自分が所有するフォルダの slug または別名)の文書に絞る。 */
   folder: documentListFilterInputSchema.shape.folder.describe(
     '自分が所有するフォルダ(slug または別名)の文書に絞る。省くと、自分の文書を返す',
   ),
 
-  /** このタグを持つ文書に絞る。 */
-  tag: documentListFilterInputSchema.shape.tag,
+  /** タグの式 (構文解析は `mcpListDocumentsSchema` で行う)。 */
+  tag: z.string().optional().describe(TAG_FILTER_DESCRIPTION),
 
   /** 有効期限の状態で絞る。 */
   expiry: z
@@ -408,6 +412,17 @@ export const mcpListDocumentsSchema = z.object({
     ),
 
   ...mcpPagingShape,
+});
+
+/**
+ * 文書一覧ツール(`list_documents`)の入力オブジェクトスキーマ。
+ *
+ * `folder` を省くと、自分の文書を返す。`folder` を指定すると、自分が所有するフォルダの文書を、
+ * 所有者を問わず返す。`tag` と `expiry` は、`folder` と AND で組み合わせられる。
+ * `tag` は式 (空白区切りの AND、縦棒の OR、括弧、除外のハイフン) で、検証の結果は構文木になる。
+ */
+export const mcpListDocumentsSchema = mcpListDocumentsBaseSchema.extend({
+  tag: documentListFilterInputSchema.shape.tag,
 });
 
 /** 文書一覧ツールの入力型。 */
