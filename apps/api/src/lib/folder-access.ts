@@ -125,6 +125,9 @@ export async function authorizeFolderAdmin(
     folder.owner_user_id === owner.ownerUserId &&
     folder.owner_provider === owner.ownerProvider;
 
+  /** Bearer が PAT でも管理用トークンの形式でもない場合に `true`。 */
+  let isMalformedBearer = false;
+
   if (bearer) {
     if (isPat(bearer)) {
       const requester = await resolveRequester(c, scope);
@@ -138,20 +141,25 @@ export async function authorizeFolderAdmin(
             response: c.json(errorBody('操作を行う権限がありません。'), 403),
           };
     }
-    if (!CAPABILITY_TOKEN_PATTERN.test(bearer)) {
+    if (CAPABILITY_TOKEN_PATTERN.test(bearer)) {
+      if (await verifyTokenHash(bearer, folder.edit_token_hash)) {
+        return { ok: true };
+      }
+    } else {
+      isMalformedBearer = true;
+    }
+    // 管理用トークンが一致しない場合と、形式の違う Bearer (文書の閲覧トークンなど) の場合も、
+    // 所有者のセッションがあれば認可する (文書の編集と同じ扱い)。
+  }
+
+  const sessionUser = await resolveSessionUser(c);
+  if (!sessionUser) {
+    if (isMalformedBearer) {
       return {
         ok: false,
         response: c.json(errorBody('無効な認証トークン形式です。'), 401),
       };
     }
-    if (await verifyTokenHash(bearer, folder.edit_token_hash)) {
-      return { ok: true };
-    }
-    // 管理用トークンが一致しない場合も、所有者のセッションがあれば認可する (文書の編集と同じ扱い)。
-  }
-
-  const sessionUser = await resolveSessionUser(c);
-  if (!sessionUser) {
     return bearer
       ? {
           ok: false,

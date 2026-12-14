@@ -113,6 +113,8 @@ function createMockD1Database(
 ) {
   const tokenStore = [...tokens];
   const docStore = [...initialDocs];
+  /** フォルダの記録。`folder_id` を持つ文書の保護の継承の検査に使う。 */
+  const folderStore: Array<Record<string, unknown>> = [];
   const attachmentStore: Array<{
     id: string;
     document_id: string;
@@ -186,6 +188,7 @@ function createMockD1Database(
   return {
     _tokenStore: tokenStore,
     _docStore: docStore,
+    _folderStore: folderStore,
     _attachmentStore: attachmentStore,
     _state: state,
 
@@ -210,6 +213,13 @@ function createMockD1Database(
           ) {
             const hash = boundParams[0] as string;
             const found = tokenStore.find((t) => t.token_hash === hash);
+            return (found as unknown as T) ?? null;
+          }
+
+          // フォルダ取得クエリ。
+          if (sqlNormalized.includes('FROM folders WHERE id = ?')) {
+            const id = boundParams[0] as string;
+            const found = folderStore.find((f) => f.id === id);
             return (found as unknown as T) ?? null;
           }
 
@@ -1119,6 +1129,150 @@ describe('MCP get_document ツール', () => {
       json.result.content[0].text.includes('秘密情報です。'),
       true,
     );
+  });
+
+  describe('パスコード保護のフォルダの文書', () => {
+    const DOC_IN_FOLDER_ID = 'slugInFldr01';
+    const DOC_IN_PUBLIC_FOLDER_ID = 'slugInPubF01';
+    const DOC_IN_B_FOLDER_ID = 'slugInBFldr1';
+
+    /** 指定の利用者の PAT で get_document を呼ぶ。 */
+    const callGetDocument = async (
+      pat: string,
+      args: Record<string, unknown>,
+    ) => {
+      const res = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${pat}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 40,
+          method: 'tools/call',
+          params: { name: 'get_document', arguments: args },
+        }),
+      });
+      assert.strictEqual(res.status, 200);
+      return (await res.json()) as {
+        result: {
+          content: Array<{ type: string; text: string }>;
+          isError?: boolean;
+        };
+      };
+    };
+
+    test('セットアップ。', async () => {
+      const folderPasscodeHash = await hashPasscode('folderPass123');
+      mockDb._folderStore.push(
+        {
+          id: 'folder-protected',
+          visibility: 'protected',
+          passcode_hash: folderPasscodeHash,
+          owner_user_id: '555555',
+          owner_provider: 'github',
+        },
+        {
+          id: 'folder-owned-by-b',
+          visibility: 'protected',
+          passcode_hash: folderPasscodeHash,
+          owner_user_id: '999999',
+          owner_provider: 'github',
+        },
+        {
+          id: 'folder-public',
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '555555',
+          owner_provider: 'github',
+        },
+      );
+      for (const [id, folderId, key] of [
+        [
+          DOC_IN_FOLDER_ID,
+          'folder-protected',
+          'exp-7d/uploads/uuid-fld/content.md',
+        ],
+        [
+          DOC_IN_PUBLIC_FOLDER_ID,
+          'folder-public',
+          'exp-7d/uploads/uuid-pfld/content.md',
+        ],
+        [
+          DOC_IN_B_FOLDER_ID,
+          'folder-owned-by-b',
+          'exp-7d/uploads/uuid-bfld/content.md',
+        ],
+      ] as const) {
+        mockDb._docStore.push({
+          id,
+          title: 'フォルダの文書',
+          description: null,
+          content_r2_key: key,
+          status: 'published',
+          expires_at: null,
+          edit_token_hash: null,
+          modify_token_hash: null,
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '123456',
+          owner_provider: 'github',
+          folder_id: folderId,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        await mockR2.put(key, '# フォルダ内の本文\n内部情報です。');
+      }
+    });
+
+    test('文書の所有者は、フォルダのパスコードなしで取得できること。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, {
+        id: DOC_IN_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, undefined);
+      assert.ok(json.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('第三者は、フォルダのパスコードが無いと取得できないこと。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, true);
+      assert.ok(json.result.content[0].text.includes('フォルダ'));
+      assert.ok(!json.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('第三者は、誤ったパスコードでは取得できず、正しいフォルダのパスコードで取得できること。', async () => {
+      const wrong = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_FOLDER_ID,
+        passcode: 'wrong-pass',
+      });
+      assert.strictEqual(wrong.result.isError, true);
+      assert.ok(!wrong.result.content[0].text.includes('内部情報です。'));
+
+      const right = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_FOLDER_ID,
+        passcode: 'folderPass123',
+      });
+      assert.strictEqual(right.result.isError, undefined);
+      assert.ok(right.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('フォルダの所有者は、文書の所有者でなくても、パスコードなしで取得できること。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_B_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, undefined);
+      assert.ok(json.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('公開のフォルダの文書は、パスコードなしで取得できること。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_PUBLIC_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, undefined);
+    });
   });
 
   test('凍結ドキュメントの取得が拒絶されること。', async () => {

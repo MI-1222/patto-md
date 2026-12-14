@@ -58,6 +58,7 @@ import {
   type DocumentOwner,
   type StorageAddition,
 } from '../lib/storage-quota.ts';
+import { findFolderById } from '../lib/folder-store.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -959,6 +960,66 @@ mcpRouter.post('/', async (c) => {
             { type: 'text', text: 'このドキュメントは有効期限切れです。' },
           ],
         };
+      }
+
+      // パスコード保護のフォルダの文書は、フォルダの保護を継承する。
+      // 文書の所有者かフォルダの所有者でなければ、フォルダのパスコードを指定する。
+      // 文書自身も保護されている場合は、同じパスコードが両方に一致する必要がある。
+      if (doc.folder_id) {
+        const folder = await findFolderById(c.env.DB, doc.folder_id);
+        if (!folder) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'ドキュメントが見つかりません。' }],
+          };
+        }
+        if (folder.visibility === 'protected') {
+          const folderUser = parseUserId(patUser.userId);
+          const isDocumentOwner =
+            folderUser &&
+            doc.owner_user_id === folderUser.providerUserId &&
+            doc.owner_provider === folderUser.provider;
+          const isFolderOwner =
+            folderUser &&
+            folder.owner_user_id === folderUser.providerUserId &&
+            folder.owner_provider === folderUser.provider;
+
+          if (!isDocumentOwner && !isFolderOwner) {
+            if (!passcode) {
+              return {
+                isError: true,
+                content: [
+                  {
+                    type: 'text',
+                    text: 'このドキュメントはパスコードで保護されたフォルダにあります。フォルダのパスコードを指定してください。',
+                  },
+                ],
+              };
+            }
+            const { allowed } = await checkRateLimit({
+              action: 'mcp-verify-passcode',
+              key: `${patUser.userId}:folder:${folder.id}`,
+              limit: RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
+              windowSeconds: RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+              executionCtx: safelyGetExecutionCtx(c) as
+                ExecutionContext | undefined,
+            });
+            if (!allowed) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+              };
+            }
+            if (!(await verifyPasscode(passcode, folder.passcode_hash || ''))) {
+              return {
+                isError: true,
+                content: [
+                  { type: 'text', text: 'パスコードが正しくありません。' },
+                ],
+              };
+            }
+          }
+        }
       }
 
       if (doc.visibility === 'protected') {

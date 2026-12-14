@@ -46,6 +46,7 @@ import {
   type OwnerProvider,
   SLUG_PATTERN,
   z,
+  type FolderRecord,
 } from '@patto-md/shared';
 
 import { Hono, type Context } from 'hono';
@@ -56,6 +57,11 @@ import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
 } from '../lib/expiration-policy.ts';
+import {
+  authorizeFolderAdmin,
+  hasFolderViewAccess,
+} from '../lib/folder-access.ts';
+import { findFolderById } from '../lib/folder-store.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -663,8 +669,14 @@ documentsRouter.get('/', async (c) => {
         // D1 は 1 クエリの bind 変数を 100 個までに制限するため、ID 群は JSON 配列の 1 個にまとめる。
         whereClause += ' AND d.id IN (SELECT value FROM json_each(?))';
         queryParams.push(JSON.stringify(targetIds));
+        // パスコード保護のフォルダの文書は、ID を指定しても一覧に出さない。
+        whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility = 'protected'))`;
       } else {
         whereClause += " AND d.visibility = 'public'";
+        // 公開でないフォルダ (限定公開、パスコード保護) の文書は、全体の一覧に出さない。
+        whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility != 'public'))`;
       }
     }
 
@@ -841,6 +853,8 @@ documentsRouter.get(
  * ドキュメント詳細取得およびコンテンツ配信エンドポイント。
  *
  * 指定された `Slug` に基づき、D1 からメタデータを取得してオンデマンドで有効期限を判定する。
+ * パスコード保護のフォルダに所属する文書は、フォルダの保護を継承し、フォルダの閲覧認証、フォルダ管理者、
+ * 文書の所有者、文書の特権トークンのいずれかを要求する。
  * パスコード保護ドキュメントの場合は特権トークンまたは閲覧認証トークンを検証し、未認可時は
  * 本文実体の取得を遮断して 401 を返却する。認可済みまたは全体公開ドキュメントであれば、
  * R2 から Markdown 本文実体を取得し、残存有効期限に応じた `Cache-Control` ヘッダーを付与して返却する。
@@ -880,6 +894,7 @@ documentsRouter.get('/:id', async (c) => {
         owner_provider,
         visibility,
         passcode_hash,
+        folder_id,
         created_at,
         updated_at
       FROM documents
@@ -917,6 +932,105 @@ documentsRouter.get('/:id', async (c) => {
 
   const bearerToken = extractBearerToken(c.req.header('Authorization'));
 
+  // セッションの利用者は、PAT の解決より前に 1 回だけ引く。
+  // PAT の解決 (`resolvePatAuth`) は、結果をセッションの利用者と同じ場所に保存するため、後から引くと、
+  // スコープの足りない PAT の利用者がログイン中の所有者として扱われる。
+  let sessionUserPromise: ReturnType<typeof resolveSessionUser> | undefined;
+  const getSessionUser = () => (sessionUserPromise ??= resolveSessionUser(c));
+
+  // パスコード保護のフォルダに所属する文書は、フォルダの保護を継承する。
+  // 文書自身の保護とは別に、フォルダの閲覧認証かフォルダ管理者の認証も要る。
+  // 文書の所有者と、文書の特権トークンの持ち主は、フォルダのパスコードなしで読める。
+  let protectedFolder: FolderRecord | null = null;
+  if (doc.folder_id) {
+    try {
+      const folder = await findFolderById(c.env.DB, doc.folder_id);
+      if (!folder) {
+        c.header('Cache-Control', 'no-store');
+        return c.json(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        );
+      }
+      if (folder.visibility === 'protected') {
+        protectedFolder = folder;
+      }
+    } catch (error) {
+      console.error('D1フォルダ参照エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      );
+    }
+  }
+
+  if (protectedFolder) {
+    await getSessionUser();
+    let isFolderAuthorized =
+      (await hasFolderViewAccess(c, protectedFolder)) ||
+      (await authorizeFolderAdmin(c, protectedFolder, 'documents:read')).ok;
+
+    if (!isFolderAuthorized && bearerToken) {
+      const [isEditMatched, isModifyMatched] = await Promise.all([
+        verifyTokenHash(bearerToken, doc.edit_token_hash),
+        verifyTokenHash(bearerToken, doc.modify_token_hash),
+      ]);
+      isFolderAuthorized = isEditMatched || isModifyMatched;
+    }
+
+    if (!isFolderAuthorized && doc.owner_user_id && doc.owner_provider) {
+      const currentUser = await getSessionUser();
+      isFolderAuthorized = Boolean(
+        currentUser &&
+        currentUser.providerUserId === doc.owner_user_id &&
+        currentUser.provider === doc.owner_provider,
+      );
+    }
+
+    if (!isFolderAuthorized && bearerToken && isPat(bearerToken)) {
+      const patUser = await resolvePatAuth(c);
+      isFolderAuthorized = Boolean(
+        patUser &&
+        patUser.scopes.includes('documents:read') &&
+        doc.owner_user_id &&
+        doc.owner_provider &&
+        `${doc.owner_provider}:${doc.owner_user_id}` === patUser.userId,
+      );
+    }
+
+    if (!isFolderAuthorized) {
+      c.header('Cache-Control', 'private, no-cache, no-store');
+      return c.json(
+        {
+          error: {
+            message:
+              'このドキュメントはパスコードで保護されたフォルダにあります。',
+          },
+          document: {
+            id: doc.id,
+            title: '',
+            content: '',
+            visibility: doc.visibility,
+            isProtected: true,
+            status: doc.status,
+            ownerUserId: null,
+            ownerProvider: null,
+            expiresAt: null,
+            createdAt: doc.created_at,
+            updatedAt: doc.updated_at,
+            attachments: [],
+          },
+          folder: {
+            id: protectedFolder.id,
+            slug: protectedFolder.slug,
+            title: protectedFolder.title,
+          },
+        },
+        401,
+      );
+    }
+  }
+
   if (doc.visibility === 'protected') {
     let isAuthorized = false;
 
@@ -945,7 +1059,7 @@ documentsRouter.get('/:id', async (c) => {
     }
 
     if (!isAuthorized && doc.owner_user_id && doc.owner_provider) {
-      const currentUser = await resolveSessionUser(c);
+      const currentUser = await getSessionUser();
       if (
         currentUser &&
         currentUser.providerUserId === doc.owner_user_id &&
@@ -1060,7 +1174,7 @@ documentsRouter.get('/:id', async (c) => {
   // 残存有効期間に基づくCache-Controlヘッダーの付与。
   // パスコード保護ドキュメント、または認証ヘッダー(PAT / ケイパビリティトークン)が付与されているリクエストは、
   // エッジキャッシュの混入・汚染を防止するため、常に private, no-cache, no-store を強制し、Vary ヘッダーを設定する。
-  if (doc.visibility === 'protected' || bearerToken) {
+  if (doc.visibility === 'protected' || protectedFolder || bearerToken) {
     c.header('Cache-Control', 'private, no-cache, no-store');
     c.header('Vary', 'Accept-Encoding, Authorization');
   } else {

@@ -616,6 +616,73 @@ describe('フォルダに所属する文書のアセット配信', () => {
     }
   });
 
+  test('保護のフォルダの添付は、文書の所有者のセッションと PAT で配信すること。', async () => {
+    const { env, sqlite } = await setup('protected');
+    sqlite.exec(
+      "UPDATE documents SET owner_user_id = 'doc-owner', owner_provider = 'github'",
+    );
+    const { token } = await createSessionToken(
+      {
+        provider: 'github',
+        providerUserId: 'doc-owner',
+        username: 'doc-owner',
+        avatarUrl: null,
+      },
+      'test-jwt-secret',
+    );
+    const pat = generatePat();
+    sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        'github:doc-owner',
+        'テスト',
+        await hashPat(pat),
+        pat.slice(-4),
+        JSON.stringify(['documents:read']),
+        new Date().toISOString(),
+      );
+    for (const headers of [
+      { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` },
+      { Authorization: `Bearer ${pat}` },
+    ]) {
+      const res = await app.request(
+        `/api/assets/${ASSET_KEY}`,
+        { headers },
+        env,
+      );
+      assert.strictEqual(res.status, 200);
+    }
+
+    // documents:read を持たない所有者の PAT は拒否する。
+    const writeOnlyPat = generatePat();
+    sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        'github:doc-owner',
+        'テスト',
+        await hashPat(writeOnlyPat),
+        writeOnlyPat.slice(-4),
+        JSON.stringify(['documents:write']),
+        new Date().toISOString(),
+      );
+    const denied = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      { headers: { Authorization: `Bearer ${writeOnlyPat}` } },
+      env,
+    );
+    assert.strictEqual(denied.status, 401);
+  });
+
   test('保護のフォルダの添付は、他のフォルダの管理用トークンを拒否すること。', async () => {
     const { env, sqlite } = await setup('protected');
     const other = await seedFolder(sqlite, 'folder-2', 'protected');

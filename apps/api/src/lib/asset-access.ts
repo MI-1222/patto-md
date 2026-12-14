@@ -8,10 +8,14 @@ export interface ServableAsset {
   expiresAt: string | null;
   /** アセットを参照する文書が所属するフォルダの ID。所属しない場合は `null`。 */
   folderId: string | null;
+  /** 文書の所有者のユーザー識別子。所有者がいない場合は `null`。 */
+  ownerUserId: string | null;
+  /** 文書の所有者の認証プロバイダ。所有者がいない場合は `null`。 */
+  ownerProvider: string | null;
 }
 
 /** 配信の可否を引く SQL。実行計画の検査からも参照する。 */
-export const SERVABLE_ASSET_SQL = `SELECT d.expires_at, d.folder_id
+export const SERVABLE_ASSET_SQL = `SELECT d.expires_at, d.folder_id, d.owner_user_id, d.owner_provider
   FROM attachments a
   JOIN documents d ON d.id = a.document_id
   WHERE a.r2_key = ?
@@ -43,9 +47,19 @@ export async function findServableAsset(
   const row = await db
     .prepare(SERVABLE_ASSET_SQL)
     .bind(key, now.toISOString())
-    .first<{ expires_at: string | null; folder_id: string | null }>();
+    .first<{
+      expires_at: string | null;
+      folder_id: string | null;
+      owner_user_id: string | null;
+      owner_provider: string | null;
+    }>();
 
   return row
-    ? { expiresAt: row.expires_at, folderId: row.folder_id ?? null }
+    ? {
+        expiresAt: row.expires_at,
+        folderId: row.folder_id ?? null,
+        ownerUserId: row.owner_user_id ?? null,
+        ownerProvider: row.owner_provider ?? null,
+      }
     : null;
 }

@@ -66,6 +66,9 @@ export interface AuthenticatedDocument {
   /** パスコード照合用ハッシュ値。 */
   passcode_hash: string | null;
 
+  /** 所属するフォルダの ID。所属しない場合は `null`。取得する問い合わせによっては含まれない。 */
+  folder_id?: string | null;
+
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
 
