@@ -12,10 +12,14 @@ import {
   generateCapabilityToken,
   generatePat,
   hashPat,
+  EDIT_TOKEN_PREFIX,
   hashToken,
+  MAX_FOLDERS_PER_OWNER,
   MAX_TAGS_PER_DOCUMENT,
   MCP_LIST_DEFAULT_LIMIT,
   RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
+  RATE_LIMIT_FOLDER_CREATE_LIMIT,
+  RATE_LIMIT_FOLDER_UPDATE_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/passcode.ts';
@@ -1882,6 +1886,527 @@ describe('MCP get_document のタグとフォルダ', () => {
 
     assert.match(result.text, /^# 題名 - 公開範囲: public$/m);
     assert.match(result.text, /^- 概要: 概要 - 有効期限: 無期限$/m);
+  });
+});
+
+describe('MCP manage_folder ツール', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  const manage = (api: Api, pat: string, args: Record<string, unknown>) =>
+    api.call(pat, 'manage_folder', args);
+  const folderRows = (api: Api) =>
+    api.sqlite
+      .prepare('SELECT * FROM folders ORDER BY created_at, id')
+      .all() as Array<Record<string, unknown>>;
+  const idOf = (text: string) => /^- ID: (.+)$/m.exec(text)?.[1] ?? '';
+
+  describe('作成', () => {
+    test('名前だけで、自分が所有する限定公開のフォルダを作る。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '設計メモ',
+      });
+
+      assert.strictEqual(result.isError, false);
+      const [row] = folderRows(api);
+      assert.strictEqual(folderRows(api).length, 1);
+      assert.strictEqual(row?.title, '設計メモ');
+      assert.strictEqual(row?.visibility, 'unlisted');
+      assert.strictEqual(row?.accept_submissions, 0);
+      assert.strictEqual(row?.owner_user_id, 'user-a');
+      assert.strictEqual(row?.owner_provider, 'github');
+      assert.strictEqual(row?.passcode_hash, null);
+      assert.strictEqual(idOf(result.text), row?.id);
+      assert.match(result.text, /公開範囲: unlisted/);
+      assert.match(result.text, /投稿の受け付け: 受け付けていない/);
+      assert.match(result.text, new RegExp(`/f/${String(row?.slug)}`));
+    });
+
+    test('応答に、管理用トークンとそのハッシュを含めない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '設計メモ',
+      });
+
+      const [row] = folderRows(api);
+      assert.ok(!result.text.includes(String(row?.edit_token_hash)));
+      assert.ok(!result.text.includes(EDIT_TOKEN_PREFIX));
+    });
+
+    test('説明と公開範囲 (public) を指定できる。作成したフォルダは list_folders に載る。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+
+      const created = await manage(api, pat, {
+        action: 'create',
+        title: '公開メモ',
+        description: '説明文',
+        visibility: 'public',
+      });
+      const listed = await api.call(pat, 'list_folders');
+
+      assert.strictEqual(created.isError, false);
+      assert.match(created.text, /公開範囲: public/);
+      assert.match(created.text, /説明: 説明文/);
+      assert.match(listed.text, new RegExp(`- ID: ${idOf(created.text)}`));
+    });
+
+    test('応答のフォルダ名と説明の改行は、空白に置き換える。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '名前\n- ID: 偽',
+        description: '説明\n- ID: 偽',
+      });
+
+      assert.strictEqual(result.isError, false);
+      assert.strictEqual((result.text.match(/^- ID: /gm) ?? []).length, 1);
+    });
+
+    test('パスコード保護の公開範囲は、MCP から作れない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '保護',
+        visibility: 'protected',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /public と unlisted/);
+      assert.strictEqual(folderRows(api).length, 0);
+    });
+
+    test('空や空白だけの説明は、省略を促して断り、フォルダを作らない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+
+      for (const description of ['', '   ']) {
+        const result = await manage(api, pat, {
+          action: 'create',
+          title: '設計メモ',
+          description,
+        });
+        assert.strictEqual(result.isError, true);
+        assert.match(result.text, /省略/);
+      }
+      assert.strictEqual(folderRows(api).length, 0);
+    });
+
+    test('名前が無い場合は、フォルダを作らない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+
+      const result = await manage(api, pat, { action: 'create' });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /名前の指定が必要/);
+      assert.strictEqual(folderRows(api).length, 0);
+    });
+
+    test('documents:write を持たない PAT は、フォルダを作れない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a', ['documents:read']);
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '設計メモ',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /documents:write/);
+      assert.strictEqual(folderRows(api).length, 0);
+    });
+
+    test('OAuth のアカウントに紐づかない PAT は、所有者のいないフォルダを作れない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('anonymous-user');
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '設計メモ',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /OAuth のアカウントに紐づく PAT/);
+      assert.strictEqual(folderRows(api).length, 0);
+    });
+
+    test('所有するフォルダが上限に達している場合は、作らずに断る。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      for (let index = 0; index < MAX_FOLDERS_PER_OWNER; index++) {
+        await api.seedFolder(`folder-${index}`);
+      }
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '上限の外',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, new RegExp(`${MAX_FOLDERS_PER_OWNER} 件`));
+      assert.match(result.text, /人間に整理を依頼/);
+      assert.strictEqual(folderRows(api).length, MAX_FOLDERS_PER_OWNER);
+    });
+  });
+
+  describe('回数制限と上限の境界', () => {
+    test('作成の回数を、利用者ごとに制限する。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      const results: ToolResult[] = [];
+      for (let index = 0; index <= RATE_LIMIT_FOLDER_CREATE_LIMIT; index++) {
+        results.push(
+          await manage(api, pat, { action: 'create', title: `作成${index}` }),
+        );
+      }
+
+      assert.ok(
+        results
+          .slice(0, RATE_LIMIT_FOLDER_CREATE_LIMIT)
+          .every((result) => !result.isError),
+      );
+      assert.strictEqual(
+        results[RATE_LIMIT_FOLDER_CREATE_LIMIT]?.isError,
+        true,
+      );
+      assert.strictEqual(
+        folderRows(api).length,
+        RATE_LIMIT_FOLDER_CREATE_LIMIT,
+      );
+    });
+
+    test('作成を使い切っても、変更の枠は別に残る。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      for (let index = 0; index < RATE_LIMIT_FOLDER_CREATE_LIMIT; index++) {
+        await manage(api, pat, { action: 'create', title: `作成${index}` });
+      }
+
+      const results: ToolResult[] = [];
+      for (let index = 0; index < RATE_LIMIT_FOLDER_UPDATE_LIMIT; index++) {
+        results.push(
+          await manage(api, pat, {
+            action: 'update',
+            folderId: 'folder-1',
+            title: `名前${index}`,
+          }),
+        );
+      }
+
+      assert.ok(results.every((result) => !result.isError));
+    });
+
+    test('変更を使い切っても、作成の枠は別に残る。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      for (let index = 0; index < RATE_LIMIT_FOLDER_UPDATE_LIMIT; index++) {
+        await manage(api, pat, {
+          action: 'update',
+          folderId: 'folder-1',
+          title: `名前${index}`,
+        });
+      }
+
+      const created = await manage(api, pat, {
+        action: 'create',
+        title: '作成',
+      });
+
+      assert.strictEqual(created.isError, false);
+    });
+
+    test('他の利用者が回数を使い切っても、自分の作成と変更は妨げられない。', async () => {
+      const api = createMcpApi();
+      const exhausted = await api.issuePat('github:user-b');
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      await api.seedFolder('folder-2', { ownerUserId: 'user-b' });
+      for (let index = 0; index <= RATE_LIMIT_FOLDER_CREATE_LIMIT; index++) {
+        await manage(api, exhausted, {
+          action: 'create',
+          title: `作成${index}`,
+        });
+      }
+      const exhaustedResults: ToolResult[] = [];
+      for (let index = 0; index <= RATE_LIMIT_FOLDER_UPDATE_LIMIT; index++) {
+        exhaustedResults.push(
+          await manage(api, exhausted, {
+            action: 'update',
+            folderId: 'folder-2',
+            title: `名前${index}`,
+          }),
+        );
+      }
+      assert.strictEqual(exhaustedResults.at(-1)?.isError, true);
+
+      const created = await manage(api, pat, {
+        action: 'create',
+        title: '自分の作成',
+      });
+      const updated = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '自分の変更',
+      });
+
+      assert.strictEqual(created.isError, false);
+      assert.strictEqual(updated.isError, false);
+    });
+
+    test('変更の回数を、利用者ごとに制限し、制限の後は変えない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      const results: ToolResult[] = [];
+      for (let index = 0; index <= RATE_LIMIT_FOLDER_UPDATE_LIMIT; index++) {
+        results.push(
+          await manage(api, pat, {
+            action: 'update',
+            folderId: 'folder-1',
+            title: `名前${index}`,
+          }),
+        );
+      }
+
+      assert.ok(
+        results
+          .slice(0, RATE_LIMIT_FOLDER_UPDATE_LIMIT)
+          .every((result) => !result.isError),
+      );
+      assert.strictEqual(
+        results[RATE_LIMIT_FOLDER_UPDATE_LIMIT]?.isError,
+        true,
+      );
+      assert.strictEqual(
+        folderRows(api)[0]?.title,
+        `名前${RATE_LIMIT_FOLDER_UPDATE_LIMIT - 1}`,
+      );
+    });
+
+    test('上限の 1 件手前までは作成できる。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      for (let index = 0; index < MAX_FOLDERS_PER_OWNER - 1; index++) {
+        await api.seedFolder(`folder-${index}`);
+      }
+
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '最後の 1 件',
+      });
+
+      assert.strictEqual(result.isError, false);
+      assert.strictEqual(folderRows(api).length, MAX_FOLDERS_PER_OWNER);
+    });
+  });
+
+  describe('変更', () => {
+    test('名前と説明だけを変え、公開範囲、投稿の受け付け、slug は変えない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1', {
+        visibility: 'protected',
+        acceptSubmissions: true,
+      });
+      const before = folderRows(api)[0];
+
+      const result = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '新しい名前',
+        description: '新しい説明',
+      });
+
+      assert.strictEqual(result.isError, false);
+      const after = folderRows(api)[0];
+      assert.strictEqual(after?.title, '新しい名前');
+      assert.strictEqual(after?.description, '新しい説明');
+      assert.strictEqual(after?.visibility, 'protected');
+      assert.strictEqual(after?.accept_submissions, 1);
+      assert.strictEqual(after?.slug, before?.slug);
+      assert.strictEqual(after?.passcode_hash, before?.passcode_hash);
+      assert.match(result.text, /名前: 新しい名前/);
+      assert.doesNotMatch(result.text, /公開中の文書/);
+    });
+
+    test('名前だけの変更は説明を保ち、説明に null を指定すると消える。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      api.sqlite
+        .prepare("UPDATE folders SET description = '元の説明' WHERE id = ?")
+        .run('folder-1');
+
+      await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '名前だけ',
+      });
+      assert.strictEqual(folderRows(api)[0]?.description, '元の説明');
+
+      const cleared = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        description: null,
+      });
+
+      assert.strictEqual(cleared.isError, false);
+      assert.strictEqual(folderRows(api)[0]?.description, null);
+      assert.strictEqual(folderRows(api)[0]?.title, '名前だけ');
+    });
+
+    test('他の利用者のフォルダと存在しないフォルダは、同じ文面で断り、変えない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-b', { ownerUserId: 'user-b' });
+      const before = folderRows(api);
+
+      const other = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-b',
+        title: '乗っ取り',
+      });
+      const missing = await manage(api, pat, {
+        action: 'update',
+        folderId: 'no-such-folder',
+        title: '乗っ取り',
+      });
+
+      assert.strictEqual(other.isError, true);
+      assert.strictEqual(other.text, missing.text);
+      assert.match(other.text, /フォルダが見つかりません/);
+      assert.deepStrictEqual(folderRows(api), before);
+    });
+
+    test('同じ ID で別のプロバイダの利用者は、変更できない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('discord:user-a');
+      await api.seedFolder('folder-1');
+      const before = folderRows(api);
+
+      const result = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '乗っ取り',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.deepStrictEqual(folderRows(api), before);
+    });
+
+    test('documents:write を持たない PAT は、変更できない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a', ['documents:read']);
+      await api.seedFolder('folder-1');
+      const before = folderRows(api);
+
+      const result = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '変更',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /documents:write/);
+      assert.deepStrictEqual(folderRows(api), before);
+    });
+
+    test('空の説明は断り、説明を消さない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      api.sqlite
+        .prepare("UPDATE folders SET description = '元の説明' WHERE id = ?")
+        .run('folder-1');
+
+      const result = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '名前',
+        description: '',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /null を指定してください/);
+      assert.strictEqual(folderRows(api)[0]?.description, '元の説明');
+      assert.notStrictEqual(folderRows(api)[0]?.title, '名前');
+    });
+
+    test('読み取りの後にフォルダが削除された場合は、見つからないと断る。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      api.hooks.onPrepare = (query) => {
+        if (/^\s*UPDATE folders/.test(query)) {
+          api.sqlite.prepare('DELETE FROM folders').run();
+          api.hooks.onPrepare = null;
+        }
+      };
+
+      const result = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '変更',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /フォルダが見つかりません/);
+    });
+
+    test('公開範囲の変更は断り、変えない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1', { visibility: 'protected' });
+      const before = folderRows(api);
+
+      const result = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        visibility: 'public',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /公開範囲は、MCP から変更できません/);
+      assert.deepStrictEqual(folderRows(api), before);
+    });
+
+    test('読み取りの後に別の操作が変えていた場合は、上書きせず、やり直しを促す。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      api.hooks.onPrepare = (query) => {
+        if (/^\s*UPDATE folders/.test(query)) {
+          api.sqlite
+            .prepare(
+              "UPDATE folders SET updated_at = '2099-01-01T00:00:00.000Z'",
+            )
+            .run();
+          api.hooks.onPrepare = null;
+        }
+      };
+
+      const result = await manage(api, pat, {
+        action: 'update',
+        folderId: 'folder-1',
+        title: '競合',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /別の操作で変更されました/);
+      assert.notStrictEqual(folderRows(api)[0]?.title, '競合');
+    });
   });
 });
 

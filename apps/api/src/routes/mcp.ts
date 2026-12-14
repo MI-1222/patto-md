@@ -7,7 +7,7 @@
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
- * 取得(`get_document`)、文書の一覧(`list_documents`)、フォルダの一覧(`list_folders`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
+ * 取得(`get_document`)、文書の一覧(`list_documents`)、フォルダの一覧(`list_folders`)、フォルダの作成と変更(`manage_folder`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
  *
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
@@ -20,6 +20,7 @@ import {
   type FolderRecord,
   resolveExpiryState,
   MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_FOLDERS_PER_OWNER,
   MAX_MCP_CONTENT_BYTES,
   MAX_TOTAL_FILE_SIZE,
   mcpDeleteDocumentSchema,
@@ -27,6 +28,8 @@ import {
   mcpListDocumentsSchema,
   mcpListFoldersSchema,
   MCP_LIST_DEFAULT_LIMIT,
+  mcpManageFolderBaseSchema,
+  mcpManageFolderSchema,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
   mcpUpdateDocumentBaseSchema,
@@ -38,6 +41,10 @@ import {
   RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_EXCEEDED_MESSAGE,
+  RATE_LIMIT_FOLDER_CREATE_LIMIT,
+  RATE_LIMIT_FOLDER_CREATE_WINDOW_SECONDS,
+  RATE_LIMIT_FOLDER_UPDATE_LIMIT,
+  RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_MCP_REQUEST_LIMIT,
   RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
@@ -68,10 +75,16 @@ import {
   type StorageAddition,
 } from '../lib/storage-quota.ts';
 import {
+  createFolder,
   findFolderById,
   findFolderBySlug,
+  FolderLimitError,
+  FolderNotFoundError,
+  FolderSlugTakenError,
+  FolderStaleError,
   isForeignKeyError,
   listFolders,
+  updateFolder,
 } from '../lib/folder-store.ts';
 import { listManagedDocuments } from '../lib/managed-documents.ts';
 import {
@@ -81,6 +94,7 @@ import {
 } from '../lib/mcp-format.ts';
 import { authorizeFolderPost } from '../lib/folder-access.ts';
 import {
+  MANAGE_FOLDER_GUIDANCE,
   MCP_SERVER_INSTRUCTIONS,
   PUBLISH_GUIDANCE,
   UPDATE_GUIDANCE,
@@ -1663,6 +1677,177 @@ mcpRouter.post('/', async (c) => {
           content: [
             { type: 'text', text: 'フォルダ一覧の取得に失敗しました。' },
           ],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'manage_folder',
+    {
+      description: `フォルダを作成するか、自分が所有するフォルダの名前と説明を変更します。${MANAGE_FOLDER_GUIDANCE}`,
+      inputSchema: mcpManageFolderBaseSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:write')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:write)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = mcpManageFolderSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const input = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'フォルダの管理には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+      const owner = {
+        ownerProvider: requester.provider,
+        ownerUserId: requester.providerUserId,
+      };
+
+      // 回数は、REST と同じ値で利用者ごとに数える。作成と変更で、数える対象を分ける。
+      const isCreate = input.action === 'create';
+      const { allowed } = await checkRateLimit({
+        action: isCreate ? 'mcp-create-folder' : 'mcp-update-folder',
+        key: patUser.userId,
+        limit: isCreate
+          ? RATE_LIMIT_FOLDER_CREATE_LIMIT
+          : RATE_LIMIT_FOLDER_UPDATE_LIMIT,
+        windowSeconds: isCreate
+          ? RATE_LIMIT_FOLDER_CREATE_WINDOW_SECONDS
+          : RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+        };
+      }
+
+      const origin = resolveFrontendOrigin(c.req.url, c.env.FRONTEND_ORIGIN);
+
+      try {
+        if (input.action === 'create') {
+          // 管理用トークンは、AI に渡さない。所有者のアカウントで管理できる。
+          const { folder } = await createFolder(c.env.DB, {
+            title: input.title ?? '',
+            description: input.description ?? null,
+            visibility: input.visibility ?? 'unlisted',
+            acceptSubmissions: false,
+            owner,
+          });
+          return {
+            content: [
+              {
+                type: 'text',
+                text: [
+                  'フォルダを作成しました。',
+                  '',
+                  formatFolder({ ...folder, document_count: 0 }, origin),
+                  '',
+                  'このフォルダへは、publish_document と update_document の folderId にこの ID を指定して、文書を入れられます。',
+                ].join('\n'),
+              },
+            ],
+          };
+        }
+
+        const folder = await findFolderById(c.env.DB, input.folderId ?? '');
+        // 存在しない場合と、他の利用者のフォルダの場合は、区別しない。
+        if (
+          !folder ||
+          folder.owner_provider !== owner.ownerProvider ||
+          folder.owner_user_id !== owner.ownerUserId
+        ) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+        const updated = await updateFolder(c.env.DB, folder, {
+          title: input.title,
+          description: input.description,
+        });
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                'フォルダを更新しました。',
+                '',
+                formatFolder(updated, origin),
+              ].join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        if (error instanceof FolderLimitError) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `作成できるフォルダは ${MAX_FOLDERS_PER_OWNER} 件までです。MCP からフォルダは削除できないため、人間に整理を依頼してください。`,
+              },
+            ],
+          };
+        }
+        if (error instanceof FolderNotFoundError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+        if (error instanceof FolderStaleError) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'フォルダが別の操作で変更されました。list_folders で最新の状態を確かめてから、やり直してください。',
+              },
+            ],
+          };
+        }
+        console.error(
+          error instanceof FolderSlugTakenError
+            ? 'MCP フォルダの URL の発行エラー:'
+            : 'MCP フォルダの管理エラー:',
+          error,
+        );
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'フォルダの操作に失敗しました。' }],
         };
       }
     },

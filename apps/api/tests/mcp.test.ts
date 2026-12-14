@@ -574,6 +574,15 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       /猶予の期間\(7 日\)内に限り、所有者とフォルダの所有者が取得できます/,
     );
     assert.match(instructions, /削除は、期限に関係なく/);
+    assert.match(
+      instructions,
+      /フォルダは、人間が必要と認めた場合に manage_folder で作成/,
+    );
+    assert.match(
+      instructions,
+      /manage_folder でできるのは、作成と、名前と説明の変更だけ/,
+    );
+    assert.match(instructions, /作成と変更の前に、名前、説明、公開範囲/);
     assert.match(instructions, /更新案の元にした取得の「更新日時」/);
     assert.match(instructions, /expectedUpdatedAt に指定/);
     assert.match(instructions, /手元の原稿から更新する場合/);
@@ -633,11 +642,20 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       descriptionOf('update_document'),
       /自分が所有するドキュメントのみ/,
     );
+    assert.match(descriptionOf('manage_folder'), /公開範囲の既定が unlisted/);
+    assert.match(
+      descriptionOf('manage_folder'),
+      /公開範囲の変更、パスコード保護、投稿の受け付け、URL\(slug\)と別名の変更、削除はできません/,
+    );
+    assert.match(
+      descriptionOf('manage_folder'),
+      /名前、説明、公開範囲\(public は公開の一覧に載り、MCP からは戻せません\)を人間に確認/,
+    );
     assert.match(descriptionOf('delete_document'), /元に戻せません/);
     assert.match(descriptionOf('delete_document'), /confirm に true/);
   });
 
-  test('`tools/list` リクエストで `publish_document`, `update_document`, `get_document`, `list_documents`, `list_folders`, `delete_document`, `whoami` が返却されること。', async () => {
+  test('`tools/list` リクエストで `publish_document`, `update_document`, `get_document`, `list_documents`, `list_folders`, `manage_folder`, `delete_document`, `whoami` が返却されること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',
       headers: {
@@ -662,6 +680,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(toolNames.includes('get_document'), true);
     assert.strictEqual(toolNames.includes('list_documents'), true);
     assert.strictEqual(toolNames.includes('list_folders'), true);
+    assert.strictEqual(toolNames.includes('manage_folder'), true);
     assert.strictEqual(toolNames.includes('delete_document'), true);
     assert.strictEqual(toolNames.includes('whoami'), true);
   });
