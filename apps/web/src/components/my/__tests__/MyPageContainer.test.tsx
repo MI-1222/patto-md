@@ -16,10 +16,9 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
 
   const mockInitialData: DocumentListResponse = {
     items: [],
-    total: 0,
     page: 1,
     limit: 12,
-    totalPages: 0,
+    hasNext: false,
   };
 
   const originalFetch = globalThis.fetch;
@@ -181,10 +180,9 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
         json: async () => ({
           data: {
             items: [],
-            total: 0,
             page: 1,
             limit: 12,
-            totalPages: 0,
+            hasNext: false,
           },
         }),
       } as unknown as Response);

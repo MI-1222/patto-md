@@ -87,24 +87,6 @@ describe('ドキュメント所有権移譲(Claim)およびマイリストAPI', 
       prepare: (query: string) => ({
         bind: (...args: unknown[]) => ({
           first: async <T>() => {
-            if (query.includes('SELECT COUNT(*) AS total FROM documents')) {
-              if (query.includes('d.owner_user_id = ?')) {
-                const ownerUserId = args[0] as string;
-                const ownerProvider = args[1] as string;
-                const matched = documentsList.filter(
-                  (d) =>
-                    d.owner_user_id === ownerUserId &&
-                    d.owner_provider === ownerProvider &&
-                    d.status !== 'deleted',
-                );
-                return { total: matched.length } as T;
-              }
-              const matched = documentsList.filter(
-                (d) => d.status === 'published',
-              );
-              return { total: matched.length } as T;
-            }
-
             if (
               query.includes('FROM documents') &&
               query.includes('WHERE id = ?')
@@ -532,7 +514,7 @@ describe('ドキュメント所有権移譲(Claim)およびマイリストAPI', 
       );
 
       const json = (await res.json()) as DocumentListResponse;
-      assert.equal(json.total, 2);
+      assert.equal(json.hasNext, false);
       assert.equal(json.items.length, 2);
       assert.equal(json.items[0]?.id, 'MyDoc1111111');
       assert.equal(json.items[1]?.id, 'MyDoc2222222');

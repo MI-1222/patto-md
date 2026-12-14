@@ -466,7 +466,7 @@ describe('フォルダの文書の一覧への掲載 (GET /api/documents)', () =
       'docInPublic1',
       'docNoFolder1',
     ]);
-    assert.equal(body.total, 2);
+    assert.equal(body.hasNext, false);
   });
 
   test('ID を指定した一覧は、保護のフォルダの文書だけを載せない。', async () => {

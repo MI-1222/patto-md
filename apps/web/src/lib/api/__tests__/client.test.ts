@@ -636,10 +636,9 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
             attachmentCount: 2,
           },
         ],
-        total: 1,
         page: 1,
         limit: 12,
-        totalPages: 1,
+        hasNext: false,
       };
 
       const mockHeaders = new Headers();
@@ -674,10 +673,9 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         headers: new Headers(),
         json: async () => ({
           items: [],
-          total: 0,
           page: 1,
           limit: 12,
-          totalPages: 0,
+          hasNext: false,
         }),
       } as unknown as Response);
 
@@ -703,10 +701,9 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         headers: new Headers(),
         json: async () => ({
           items: [],
-          total: 0,
           page: 1,
           limit: 12,
-          totalPages: 0,
+          hasNext: false,
         }),
       } as unknown as Response);
 
@@ -729,10 +726,9 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     it('mine: true 指定時にクエリパラメータと credentials: include を付与してリクエストする。', async () => {
       const mockListResponse = {
         items: [],
-        total: 0,
         page: 1,
         limit: 12,
-        totalPages: 0,
+        hasNext: false,
       };
 
       globalThis.fetch = vi.fn().mockResolvedValue({

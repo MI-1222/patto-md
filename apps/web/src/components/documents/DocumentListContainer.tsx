@@ -199,10 +199,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             if (targetIds.length === 0) {
               setMineData({
                 items: [],
-                total: 0,
                 page: 1,
                 limit: 12,
-                totalPages: 0,
+                hasNext: false,
               });
               setIsLoading(false);
               return;
@@ -357,6 +356,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   /**
    * タブ切り替え時のハンドラー関数。
    *
+   * 一覧の読み込み中は、取り直しの要否を古いデータで判断してしまうため、タブのボタンを無効にして呼ばせない。
+   *
    * @param tab - 切り替え先のタブ種別。
    */
   const handleTabChange = useCallback(
@@ -367,7 +368,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       syncUrlState(tab, 1, fixedTab);
 
       if (tab === 'mine') {
-        if (mineData === null) {
+        // 表示するデータが 1 ページ目でなければ取り直す (「すべて」と同じ扱い)。
+        if (mineData === null || mineData.page !== 1) {
           startTransition(() => {
             loadDocuments('mine', 1, myDocumentIds);
           });
@@ -406,10 +408,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const currentData = activeTab === 'all' ? allData : mineData;
   /** 一覧に表示するドキュメント配列。 */
   const items: DocumentListItem[] = currentData?.items ?? [];
-  /** 総ページ数。 */
-  const totalPages = currentData?.totalPages ?? 0;
-  /** 検索条件に合致する総ドキュメント数。 */
-  const totalCount = currentData?.total ?? 0;
+  /** 次のページがあるか。総件数は数えないため、ページ数は分からない。 */
+  const hasNext = currentData?.hasNext ?? false;
 
   /** クライアント側クイックフィルター適用後のドキュメント一覧。 */
   const filteredItems = useMemo(() => {
@@ -448,35 +448,27 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             <button
               type="button"
               onClick={() => handleTabChange('all')}
-              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+              disabled={isLoading}
+              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors disabled:cursor-wait ${
                 activeTab === 'all'
                   ? 'border-blue-500 text-blue-400'
                   : 'border-transparent text-neutral-400 hover:border-neutral-700 hover:text-neutral-200'
               }`}
             >
               <span>すべての公開ドキュメント</span>
-              <span className="rounded-full bg-neutral-800 px-2 py-0.5 font-mono text-xs text-neutral-400">
-                {allData.total}
-              </span>
             </button>
 
             <button
               type="button"
               onClick={() => handleTabChange('mine')}
-              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+              disabled={isLoading}
+              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors disabled:cursor-wait ${
                 activeTab === 'mine'
                   ? 'border-blue-500 text-blue-400'
                   : 'border-transparent text-neutral-400 hover:border-neutral-700 hover:text-neutral-200'
               }`}
             >
               <span>自分の投稿</span>
-              {mineData !== null ? (
-                <span className="rounded-full bg-neutral-800 px-2 py-0.5 font-mono text-xs text-neutral-400">
-                  {mineData.total}
-                </span>
-              ) : (
-                <span className="h-4 w-5 animate-pulse rounded-full bg-neutral-800" />
-              )}
             </button>
           </div>
         ) : (
@@ -486,14 +478,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 ? '作成・投稿したドキュメント'
                 : '公開ドキュメント一覧'}
             </span>
-            {(fixedTab === 'mine' ? mineData : allData) !== null ? (
-              <span className="rounded-full bg-neutral-800 px-2.5 py-0.5 font-mono text-xs font-medium text-neutral-400">
-                {(fixedTab === 'mine' ? mineData?.total : allData.total) ?? 0}{' '}
-                件
-              </span>
-            ) : (
-              <span className="h-4 w-6 animate-pulse rounded-full bg-neutral-800" />
-            )}
           </div>
         )}
 
@@ -704,16 +688,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         </div>
       )}
 
-      {totalPages > 1 && !isLoading && (
+      {(currentPage > 1 || hasNext) && !isLoading && (
         <div className="flex items-center justify-between border-t border-neutral-800 pt-6">
           <div className="text-xs text-neutral-400">
-            全 <span className="font-mono text-neutral-200">{totalCount}</span>{' '}
-            件中{' '}
-            <span className="font-mono text-neutral-200">
-              {(currentPage - 1) * 12 + 1} -{' '}
-              {Math.min(currentPage * 12, totalCount)}
-            </span>{' '}
-            件を表示
+            <span className="font-mono text-neutral-200">{currentPage}</span>{' '}
+            ページ目
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -726,43 +705,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               前へ
             </button>
 
-            <div className="flex items-center gap-1 px-1">
-              {Array.from({ length: totalPages }, (_, index) => index + 1)
-                .filter((p) => {
-                  return (
-                    p === 1 ||
-                    p === totalPages ||
-                    Math.abs(p - currentPage) <= 1
-                  );
-                })
-                .map((p, idx, array) => {
-                  const prevPage = array[idx - 1];
-                  const hasGap = prevPage && p - prevPage > 1;
-
-                  return (
-                    <React.Fragment key={p}>
-                      {hasGap && (
-                        <span className="px-1 text-xs text-neutral-600">…</span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handlePageChange(p)}
-                        className={`min-w-8 rounded-lg px-2.5 py-1.5 font-mono text-xs transition-colors ${
-                          p === currentPage
-                            ? 'bg-blue-600 font-bold text-white'
-                            : 'border border-neutral-800 bg-neutral-900/40 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200'
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    </React.Fragment>
-                  );
-                })}
-            </div>
-
             <button
               type="button"
-              disabled={currentPage >= totalPages}
+              disabled={!hasNext}
               onClick={() => handlePageChange(currentPage + 1)}
               className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40 disabled:hover:bg-neutral-900/60"
             >

@@ -327,11 +327,6 @@ function createMockD1Database(
             return (found as unknown as T) ?? null;
           }
 
-          // ドキュメント総件数カウント。
-          if (sql.includes('SELECT COUNT(*) AS total FROM documents')) {
-            return { total: docStore.length } as unknown as T;
-          }
-
           return null;
         },
 

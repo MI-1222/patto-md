@@ -331,17 +331,14 @@ export const documentListResponseSchema = z.object({
   /** ドキュメント一覧。 */
   items: z.array(documentListItemSchema),
 
-  /** 検索条件に合致する総件数。 */
-  total: z.number().int().nonnegative(),
-
   /** 現在のページ番号(1始まり)。 */
   page: z.number().int().positive(),
 
   /** 1ページあたりの最大取得件数。 */
   limit: z.number().int().positive(),
 
-  /** 総ページ数。 */
-  totalPages: z.number().int().nonnegative(),
+  /** 次のページがあるか。総件数は数えない。 */
+  hasNext: z.boolean(),
 });
 
 /** ドキュメント一覧取得レスポンスの型。 */

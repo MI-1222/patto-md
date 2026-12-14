@@ -22,10 +22,9 @@ const fetcher = getFetcher(Astro.locals);
 /** SSR時に取得したドキュメント一覧の初期データ。 */
 let initialData: DocumentListResponse = {
   items: [],
-  total: 0,
   page: 1,
   limit: 12,
-  totalPages: 0,
+  hasNext: false,
 };
 
 try {

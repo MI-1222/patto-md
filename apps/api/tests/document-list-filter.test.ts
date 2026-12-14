@@ -626,8 +626,7 @@ describe('フォルダによる絞り込み', () => {
     const paged = (await (
       await api.list('folder=slug-pub&limit=1')
     ).json()) as DocumentListResponse;
-    assert.equal(paged.total, 2);
-    assert.equal(paged.totalPages, 2);
+    assert.equal(paged.hasNext, true);
     assert.equal(paged.items.length, 1);
   });
 

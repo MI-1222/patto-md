@@ -6,7 +6,7 @@
  * フォルダを指定した一覧が、公開一覧の索引ではなくフォルダの索引を使うことを確かめる。
  * タグを指定した公開一覧は、タグの索引から先頭だけを読み、文書の全件走査も一時的な並べ替えも使わないこと、
  * 駆動に使わない経路 (OR の式、フォルダ、ID の指定) が従来の問い合わせのままであることも確かめる。
- * 総件数の問い合わせは対象にしない。
+ * 総件数は数えず、次のページの有無 (`hasNext`) を、1 件多く読んで判定することも確かめる。
  */
 
 import assert from 'node:assert/strict';
@@ -218,8 +218,52 @@ describe('公開一覧の項目', () => {
       second.items.map((item) => item.id),
       ['docAaaaaaa03', 'docAaaaaaa02'],
     );
-    assert.equal(first.total, 5);
-    assert.equal(first.totalPages, 3);
+    assert.equal(first.hasNext, true);
+    assert.equal(second.hasNext, true);
+  });
+
+  test('存在しないフォルダと、形式が不正な ids だけの指定は、空の一覧と、次のページが無いことを返す。', async () => {
+    const api = createApi();
+    api.seedDocument('docAaaaaaa01');
+    for (const query of ['folder=no-such-folder', 'ids=invalid-id,x']) {
+      const body = (await (
+        await api.list(query)
+      ).json()) as DocumentListResponse;
+      assert.deepEqual(body.items, [], query);
+      assert.equal(body.hasNext, false, query);
+      assert.equal(body.page, 1, query);
+    }
+  });
+
+  test('次のページの有無を、1 件多く読んで判定し、総件数は数えない。', async () => {
+    const api = createApi();
+    for (let index = 1; index <= 4; index++) {
+      api.seedDocument(`docAaaaaaa0${index}`);
+    }
+    const exact = (await (
+      await api.list('limit=4')
+    ).json()) as DocumentListResponse;
+    assert.equal(exact.items.length, 4);
+    assert.equal(exact.hasNext, false, '件数がちょうどでも、次は無い。');
+    const page = api.queries.findLast((query) =>
+      query.sql.includes('LIMIT ? OFFSET ?'),
+    );
+    assert.ok(page);
+    assert.deepEqual(page.params.slice(-2), [5, 0], '1 件多く読んでいません。');
+    assert.ok(
+      !api.queries.some((query) => query.sql.includes('COUNT(*) AS total')),
+      '総件数を数えています。',
+    );
+    const more = (await (
+      await api.list('limit=3')
+    ).json()) as DocumentListResponse;
+    assert.equal(more.items.length, 3);
+    assert.equal(more.hasNext, true);
+    const beyond = (await (
+      await api.list('limit=3&page=3')
+    ).json()) as DocumentListResponse;
+    assert.deepEqual(beyond.items, []);
+    assert.equal(beyond.hasNext, false);
   });
 
   test('作成日時が同じ文書は ID の昇順に並べ、ページをまたいでも重複と欠落が無い。', async () => {
@@ -350,7 +394,7 @@ describe('タグを指定した公開一覧の結果', () => {
       body.items.map((item) => item.id),
       ['docAaaaaaa03', 'docAaaaaaa01'],
     );
-    assert.equal(body.total, 2);
+    assert.equal(body.hasNext, false);
   });
 
   test('期限切れの文書と、削除済みの文書は含めない。', async () => {
@@ -385,12 +429,15 @@ describe('タグを指定した公開一覧の結果', () => {
       api.seedTags(`docAaaaaaa0${index}`, ['memo']);
     }
     const ids: string[] = [];
+    const hasNexts: boolean[] = [];
     for (const page of [1, 2, 3]) {
       const body = (await (
         await api.list(`tag=memo&limit=2&page=${page}`)
       ).json()) as DocumentListResponse;
       ids.push(...body.items.map((item) => item.id));
+      hasNexts.push(body.hasNext);
     }
+    assert.deepEqual(hasNexts, [true, true, false]);
     assert.deepEqual(ids, [
       'docAaaaaaa05',
       'docAaaaaaa04',

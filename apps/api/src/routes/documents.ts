@@ -647,6 +647,7 @@ documentsRouter.get(
  * ドキュメント一覧取得エンドポイント。
  *
  * 公開中で有効期限内のドキュメント一覧を新着順でページネーション返却する。
+ * 総件数は数えず、次のページがあるかを `hasNext` で返す (件数に比例する読み取りを避けるため)。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
  * 絞り込みは `mine`、`tag`、`folder` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
@@ -780,10 +781,9 @@ documentsRouter.get('/', async (c) => {
     if (targetIds.length === 0) {
       const emptyResponse: DocumentListResponse = {
         items: [],
-        total: 0,
         page,
         limit,
-        totalPages: 0,
+        hasNext: false,
       };
       return c.json(emptyResponse, 200);
     }
@@ -829,10 +829,9 @@ documentsRouter.get('/', async (c) => {
         c.header('Cache-Control', 'private, no-cache, no-store');
         const emptyResponse: DocumentListResponse = {
           items: [],
-          total: 0,
           page,
           limit,
-          totalPages: 0,
+          hasNext: false,
         };
         return c.json(emptyResponse, 200);
       }
@@ -889,11 +888,6 @@ documentsRouter.get('/', async (c) => {
       }
     }
 
-    const countQuery = `SELECT COUNT(*) AS total FROM documents d WHERE ${whereClause}`;
-    const countStatement = c.env.DB.prepare(countQuery).bind(...queryParams);
-    const countResult = await countStatement.first<{ total: number }>();
-    const total = countResult?.total ?? 0;
-
     // 全体の公開一覧にタグの式がある場合は、タグの索引から新しい順に読み始める。
     // 自分の一覧、フォルダの一覧、ID の指定は、それぞれの索引で絞れるため対象にしない。
     const driverSplit =
@@ -941,11 +935,14 @@ documentsRouter.get('/', async (c) => {
 
     const listStatement = c.env.DB.prepare(listQuery).bind(
       ...pageParams,
-      limit,
+      limit + 1,
       offset,
     );
     const listResult = await listStatement.all<DocumentListRow>();
-    const rows = listResult.results ?? [];
+    // 次のページの有無は、1 件多く読んで判定する。総件数は数えない。
+    const fetchedRows = listResult.results ?? [];
+    const hasNext = fetchedRows.length > limit;
+    const rows = hasNext ? fetchedRows.slice(0, limit) : fetchedRows;
 
     // このページの文書のタグを、1 回の問い合わせでまとめて引く。
     const tagsByDocument = new Map<string, string[]>();
@@ -997,8 +994,6 @@ documentsRouter.get('/', async (c) => {
       return item;
     });
 
-    const totalPages = Math.ceil(total / limit);
-
     if (
       isMine ||
       filterFolder !== null ||
@@ -1011,10 +1006,9 @@ documentsRouter.get('/', async (c) => {
 
     const responsePayload: DocumentListResponse = {
       items,
-      total,
       page,
       limit,
-      totalPages,
+      hasNext,
     };
 
     return c.json(responsePayload, 200);

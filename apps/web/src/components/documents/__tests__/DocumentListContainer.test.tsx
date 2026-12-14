@@ -18,10 +18,9 @@ describe('ドキュメント一覧のページ送り (`DocumentListContainer`)',
   /** 2 ページ分の文書がある一覧の初期データ。ページ送りの操作部を描画させる。 */
   const twoPageData: DocumentListResponse = {
     items: [],
-    total: 13,
     page: 1,
     limit: 12,
-    totalPages: 2,
+    hasNext: true,
   };
 
   /**
@@ -107,6 +106,71 @@ describe('ドキュメント一覧のページ送り (`DocumentListContainer`)',
 
     expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
   });
+
+  /** 一覧のボタンを、表示の文字で探す。 */
+  const findButton = (label: string) =>
+    Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === label,
+    );
+
+  it('次のページが無い先頭のページでは、ページ送りの操作部を表示しない。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={{ ...twoPageData, hasNext: false }}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+
+    expect(findButton('次へ')).toBeUndefined();
+    expect(container.textContent).not.toContain('ページ目');
+  });
+
+  it('次のページがある先頭のページでは、「前へ」を押せず、「次へ」を押せる。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={twoPageData}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+
+    expect(findButton('前へ')?.disabled).toBe(true);
+    expect(findButton('次へ')?.disabled).toBe(false);
+    expect(container.textContent).toContain('1 ページ目');
+    expect(container.textContent).not.toContain('件中');
+    expect(findButton('2')).toBeUndefined();
+  });
+
+  it('最後のページでは、「次へ」を押せず、現在のページ番号を表示する。', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({ ...twoPageData, page: 2, hasNext: false }),
+    } as unknown as Response);
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={twoPageData}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+    await act(async () => {
+      findButton('次へ')?.click();
+    });
+
+    expect(findButton('前へ')?.disabled).toBe(false);
+    expect(findButton('次へ')?.disabled).toBe(true);
+    expect(container.textContent).toContain('2 ページ目');
+  });
 });
 
 describe('初期ユーザーを渡さない場合の初回の読み込み (`DocumentListContainer`)', () => {
@@ -125,10 +189,9 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
   /** 空の一覧。初期データとして渡す。 */
   const emptyData: DocumentListResponse = {
     items: [],
-    total: 0,
     page: 1,
     limit: 12,
-    totalPages: 0,
+    hasNext: false,
   };
 
   /** アカウントに保存した文書だけを持つ一覧。`mine=true` の応答に使う。 */
@@ -144,10 +207,9 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
         attachmentCount: 0,
       },
     ],
-    total: 1,
     page: 1,
     limit: 12,
-    totalPages: 1,
+    hasNext: false,
   };
 
   /**
@@ -205,5 +267,185 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
       String(input).includes('/api/auth/me'),
     );
     expect(authMeCalls).toHaveLength(1);
+  });
+});
+
+describe('タブを往復したときのページ送り (`DocumentListContainer`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const originalFetch = globalThis.fetch;
+
+  const loggedInUser: AuthUser = {
+    provider: 'github',
+    providerUserId: '1',
+    username: 'account-owner',
+    avatarUrl: null,
+  };
+
+  /** 指定したページと、次のページの有無を持つ一覧。 */
+  const pageOf = (page: number, hasNext: boolean): DocumentListResponse => ({
+    items: [
+      {
+        id: `mineDoc${page}`.padEnd(12, '0'),
+        title: `自分の文書 P${page}`,
+        description: null,
+        expiresAt: null,
+        createdAt: '2026-12-10T00:00:00.000Z',
+        visibility: 'public',
+        attachmentCount: 0,
+      },
+    ],
+    page,
+    limit: 12,
+    hasNext,
+  });
+
+  /** `mine=true` の URL で要求された `page` の記録。 */
+  const minePages: number[] = [];
+  /** 公開一覧 (`mine` なし) で要求された `page` の記録。 */
+  const allPages: number[] = [];
+  /** 値を入れると、`mine=true` の応答を、この Promise が解決するまで待たせる。 */
+  let holdMine: Promise<void> | null = null;
+
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(
+      typeof input === 'string' ? input : input.toString(),
+      'http://localhost',
+    );
+    let body: unknown;
+    if (url.pathname === '/api/auth/me') {
+      body = { user: loggedInUser };
+    } else if (url.searchParams.get('mine') === 'true') {
+      const page = Number(url.searchParams.get('page') ?? '1');
+      minePages.push(page);
+      if (holdMine) await holdMine;
+      body = pageOf(page, page < 2);
+    } else {
+      const page = Number(url.searchParams.get('page') ?? '1');
+      allPages.push(page);
+      body = pageOf(page, page < 2);
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => body,
+    } as unknown as Response;
+  });
+
+  const findButton = (label: string) =>
+    Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes(label),
+    );
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/documents');
+    localStorage.clear();
+    minePages.length = 0;
+    allPages.length = 0;
+    holdMine = null;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    fetchMock.mockClear();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    globalThis.fetch = originalFetch;
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('「自分の投稿」の最後のページから、タブを往復しても、1 ページ目を取り直して操作部を表示する。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={pageOf(1, false)}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={loggedInUser}
+        />,
+      );
+    });
+    await act(async () => {
+      findButton('自分の投稿')?.click();
+    });
+    await act(async () => {
+      findButton('次へ')?.click();
+    });
+    expect(container.textContent).toContain('2 ページ目');
+    expect(findButton('次へ')?.disabled).toBe(true);
+
+    await act(async () => {
+      findButton('すべての公開ドキュメント')?.click();
+    });
+    await act(async () => {
+      findButton('自分の投稿')?.click();
+    });
+
+    expect(minePages.at(-1)).toBe(1);
+    expect(container.textContent).toContain('自分の文書 P1');
+    expect(findButton('次へ')?.disabled).toBe(false);
+    expect(container.textContent).toContain('1 ページ目');
+  });
+
+  it('「すべて」の最後のページから、タブを往復しても、1 ページ目を取り直す。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={pageOf(1, true)}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={loggedInUser}
+        />,
+      );
+    });
+    await act(async () => {
+      findButton('次へ')?.click();
+    });
+    expect(allPages.at(-1)).toBe(2);
+    expect(container.textContent).toContain('2 ページ目');
+
+    await act(async () => {
+      findButton('自分の投稿')?.click();
+    });
+    await act(async () => {
+      findButton('すべての公開ドキュメント')?.click();
+    });
+
+    expect(allPages.at(-1)).toBe(1);
+    expect(findButton('次へ')?.disabled).toBe(false);
+    expect(container.textContent).toContain('1 ページ目');
+  });
+
+  it('一覧を読み込んでいる間は、タブを切り替えられない。', async () => {
+    let release: () => void = () => {};
+    holdMine = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={pageOf(1, false)}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={loggedInUser}
+        />,
+      );
+    });
+    await act(async () => {
+      findButton('自分の投稿')?.click();
+    });
+
+    expect(findButton('自分の投稿')?.disabled).toBe(true);
+    expect(findButton('すべての公開ドキュメント')?.disabled).toBe(true);
+
+    await act(async () => {
+      release();
+    });
+    expect(findButton('すべての公開ドキュメント')?.disabled).toBe(false);
   });
 });
