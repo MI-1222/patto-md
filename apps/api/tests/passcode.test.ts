@@ -502,8 +502,11 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
         },
       }),
       batch: async (statements: Array<{ query: string; args: unknown[] }>) => {
-        executedUpdateQuery = statements[0]?.query || '';
-        executedUpdateBinds = statements[0]?.args || [];
+        const documentStatement = statements.find((statement) =>
+          statement.query.includes('UPDATE documents'),
+        );
+        executedUpdateQuery = documentStatement?.query || '';
+        executedUpdateBinds = documentStatement?.args || [];
         return [];
       },
     };

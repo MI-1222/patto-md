@@ -192,8 +192,7 @@ export function createTurnstileMiddleware<
   return async (c, next) => {
     const token =
       c.req.header(TURNSTILE_TOKEN_HEADER) ||
-      c.req.header('cf-turnstile-response') ||
-      c.req.header('x-turnstile-token');
+      c.req.header('cf-turnstile-response');
 
     if (!token || token.trim().length === 0) {
       if (required) {

@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  DOCUMENT_STATUSES,
   DOCUMENT_VISIBILITIES,
   EXPIRATION_PRESETS,
   MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_FILE_NAME_LENGTH,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -37,7 +40,10 @@ const documentAttachmentSchema = z.object({
   fileName: z
     .string()
     .min(1, 'ファイル名は必須である。')
-    .max(255, 'ファイル名は255文字以下である必要がある。'),
+    .max(
+      MAX_FILE_NAME_LENGTH,
+      `ファイル名は${MAX_FILE_NAME_LENGTH}文字以下である必要がある。`,
+    ),
 
   /** ファイルサイズ(バイト単位)。 */
   fileSize: z
@@ -108,7 +114,10 @@ export const documentCommitRequestSchema = z
     /** 本文の要約・抜粋テキスト(任意)。 */
     description: z
       .string()
-      .max(500, '抜粋は500文字以下である必要がある。')
+      .max(
+        MAX_DESCRIPTION_LENGTH,
+        `抜粋は${MAX_DESCRIPTION_LENGTH}文字以下である必要がある。`,
+      )
       .optional(),
 
     /** R2にアップロード済みのMarkdown本文のオブジェクトキー。 */
@@ -204,7 +213,7 @@ export const documentResponseSchema = z.object({
   isProtected: z.boolean().optional(),
 
   /** 公開ステータス。 */
-  status: z.enum(['published', 'expired', 'deleted', 'suspended']),
+  status: z.enum(DOCUMENT_STATUSES),
 
   /** 所有者ユーザー識別子(`null` の場合は匿名ドキュメント)。 */
   ownerUserId: z.string().nullable().optional(),
@@ -214,6 +223,15 @@ export const documentResponseSchema = z.object({
 
   /** 有効期限日時(ISO 8601文字列、無期限時は `null`)。 */
   expiresAt: z.iso.datetime().nullable(),
+
+  /**
+   * 文書の有効期限の種類。
+   *
+   * 更新の検証が本文のキーのプレフィックスで期待する種類と同じ値である。
+   * 有効期限を延長した文書は作成日時が変わらないため、日時の差からは求められない。
+   * 保護文書の伏せた応答には含まれない。
+   */
+  expiration: z.enum(EXPIRATION_PRESETS).optional(),
 
   /** 作成日時(ISO 8601文字列)。 */
   createdAt: z.iso.datetime(),
@@ -292,7 +310,10 @@ export const documentUpdateRequestSchema = z
     /** 本文の要約・抜粋テキスト(任意)。 */
     description: z
       .string()
-      .max(500, '抜粋は500文字以下である必要がある。')
+      .max(
+        MAX_DESCRIPTION_LENGTH,
+        `抜粋は${MAX_DESCRIPTION_LENGTH}文字以下である必要がある。`,
+      )
       .optional(),
 
     /** R2にアップロード済みのMarkdown本文オブジェクトキー。 */
@@ -446,7 +467,7 @@ export const documentProtectedInfoSchema = z.object({
   isProtected: z.literal(true),
 
   /** 公開ステータス。 */
-  status: z.enum(['published', 'expired', 'deleted', 'suspended']),
+  status: z.enum(DOCUMENT_STATUSES),
 
   /** 所有者ユーザー識別子(`null` の場合は匿名ドキュメント)。 */
   ownerUserId: z.string().nullable().optional(),
@@ -501,3 +522,14 @@ export const documentClaimResponseSchema = z.object({
 
 /** ドキュメント所有権移譲レスポンスの型。 */
 export type DocumentClaimResponse = z.infer<typeof documentClaimResponseSchema>;
+
+/** 文書の所有者の照会レスポンス (`GET /api/documents/:id/ownership`) の `Zod` スキーマ。 */
+export const documentOwnershipResponseSchema = z.object({
+  /** 要求のセッションのユーザーが、文書の所有者であれば `true`。未ログインや所有者以外は `false`。 */
+  isOwner: z.boolean(),
+});
+
+/** 文書の所有者の照会レスポンスの型。 */
+export type DocumentOwnershipResponse = z.infer<
+  typeof documentOwnershipResponseSchema
+>;

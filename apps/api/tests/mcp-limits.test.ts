@@ -6,15 +6,18 @@
 
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import test, { describe } from 'node:test';
+import test, { beforeEach, describe } from 'node:test';
 import {
   generatePat,
   MAX_SINGLE_FILE_SIZE,
+  RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
+  RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   hashPat,
   type UserApiTokenRecord,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/passcode.ts';
+import { defaultCacheStore } from '../src/lib/rate-limit.ts';
 import {
   MAX_DOCUMENTS_PER_OWNER,
   MAX_STORAGE_BYTES_PER_OWNER,
@@ -33,6 +36,11 @@ const PASSCODE = 'secret-1234';
 
 /** 1 MiB(バイト)。 */
 const ONE_MIB = 1024 * 1024;
+
+// 公開と更新の回数の制限が、テスト間で持ち越されないようにする。
+beforeEach(() => {
+  defaultCacheStore.clear();
+});
 
 /** ツール呼び出しの応答のうち、検証に使う部分。 */
 interface ToolResponse {
@@ -577,5 +585,69 @@ describe('MCP の保存の上限', () => {
 
     assert.equal(accepted.isError, false);
     assert.equal(putKeys.length, 1);
+  });
+});
+
+describe('MCP の公開と更新の回数の制限', () => {
+  test('publish_document は、REST の公開と同じ回数を超えた要求を、保存せずに拒否。', async () => {
+    const { token, record } = await createToken('github:publish-limit');
+    const { app, putKeys } = createTestApp([record]);
+
+    for (let count = 0; count < RATE_LIMIT_DOCUMENT_COMMIT_LIMIT; count++) {
+      const accepted = await callTool(app, token, 'publish_document', {
+        title: 't',
+        content: '本文',
+      });
+      assert.equal(accepted.isError, false, `${count + 1} 回目`);
+    }
+    const savedBefore = putKeys.length;
+
+    const rejected = await callTool(app, token, 'publish_document', {
+      title: 't',
+      content: '本文',
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /上限を超えました/);
+    assert.equal(putKeys.length, savedBefore);
+  });
+
+  test('update_document は、REST の更新と同じ回数を超えた要求を、保存せずに拒否。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = await createProtectedDocument('LIMITdoc0001');
+    const { app, putKeys } = createTestApp([record], [doc]);
+    const update = () =>
+      callTool(app, token, 'update_document', { id: doc.id, content: '本文' });
+
+    for (let count = 0; count < RATE_LIMIT_DOCUMENT_UPDATE_LIMIT; count++) {
+      assert.equal((await update()).isError, false, `${count + 1} 回目`);
+    }
+    const savedBefore = putKeys.length;
+
+    const rejected = await update();
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /上限を超えました/);
+    assert.equal(putKeys.length, savedBefore);
+  });
+
+  test('公開と更新、利用者は、別々に数える。', async () => {
+    const first = await createToken('github:separate-a');
+    const second = await createToken('github:separate-b');
+    const { app } = createTestApp([first.record, second.record]);
+    const publish = (token: string) =>
+      callTool(app, token, 'publish_document', { title: 't', content: '本文' });
+
+    for (let count = 0; count < RATE_LIMIT_DOCUMENT_COMMIT_LIMIT + 1; count++) {
+      await publish(first.token);
+    }
+
+    assert.equal((await publish(second.token)).isError, false);
+    // 公開の枠を使い切っても、更新の枠は別である。更新は文書が無いため失敗するが、制限では拒否されない。
+    const update = await callTool(app, first.token, 'update_document', {
+      id: 'ABSENTdoc001',
+      content: '本文',
+    });
+    assert.doesNotMatch(update.text, /上限を超えました/);
   });
 });

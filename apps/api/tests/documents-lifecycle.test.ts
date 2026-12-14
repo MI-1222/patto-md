@@ -2,15 +2,42 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { Hono } from 'hono';
 import {
+  documentRenewResponseSchema,
+  documentResponseSchema,
+  documentUpdateResponseSchema,
   generateCapabilityToken,
   hashToken,
+  type AttachmentRecord,
   type DocumentDeleteResponse,
-  type DocumentRenewResponse,
   type DocumentUpdateRequest,
-  type DocumentUpdateResponse,
+  type z,
 } from '@patto-md/shared';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
+
+/**
+ * 応答の本文を、共有の応答スキーマで検証して返す。
+ *
+ * スキーマに無い項目が応答に含まれる場合も、形の食い違いとして失敗させる。
+ * 型の宣言だけでは検出できない、API とクライアントの契約の食い違いを防ぐ。
+ *
+ * @param schema - 応答の形を定めた共有のスキーマ。
+ * @param response - 検証する応答。
+ * @returns スキーマを通した応答の本文。
+ */
+async function parseResponseBody<T extends z.ZodType>(
+  schema: T,
+  response: Response,
+): Promise<z.output<T>> {
+  const raw: unknown = await response.json();
+  const parsed = schema.parse(raw);
+  assert.deepStrictEqual(
+    raw,
+    parsed,
+    '応答にスキーマ外の項目が含まれています。',
+  );
+  return parsed;
+}
 
 describe('ドキュメント更新・削除・再公開ライフサイクルAPI (documentsRouter)', () => {
   const dummySlug = 'AbCdEf123456';
@@ -57,6 +84,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
   function buildTestApp(
     initialDoc: AuthenticatedDocument | null,
     existingR2Keys: string[] = [validContentKey, validImageKey],
+    attachmentRecords: AttachmentRecord[] = [],
   ) {
     const doc = initialDoc ? { ...initialDoc } : null;
     const batchStatements: unknown[][] = [];
@@ -74,7 +102,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
             }
             return null;
           },
-          all: async () => ({ results: [] }),
+          all: async () => ({ results: attachmentRecords }),
           run: async () => {
             runStatements.push({ query, args });
             if (
@@ -85,7 +113,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
             }
             if (
               query.includes('UPDATE documents') &&
-              query.includes("status = 'published'")
+              query.includes("status = 'published',")
             ) {
               if (doc) {
                 doc.status = 'published';
@@ -142,6 +170,77 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
     };
   }
 
+  describe('GET /api/documents/:id (閲覧)', () => {
+    /** 閲覧する添付のレコード。 */
+    const attachmentRecord: AttachmentRecord = {
+      id: '550e8400-e29b-41d4-a716-446655440000',
+      document_id: dummySlug,
+      file_name: 'image.png',
+      file_size: 1024,
+      mime_type: 'image/png',
+      r2_key: validImageKey,
+      created_at: '2026-10-30T00:00:00.000Z',
+    };
+
+    test('公開中の文書の応答が、応答のスキーマと一致すること。', async () => {
+      const { doc } = await createFixtureDoc();
+      const { app } = buildTestApp(doc, undefined, [attachmentRecord]);
+
+      const res = await app.request(
+        `http://localhost/api/documents/${dummySlug}`,
+      );
+
+      assert.strictEqual(res.status, 200);
+      const body = await parseResponseBody(documentResponseSchema, res);
+      assert.strictEqual(body.id, dummySlug);
+      assert.strictEqual(body.status, 'published');
+      assert.strictEqual(body.attachments.length, 1);
+      assert.strictEqual(body.attachments[0]?.fileName, 'image.png');
+    });
+
+    for (const [expiration, prefix] of [
+      ['1day', 'exp-1d/'],
+      ['7days', 'exp-7d/'],
+      ['30days', 'exp-30d/'],
+      ['never', 'permanent/'],
+    ] as const) {
+      test(`本文のキーが ${expiration} のプレフィックスなら、作成日時と有効期限の差によらず、その種類を返すこと。`, async () => {
+        // 作成の 6 日後の期限は、日時だけでは `7days` と推定される延長後の文書を表す。
+        const contentKey = `${prefix}uploads/valid-uuid/content.md`;
+        const { doc } = await createFixtureDoc({
+          content_r2_key: contentKey,
+          expires_at:
+            expiration === 'never' ? null : '2026-11-05T00:00:00.000Z',
+        });
+        const { app } = buildTestApp(doc, [contentKey]);
+
+        const res = await app.request(
+          `http://localhost/api/documents/${dummySlug}`,
+        );
+
+        assert.strictEqual(res.status, 200);
+        const body = await parseResponseBody(documentResponseSchema, res);
+        assert.strictEqual(body.expiration, expiration);
+      });
+    }
+
+    test('パスコード保護の未認証の 401 に含まれる文書の形が、応答のスキーマと一致すること。', async () => {
+      const { doc } = await createFixtureDoc({ visibility: 'protected' });
+      const { app } = buildTestApp(doc);
+
+      const res = await app.request(
+        `http://localhost/api/documents/${dummySlug}`,
+      );
+
+      assert.strictEqual(res.status, 401);
+      const raw = (await res.json()) as { document: unknown };
+      const body = documentResponseSchema.parse(raw.document);
+      assert.deepStrictEqual(raw.document, body);
+      assert.strictEqual(body.isProtected, true);
+      assert.strictEqual(body.content, '');
+    });
+  });
+
   describe('PUT /api/documents/:id (本文・メタデータ更新)', () => {
     test('modifyToken で本文・タイトル・添付ファイルを正常に更新できること。', async () => {
       const { doc, modifyToken } = await createFixtureDoc();
@@ -177,7 +276,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.headers.get('Cache-Control'), 'no-store');
 
-      const body = (await res.json()) as DocumentUpdateResponse;
+      const body = await parseResponseBody(documentUpdateResponseSchema, res);
       assert.strictEqual(body.id, dummySlug);
       assert.strictEqual(body.title, '更新後タイトル');
       assert.strictEqual(body.description, '更新後要約');
@@ -262,7 +361,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       );
 
       assert.strictEqual(res.status, 200);
-      const body = (await res.json()) as DocumentUpdateResponse;
+      const body = await parseResponseBody(documentUpdateResponseSchema, res);
       assert.strictEqual(body.title, '特権更新タイトル');
     });
 
@@ -435,7 +534,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.headers.get('Cache-Control'), 'no-store');
 
-      const body = (await res.json()) as DocumentRenewResponse;
+      const body = await parseResponseBody(documentRenewResponseSchema, res);
       assert.strictEqual(body.id, dummySlug);
       assert.strictEqual(body.url, `/p/${dummySlug}`);
       assert.strictEqual(typeof body.expiresAt, 'string');
@@ -467,7 +566,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       );
 
       assert.strictEqual(res.status, 200);
-      const body = (await res.json()) as DocumentRenewResponse;
+      const body = await parseResponseBody(documentRenewResponseSchema, res);
       assert.strictEqual(body.expiresAt, null);
       assert.strictEqual(getDoc()?.expires_at, null);
     });

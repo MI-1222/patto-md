@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
-import test, { describe } from 'node:test';
+import test, { beforeEach, describe } from 'node:test';
 import {
   generatePat,
   hashPat,
+  MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_SINGLE_FILE_SIZE,
+  MAX_TOTAL_FILE_SIZE,
   type UserApiTokenRecord,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { hashPasscode } from '../src/lib/passcode.ts';
+import { hashPasscode, verifyPasscode } from '../src/lib/passcode.ts';
+import { defaultCacheStore } from '../src/lib/rate-limit.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
+
+// 公開と更新の回数の制限が、テスト間で持ち越されないようにする。
+beforeEach(() => {
+  defaultCacheStore.clear();
+});
 
 /** テスト用 PAT トークン(正規仕様のBase62 43文字エントロピー)。 */
 const TEST_VALID_PAT_ALL = generatePat();
@@ -1720,5 +1729,206 @@ describe('MCP update_document の失敗時に公開中の本文を保つ', () =>
     );
     assert.equal(storedContentKeys.length, 1);
     assert.equal(await mockR2.get(storedContentKeys[0]), null);
+  });
+});
+
+describe('MCP update_document のパスコード、添付の上限と参照', () => {
+  const DOC_ID = 'slugLimits01';
+  const CONTENT_KEY = 'exp-7d/uploads/uuid-limits/content.md';
+  const IMAGE = {
+    path: './images/new.png',
+    base64Data: Buffer.from('New Image Bytes', 'utf-8').toString('base64'),
+    mimeType: 'image/png',
+  };
+
+  /** 文書を 1 件持つアプリを作る。 */
+  async function setup(
+    options: { visibility?: 'unlisted' | 'protected'; passcode?: string } = {},
+  ) {
+    const { visibility = 'unlisted', passcode } = options;
+    const mockDb = createMockD1Database(
+      [
+        {
+          id: 'token-limits',
+          user_id: USER_A_ID,
+          name: 'User A',
+          token_hash: await hashPat(TEST_VALID_PAT_ALL),
+          token_last4: '2345',
+          scopes: '["documents:read","documents:write"]',
+          expires_at: null,
+          last_used_at: null,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      [
+        {
+          id: DOC_ID,
+          title: '上限の検査',
+          description: null,
+          content_r2_key: CONTENT_KEY,
+          status: 'published',
+          expires_at: null,
+          edit_token_hash: null,
+          modify_token_hash: null,
+          visibility,
+          passcode_hash: passcode ? await hashPasscode(passcode) : null,
+          owner_user_id: '123456',
+          owner_provider: 'github',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    );
+    const mockR2 = createMockR2Bucket();
+    await mockR2.put(CONTENT_KEY, '# 本文');
+    mockR2._putKeys.length = 0;
+    const app = createTestApp(mockDb, mockR2);
+
+    /** 既存の添付を登録し、本文から参照するための記法を返す。 */
+    const addAttachments = (count: number, fileSize: number) => {
+      const markdown: string[] = [];
+      for (let index = 0; index < count; index++) {
+        const key = `exp-7d/uploads/att-${index}/a.png`;
+        mockDb._attachmentStore.push({
+          id: `att-${index}`,
+          document_id: DOC_ID,
+          file_name: 'a.png',
+          file_size: fileSize,
+          mime_type: 'image/png',
+          r2_key: key,
+          created_at: new Date().toISOString(),
+        });
+        markdown.push(`![図](/api/assets/${key})`);
+      }
+      return markdown.join('\n');
+    };
+
+    /** `update_document` を呼び、結果の本文とエラーの有無を返す。 */
+    const update = async (args: Record<string, unknown>) => {
+      const res = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'update_document',
+            arguments: { id: DOC_ID, ...args },
+          },
+        }),
+      });
+      const json = (await res.json()) as {
+        result: { content: Array<{ text: string }>; isError?: boolean };
+      };
+      return {
+        isError: json.result.isError === true,
+        text: json.result.content[0].text,
+      };
+    };
+
+    const doc = () => mockDb._docStore.find((d) => d.id === DOC_ID)!;
+    return { mockDb, mockR2, addAttachments, update, doc };
+  }
+
+  test('visibility を省いて passcode だけを指定すると、保護文書のパスコードを変える。', async () => {
+    const { update, doc } = await setup({
+      visibility: 'protected',
+      passcode: 'old-pass-1',
+    });
+
+    const result = await update({ content: '# 更新', passcode: 'new-pass-2' });
+
+    assert.equal(result.isError, false, result.text);
+    assert.equal(doc().visibility, 'protected');
+    assert.equal(
+      await verifyPasscode('new-pass-2', doc().passcode_hash!),
+      true,
+    );
+    assert.equal(
+      await verifyPasscode('old-pass-1', doc().passcode_hash!),
+      false,
+    );
+  });
+
+  test('保護でない文書に passcode だけを指定しても、パスコードを設定しない。', async () => {
+    const { update, doc } = await setup();
+
+    const result = await update({ content: '# 更新', passcode: 'new-pass-2' });
+
+    assert.equal(result.isError, false, result.text);
+    assert.equal(doc().visibility, 'unlisted');
+    assert.equal(doc().passcode_hash, null);
+  });
+
+  test('更新後の添付が件数の上限を超える場合は、画像を保存せずに拒否。', async () => {
+    const { mockDb, mockR2, addAttachments, update } = await setup();
+    const kept = addAttachments(MAX_ATTACHMENTS_PER_DOCUMENT, 1);
+
+    const result = await update({
+      content: `${kept}\n![新図](./images/new.png)`,
+      images: [IMAGE],
+    });
+
+    assert.equal(result.isError, true, result.text);
+    assert.match(result.text, new RegExp(`${MAX_ATTACHMENTS_PER_DOCUMENT} 件`));
+    assert.deepEqual([...mockR2._store.keys()], [CONTENT_KEY]);
+    assert.equal(mockDb._attachmentStore.length, MAX_ATTACHMENTS_PER_DOCUMENT);
+  });
+
+  test('更新後の添付が合計サイズの上限を超える場合は、画像を保存せずに拒否。', async () => {
+    const { mockDb, mockR2, addAttachments, update } = await setup();
+    const count = MAX_TOTAL_FILE_SIZE / MAX_SINGLE_FILE_SIZE;
+    const kept = addAttachments(count, MAX_SINGLE_FILE_SIZE);
+
+    const result = await update({
+      content: `${kept}\n![新図](./images/new.png)`,
+      images: [IMAGE],
+    });
+
+    assert.equal(result.isError, true, result.text);
+    assert.match(result.text, /合計サイズ/);
+    assert.deepEqual([...mockR2._store.keys()], [CONTENT_KEY]);
+    assert.equal(mockDb._attachmentStore.length, count);
+  });
+
+  test('エンコードした URL で参照する添付の行は、更新で削除しない。', async () => {
+    const { mockDb, update } = await setup();
+    const key = 'exp-7d/uploads/uuid-encoded/図 1.png';
+    mockDb._attachmentStore.push({
+      id: 'att-encoded',
+      document_id: DOC_ID,
+      file_name: '図 1.png',
+      file_size: 1,
+      mime_type: 'image/png',
+      r2_key: key,
+      created_at: new Date().toISOString(),
+    });
+
+    const result = await update({
+      content: `![図](/api/assets/${encodeURI(key)})`,
+    });
+
+    assert.equal(result.isError, false, result.text);
+    assert.deepEqual(
+      mockDb._attachmentStore.map((attachment) => attachment.id),
+      ['att-encoded'],
+    );
+  });
+
+  test('本文が参照しなくなる添付は数えず、上限ちょうどまで追加できる。', async () => {
+    const { addAttachments, update, mockDb } = await setup();
+    addAttachments(MAX_ATTACHMENTS_PER_DOCUMENT, 1);
+
+    const result = await update({
+      content: '![新図](./images/new.png)',
+      images: [IMAGE],
+    });
+
+    assert.equal(result.isError, false, result.text);
+    assert.equal(mockDb._attachmentStore.length, 1);
   });
 });

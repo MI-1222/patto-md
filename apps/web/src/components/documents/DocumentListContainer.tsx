@@ -307,9 +307,17 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     if (initialUser !== undefined) {
       setCurrentUser(initialUser);
     } else if (targetTab !== 'mine') {
-      fetchCurrentUser().then((user) => {
-        setCurrentUser(user);
-      });
+      fetchCurrentUser()
+        .then((user) => {
+          setCurrentUser(user);
+        })
+        .catch((error) => {
+          console.warn(
+            'ログイン状態の取得に失敗。未ログインとして扱う。',
+            error,
+          );
+          setCurrentUser(null);
+        });
     }
 
     if (targetTab !== 'all' || targetPage !== initialData.page) {

@@ -1,6 +1,11 @@
 import { useState, useRef } from 'react';
 import type { Root } from 'mdast';
-import type { DocumentVisibility, ExpirationPreset } from '@patto-md/shared';
+import {
+  MAX_PASSCODE_LENGTH,
+  MIN_PASSCODE_LENGTH,
+  type DocumentVisibility,
+  type ExpirationPreset,
+} from '@patto-md/shared';
 import {
   FileDocumentSvg,
   ImageSvg,
@@ -251,7 +256,8 @@ export function SelectedFileList({
   /** パスコード保護設定時の入力値バリデーション。 */
   const isPasscodeValid =
     visibility !== 'protected' ||
-    (passcode.trim().length >= 4 && passcode.trim().length <= 32);
+    (passcode.trim().length >= MIN_PASSCODE_LENGTH &&
+      passcode.trim().length <= MAX_PASSCODE_LENGTH);
 
   /** ファイル構成要件(Markdown存在、制約違反なし、画像突合完了または未解決許容)の充足判定。 */
   const isFilesReady =
@@ -778,7 +784,7 @@ export function SelectedFileList({
                   : hasFileErrors
                     ? 'ファイルエラーを解消してください。'
                     : !isPasscodeValid
-                      ? 'パスコードは4〜32文字で入力してください。'
+                      ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
                       : isFilesReady && !turnstileToken
                         ? 'ボット検証(認証)を行っています...'
                         : 'ファイルを解決中...'}
@@ -826,9 +832,9 @@ export function SelectedFileList({
                 type={showPasscode ? 'text' : 'password'}
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
-                placeholder="パスコード (4〜32文字)"
+                placeholder={`パスコード (${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字)`}
                 disabled={isPublishing}
-                maxLength={32}
+                maxLength={MAX_PASSCODE_LENGTH}
                 className="w-44 rounded-lg border border-neutral-700 bg-neutral-900 px-8 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               />
               <button

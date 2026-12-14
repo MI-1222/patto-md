@@ -1,4 +1,5 @@
 import {
+  documentOwnershipResponseSchema,
   MAX_DOCUMENT_LIST_IDS,
   PRESIGNED_PUT_CONDITION_HEADER,
   PRESIGNED_PUT_CONDITION_VALUE,
@@ -113,6 +114,26 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = status;
     this.details = details;
+  }
+}
+
+/**
+ * パスコード保護の文書で、本文が伏せられた応答を表すエラー。
+ *
+ * 本文を必要とする呼び出しが、空の本文を成功として扱わないようにするために投げる。
+ * 解錠の画面の表示など、伏せられた状態を扱う呼び出しは、`fetchDocument` の `allowMasked` を指定して、例外にせず受け取る。
+ */
+export class ProtectedDocumentError extends ApiError {
+  /** 本文と添付が伏せられた、保護文書の情報。 */
+  readonly document: DocumentResponse;
+
+  constructor(
+    document: DocumentResponse,
+    message: string = 'このドキュメントはパスコードで保護されています。',
+  ) {
+    super(message, 401);
+    this.name = 'ProtectedDocumentError';
+    this.document = document;
   }
 }
 
@@ -284,23 +305,23 @@ export async function commitDocument(
  *
  * @param id - ドキュメントID(`Slug`)。
  * @param payload - 更新パラメータ。
- * @param token - 認可トークン(`edit` または `modify` トークン)。
+ * @param token - 認可トークン(`edit` または `modify` トークン)。トークンを持たないログイン中の所有者は `null` とし、セッションの Cookie で認可させる。
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @returns ドキュメント更新レスポンス。
  */
 export async function updateDocument(
   id: string,
   payload: DocumentUpdateRequest,
-  token: string,
+  token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentUpdateResponse> {
   /** ドキュメント更新APIのエンドポイントURL。 */
   const url = `${baseUrl}/api/documents/${id}`;
 
-  /** 認可トークンを含むリクエストヘッダー。 */
+  /** 認可トークンを含むリクエストヘッダー。トークンが無い場合は、Cookie のセッションに認可を任せる。 */
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
   let response: Response;
@@ -309,6 +330,8 @@ export async function updateDocument(
       method: 'PUT',
       headers,
       body: JSON.stringify(payload),
+      // API は別のオリジンにあるため、セッションの Cookie を明示して送る。
+      credentials: 'include',
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -348,7 +371,8 @@ export interface FetchDocumentResult {
 
 /**
  * ドキュメント詳細取得API (`GET /api/documents/:id`) を呼び出し、ドキュメント情報とキャッシュ制御ヘッダーを取得する。
- * パスコード保護ドキュメントで未認証(401)の場合は、本文を秘匿した保護メタデータを透過して返却する。
+ * パスコード保護ドキュメントで未認証(401)の場合は、本文が伏せられた応答として `ProtectedDocumentError` を投げる。
+ * 伏せられた状態の保護メタデータを受け取りたい場合 (解錠の画面の表示など) は、`allowMasked` を指定する。
  *
  * @param id - ドキュメントID(`Slug`)。
  * @param baseUrl - 接続先APIのベースURL。未指定時は `getApiBaseUrl()` の戻り値を使用する。
@@ -356,6 +380,9 @@ export interface FetchDocumentResult {
  * @param options - 認証 `Cookie` または `Bearer` トークンなどの追加オプション。
  *   `omitCredentials` を指定すると、ブラウザが自動で付ける `Cookie` を送らない。
  *   閲覧用の `Cookie` やセッションによる認可を除き、`Bearer` トークンだけの有効性を確かめる場合に使う。
+ *   `includeCredentials` を指定すると、別のオリジンの API へもセッションの `Cookie` を送る。
+ *   トークンを持たないログイン中の所有者が、保護文書の本文を取得する場合に使う。
+ *   `allowMasked` を指定すると、本文が伏せられた保護文書の 401 を、例外にせず `isProtected` の文書として返す。
  * @returns ドキュメント詳細および `Cache-Control` ヘッダー値を含むオブジェクト。
  */
 export async function fetchDocument(
@@ -366,6 +393,8 @@ export async function fetchDocument(
     cookie?: string | null;
     token?: string | null;
     omitCredentials?: boolean;
+    includeCredentials?: boolean;
+    allowMasked?: boolean;
   },
 ): Promise<FetchDocumentResult> {
   /** ドキュメント詳細取得APIのエンドポイントURL。 */
@@ -384,7 +413,11 @@ export async function fetchDocument(
     response = await customFetch(url, {
       method: 'GET',
       headers,
-      ...(options?.omitCredentials ? { credentials: 'omit' as const } : {}),
+      ...(options?.omitCredentials
+        ? { credentials: 'omit' as const }
+        : options?.includeCredentials
+          ? { credentials: 'include' as const }
+          : {}),
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -397,6 +430,7 @@ export async function fetchDocument(
   if (!response.ok) {
     let errorMessage = 'ドキュメントの取得に失敗しました。';
     let details: unknown;
+    let maskedDocument: DocumentResponse | undefined;
     try {
       const errorJson = (await response.json()) as {
         error?: { message?: string; details?: unknown };
@@ -404,10 +438,7 @@ export async function fetchDocument(
       };
 
       if (response.status === 401 && errorJson.document?.isProtected) {
-        return {
-          document: errorJson.document,
-          cacheControl: 'private, no-cache, no-store',
-        };
+        maskedDocument = errorJson.document;
       }
 
       if (errorJson.error?.message) {
@@ -416,6 +447,16 @@ export async function fetchDocument(
       details = errorJson.error?.details;
     } catch {
       /* noop */
+    }
+
+    if (maskedDocument) {
+      if (options?.allowMasked) {
+        return {
+          document: maskedDocument,
+          cacheControl: 'private, no-cache, no-store',
+        };
+      }
+      throw new ProtectedDocumentError(maskedDocument, errorMessage);
     }
     throw new ApiError(errorMessage, response.status, details);
   }
@@ -640,10 +681,14 @@ export async function claimDocument(
 /**
  * 現在ログイン中ユーザーの情報取得API (`GET /api/auth/me`) を呼び出す。
  *
+ * 未ログインは、`user: null` の応答か 401 の応答で表す。
+ * API の障害 (5xx など)、通信の失敗、応答の本文を解釈できない場合は、未ログインとは区別して例外にする。
+ *
  * @param baseUrl - 接続先APIのベースURL。
  * @param customFetch - SSR実行時等に使用するカスタムfetch関数。
  * @param cookieHeader - SSR実行時に転送するCookie文字列(任意)。
  * @returns ログイン中ユーザー情報。未認証時は `null`。
+ * @throws {ApiError} 未ログインとは判断できない失敗の場合。通信の失敗は `status` が 0。
  */
 export async function fetchCurrentUser(
   baseUrl: string = getApiBaseUrl(),
@@ -665,20 +710,83 @@ export async function fetchCurrentUser(
   let response: Response;
   try {
     response = await customFetch(url, requestOptions);
-  } catch {
-    return null;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ApiError(`認証APIへの接続に失敗しました: ${detail}`, 0);
   }
 
-  if (!response.ok) {
+  if (response.status === 401) {
     return null;
+  }
+  if (!response.ok) {
+    throw new ApiError('ログイン状態の取得に失敗しました。', response.status);
   }
 
   try {
     const json = (await response.json()) as { user?: AuthUser | null };
     return json.user ?? null;
   } catch {
-    return null;
+    throw new ApiError(
+      'ログイン状態の応答を解釈できませんでした。',
+      response.status,
+    );
   }
+}
+
+/**
+ * 文書の所有者の照会API (`GET /api/documents/:id/ownership`) を呼び出す。
+ *
+ * ログイン中のユーザー (セッションの Cookie) が、文書の所有者かを返す。
+ * トークンを持たない端末で、所有者に編集の権限を与えるかを決めるために使う。
+ *
+ * @param id - ドキュメントID(`Slug`)。
+ * @param baseUrl - 接続先APIのベースURL。未指定時は `getApiBaseUrl()` を使用する。
+ * @returns 所有者であれば `true`。未ログインや所有者以外は `false`。
+ * @throws {ApiError} 照会に失敗した場合。所有者でないとは区別する。通信の失敗は `status` が 0。
+ */
+export async function fetchDocumentOwnership(
+  id: string,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<boolean> {
+  const url = `${baseUrl}/api/documents/${id}/ownership`;
+
+  let response: Response;
+  try {
+    response = await fetch(url, { method: 'GET', credentials: 'include' });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ApiError(`所有者の照会APIへの接続に失敗しました: ${detail}`, 0);
+  }
+
+  if (!response.ok) {
+    let errorMessage = '文書の所有者の照会に失敗しました。';
+    try {
+      const errorJson = (await response.json()) as {
+        error?: { message?: string };
+      };
+      if (errorJson.error?.message) {
+        errorMessage = errorJson.error.message;
+      }
+    } catch {
+      /* noop */
+    }
+    throw new ApiError(errorMessage, response.status);
+  }
+
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
+    throw new ApiError(
+      '所有者の照会の応答を解釈できませんでした。',
+      response.status,
+    );
+  }
+  const parsed = documentOwnershipResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new ApiError('所有者の照会の応答の形式が不正です。', response.status);
+  }
+  return parsed.data.isOwner;
 }
 
 /**

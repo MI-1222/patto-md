@@ -26,6 +26,8 @@ import {
   RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+  MAX_PASSCODE_LENGTH,
+  MIN_PASSCODE_LENGTH,
   verifyTokenHash,
   type AttachmentRecord,
   type DocumentClaimResponse,
@@ -33,6 +35,7 @@ import {
   type DocumentDeleteResponse,
   type DocumentListItem,
   type DocumentListResponse,
+  type DocumentOwnershipResponse,
   type DocumentRecord,
   type DocumentRenewResponse,
   type DocumentReportResponse,
@@ -72,6 +75,7 @@ import {
   readR2ObjectText,
   relocateR2Key,
   resolveDocumentExpectedPrefix,
+  resolveDocumentExpiration,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
 import {
@@ -738,6 +742,84 @@ documentsRouter.get('/', async (c) => {
 });
 
 /**
+ * 所有者の照会に、IP 単位のレートリミットを適用する。
+ *
+ * 閲覧と同じく、`cf-connecting-ip` を持つ要求 (ブラウザからの呼び出し) だけを数える。
+ * 数える枠は閲覧とは分け、閲覧の回数を所有者の照会で使い切らないようにする。
+ */
+documentsRouter.get(
+  '/:id/ownership',
+  createRateLimitMiddleware({
+    action: 'document-ownership',
+    limit: RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
+    skip: (c) => !hasCloudflareClientIp(c),
+  }),
+);
+
+/**
+ * 文書の所有者の照会エンドポイント (`GET /api/documents/:id/ownership`)。
+ *
+ * 要求のセッション (Cookie) のユーザーが、文書の所有者であるかを返す。
+ * トークンを持たない端末で、ログイン中の所有者に編集の権限を与えるかを、Web が決めるために使う。
+ * 未ログイン、所有者の無い文書、所有者以外は `isOwner: false` を返す。
+ * 所有者はプロバイダとプロバイダ側のユーザー ID の両方が一致する場合に限る。
+ * セッションごとに結果が変わるため、共有キャッシュには保存させない。
+ * 存在しない文書と削除済みの文書は 404 を返す。
+ */
+documentsRouter.get('/:id/ownership', async (c) => {
+  c.header('Cache-Control', 'private, no-cache, no-store');
+  const id = c.req.param('id');
+  if (!id || !SLUG_PATTERN.test(id)) {
+    return c.json(
+      { error: { message: 'ドキュメントが見つかりません。' } },
+      404,
+    );
+  }
+
+  const sessionUser = await resolveSessionUser(c);
+  if (!sessionUser) {
+    const body: DocumentOwnershipResponse = { isOwner: false };
+    return c.json(body, 200);
+  }
+
+  let doc: {
+    status: string;
+    owner_user_id: string | null;
+    owner_provider: string | null;
+  } | null = null;
+  try {
+    doc = await c.env.DB.prepare(
+      'SELECT status, owner_user_id, owner_provider FROM documents WHERE id = ? LIMIT 1',
+    )
+      .bind(id)
+      .first();
+  } catch (error) {
+    console.error('D1所有者照会クエリエラー:', error);
+    return c.json(
+      { error: { message: 'データベースの参照に失敗しました。' } },
+      500,
+    );
+  }
+
+  if (!doc || doc.status === 'deleted') {
+    return c.json(
+      { error: { message: 'ドキュメントが見つかりません。' } },
+      404,
+    );
+  }
+
+  const body: DocumentOwnershipResponse = {
+    isOwner:
+      doc.owner_user_id !== null &&
+      doc.owner_provider !== null &&
+      sessionUser.providerUserId === doc.owner_user_id &&
+      sessionUser.provider === doc.owner_provider,
+  };
+  return c.json(body, 200);
+});
+
+/**
  * 閲覧の取得に、IP 単位のレートリミットを適用する。
  *
  * 閲覧は D1 と R2 を読むため、繰り返し呼ばれると無料枠を消費する。
@@ -997,6 +1079,7 @@ documentsRouter.get('/:id', async (c) => {
     ownerUserId: doc.owner_user_id,
     ownerProvider: doc.owner_provider,
     expiresAt: doc.expires_at,
+    expiration: resolveDocumentExpiration(doc),
     createdAt: doc.created_at,
     updatedAt: doc.updated_at,
     attachments: attachments.map((attachment) => ({
@@ -1020,6 +1103,8 @@ documentsRouter.get('/:id', async (c) => {
  * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
  * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
+ * 認可の後に文書が変更された場合 (有効期限の延長など) も、何も変更せず 409 を返す。
+ * 認可の後に削除された場合は 404、凍結された場合は 403 を返す。
  * 回数は、IP と PAT の利用者の単位で制限する。
  * 更新完了後は `Cache-Control: no-store` を返却する。
  */
@@ -1247,8 +1332,7 @@ documentsRouter.put(
           return c.json(
             {
               error: {
-                message:
-                  'パスコード保護設定時は4〜32文字のパスコードが必須です。',
+                message: `パスコード保護設定時は${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードが必須です。`,
               },
             },
             400,
@@ -1277,6 +1361,17 @@ documentsRouter.put(
       ...attachments.map((attachment) => attachment.r2Key),
     ]);
 
+    // 認可した後に文書が変更された場合や、公開中でなくなった場合は、どの文も行を変更しない。
+    // 有効期限の延長などが付け替えたキーや、別の操作が変えた保護の設定を、古い読み取りで上書きしないためである。
+    // 文書の更新は `updated_at` を変えるため、batch の最後に置く。
+    const unchanged = {
+      sql: `EXISTS (
+        SELECT 1 FROM documents
+        WHERE id = ? AND updated_at = ? AND status = 'published'
+      )`,
+      params: [id, authDoc.updated_at],
+    };
+
     const documentStatement = c.env.DB.prepare(
       `UPDATE documents
       SET title = ?,
@@ -1285,7 +1380,7 @@ documentsRouter.put(
           ${changesProtection ? 'visibility = ?, passcode_hash = ?,' : ''}
           updated_at = ?,
           content_size = ?
-      WHERE id = ? AND ${keysUnused.sql}`,
+      WHERE id = ? AND ${keysUnused.sql} AND ${unchanged.sql}`,
     ).bind(
       title,
       description ?? null,
@@ -1295,11 +1390,13 @@ documentsRouter.put(
       contentObject.size,
       id,
       ...keysUnused.params,
+      ...unchanged.params,
     );
 
     const deleteAttachmentsStatement = c.env.DB.prepare(
-      `DELETE FROM attachments WHERE document_id = ? AND ${keysUnused.sql}`,
-    ).bind(id, ...keysUnused.params);
+      `DELETE FROM attachments
+      WHERE document_id = ? AND ${keysUnused.sql} AND ${unchanged.sql}`,
+    ).bind(id, ...keysUnused.params, ...unchanged.params);
 
     const insertAttachmentStatements = attachments.map((att) => {
       return c.env.DB.prepare(
@@ -1312,7 +1409,7 @@ documentsRouter.put(
           r2_key,
           created_at
         ) SELECT ?, ?, ?, ?, ?, ?, ?
-        WHERE ${keysUnused.sql}`,
+        WHERE ${keysUnused.sql} AND ${unchanged.sql}`,
       ).bind(
         att.id,
         id,
@@ -1322,16 +1419,54 @@ documentsRouter.put(
         att.r2Key,
         updatedAt,
         ...keysUnused.params,
+        ...unchanged.params,
       );
     });
 
     try {
-      const [documentResult] = await c.env.DB.batch([
-        documentStatement,
+      const batchResults = await c.env.DB.batch([
         deleteAttachmentsStatement,
         ...insertAttachmentStatements,
+        documentStatement,
       ]);
-      if (documentResult?.meta.changes === 0) {
+      if (batchResults.at(-1)?.meta.changes === 0) {
+        // どの文も書き込まれていない。原因を読み直して、応答を分ける。
+        const current = await c.env.DB.prepare(
+          'SELECT status, updated_at FROM documents WHERE id = ?',
+        )
+          .bind(id)
+          .first<{ status: DocumentRecord['status']; updated_at: string }>();
+
+        if (!current || current.status === 'deleted') {
+          return c.json(
+            { error: { message: 'ドキュメントが見つかりません。' } },
+            404,
+          );
+        }
+        if (current.status === 'suspended') {
+          return c.json(
+            {
+              error: {
+                message: '規約違反の通報により凍結されています。',
+              },
+            },
+            403,
+          );
+        }
+        if (
+          current.status !== 'published' ||
+          current.updated_at !== authDoc.updated_at
+        ) {
+          return c.json(
+            {
+              error: {
+                message:
+                  '他の操作と競合したため、更新を中止しました。再度お試しください。',
+              },
+            },
+            409,
+          );
+        }
         return c.json(
           {
             error: {
@@ -1434,7 +1569,8 @@ documentsRouter.delete(
  * 本文か添付の実体が無い場合は 410、処理中に文書が変更された場合は 409 を返す。
  * 本文が上限を超える場合 (画像の URL の置換で超える場合を含む) は、何も書き込まずに 413 を返す。
  * 所有者のいない文書を無期限 (`never`) へ再公開する要求は、何も書き込まずに 403 を返す。
- * いずれの場合も D1 は変更せず、旧キーを削除しない。
+ * いずれの場合も D1 は変更せず、旧キーを削除しない。中止した場合は、この要求が作ったコピー先を削除する。
+ * `permanent/` に置かれたままの添付は書き直さず、キーが変わらない添付の D1 の行も更新しない。
  */
 documentsRouter.post(
   '/:id/renew',
@@ -1492,6 +1628,8 @@ documentsRouter.post(
 
     /** 延長後の有効期限プリセットに対応する新プレフィックス。 */
     const newPrefix = getExpirationPrefix(expiration);
+    /** ライフサイクルで消えない、無期限のプレフィックス。 */
+    const permanentPrefix = getExpirationPrefix('never');
     const oldContentKey = authDoc.content_r2_key;
     const r2Creds = resolveR2FallbackCredentials(c.env);
     const conflictBody = {
@@ -1537,6 +1675,41 @@ documentsRouter.post(
 
     /** 参照を付け替えた後に削除する旧キー。 */
     let replacedKeys: string[] = [];
+
+    /** この要求が新しく作るコピー先のキー。中止した場合に、どの文書も参照していなければ削除する。 */
+    const createdKeys: string[] = [];
+
+    /** D1 の更新が確定した後は `true`。 */
+    let isCommitted = false;
+
+    /**
+     * 中止した場合に、この要求が作ったコピー先を削除する。
+     *
+     * D1 の更新が確定していた場合は削除しない。確定したかどうかが分からない失敗では、
+     * 文書がコピー先を参照しているかを読み直して確かめる。
+     * 参照を確かめられない場合も削除せず、残すことを選ぶ。削除の失敗は記録に留める。
+     */
+    const discardCreatedKeys = async () => {
+      if (isCommitted || createdKeys.length === 0) {
+        return;
+      }
+      try {
+        const referenced = await findReferencedR2Keys(c.env.DB, createdKeys);
+        const deletions = await Promise.allSettled(
+          createdKeys
+            .filter((key) => !referenced.has(key))
+            .map((key) => c.env.BUCKET.delete(key)),
+        );
+        const failure = deletions.find(
+          (result) => result.status === 'rejected',
+        );
+        if (failure) {
+          throw failure.reason;
+        }
+      } catch (error) {
+        console.warn('中止した再公開のコピー先の削除に失敗しました。', error);
+      }
+    };
 
     try {
       // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
@@ -1620,15 +1793,40 @@ documentsRouter.post(
         }
       }
 
-      const copied = await Promise.all(
-        [...keyMigrations]
-          // 本文は画像 URL を置換して保存するため、コピーの対象から除く。
-          .filter(([oldKey]) => oldKey !== oldContentKey)
-          .map(([oldKey, newKey]) =>
-            copyR2Object(c.env.BUCKET, oldKey, newKey),
-          ),
+      /** 本文以外の添付。本文は画像 URL を置換して保存するため、別に扱う。 */
+      const attachmentEntries = [...keyMigrations].filter(
+        ([oldKey]) => oldKey !== oldContentKey,
       );
+      /**
+       * `permanent/` に置かれたままの添付。ライフサイクルの起点を更新する必要が無いため書き直さず、実体の存在だけを確かめる。
+       */
+      const permanentEntries = attachmentEntries.filter(
+        ([oldKey, newKey]) =>
+          oldKey === newKey && newKey.startsWith(permanentPrefix),
+      );
+      const attachmentCopies = attachmentEntries.filter(
+        (entry) => !permanentEntries.includes(entry),
+      );
+      createdKeys.push(
+        ...attachmentCopies
+          .filter(([oldKey, newKey]) => oldKey !== newKey)
+          .map(([, newKey]) => newKey),
+      );
+      if (newContentKey !== oldContentKey) {
+        createdKeys.push(newContentKey);
+      }
+
+      const copied = await Promise.all([
+        ...attachmentCopies.map(([oldKey, newKey]) =>
+          copyR2Object(c.env.BUCKET, oldKey, newKey),
+        ),
+        // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
+        ...permanentEntries.map(
+          async ([key]) => (await c.env.BUCKET.head(key)) !== null,
+        ),
+      ]);
       if (copied.includes(false)) {
+        await discardCreatedKeys();
         return await respondMissingSource();
       }
 
@@ -1648,11 +1846,14 @@ documentsRouter.post(
         params: [id, authDoc.updated_at, authDoc.status],
       };
 
-      const attachmentStatements = attachmentMigrations.map((migration) =>
-        c.env.DB.prepare(
-          `UPDATE attachments SET r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
-        ).bind(migration.newR2Key, migration.id, ...unchanged.params),
-      );
+      // キーが変わらない添付の行は、書き直さない。
+      const attachmentStatements = attachmentMigrations
+        .filter((migration) => migration.oldR2Key !== migration.newR2Key)
+        .map((migration) =>
+          c.env.DB.prepare(
+            `UPDATE attachments SET r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
+          ).bind(migration.newR2Key, migration.id, ...unchanged.params),
+        );
       const documentStatement = c.env.DB.prepare(
         `UPDATE documents
         SET expires_at = ?,
@@ -1675,13 +1876,16 @@ documentsRouter.post(
         documentStatement,
       ]);
       if (batchResults.at(-1)?.meta.changes === 0) {
+        await discardCreatedKeys();
         return c.json(conflictBody, 409);
       }
+      isCommitted = true;
 
       replacedKeys = [...keyMigrations]
         .filter(([oldKey, newKey]) => oldKey !== newKey)
         .map(([oldKey]) => oldKey);
     } catch (error) {
+      await discardCreatedKeys();
       if (error instanceof R2ContentTooLargeError) {
         return respondContentTooLarge();
       }

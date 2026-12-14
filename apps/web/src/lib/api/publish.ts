@@ -1,4 +1,5 @@
 import {
+  MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
   resolveFileMimeType as sharedResolveFileMimeType,
   type DocumentAttachmentCommit,
@@ -344,7 +345,7 @@ export async function executePublishPipeline(
     markdownFile.file.name.replace(/\.[^/.]+$/, '').trim() ||
     'Untitled';
 
-  const finalTitle = docTitle.slice(0, 100);
+  const finalTitle = docTitle.slice(0, MAX_TITLE_LENGTH);
   const docDescription = extractDescription(markdownContent, 160) || null;
 
   const attachmentsPayload: DocumentAttachmentCommit[] =

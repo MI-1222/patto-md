@@ -1,0 +1,79 @@
+/**
+ * 有効期限のプリセットと、R2 キーのプレフィックスの対応を扱う共通処理。
+ *
+ * API の更新の検証と、Web の更新の署名要求が、同じ規則で文書の有効期限の種類を判定する。
+ */
+
+import {
+  EXPIRATION_PRESETS,
+  EXPIRATION_R2_PREFIX_MAP,
+  type ExpirationPreset,
+} from '../constants/limits.ts';
+
+/** 作成日時と有効期限の差が、この時間以下なら `1day` とみなす境界 (時間単位)。 */
+const ONE_DAY_MAX_HOURS = 36;
+
+/** 作成日時と有効期限の差が、この時間以下なら `7days` とみなす境界 (時間単位)。 */
+const SEVEN_DAYS_MAX_HOURS = 14 * 24;
+
+/**
+ * R2 キーの先頭にある有効期限のプレフィックスを取り出す。
+ *
+ * @param key - R2 オブジェクトキー。
+ * @returns プレフィックス (`exp-1d/` など)。含まない場合は `null`。
+ */
+export function extractExpirationPrefix(key: string): string | null {
+  const preset = resolveExpirationPresetFromKey(key);
+  return preset === undefined ? null : EXPIRATION_R2_PREFIX_MAP[preset];
+}
+
+/**
+ * R2 キーのプレフィックスから、有効期限のプリセットを求める。
+ *
+ * @param key - R2 オブジェクトキー。
+ * @returns プリセット。プレフィックスを含まないキー (`temp/uploads/` など) は `undefined`。
+ */
+export function resolveExpirationPresetFromKey(
+  key: string,
+): ExpirationPreset | undefined {
+  return EXPIRATION_PRESETS.find((preset) =>
+    key.startsWith(EXPIRATION_R2_PREFIX_MAP[preset]),
+  );
+}
+
+/**
+ * 作成日時と有効期限の差から、有効期限のプリセットを推定する。
+ *
+ * 有効期限が `null` なら `never`。差が 36 時間以下なら `1day`、14 日以下なら `7days`、
+ * それを超えれば `30days` とする。有効期限を延長した文書は作成日時が変わらないため、
+ * 延長後の文書には当てはまらない。プレフィックスを持たない旧形式のキーの文書にだけ使う。
+ *
+ * @param expiresAt - 有効期限の ISO 8601 文字列。無期限は `null`。
+ * @param createdAt - 作成日時の ISO 8601 文字列。
+ * @returns 推定したプリセット。日時が不正な場合、作成日時が無い場合、有効期限が作成日時以前の場合は `undefined`。
+ */
+export function inferExpirationPresetFromDates(
+  expiresAt: string | null,
+  createdAt: string | undefined,
+): ExpirationPreset | undefined {
+  if (expiresAt === null) {
+    return 'never';
+  }
+  if (createdAt === undefined) {
+    return undefined;
+  }
+
+  const diffHours =
+    (new Date(expiresAt).getTime() - new Date(createdAt).getTime()) /
+    (1000 * 60 * 60);
+  if (Number.isNaN(diffHours) || diffHours <= 0) {
+    return undefined;
+  }
+  if (diffHours <= ONE_DAY_MAX_HOURS) {
+    return '1day';
+  }
+  if (diffHours <= SEVEN_DAYS_MAX_HOURS) {
+    return '7days';
+  }
+  return '30days';
+}

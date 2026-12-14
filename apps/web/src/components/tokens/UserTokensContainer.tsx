@@ -180,7 +180,8 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
       ? `${window.location.pathname}${window.location.search}`
       : '/my?tab=tokens';
 
-  if (!isLoading && !currentUser) {
+  // ログイン状態を取得できなかった場合 (API の障害など) は、未ログインとは区別し、エラーと再試行を表示する。
+  if (!isLoading && !currentUser && !errorMessage) {
     return (
       <div className="flex flex-col items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900/40 p-8 text-center sm:p-12">
         <div className="mb-4 rounded-full bg-blue-500/10 p-3 text-blue-400">
@@ -226,7 +227,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
         <button
           type="button"
           onClick={() => setIsCreateOpen(true)}
-          disabled={isLoading || isSessionExpired}
+          disabled={isLoading || isSessionExpired || !currentUser}
           className="inline-flex items-center justify-center self-start rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
         >
           ＋ 新規トークンを発行
@@ -264,14 +265,14 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
             トークン一覧を読み込み中...
           </p>
         </div>
-      ) : (
+      ) : currentUser ? (
         <TokenList
           tokens={tokens}
           onDeleteToken={handleDeleteToken}
           onCreateClick={() => setIsCreateOpen(true)}
           isDeletingId={isDeletingId}
         />
-      )}
+      ) : null}
 
       <ClientSetupGuide apiBaseUrl={apiBaseUrl} />
 

@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  DOCUMENT_VISIBILITIES,
   EXPIRATION_PRESETS,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_FILE_NAME_LENGTH,
   MAX_MCP_CONTENT_BYTES,
+  MAX_MCP_IMAGES_PER_REQUEST,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -32,7 +36,10 @@ export const mcpImageItemSchema = z.object({
   path: z
     .string()
     .min(1, '画像パスの指定が必要です。')
-    .max(255, '画像パスは255文字以内で指定してください。')
+    .max(
+      MAX_FILE_NAME_LENGTH,
+      `画像パスは${MAX_FILE_NAME_LENGTH}文字以内で指定してください。`,
+    )
     .describe(
       'Markdown 本文の画像の記法 (`![説明](パス)`) に書いた相対パス(例: `./images/arch.png`)。HTML の `<img>` は置換しない',
     ),
@@ -86,9 +93,14 @@ export const mcpPublishDocumentBaseSchema = z.object({
   /** ドキュメントの要約・抜粋(任意)。 */
   description: z
     .string()
-    .max(500, '要約は最大500文字までです。')
+    .max(
+      MAX_DESCRIPTION_LENGTH,
+      `要約は最大${MAX_DESCRIPTION_LENGTH}文字までです。`,
+    )
     .optional()
-    .describe('ドキュメントの要約・抜粋(任意、最大500文字)'),
+    .describe(
+      `ドキュメントの要約・抜粋(任意、最大${MAX_DESCRIPTION_LENGTH}文字)`,
+    ),
 
   /** 有効期限プリセット(既定値: `'7days'`)。 */
   expiration: z
@@ -100,13 +112,13 @@ export const mcpPublishDocumentBaseSchema = z.object({
 
   /** 公開範囲(既定値: `'unlisted'`)。 */
   visibility: z
-    .enum(['public', 'unlisted', 'protected'], {
+    .enum(DOCUMENT_VISIBILITIES, {
       error: '無効な公開範囲の指定です。',
     })
     .default('unlisted')
     .describe('公開範囲(public, unlisted, protected。既定値: unlisted)'),
 
-  /** パスコード保護時の暗証番号(4〜32文字)。 */
+  /** パスコード保護時の暗証番号(`MIN_PASSCODE_LENGTH` 〜 `MAX_PASSCODE_LENGTH` 文字)。 */
   passcode: passcodeInputSchema
     .min(
       MIN_PASSCODE_LENGTH,
@@ -122,13 +134,16 @@ export const mcpPublishDocumentBaseSchema = z.object({
     ),
 
   /**
-   * 添付画像リスト(任意、最大10件)。
+   * 添付画像リスト(任意、最大 `MAX_MCP_IMAGES_PER_REQUEST` 件)。
    *
    * 登録された全画像の概算合計サイズがシステム上限以下かを事前検証する。
    */
   images: z
     .array(mcpImageItemSchema)
-    .max(10, '添付画像は最大10件までです。')
+    .max(
+      MAX_MCP_IMAGES_PER_REQUEST,
+      `添付画像は最大${MAX_MCP_IMAGES_PER_REQUEST}件までです。`,
+    )
     .refine(
       (images) => {
         const totalEstimatedSize = images.reduce((sum, img) => {
@@ -141,7 +156,9 @@ export const mcpPublishDocumentBaseSchema = z.object({
       },
     )
     .optional()
-    .describe('添付画像リスト(最大10件、単一最大10MB、合計最大30MB)'),
+    .describe(
+      `添付画像リスト(最大${MAX_MCP_IMAGES_PER_REQUEST}件、単一最大${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB、合計最大${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MB)`,
+    ),
 });
 
 /**
@@ -193,13 +210,16 @@ export const mcpUpdateDocumentBaseSchema = z.object({
   /** 更新後の要約・抜粋(任意)。 */
   description: z
     .string()
-    .max(500, '要約は最大500文字までです。')
+    .max(
+      MAX_DESCRIPTION_LENGTH,
+      `要約は最大${MAX_DESCRIPTION_LENGTH}文字までです。`,
+    )
     .optional()
     .describe('更新後の要約・抜粋(任意)'),
 
   /** 更新後の公開範囲(任意)。 */
   visibility: z
-    .enum(['public', 'unlisted', 'protected'], {
+    .enum(DOCUMENT_VISIBILITIES, {
       error: '無効な公開範囲の指定です。',
     })
     .optional()
@@ -219,13 +239,16 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .describe('更新後のパスコード(任意)'),
 
   /**
-   * 新規追加添付画像リスト(任意、最大10件)。
+   * 新規追加添付画像リスト(任意、最大 `MAX_MCP_IMAGES_PER_REQUEST` 件)。
    *
    * 登録された全画像の概算合計サイズがシステム上限以下かを事前検証する。
    */
   images: z
     .array(mcpImageItemSchema)
-    .max(10, '添付画像は最大10件までです。')
+    .max(
+      MAX_MCP_IMAGES_PER_REQUEST,
+      `添付画像は最大${MAX_MCP_IMAGES_PER_REQUEST}件までです。`,
+    )
     .refine(
       (images) => {
         const totalEstimatedSize = images.reduce((sum, img) => {
@@ -257,8 +280,14 @@ export const mcpGetDocumentSchema = z.object({
 
   /** パスコード保護時の暗証番号(任意)。 */
   passcode: passcodeInputSchema
-    .min(4, 'パスコードは4文字以上で指定してください。')
-    .max(32, 'パスコードは32文字以内で指定してください。')
+    .min(
+      MIN_PASSCODE_LENGTH,
+      `パスコードは${MIN_PASSCODE_LENGTH}文字以上で指定してください。`,
+    )
+    .max(
+      MAX_PASSCODE_LENGTH,
+      `パスコードは${MAX_PASSCODE_LENGTH}文字以内で指定してください。`,
+    )
     .optional()
     .describe('パスコード保護ドキュメント閲覧時の暗証番号(任意)'),
 });

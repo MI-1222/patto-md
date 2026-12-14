@@ -13,7 +13,7 @@ import {
   discardCapabilityTokens,
   consumeTokenFromUrlHash,
 } from '../../lib/storage';
-import { ApiError, fetchDocument } from '../../lib/api';
+import { ApiError, fetchDocument, fetchDocumentOwnership } from '../../lib/api';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
@@ -66,6 +66,18 @@ function isTokenRejectedError(error: unknown): boolean {
 const TOKEN_DISCARDED_NOTICE =
   '保存済みの編集トークンが無効だったため、破棄しました。有効なトークンを入力してください。';
 
+/** ログイン中のアカウントによる保存が、権限なしで拒否されたときに表示する案内。 */
+const SESSION_REJECTED_NOTICE =
+  'ログイン中のアカウントでは、この文書を編集できませんでした。ログインし直すか、有効なトークンを入力してください。';
+
+/** 無効なトークンを破棄した後に、所有者として編集を続けられる場合に、編集画面で表示する案内。 */
+const TOKEN_REPLACED_BY_SESSION_NOTICE =
+  '保存済みのトークンが無効でした。ログイン中のアカウントで編集を続けます。内容は保存されていないため、もう一度保存してください。';
+
+/** 所有者の照会が、通信の失敗や API の障害に終わったときに表示する案内。 */
+const OWNERSHIP_CHECK_FAILED_NOTICE =
+  '所有者の確認に失敗しました。時間をおいて再読み込みするか、トークンを入力してください。';
+
 /** トークンの破棄の案内の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
 const MANUAL_TOKEN_NOTICE_ID = 'manual-token-notice';
 
@@ -100,6 +112,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 }) => {
   const [hasPermission, setHasPermission] = useState<boolean>(false);
   const [isAuthChecked, setIsAuthChecked] = useState<boolean>(false);
+  /**
+   * トークンを持たず、ログイン中のアカウントが文書の所有者であるために編集を許可しているか。
+   * `true` の間は、保存と保護文書の取得を、トークンではなくセッションの Cookie で認可させる。
+   */
+  const [isSessionOwner, setIsSessionOwner] = useState<boolean>(false);
+  /**
+   * 無効なトークンを破棄した後に、所有者の照会をやり直すための連番。
+   * ログイン中の所有者は、トークンを失ってもセッションで編集を続けられる。
+   */
+  const [ownershipRecheckCount, setOwnershipRecheckCount] = useState<number>(0);
   const [manualToken, setManualToken] = useState<string>('');
   const [manualTokenError, setManualTokenError] = useState<string | null>(null);
   /** 手動入力されたトークンを API で照合している間は `true`。 */
@@ -152,12 +174,72 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     newFiles.length > 0 ||
     existingAttachments.length !== baseDocument.attachments.length;
 
+  /**
+   * 編集の権限を決める。
+   *
+   * 保持しているトークンがあれば、それで許可する。
+   * 無ければ、API にログイン中のアカウントが所有者かを問い合わせ、所有者であれば許可する。
+   * 照会が通信の失敗や 5xx に終わった場合は、所有者でないとは扱わず、確認に失敗した旨を案内する。
+   */
   useEffect(() => {
     consumeTokenFromUrlHash(initialDocument.id);
-    const permitted = hasModifyPermission(initialDocument.id);
-    setHasPermission(permitted);
-    setIsAuthChecked(true);
-  }, [initialDocument.id]);
+    if (hasModifyPermission(initialDocument.id)) {
+      setHasPermission(true);
+      setIsAuthChecked(true);
+      return;
+    }
+
+    // 破棄の後の照会のやり直しでは、結果が出るまでトークンの入力画面を見せない。入力の途中で編集画面に切り替わるのを防ぐ。
+    if (ownershipRecheckCount > 0) {
+      setIsAuthChecked(false);
+    }
+
+    let isCancelled = false;
+    void (async () => {
+      try {
+        const isOwner = await fetchDocumentOwnership(
+          initialDocument.id,
+          apiBaseUrl,
+        );
+        if (isCancelled) {
+          return;
+        }
+        setIsSessionOwner(isOwner);
+        setHasPermission(isOwner);
+        if (isOwner) {
+          setTokenNotice(null);
+          if (ownershipRecheckCount > 0) {
+            // 無効なトークンの破棄で保存や取得が止まったことを、見落とさせない。
+            setErrorMessage(TOKEN_REPLACED_BY_SESSION_NOTICE);
+          }
+        }
+      } catch (error) {
+        if (isCancelled) {
+          return;
+        }
+        // 401、403、404 は、所有者でないことを示す通常の結果として、案内を出さない。
+        // 通信の失敗、5xx、レート制限の 429 などは、所有者でないとは区別して案内する。
+        const isServiceFailure =
+          !(error instanceof ApiError) ||
+          ![401, 403, 404].includes(error.status);
+        // 以前の照会の結果を残さず、確認できていない間は編集の権限を与えない。
+        setIsSessionOwner(false);
+        setHasPermission(false);
+        if (isServiceFailure) {
+          console.error('所有者の照会エラー:', error);
+          setTokenNotice(OWNERSHIP_CHECK_FAILED_NOTICE);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsAuthChecked(true);
+        }
+      }
+    })();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [initialDocument.id, apiBaseUrl, ownershipRecheckCount]);
 
   /**
    * 保存済みのトークンを破棄して手動入力の画面へ切り替えたら、入力欄へフォーカスを移す。
@@ -165,10 +247,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
    * 入力欄は破棄の案内を `aria-describedby` で参照するため、フォーカスの移動で案内も読み上げられる。
    */
   useEffect(() => {
-    if (!hasPermission && tokenNotice) {
+    if (isAuthChecked && !hasPermission && tokenNotice) {
       manualTokenInputRef.current?.focus();
     }
-  }, [hasPermission, tokenNotice]);
+  }, [isAuthChecked, hasPermission, tokenNotice]);
 
   /** 認可のうえで取得した保護文書の実体を、編集の初期状態として反映する。 */
   const applyUnlockedDocument = useCallback((unlocked: DocumentResponse) => {
@@ -190,21 +272,33 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
     const tokens = getDocumentTokens(initialDocument.id);
     const token = tokens?.editToken || tokens?.modifyToken;
-    if (!token) {
+    if (!token && !isSessionOwner) {
       return;
     }
 
     let isCancelled = false;
     void (async () => {
       try {
-        // 閲覧用の Cookie で認可されると無効なトークンを見逃すため、トークンだけで取得する。
+        // 閲覧用の Cookie で認可されると無効なトークンを見逃すため、トークンがある場合はトークンだけで取得する。
+        // トークンを持たない所有者は、セッションの Cookie で認可させる。
         const { document: unlocked } = await fetchDocument(
           initialDocument.id,
           apiBaseUrl,
           undefined,
-          { token, omitCredentials: true },
+          token
+            ? { token, omitCredentials: true, allowMasked: true }
+            : { includeCredentials: true, allowMasked: true },
         );
         if (isCancelled) {
+          return;
+        }
+        if (unlocked.isProtected && !token) {
+          // セッションが期限切れになった場合などで、所有者として認可されなかった。
+          setLoadError(null);
+          setManualToken('');
+          setTokenNotice(SESSION_REJECTED_NOTICE);
+          setIsSessionOwner(false);
+          setHasPermission(false);
           return;
         }
         if (unlocked.isProtected) {
@@ -214,6 +308,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           setManualToken('');
           setTokenNotice(TOKEN_DISCARDED_NOTICE);
           setHasPermission(false);
+          setOwnershipRecheckCount((count) => count + 1);
           return;
         }
         applyUnlockedDocument(unlocked);
@@ -235,6 +330,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     };
   }, [
     hasPermission,
+    isSessionOwner,
     baseDocument.isProtected,
     initialDocument.id,
     apiBaseUrl,
@@ -318,7 +414,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           initialDocument.id,
           apiBaseUrl,
           undefined,
-          { token: trimmed, omitCredentials: true },
+          { token: trimmed, omitCredentials: true, allowMasked: true },
         );
         if (verified.isProtected) {
           setManualTokenError('入力されたトークンは、この文書では無効です。');
@@ -464,7 +560,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
     const tokens = getDocumentTokens(initialDocument.id);
     const token = tokens?.editToken || tokens?.modifyToken;
-    if (!token) {
+    if (!token && !isSessionOwner) {
       stopWithError('有効な編集権限トークンが見つかりません。');
       return;
     }
@@ -484,6 +580,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         existingAttachments,
         newFiles,
         allowedMissingPaths: allowedMissingPaths ?? undefined,
+        expiration: baseDocument.expiration,
         expiresAt: initialDocument.expiresAt,
         createdAt: initialDocument.createdAt,
         turnstileToken: turnstileToken || undefined,
@@ -499,11 +596,18 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       console.error('更新保存エラー:', error);
       if (isTokenRejectedError(error)) {
         // 編集中の本文は state に残るため、トークンの入力し直しの後に保存を続けられる。
-        discardCapabilityTokens(initialDocument.id);
+        if (token) {
+          discardCapabilityTokens(initialDocument.id);
+          // ログイン中の所有者は、トークンを失ってもセッションで編集を続けられる。
+          setOwnershipRecheckCount((count) => count + 1);
+        }
+        setIsSessionOwner(false);
         // 一覧を示さないまま同意が残らないように、未解決のまま保存する同意も外す。
         setAllowedMissingPaths(null);
         setManualToken('');
-        setTokenNotice(TOKEN_DISCARDED_NOTICE);
+        setTokenNotice(
+          token ? TOKEN_DISCARDED_NOTICE : SESSION_REJECTED_NOTICE,
+        );
         setHasPermission(false);
         setIsSubmitting(false);
         return;
@@ -526,6 +630,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     }
   }, [
     allowedMissingPaths,
+    baseDocument.expiration,
     title,
     markdownContent,
     initialDocument.id,
@@ -533,6 +638,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     newFiles,
     turnstileToken,
     apiBaseUrl,
+    isSessionOwner,
   ]);
 
   if (!isAuthChecked) {

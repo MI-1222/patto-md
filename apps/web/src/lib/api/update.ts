@@ -1,5 +1,8 @@
 import {
+  inferExpirationPresetFromDates,
+  MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
+  resolveExpirationPresetFromKey,
   type DocumentAttachmentCommit,
   type DocumentUpdateResponse,
   type ExpirationPreset,
@@ -73,8 +76,11 @@ export interface ExistingAttachmentItem {
 export interface ExecuteUpdatePipelineParams {
   /** ドキュメントID(`Slug`)。 */
   documentId: string;
-  /** 認可トークン(`edit` または `modify` トークン)。 */
-  token: string;
+  /**
+   * 認可トークン(`edit` または `modify` トークン)。
+   * トークンを持たないログイン中の所有者は省き、セッションの Cookie で認可させる。
+   */
+  token?: string;
   /** 編集後のタイトル文字列。 */
   title: string;
   /** 編集後のMarkdownテキスト文字列。 */
@@ -83,11 +89,14 @@ export interface ExecuteUpdatePipelineParams {
   existingAttachments: ExistingAttachmentItem[];
   /** 新規に追加された画像ファイル群。 */
   newFiles?: File[];
-  /** 有効期限プリセット(任意)。未指定時は既存アセットまたはドキュメント日時から逆引き判定される。 */
+  /**
+   * 文書の有効期限プリセット(任意)。API の応答に含まれる値を渡す。
+   * 未指定時は、既存アセットのキーまたはドキュメント日時から逆引き判定される。
+   */
   expiration?: ExpirationPreset;
-  /** 有効期限日時(任意、既存添付ファイル無しの際の判定フォールバック用)。 */
+  /** 有効期限日時(任意、`expiration` と既存添付ファイルから判定できない際のフォールバック用)。 */
   expiresAt?: string | null;
-  /** 作成日時(任意、既存添付ファイル無しの際の判定フォールバック用)。 */
+  /** 作成日時(任意、`expiration` と既存添付ファイルから判定できない際のフォールバック用)。 */
   createdAt?: string;
   /** 未解決画像のリンク切れ更新を容認するかどうかの真偽値。真の場合は、どの画像が未解決でも保存する。 */
   allowIncompletePublish?: boolean;
@@ -127,45 +136,18 @@ export function resolveUpdateExpiration(params: {
   }
 
   if (params.existingAttachments && params.existingAttachments.length > 0) {
-    const sampleKey = params.existingAttachments[0].r2Key;
-    if (sampleKey.startsWith('exp-1d/')) {
-      return '1day';
-    }
-    if (sampleKey.startsWith('exp-7d/')) {
-      return '7days';
-    }
-    if (sampleKey.startsWith('exp-30d/')) {
-      return '30days';
-    }
-    if (sampleKey.startsWith('permanent/')) {
-      return 'never';
+    const fromKey = resolveExpirationPresetFromKey(
+      params.existingAttachments[0].r2Key,
+    );
+    if (fromKey) {
+      return fromKey;
     }
   }
 
-  if (params.expiresAt === null) {
-    return 'never';
+  if (params.expiresAt === undefined) {
+    return undefined;
   }
-
-  if (params.expiresAt && params.createdAt) {
-    const expiresTime = new Date(params.expiresAt).getTime();
-    const createdTime = new Date(params.createdAt).getTime();
-    if (
-      !Number.isNaN(expiresTime) &&
-      !Number.isNaN(createdTime) &&
-      expiresTime > createdTime
-    ) {
-      const diffHours = (expiresTime - createdTime) / (1000 * 60 * 60);
-      if (diffHours <= 36) {
-        return '1day';
-      }
-      if (diffHours <= 14 * 24) {
-        return '7days';
-      }
-      return '30days';
-    }
-  }
-
-  return undefined;
+  return inferExpirationPresetFromDates(params.expiresAt, params.createdAt);
 }
 
 /**
@@ -378,13 +360,13 @@ export async function executeUpdatePipeline(
   ];
 
   // 無期限の署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
-  // 有期の署名にはトークンを送らない。
+  // 有期の署名と、トークンを持たない所有者の署名 (セッションで認可する) には、トークンを送らない。
   const signResponse = await requestUploadSign(
     fileSignItems,
     baseUrl,
     turnstileToken,
     resolvedExpiration,
-    resolvedExpiration === 'never' ? { documentId, token } : undefined,
+    resolvedExpiration === 'never' && token ? { documentId, token } : undefined,
   );
   const signedFiles = signResponse.files;
 
@@ -519,12 +501,12 @@ export async function executeUpdatePipeline(
   const updateResponse = await updateDocument(
     documentId,
     {
-      title: normalizedTitle.slice(0, 100),
+      title: normalizedTitle.slice(0, MAX_TITLE_LENGTH),
       description: docDescription ?? undefined,
       contentR2Key: markdownSign.r2Key,
       attachments: finalAttachments,
     },
-    token,
+    token ?? null,
     baseUrl,
   );
 

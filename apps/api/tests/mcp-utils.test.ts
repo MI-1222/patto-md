@@ -3,6 +3,7 @@ import test, { describe } from 'node:test';
 import {
   decodeBase64Image,
   formatImageWarnings,
+  isAssetReferenced,
   processAndUploadMcpImages,
   replaceMarkdownAssetPaths,
   resolveMcpImageMimeType,
@@ -427,4 +428,56 @@ describe('MCP R2 ロールバック削除 (`rollbackUploadedR2Objects`)', () => 
     await rollbackUploadedR2Objects({} as unknown as R2Bucket, []);
     await rollbackUploadedR2Objects(null as unknown as R2Bucket, ['key1']);
   });
+});
+
+describe('添付の参照の判定 (`isAssetReferenced`)', () => {
+  const cases: Array<{
+    name: string;
+    key: string;
+    markdown: string;
+    expected: boolean;
+  }> = [
+    {
+      name: 'キーそのままで参照',
+      key: 'exp-7d/uploads/u/a.png',
+      markdown: '![](/api/assets/exp-7d/uploads/u/a.png)',
+      expected: true,
+    },
+    {
+      name: '空白を含むキーを、エンコードした URL で参照',
+      key: 'exp-7d/uploads/u/a b.png',
+      markdown: '![](/api/assets/exp-7d/uploads/u/a%20b.png)',
+      expected: true,
+    },
+    {
+      name: '非 ASCII のキーを、エンコードした URL で参照',
+      key: 'exp-7d/uploads/u/図.png',
+      markdown: '![](/api/assets/exp-7d/uploads/u/%E5%9B%B3.png)',
+      expected: true,
+    },
+    {
+      name: '非 ASCII のキーを、そのままの URL で参照',
+      key: 'exp-7d/uploads/u/図.png',
+      markdown: '![](/api/assets/exp-7d/uploads/u/図.png)',
+      expected: true,
+    },
+    {
+      name: '別のキーだけを参照',
+      key: 'exp-7d/uploads/u/図.png',
+      markdown: '![](/api/assets/exp-7d/uploads/u/%E5%9B%B3b.png)',
+      expected: false,
+    },
+    {
+      name: '本文に参照が無い',
+      key: 'exp-7d/uploads/u/a.png',
+      markdown: '本文のみ',
+      expected: false,
+    },
+  ];
+
+  for (const { name, key, markdown, expected } of cases) {
+    test(`${name}は ${expected} を返す。`, () => {
+      assert.equal(isAssetReferenced(markdown, key), expected);
+    });
+  }
 });

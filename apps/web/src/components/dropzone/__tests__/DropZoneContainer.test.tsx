@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { AuthUser } from '@patto-md/shared';
-import { fetchCurrentUser } from '../../../lib/api/client';
+import { ApiError, fetchCurrentUser } from '../../../lib/api/client';
 import { DropZoneContainer } from '../DropZoneContainer';
 
 vi.mock('../../turnstile', () => ({
@@ -717,6 +717,15 @@ describe('DropZoneContainer 無期限の選択肢', () => {
     vi.mocked(fetchCurrentUser).mockResolvedValue(user);
 
     expect(await expirationValuesAfterSelect()).toContain('never');
+  });
+
+  it('ログイン状態の取得に失敗した場合は、未ログインとして扱い、無期限を選ばせない。', async () => {
+    vi.mocked(fetchCurrentUser).mockRejectedValue(
+      new ApiError('ログイン状態の取得に失敗しました。', 503),
+    );
+
+    expect(await expirationValuesAfterSelect()).not.toContain('never');
+    expect(container.textContent).toContain('無期限はログインすると選べます');
   });
 
   it('未ログインの場合は、無期限を選べず、ログインで選べることを示す。', async () => {

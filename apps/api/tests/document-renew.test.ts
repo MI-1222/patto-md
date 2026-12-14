@@ -49,7 +49,12 @@ function createApi() {
   const hooks: {
     beforePut?: (key: string) => void | Promise<void>;
     beforeBatch?: () => void;
+    /** D1 の batch が確定した直後。例外を投げると、確定したのに失敗を返す状況を作れる。 */
+    afterBatch?: () => void;
+    /** D1 で文を実行する直前。実行した文の記録に使う。 */
+    onQuery?: (query: string) => void;
     beforeGet?: (key: string) => void;
+    beforeHead?: (key: string) => void;
     beforeDelete?: (key: string) => void | Promise<void>;
   } = {};
 
@@ -57,6 +62,7 @@ function createApi() {
     prepare(query: string) {
       let params: SQLInputValue[] = [];
       const run = () => {
+        hooks.onQuery?.(query);
         const result = sqlite.prepare(query).run(...params);
         return { meta: { changes: Number(result.changes) } };
       };
@@ -87,6 +93,7 @@ function createApi() {
       try {
         const results = statements.map((statement) => statement.runSync());
         sqlite.exec('COMMIT');
+        hooks.afterBatch?.();
         return results;
       } catch (error) {
         sqlite.exec('ROLLBACK');
@@ -99,6 +106,7 @@ function createApi() {
   const objects = new Map<string, string>();
   const bucket = {
     head: async (key: string) => {
+      hooks.beforeHead?.(key);
       if (!objects.has(key)) return null;
       return key.endsWith('.md')
         ? { size: 100, httpMetadata: { contentType: 'text/markdown' } }
@@ -581,6 +589,160 @@ describe('renew と他の操作の競合', () => {
     const responses = await Promise.all([renew('30days'), renew('never')]);
 
     assert.deepEqual(responses.map((res) => res.status).sort(), [200, 409]);
+    api.assertIntact(id);
+  });
+});
+
+describe('renew で書き直さないもの', () => {
+  test('permanent/ どうしの再公開は、添付の実体を書き直さない。', async () => {
+    const api = createApi();
+    const keys = keysOf('permanent-same');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    assert.equal((await renew('never')).status, 200);
+    const permanent = api.stored(id);
+    const contentKey = String(permanent.document?.content_r2_key);
+    const written: string[] = [];
+    api.hooks.beforePut = (key) => {
+      written.push(key);
+    };
+
+    const res = await renew('never');
+
+    assert.equal(res.status, 200);
+    assert.match(permanent.attachmentKeys[0], /^permanent\//);
+    assert.deepEqual(written, [contentKey]);
+    assert.deepEqual(api.stored(id).attachmentKeys, permanent.attachmentKeys);
+    api.assertIntact(id);
+  });
+
+  test('permanent/ どうしの再公開でも、添付の実体が無い場合は 410。', async () => {
+    const api = createApi();
+    const keys = keysOf('permanent-lost');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    assert.equal((await renew('never')).status, 200);
+    const before = api.stored(id);
+    api.objects.delete(before.attachmentKeys[0]);
+
+    const res = await renew('never');
+
+    assert.equal(res.status, 410);
+    assert.deepEqual(api.stored(id), before);
+  });
+
+  test('permanent/ どうしの再公開で、実体の確認の読み取りが失敗した場合は、欠落と扱わず 500。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const keys = keysOf('permanent-read-failure');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    assert.equal((await renew('never')).status, 200);
+    const before = api.stored(id);
+    api.hooks.beforeHead = () => {
+      throw new Error('R2 の失敗');
+    };
+
+    const res = await renew('never');
+
+    assert.equal(res.status, 500);
+    assert.deepEqual(api.stored(id), before);
+  });
+
+  test('キーが変わらない再公開は、添付の行を更新しない。', async () => {
+    const api = createApi();
+    const keys = keysOf('rows-same');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    const queries: string[] = [];
+    api.hooks.onQuery = (query) => {
+      queries.push(query);
+    };
+
+    const res = await renew('7days');
+
+    assert.equal(res.status, 200);
+    assert.equal(
+      queries.some((query) => query.startsWith('UPDATE attachments')),
+      false,
+    );
+    assert.deepEqual(api.stored(id).attachmentKeys, [keys.image]);
+  });
+
+  test('キーが移る再公開は、添付の行を更新する。', async () => {
+    const api = createApi();
+    const keys = keysOf('rows-moved');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+
+    assert.equal((await renew('30days')).status, 200);
+
+    assertRelocated(api.stored(id).attachmentKeys[0], 'exp-30d/', keys.image);
+  });
+});
+
+describe('renew を中止したときのコピー先', () => {
+  test('添付の一部が欠けて 410 となった場合は、コピー済みの添付を削除する。', async () => {
+    const api = createApi();
+    const keys = keysOf('partial', 'exp-7d/');
+    const second = `exp-7d/uploads/partial-second/b.png`;
+    const { id, renew } = await api.publish(keys.content, [keys.image, second]);
+    api.objects.delete(second);
+    const before = [...api.objects.keys()].sort();
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 410);
+    assert.deepEqual([...api.objects.keys()].sort(), before);
+    assert.deepEqual(api.stored(id).attachmentKeys.sort(), [
+      keys.image,
+      second,
+    ]);
+  });
+
+  test('実行中に文書が変更されて 409 となった場合は、コピー先を削除する。', async () => {
+    const api = createApi();
+    const keys = keysOf('conflict-cleanup');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    const before = [...api.objects.keys()].sort();
+    api.hooks.beforeBatch = () => {
+      api.sqlite
+        .prepare('UPDATE documents SET updated_at = ? WHERE id = ?')
+        .run('2030-01-01T00:00:00.000Z', id);
+    };
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 409);
+    assert.deepEqual([...api.objects.keys()].sort(), before);
+    api.assertIntact(id);
+  });
+
+  test('D1 の更新に失敗して 500 となった場合は、コピー先を削除する。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const keys = keysOf('failure-cleanup');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    const before = [...api.objects.keys()].sort();
+    api.hooks.beforeBatch = () => {
+      throw new Error('D1 の失敗');
+    };
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 500);
+    assert.deepEqual([...api.objects.keys()].sort(), before);
+    api.assertIntact(id);
+  });
+
+  test('D1 の更新が確定していた場合は、コピー先を削除しない。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const keys = keysOf('committed');
+    const { id, renew } = await api.publish(keys.content, [keys.image]);
+    api.hooks.afterBatch = () => {
+      throw new Error('確定の後の通信の失敗');
+    };
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 500);
+    assertRelocated(api.stored(id).attachmentKeys[0], 'exp-30d/', keys.image);
     api.assertIntact(id);
   });
 });

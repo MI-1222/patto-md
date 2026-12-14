@@ -1,4 +1,12 @@
-import { useState, useEffect, useRef, type FC, type FormEvent } from 'react';
+import {
+  useState,
+  useEffect,
+  useRef,
+  type FC,
+  type FormEvent,
+  type MouseEvent,
+  type SyntheticEvent,
+} from 'react';
 import {
   ABUSE_REPORT_REASONS,
   ABUSE_REPORT_REASON_LABELS,
@@ -40,28 +48,77 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const modalRef = useRef<HTMLDivElement>(null);
+  /** 通報モーダルを開くボタン。モーダルを閉じたときにフォーカスを戻す。 */
+  const openButtonRef = useRef<HTMLButtonElement>(null);
+  /** 通報済みの表示。通報の完了後は開くボタンが無くなるため、モーダルを閉じたときのフォーカスの戻り先にする。 */
+  const reportedStatusRef = useRef<HTMLSpanElement>(null);
+  /** 通報モーダルの `<dialog>` 要素。 */
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  /** 押下を始めた対象が `<dialog>` 自身 (カードの外側) だったかどうか。 */
+  const isPressStartedOnBackdropRef = useRef(false);
 
   // マウント時に当ブラウザでの通報履歴を確認する。
   useEffect(() => {
     setIsReported(isDocumentReported(documentId));
   }, [documentId]);
 
-  // モーダル展開時の Esc キー押下ハンドリング。
+  /**
+   * モーダルを描画したら、`showModal()` で開く。
+   *
+   * モーダルとして開くため、最上位のレイヤーに出て、祖先の `overflow` や `backdrop-filter` の影響を受けない。
+   * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
+   */
   useEffect(() => {
-    if (!isOpen) {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) {
       return;
     }
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+  }, [isOpen]);
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSubmitting) {
-        setIsOpen(false);
-      }
-    };
+  /**
+   * モーダルの `close` イベントで、モーダルを描画から外し、開いたボタンへフォーカスを戻す。
+   *
+   * Esc キー、「キャンセル」、背景のクリック、送信後の自動クローズのどれで閉じても、この経路を通る。
+   * 送信中は、`cancel` を取り消せないブラウザの操作 (Esc キーの連続した押下など) で閉じられても、開き直して結果を表示できるようにする。
+   */
+  const handleDialogClose = () => {
+    if (isSubmitting) {
+      dialogRef.current?.showModal();
+      return;
+    }
+    setIsOpen(false);
+    (openButtonRef.current ?? reportedStatusRef.current)?.focus();
+  };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting]);
+  /** 送信中の Esc キーによる `cancel` を取り消し、モーダルを開いたままにする。 */
+  const handleDialogCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
+    if (isSubmitting) {
+      event.preventDefault();
+    }
+  };
+
+  /**
+   * モーダルの背景のクリックで、モーダルを閉じる。
+   *
+   * `<dialog>` は画面全体を覆うため、対象が `<dialog>` 自身のクリックはカードの外側にあたる。
+   * 送信中は閉じない。
+   */
+  const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
+    const isBackdropClick =
+      event.target === event.currentTarget &&
+      isPressStartedOnBackdropRef.current;
+    if (isBackdropClick && !isSubmitting) {
+      event.currentTarget.close();
+    }
+  };
+
+  /** 押下の開始位置を記録する。入力欄の文字選択のドラッグが背景の上で終わったときに、誤って閉じないための判定に使う。 */
+  const handleDialogMouseDown = (event: MouseEvent<HTMLDialogElement>) => {
+    isPressStartedOnBackdropRef.current = event.target === event.currentTarget;
+  };
 
   // モーダルオープン時の状態リセット。
   const handleOpen = () => {
@@ -80,7 +137,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
     if (isSubmitting) {
       return;
     }
-    setIsOpen(false);
+    dialogRef.current?.close();
   };
 
   // 通報フォーム送信処理。
@@ -111,7 +168,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
 
       // 1.5秒後にモーダルを自動クローズ。
       setTimeout(() => {
-        setIsOpen(false);
+        dialogRef.current?.close();
       }, 1500);
     } catch (error) {
       const message =
@@ -125,12 +182,17 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   return (
     <div className="flex items-center justify-center pt-2">
       {isReported ? (
-        <span className="inline-flex items-center gap-1.5 text-xs text-neutral-500">
+        <span
+          ref={reportedStatusRef}
+          tabIndex={-1}
+          className="inline-flex items-center gap-1.5 text-xs text-neutral-500 focus:outline-none"
+        >
           <CheckIcon className="size-3.5 text-neutral-400" />
           通報を受け付けました
         </span>
       ) : (
         <button
+          ref={openButtonRef}
           type="button"
           onClick={handleOpen}
           className="group inline-flex items-center gap-1.5 text-xs text-neutral-500 transition-colors hover:text-neutral-300"
@@ -141,22 +203,22 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
         </button>
       )}
 
+      {/*
+        閉じた `<dialog>` を隠すブラウザの既定の `display: none` を打ち消さないよう、`flex` は `open:flex` に限る。
+        画面全体を覆うため、既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
+        自身の背景で画面を覆うため、既定の `::backdrop` の半透明の黒は透明にし、重ねて暗くしない。
+      */}
       {isOpen && (
-        <div
-          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-neutral-950/80 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
+        <dialog
+          ref={dialogRef}
           aria-labelledby={REPORT_MODAL_TITLE_ID}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              handleClose();
-            }
-          }}
+          onClose={handleDialogClose}
+          onCancel={handleDialogCancel}
+          onMouseDown={handleDialogMouseDown}
+          onClick={handleDialogClick}
+          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-neutral-950/80 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
-          <div
-            ref={modalRef}
-            className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl"
-          >
+          <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between border-b border-neutral-800 pb-3">
               <div className="flex items-center gap-2">
                 <FlagIcon className="size-5 text-amber-500" />
@@ -196,10 +258,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                   利用規約に違反するコンテンツや不適切なドキュメントを発見された場合は通報してください。
                 </p>
 
-                <div className="space-y-2">
-                  <label className="block text-xs font-medium text-neutral-300">
+                <fieldset className="space-y-2">
+                  <legend className="mb-2 block text-xs font-medium text-neutral-300">
                     通報の理由 <span className="text-rose-400">*</span>
-                  </label>
+                  </legend>
                   <div className="space-y-1.5 rounded-lg border border-neutral-800 bg-neutral-950/50 p-2.5">
                     {ABUSE_REPORT_REASONS.map((reasonKey) => (
                       <label
@@ -218,7 +280,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                       </label>
                     ))}
                   </div>
-                </div>
+                </fieldset>
 
                 <div>
                   <label
@@ -251,7 +313,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                 </div>
 
                 {errorMessage && (
-                  <div className="rounded border border-rose-900/50 bg-rose-950/40 p-2 text-xs text-rose-300">
+                  <div
+                    role="alert"
+                    className="rounded border border-rose-900/50 bg-rose-950/40 p-2 text-xs text-rose-300"
+                  >
                     {errorMessage}
                   </div>
                 )}
@@ -276,7 +341,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
               </form>
             )}
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
