@@ -580,7 +580,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     );
     assert.match(
       instructions,
-      /manage_folder でできるのは、作成と、名前と説明の変更だけ/,
+      /manage_folder でできるのは、作成\(parentId で子フォルダも作れます\)と、名前と説明の変更だけ/,
     );
     assert.match(instructions, /作成と変更の前に、名前、説明、公開範囲/);
     assert.match(instructions, /更新案の元にした取得の「更新日時」/);
@@ -645,7 +645,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.match(descriptionOf('manage_folder'), /公開範囲の既定が unlisted/);
     assert.match(
       descriptionOf('manage_folder'),
-      /公開範囲の変更、パスコード保護、投稿の受け付け、URL\(slug\)と別名の変更、削除はできません/,
+      /公開範囲の変更、パスコード保護、投稿の受け付け、URL\(slug\)と別名の変更、移動、削除はできません/,
     );
     assert.match(
       descriptionOf('manage_folder'),

@@ -14,6 +14,7 @@ import {
   hashPat,
   EDIT_TOKEN_PREFIX,
   hashToken,
+  MAX_FOLDER_DEPTH,
   MAX_FOLDERS_PER_OWNER,
   MAX_TAGS_PER_DOCUMENT,
   MCP_LIST_DEFAULT_LIMIT,
@@ -2970,5 +2971,223 @@ describe('MCP delete_document ツール', () => {
       ),
       'published',
     );
+  });
+});
+
+describe('MCP の階層フォルダ', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  const manage = (api: Api, pat: string, args: Record<string, unknown>) =>
+    api.call(pat, 'manage_folder', args);
+  const idOf = (text: string) => /^- ID: (.+)$/m.exec(text)?.[1] ?? '';
+
+  /** 親の下に子フォルダを作り、その ID を返す。 */
+  async function createChild(
+    api: Api,
+    pat: string,
+    parentId: string,
+    title: string,
+    visibility: 'public' | 'unlisted' = 'public',
+  ) {
+    const result = await manage(api, pat, {
+      action: 'create',
+      title,
+      parentId,
+      visibility,
+    });
+    assert.strictEqual(result.isError, false, result.text);
+    return idOf(result.text);
+  }
+
+  test('自分が所有するフォルダの下に、子フォルダを作れる。応答に親と深さを含める。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    const result = await manage(api, pat, {
+      action: 'create',
+      title: '子',
+      parentId: 'folder-1',
+    });
+    assert.strictEqual(result.isError, false, result.text);
+    assert.match(result.text, /親フォルダID: folder-1/);
+    assert.match(result.text, /階層の深さ: 1/);
+    const row = api.sqlite
+      .prepare('SELECT parent_id, owner_user_id FROM folders WHERE id = ?')
+      .get(idOf(result.text));
+    assert.strictEqual(row?.parent_id, 'folder-1');
+    assert.strictEqual(row?.owner_user_id, 'user-a');
+  });
+
+  test('保護の親の下の子は、実効の公開範囲が保護で、応答にそれを示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1', { visibility: 'protected' });
+    const result = await manage(api, pat, {
+      action: 'create',
+      title: '子',
+      parentId: 'folder-1',
+      visibility: 'public',
+    });
+    assert.match(
+      result.text,
+      /公開範囲: public \(親の設定を含めた実効: protected\)/,
+    );
+  });
+
+  test('他の利用者のフォルダと存在しないフォルダは、同じエラーで親にできない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', { ownerUserId: 'user-b' });
+    for (const parentId of ['folder-b', 'missing-folder']) {
+      const result = await manage(api, pat, {
+        action: 'create',
+        title: '子',
+        parentId,
+      });
+      assert.strictEqual(result.isError, true, parentId);
+      assert.match(result.text, /親のフォルダが見つかりません/);
+    }
+    const count = api.sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
+    assert.strictEqual(count?.n, 1);
+  });
+
+  test('変更では、親を指定できない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedFolder('folder-2');
+    const result = await manage(api, pat, {
+      action: 'update',
+      folderId: 'folder-1',
+      title: '名前',
+      parentId: 'folder-2',
+    });
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /親のフォルダは、MCP から変更できません/);
+  });
+
+  test('深さの上限を超える子フォルダは作れない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    // 作成の回数制限に掛からないよう、上限の 1 つ手前の深さまで、行を直接挿入する。
+    await api.seedFolder('folder-0');
+    let path = '/folder-0/';
+    let parentId = 'folder-0';
+    for (let depth = 1; depth < MAX_FOLDER_DEPTH; depth += 1) {
+      const id = `folder-${depth}`;
+      path = `${path}${id}/`;
+      api.sqlite
+        .prepare(
+          `INSERT INTO folders
+             (id, slug, title, parent_id, path, depth, visibility, effective_visibility,
+              owner_user_id, owner_provider)
+           VALUES (?, ?, ?, ?, ?, ?, 'public', 'public', 'user-a', 'github')`,
+        )
+        .run(id, `slug-${id}`, id, parentId, path, depth);
+      parentId = id;
+    }
+    const result = await manage(api, pat, {
+      action: 'create',
+      title: '深すぎる',
+      parentId,
+    });
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /階層は/);
+  });
+
+  test('list_documents と list_tags は、descendants で子孫のフォルダの文書だけを対象にする。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedFolder('folder-sibling');
+    await api.seedFolder('folder-other', { ownerUserId: 'user-b' });
+    const childId = await createChild(api, pat, 'folder-1', '子', 'unlisted');
+    const grandId = await createChild(api, pat, childId, '孫', 'unlisted');
+    await api.seedDocument('doc-parent-01', {
+      folderId: 'folder-1',
+      tags: ['a'],
+    });
+    await api.seedDocument('doc-child-001', {
+      folderId: childId,
+      owner: 'user-b',
+      tags: ['a', 'b'],
+    });
+    await api.seedDocument('doc-grand-001', {
+      folderId: grandId,
+      tags: ['c'],
+    });
+    await api.seedDocument('doc-sibling-1', {
+      folderId: 'folder-sibling',
+      tags: ['z'],
+    });
+    await api.seedDocument('doc-other-001', {
+      folderId: 'folder-other',
+      owner: 'user-b',
+      tags: ['y'],
+    });
+    await api.seedDocument('doc-outside-1', { tags: ['x'] });
+
+    const direct = await api.call(pat, 'list_documents', {
+      folder: 'slug-folder-1',
+    });
+    assert.match(direct.text, /該当: 1件/);
+    const withChildren = await api.call(pat, 'list_documents', {
+      folder: 'slug-folder-1',
+      descendants: true,
+    });
+    assert.match(withChildren.text, /該当: 3件/);
+    for (const id of ['doc-parent-01', 'doc-child-001', 'doc-grand-001']) {
+      assert.match(withChildren.text, new RegExp(id));
+    }
+    for (const id of ['doc-sibling-1', 'doc-other-001', 'doc-outside-1']) {
+      assert.doesNotMatch(withChildren.text, new RegExp(id));
+    }
+
+    const tagsDirect = await api.call(pat, 'list_tags', {
+      folder: 'slug-folder-1',
+    });
+    assert.doesNotMatch(tagsDirect.text, /- b \(/);
+    const tagsAll = await api.call(pat, 'list_tags', {
+      folder: 'slug-folder-1',
+      descendants: true,
+    });
+    assert.match(tagsAll.text, /- a \(2\)/);
+    assert.match(tagsAll.text, /- b \(1\)/);
+    assert.match(tagsAll.text, /- c \(1\)/);
+    for (const tag of ['x', 'y', 'z']) {
+      assert.doesNotMatch(tagsAll.text, new RegExp(`- ${tag} \\(`));
+    }
+  });
+
+  test('利用者 ID が同じでも、プロバイダが違う利用者のフォルダは、親にできない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    api.sqlite
+      .prepare(
+        `INSERT INTO folders
+           (id, slug, title, parent_id, path, depth, visibility, effective_visibility,
+            owner_user_id, owner_provider)
+         VALUES ('folder-discord', 'slug-folder-discord', 'discord', NULL,
+           '/folder-discord/', 0, 'public', 'public', 'user-a', 'discord')`,
+      )
+      .run();
+    const result = await manage(api, pat, {
+      action: 'create',
+      title: '子',
+      parentId: 'folder-discord',
+    });
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /親のフォルダが見つかりません/);
+  });
+
+  test('list_folders は、子フォルダの親と深さを示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    const childId = await createChild(api, pat, 'folder-1', '子');
+    const result = await api.call(pat, 'list_folders');
+    assert.match(blockOf(result.text, childId), /親フォルダID: folder-1/);
+    assert.match(blockOf(result.text, childId), /階層の深さ: 1/);
+    assert.match(blockOf(result.text, 'folder-1'), /階層の深さ: 0/);
+    assert.doesNotMatch(blockOf(result.text, 'folder-1'), /親フォルダID/);
   });
 });

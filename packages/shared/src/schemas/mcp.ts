@@ -400,6 +400,11 @@ export const mcpListDocumentsBaseSchema = z.object({
     '自分が所有するフォルダ(slug または別名)の文書に絞る。省くと、自分の文書を返す',
   ),
 
+  /** `folder` の子孫のフォルダの文書も含める。 */
+  descendants: documentListFilterInputSchema.shape.descendants.describe(
+    'true を指定すると、folder の子フォルダ以下(子孫のフォルダ)の文書も含める。folder を指定した場合だけ有効',
+  ),
+
   /** タグの式 (構文解析は `mcpListDocumentsSchema` で行う)。 */
   tag: z.string().optional().describe(TAG_FILTER_DESCRIPTION),
 
@@ -440,6 +445,11 @@ export const mcpListTagsSchema = z.object({
   /** このフォルダ(自分が所有するフォルダの slug または別名)の文書のタグに絞る。 */
   folder: documentListFilterInputSchema.shape.folder.describe(
     '自分が所有するフォルダ(slug または別名)の文書のタグに絞る。省くと、自分の文書のタグを返す',
+  ),
+
+  /** `folder` の子孫のフォルダの文書のタグも数える。 */
+  descendants: documentListFilterInputSchema.shape.descendants.describe(
+    'true を指定すると、folder の子フォルダ以下(子孫のフォルダ)の文書のタグも数える。folder を指定した場合だけ有効',
   ),
 
   /** タグの先頭の文字列 (前方一致)。 */
@@ -516,6 +526,13 @@ export const mcpManageFolderBaseSchema = z.object({
     .optional()
     .describe(
       '変更するフォルダの ID(update で必須。list_folders で確かめる。create では指定しない)',
+    ),
+
+  /** 親にするフォルダの ID。`create` だけで指定できる。 */
+  parentId: documentFolderIdSchema
+    .optional()
+    .describe(
+      '親にするフォルダの ID(create のみ。list_folders で確かめた、自分が所有するフォルダ。省くと最上位に作る)。作成の後は、MCP から移動できない',
     ),
 
   /** フォルダの名前。`create` で必須。 */
@@ -596,6 +613,14 @@ export const mcpManageFolderSchema = mcpManageFolderBaseSchema.superRefine(
         code: 'custom',
         message: '公開範囲は、MCP から変更できません。人間に依頼してください。',
         path: ['visibility'],
+      });
+    }
+    if (data.parentId !== undefined) {
+      context.addIssue({
+        code: 'custom',
+        message:
+          '親のフォルダは、MCP から変更できません。人間に依頼してください。',
+        path: ['parentId'],
       });
     }
     if (data.title === undefined && data.description === undefined) {

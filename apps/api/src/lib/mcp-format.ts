@@ -115,7 +115,11 @@ export function formatFolder(
     `  - 名前: ${toSingleLine(row.title)}`,
     `  - フォルダURL: ${origin}/f/${row.slug}`,
     `  - slug: ${row.slug}`,
-    `  - 公開範囲: ${row.visibility}`,
+    !row.effective_visibility || row.effective_visibility === row.visibility
+      ? `  - 公開範囲: ${row.visibility}`
+      : `  - 公開範囲: ${row.visibility} (親の設定を含めた実効: ${row.effective_visibility})`,
+    row.parent_id ? `  - 親フォルダID: ${row.parent_id}` : null,
+    `  - 階層の深さ: ${row.depth}`,
     `  - 投稿の受け付け: ${row.accept_submissions === 1 ? '受け付けている' : '受け付けていない'}`,
     row.document_count === undefined
       ? null

@@ -9,6 +9,7 @@
 import {
   calculateApproachingCutoff,
   calculateGraceCutoff,
+  getSubtreePathRange,
   type DocumentVisibility,
   type McpDocumentExpiryFilter,
   type TagFilterNode,
@@ -23,6 +24,8 @@ export interface ManagedDocumentQuery {
   owner: FolderOwner;
   /** 指定すると、このフォルダに所属する文書を、所有者を問わず返す。省くと、`owner` が所有する文書を返す。 */
   folderId?: string;
+  /** 指定すると、`folderId` のフォルダの子孫に所属する文書も含める。フォルダの経路を渡す。`folderId` が無い場合は使わない。 */
+  folderPath?: string;
   /** 指定すると、このタグの式を満たす文書に絞る。 */
   tag?: TagFilterNode;
   /** 指定すると、有効期限の状態で絞る。 */
@@ -81,13 +84,16 @@ export interface ManagedDocumentPage {
  * 管理対象の文書の範囲を絞る条件を組み立てる。表の別名は `d`。
  *
  * 削除済みと、猶予の期間も過ぎた文書 (実体が消える) を除く。`folderId` を指定すると、そのフォルダの文書を
- * 所有者を問わず対象にし、省くと `owner` の文書を対象にする。呼び出し側が、フォルダの所有者であることを確かめてから渡す。
+ * 所有者を問わず対象にし (`folderPath` を併せて指定すると、子孫のフォルダの文書も含める)、省くと `owner` の文書を対象にする。呼び出し側が、フォルダの所有者であることを確かめてから渡す。
  *
  * @param query - 範囲の指定。
  * @returns 条件と束縛値。
  */
 export function buildManagedScope(
-  query: Pick<ManagedDocumentQuery, 'owner' | 'folderId' | 'now'>,
+  query: Pick<
+    ManagedDocumentQuery,
+    'owner' | 'folderId' | 'folderPath' | 'now'
+  >,
 ): DocumentScope {
   const conditions = [
     "d.status != 'deleted'",
@@ -95,7 +101,14 @@ export function buildManagedScope(
   ];
   const params: unknown[] = [calculateGraceCutoff(query.now)];
 
-  if (query.folderId) {
+  if (query.folderId && query.folderPath) {
+    // 子孫のフォルダは、親と同じ所有者のため、公開範囲では絞らない。
+    const range = getSubtreePathRange(query.folderPath);
+    conditions.push(
+      'd.folder_id IN (SELECT f.id FROM folders f WHERE f.path >= ? AND f.path < ?)',
+    );
+    params.push(range.lower, range.upper);
+  } else if (query.folderId) {
     conditions.push('d.folder_id = ?');
     params.push(query.folderId);
   } else {

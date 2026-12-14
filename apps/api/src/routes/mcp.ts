@@ -82,8 +82,10 @@ import {
   createFolder,
   findFolderById,
   findFolderBySlug,
+  FolderDepthError,
   FolderLimitError,
   FolderNotFoundError,
+  FolderParentInvalidError,
   FolderSlugTakenError,
   FolderStaleError,
   isForeignKeyError,
@@ -1505,6 +1507,7 @@ mcpRouter.post('/', async (c) => {
       }
       const {
         folder: folderRef,
+        descendants,
         tag,
         expiry,
         page = 1,
@@ -1531,6 +1534,7 @@ mcpRouter.post('/', async (c) => {
       try {
         // フォルダの指定は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
         let folderId: string | undefined;
+        let folderPath: string | undefined;
         if (folderRef) {
           const lookup = await findFolderBySlug(c.env.DB, folderRef);
           if (
@@ -1549,12 +1553,14 @@ mcpRouter.post('/', async (c) => {
             };
           }
           folderId = lookup.folder.id;
+          folderPath = descendants ? lookup.folder.path : undefined;
         }
 
         const now = new Date();
         const result = await listManagedDocuments(c.env.DB, {
           owner,
           folderId,
+          folderPath,
           tag,
           expiry,
           page,
@@ -1729,7 +1735,7 @@ mcpRouter.post('/', async (c) => {
           ],
         };
       }
-      const { folder: folderRef, q, limit } = parseResult.data;
+      const { folder: folderRef, descendants, q, limit } = parseResult.data;
 
       const requester = parseUserId(patUser.userId);
       if (!requester) {
@@ -1751,6 +1757,7 @@ mcpRouter.post('/', async (c) => {
       try {
         // フォルダの指定は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
         let folderId: string | undefined;
+        let folderPath: string | undefined;
         if (folderRef) {
           const lookup = await findFolderBySlug(c.env.DB, folderRef);
           if (
@@ -1769,10 +1776,16 @@ mcpRouter.post('/', async (c) => {
             };
           }
           folderId = lookup.folder.id;
+          folderPath = descendants ? lookup.folder.path : undefined;
         }
 
         const items = await countTags(c.env.DB, {
-          scope: buildManagedScope({ owner, folderId, now: new Date() }),
+          scope: buildManagedScope({
+            owner,
+            folderId,
+            folderPath,
+            now: new Date(),
+          }),
           recentLimit: null,
           excludeProtected: false,
           prefix: q,
@@ -1885,6 +1898,24 @@ mcpRouter.post('/', async (c) => {
 
       try {
         if (input.action === 'create') {
+          // 親は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
+          let parent: FolderRecord | undefined;
+          if (input.parentId) {
+            const found = await findFolderById(c.env.DB, input.parentId);
+            if (
+              !found ||
+              found.owner_provider !== owner.ownerProvider ||
+              found.owner_user_id !== owner.ownerUserId
+            ) {
+              return {
+                isError: true,
+                content: [
+                  { type: 'text', text: '親のフォルダが見つかりません。' },
+                ],
+              };
+            }
+            parent = found;
+          }
           // 管理用トークンは、AI に渡さない。所有者のアカウントで管理できる。
           const { folder } = await createFolder(c.env.DB, {
             title: input.title ?? '',
@@ -1892,6 +1923,7 @@ mcpRouter.post('/', async (c) => {
             visibility: input.visibility ?? 'unlisted',
             acceptSubmissions: false,
             owner,
+            parent,
           });
           return {
             content: [
@@ -1947,6 +1979,18 @@ mcpRouter.post('/', async (c) => {
                 text: `作成できるフォルダは ${MAX_FOLDERS_PER_OWNER} 件までです。MCP からフォルダは削除できないため、人間に整理を依頼してください。`,
               },
             ],
+          };
+        }
+        if (error instanceof FolderDepthError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: error.message }],
+          };
+        }
+        if (error instanceof FolderParentInvalidError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: '親のフォルダが見つかりません。' }],
           };
         }
         if (error instanceof FolderNotFoundError) {
