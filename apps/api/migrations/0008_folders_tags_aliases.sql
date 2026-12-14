@@ -5,6 +5,11 @@ PRAGMA foreign_keys = ON;
 -- 所有者が無い行は、匿名で作られたフォルダを表し、edit_token_hash で管理する。
 -- slug の大文字小文字の区別による重複を防ぐため、小文字であることを DB 側でも検査する。
 -- visibility と accept_submissions は、新しい表なので DB 側でも値を制限する。
+--
+-- フォルダは階層を持てる。親 (parent_id) は、文書も子も無い場合に限って削除できる。
+-- 読み取りの多い経路 (一覧の除外、添付の配信) が祖先をたどらずに済むよう、
+-- 経路 (path)、深さ (depth)、継承の結果 (effective_visibility、access_root_id) を行に持たせる。
+-- これらは、移動や公開範囲の変更のときに、部分木をまとめて書き換えて保つ。
 CREATE TABLE IF NOT EXISTS folders (
     id TEXT NOT NULL PRIMARY KEY,
     slug TEXT NOT NULL UNIQUE CHECK (slug = lower(slug)),
@@ -12,18 +17,101 @@ CREATE TABLE IF NOT EXISTS folders (
     description TEXT,
     owner_user_id TEXT,
     owner_provider TEXT,
+
+    -- 親のフォルダ。最上位のフォルダは NULL。
+    parent_id TEXT REFERENCES folders(id) ON DELETE RESTRICT,
+    -- 祖先から自分までの ID を '/' で囲んでつないだ経路。例: '/rootid/childid/'。
+    -- 子孫は、この列の範囲検索 (path >= '/a/b/' AND path < '/a/b0') で引く。
+    path TEXT NOT NULL UNIQUE,
+    -- 最上位を 0 とする深さ。上限は 10 段 (0 から 9)。
+    depth INTEGER NOT NULL CHECK (depth >= 0 AND depth < 10),
+
+    -- 自分に設定した公開範囲。
     visibility TEXT NOT NULL DEFAULT 'public'
         CHECK (visibility IN ('public', 'unlisted', 'protected')),
+    -- 祖先と自分の公開範囲のうち、最も厳しいもの (public、unlisted、protected の順に厳しい)。
+    -- 既定値は置かない。子の行で書き忘れると、黙って公開扱いになるため。
+    effective_visibility TEXT NOT NULL
+        CHECK (effective_visibility IN ('public', 'unlisted', 'protected')),
+    -- パスコードを照合するフォルダ。自分を含め、最も近い保護されたフォルダを指す。保護されていなければ NULL。
+    access_root_id TEXT REFERENCES folders(id),
     passcode_hash TEXT,
+
     accept_submissions INTEGER NOT NULL DEFAULT 0
         CHECK (accept_submissions IN (0, 1)),
     edit_token_hash TEXT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    -- 匿名のフォルダは階層を持てない。親を持つフォルダは、所有者を持つ。
+    CHECK (parent_id IS NULL OR owner_user_id IS NOT NULL),
+    -- 最上位のフォルダは、経路、深さ、継承の結果が自分だけで決まる。
+    CHECK (parent_id IS NOT NULL OR (path = '/' || id || '/' AND depth = 0)),
+    CHECK (parent_id IS NOT NULL OR effective_visibility = visibility),
+    CHECK (parent_id IS NOT NULL OR access_root_id IS (CASE WHEN visibility = 'protected' THEN id END)),
+    CHECK (parent_id IS NULL OR depth > 0),
+    -- 深さは、経路の区切りの数と一致する。
+    CHECK (depth = length(path) - length(replace(path, '/', '')) - 2),
+    -- 実効の公開範囲は、自分の公開範囲より緩くならない。
+    CHECK (
+        (CASE effective_visibility WHEN 'protected' THEN 2 WHEN 'unlisted' THEN 1 ELSE 0 END)
+        >= (CASE visibility WHEN 'protected' THEN 2 WHEN 'unlisted' THEN 1 ELSE 0 END)
+    ),
+    -- 実効の公開範囲が保護のときだけ、パスコードを照合するフォルダがある。
+    CHECK ((effective_visibility = 'protected') = (access_root_id IS NOT NULL)),
+    -- 自分が保護されていれば、パスコードの照合は自分で行う。保護されていなければ、自分は境界にならない。
+    CHECK (visibility <> 'protected' OR access_root_id = id),
+    CHECK (visibility = 'protected' OR access_root_id IS NOT id),
+    -- 自分を親にはできない。経路は、自分の ID を区切りで囲んだ形で終わる。
+    CHECK (parent_id IS NOT id),
+    CHECK (substr(path, length(path) - length(id) - 1) = '/' || id || '/')
 );
 
 -- 所有フォルダの一覧と、所有者ごとの集計のためのインデックス。
 CREATE INDEX IF NOT EXISTS idx_folders_owner ON folders(owner_provider, owner_user_id);
+
+-- 子フォルダを名前の順に引くためのインデックス。
+CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_id, title);
+
+-- パスコードの境界を参照する行を引くためのインデックス。
+-- 外部キーの検査 (フォルダの削除) が、全件を読まずに済む。保護された行 (自分か祖先が保護) だけが対象である。
+CREATE INDEX IF NOT EXISTS idx_folders_access_root
+    ON folders(access_root_id) WHERE access_root_id IS NOT NULL;
+
+-- 親と子の所有者は同じでなければならない。匿名のフォルダ (所有者の無いフォルダ) は、親にも子にもなれない。
+-- CHECK は他の行を参照できないため、トリガーで検査する。
+CREATE TRIGGER IF NOT EXISTS trg_folders_parent_owner_insert
+BEFORE INSERT ON folders
+WHEN NEW.parent_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM folders p
+    WHERE p.id = NEW.parent_id
+      AND p.owner_user_id = NEW.owner_user_id
+      AND p.owner_provider = NEW.owner_provider
+)
+BEGIN
+    SELECT RAISE(ABORT, 'parent folder must have the same owner');
+END;
+
+-- 子を持つフォルダの所有者は、変更できない。
+CREATE TRIGGER IF NOT EXISTS trg_folders_owner_with_children_update
+BEFORE UPDATE OF owner_user_id, owner_provider ON folders
+WHEN (NEW.owner_user_id IS NOT OLD.owner_user_id OR NEW.owner_provider IS NOT OLD.owner_provider)
+    AND EXISTS (SELECT 1 FROM folders c WHERE c.parent_id = OLD.id)
+BEGIN
+    SELECT RAISE(ABORT, 'folder with children cannot change owner');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_folders_parent_owner_update
+BEFORE UPDATE OF parent_id, owner_user_id, owner_provider ON folders
+WHEN NEW.parent_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM folders p
+    WHERE p.id = NEW.parent_id
+      AND p.owner_user_id = NEW.owner_user_id
+      AND p.owner_provider = NEW.owner_provider
+)
+BEGIN
+    SELECT RAISE(ABORT, 'parent folder must have the same owner');
+END;
 
 -- フォルダの別名。別名は folders.slug へ解決し、正規の URL へ誘導するために使う。
 -- 別名どうしの重複は主キーで防ぎ、folders.slug との重複は下のトリガーで防ぐ。

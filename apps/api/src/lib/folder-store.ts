@@ -11,6 +11,7 @@ import {
   type FolderResponse,
   type FolderVisibility,
   type OwnerProvider,
+  computeFolderPlacement,
   generateCapabilityToken,
   generateRandomFolderSlug,
   hashToken,
@@ -126,6 +127,21 @@ export interface FolderOwner {
   ownerProvider: OwnerProvider;
 }
 
+/**
+ * 最上位のフォルダの配置 (経路、深さ、継承の結果) を計算する。
+ *
+ * @param id - フォルダの ID。
+ * @param visibility - 自分に設定した公開範囲。
+ * @returns 配置。
+ */
+function placeTopLevelFolder(id: string, visibility: FolderVisibility) {
+  const computed = computeFolderPlacement({ id, visibility, parent: null });
+  if (!computed.ok) {
+    throw new Error('最上位のフォルダの配置の計算に失敗しました。');
+  }
+  return computed.placement;
+}
+
 /** フォルダ作成の入力。 */
 export interface CreateFolderInput {
   /** フォルダの名前。 */
@@ -189,15 +205,16 @@ export async function createFolder(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const slug = input.slug ?? generateRandomFolderSlug();
     const id = crypto.randomUUID();
+    const placement = placeTopLevelFolder(id, input.visibility);
 
     try {
       const result = await db
         .prepare(
           `INSERT INTO folders (
             id, slug, title, description, owner_user_id, owner_provider,
-            visibility, passcode_hash, accept_submissions, edit_token_hash,
-            created_at, updated_at
-          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            parent_id, path, depth, visibility, effective_visibility, access_root_id,
+            passcode_hash, accept_submissions, edit_token_hash, created_at, updated_at
+          ) SELECT ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
           WHERE ? IS NULL OR (
             SELECT COUNT(*) FROM folders WHERE owner_provider = ? AND owner_user_id = ?
           ) < ?`,
@@ -209,7 +226,11 @@ export async function createFolder(
           input.description ?? null,
           owner?.ownerUserId ?? null,
           owner?.ownerProvider ?? null,
+          placement.path,
+          placement.depth,
           input.visibility,
+          placement.effectiveVisibility,
+          placement.accessRootId,
           passcodeHash,
           input.acceptSubmissions ? 1 : 0,
           editTokenHash,
@@ -235,7 +256,12 @@ export async function createFolder(
           description: input.description ?? null,
           owner_user_id: owner?.ownerUserId ?? null,
           owner_provider: owner?.ownerProvider ?? null,
+          parent_id: null,
+          path: placement.path,
+          depth: placement.depth,
           visibility: input.visibility,
+          effective_visibility: placement.effectiveVisibility,
+          access_root_id: placement.accessRootId,
           passcode_hash: passcodeHash,
           accept_submissions: input.acceptSubmissions ? 1 : 0,
           edit_token_hash: editTokenHash,
@@ -422,8 +448,14 @@ export async function updateFolder(
     throw new FolderPasscodeRequiredError();
   }
 
+  if (folder.parent_id !== null) {
+    throw new Error('階層の下にあるフォルダの更新には、まだ対応していません。');
+  }
+  const placement = placeTopLevelFolder(folder.id, visibility);
   const next: FolderRecord = {
     ...folder,
+    effective_visibility: placement.effectiveVisibility,
+    access_root_id: placement.accessRootId,
     title: input.title ?? folder.title,
     description:
       input.description === undefined ? folder.description : input.description,
@@ -441,14 +473,16 @@ export async function updateFolder(
 
   const renamed = next.slug !== folder.slug;
   const updateSql = `UPDATE folders
-    SET slug = ?, title = ?, description = ?, visibility = ?, passcode_hash = ?,
-        accept_submissions = ?, updated_at = ?
+    SET slug = ?, title = ?, description = ?, visibility = ?, effective_visibility = ?,
+        access_root_id = ?, passcode_hash = ?, accept_submissions = ?, updated_at = ?
     WHERE id = ? AND slug = ? AND updated_at = ?`;
   const updateParams = [
     next.slug,
     next.title,
     next.description,
     next.visibility,
+    next.effective_visibility,
+    next.access_root_id,
     next.passcode_hash,
     next.accept_submissions,
     next.updated_at,

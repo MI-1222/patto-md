@@ -91,6 +91,26 @@ describe('createFolder', () => {
     assert.deepEqual({ ...stored }, folder);
   });
 
+  test('最上位のフォルダとして、経路、深さ、継承の結果を保存する。', async () => {
+    const { db } = createSqliteD1();
+    const publicFolder = (await createFolder(db, BASE_INPUT)).folder;
+    assert.equal(publicFolder.parent_id, null);
+    assert.equal(publicFolder.path, `/${publicFolder.id}/`);
+    assert.equal(publicFolder.depth, 0);
+    assert.equal(publicFolder.effective_visibility, 'public');
+    assert.equal(publicFolder.access_root_id, null);
+
+    const protectedFolder = (
+      await createFolder(db, {
+        ...BASE_INPUT,
+        visibility: 'protected',
+        passcode: 'abcd1234',
+      })
+    ).folder;
+    assert.equal(protectedFolder.effective_visibility, 'protected');
+    assert.equal(protectedFolder.access_root_id, protectedFolder.id);
+  });
+
   test('カスタム slug と所有者を指定したフォルダの作成に成功。', async () => {
     const { db } = createSqliteD1();
     const { folder } = await createFolder(db, {
@@ -296,6 +316,23 @@ describe('updateFolder', () => {
     assert.equal(updated.slug, 'notes');
     assert.deepEqual({ ...(await findFolderById(db, folder.id)) }, updated);
     assert.ok(updated.updated_at >= folder.updated_at);
+  });
+
+  test('公開範囲の変更に合わせて、継承の結果も更新する。', async () => {
+    const { db } = createSqliteD1();
+    const { folder } = await createFolder(db, { ...BASE_INPUT, slug: 'notes' });
+    const locked = await updateFolder(db, folder, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    assert.equal(locked.effective_visibility, 'protected');
+    assert.equal(locked.access_root_id, folder.id);
+    assert.deepEqual({ ...(await findFolderById(db, folder.id)) }, locked);
+
+    const unlisted = await updateFolder(db, locked, { visibility: 'unlisted' });
+    assert.equal(unlisted.effective_visibility, 'unlisted');
+    assert.equal(unlisted.access_root_id, null);
+    assert.deepEqual({ ...(await findFolderById(db, folder.id)) }, unlisted);
   });
 
   test('説明を null で消し、省いた項目は保つ。', async () => {

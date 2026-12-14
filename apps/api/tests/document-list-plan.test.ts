@@ -16,6 +16,7 @@ import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
 /** 発行した問い合わせの記録。 */
 interface RecordedQuery {
@@ -54,12 +55,13 @@ function createApi() {
 
   let sequence = 0;
   const seedFolder = (id: string) => {
-    sqlite
-      .prepare(
-        `INSERT INTO folders (id, slug, title, visibility, owner_user_id, owner_provider)
-         VALUES (?, ?, ?, 'public', 'owner', 'github')`,
-      )
-      .run(id, `slug-${id}`, `フォルダ ${id}`);
+    insertTopLevelFolder(sqlite, {
+      id,
+      slug: `slug-${id}`,
+      title: `フォルダ ${id}`,
+      ownerUserId: 'owner',
+      ownerProvider: 'github',
+    });
   };
   const seedDocument = (
     id: string,
@@ -453,7 +455,9 @@ describe('タグを指定した公開一覧の絞り込み', () => {
     const api = createApi();
     api.seedFolder('fld000000001');
     api.sqlite
-      .prepare("UPDATE folders SET visibility = 'unlisted' WHERE id = ?")
+      .prepare(
+        "UPDATE folders SET visibility = 'unlisted', effective_visibility = 'unlisted' WHERE id = ?",
+      )
       .run('fld000000001');
     api.seedDocument('docAaaaaaa01');
     api.seedDocument('docAaaaaaa02', { visibility: 'unlisted' });

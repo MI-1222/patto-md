@@ -28,6 +28,7 @@ import {
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-list-filter';
 
@@ -48,20 +49,16 @@ function createApi() {
         ? await hashPasscode('folder-pass-1234')
         : null;
     const editToken = generateCapabilityToken('edit');
-    sqlite
-      .prepare(
-        `INSERT INTO folders
-           (id, slug, title, visibility, passcode_hash, owner_user_id, owner_provider, edit_token_hash)
-         VALUES (?, ?, ?, ?, ?, 'folder-owner', 'github', ?)`,
-      )
-      .run(
-        id,
-        `slug-${id}`,
-        `フォルダ ${id}`,
-        visibility,
-        passcodeHash,
-        await hashToken(editToken),
-      );
+    insertTopLevelFolder(sqlite, {
+      id,
+      slug: `slug-${id}`,
+      title: `フォルダ ${id}`,
+      visibility,
+      passcodeHash,
+      ownerUserId: 'folder-owner',
+      ownerProvider: 'github',
+      editTokenHash: await hashToken(editToken),
+    });
     return { passcodeHash, editToken };
   };
 

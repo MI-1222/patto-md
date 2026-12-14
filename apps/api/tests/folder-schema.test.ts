@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test, { describe } from 'node:test';
+import { getSubtreePathRange, MAX_FOLDER_DEPTH } from '@patto-md/shared';
 
 /** 全マイグレーションを名前順に適用した、メモリ上の SQLite を作る。 */
 function createDatabase(): DatabaseSync {
@@ -20,23 +21,95 @@ function createDatabase(): DatabaseSync {
   return sqlite;
 }
 
-/** フォルダを 1 件追加する。 */
+/**
+ * 最上位のフォルダを 1 件追加する。経路、深さ、継承の結果は、公開範囲から決める。
+ * 公開範囲が不正な値の場合は、その値のまま挿入して、制約の検査に回す。
+ */
 function insertFolder(
   sqlite: DatabaseSync,
   id: string,
   slug: string,
   extra: { visibility?: string; acceptSubmissions?: number } = {},
 ): void {
+  const visibility = extra.visibility ?? 'public';
   sqlite
     .prepare(
-      'INSERT INTO folders (id, slug, title, visibility, accept_submissions) VALUES (?, ?, ?, ?, ?)',
+      `INSERT INTO folders
+         (id, slug, title, path, depth, visibility, effective_visibility,
+          access_root_id, accept_submissions)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
     )
     .run(
       id,
       slug,
       `題名 ${slug}`,
-      extra.visibility ?? 'public',
+      `/${id}/`,
+      visibility,
+      visibility,
+      visibility === 'protected' ? id : null,
       extra.acceptSubmissions ?? 0,
+    );
+}
+
+/** 所有者のある最上位のフォルダを 1 件追加する。子フォルダの親に使う。 */
+function insertOwnedTopLevelFolder(
+  sqlite: DatabaseSync,
+  id: string,
+  ownerUserId: string,
+  visibility = 'public',
+): void {
+  sqlite
+    .prepare(
+      `INSERT INTO folders
+         (id, slug, title, path, depth, visibility, effective_visibility,
+          access_root_id, owner_user_id, owner_provider)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'github')`,
+    )
+    .run(
+      id,
+      `slug-${id}`,
+      `題名 ${id}`,
+      `/${id}/`,
+      visibility,
+      visibility,
+      visibility === 'protected' ? id : null,
+      ownerUserId,
+    );
+}
+
+/** 親を持つフォルダを 1 件追加する。列の値は、呼び出し側が決める。所有者は、既定で `owner`。 */
+function insertChildFolder(
+  sqlite: DatabaseSync,
+  row: {
+    id: string;
+    parentId: string | null;
+    path: string;
+    depth: number;
+    visibility?: string;
+    effectiveVisibility?: string;
+    accessRootId?: string | null;
+    ownerUserId?: string | null;
+  },
+): void {
+  sqlite
+    .prepare(
+      `INSERT INTO folders
+         (id, slug, title, parent_id, path, depth, visibility, effective_visibility,
+          access_root_id, owner_user_id, owner_provider)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      row.id,
+      `slug-${row.id}`,
+      `題名 ${row.id}`,
+      row.parentId,
+      row.path,
+      row.depth,
+      row.visibility ?? 'public',
+      row.effectiveVisibility ?? row.visibility ?? 'public',
+      row.accessRootId ?? null,
+      row.ownerUserId === undefined ? 'owner' : row.ownerUserId,
+      'github',
     );
 }
 
@@ -57,12 +130,17 @@ describe('folders テーブル', () => {
   test('既定値の挿入に成功。公開、投稿の受付なし、所有者なしになる。', () => {
     const sqlite = createDatabase();
     sqlite
-      .prepare('INSERT INTO folders (id, slug, title) VALUES (?, ?, ?)')
-      .run('folder-1', 'team-notes', '題名');
+      .prepare(
+        "INSERT INTO folders (id, slug, title, path, depth, effective_visibility) VALUES (?, ?, ?, ?, 0, 'public')",
+      )
+      .run('folder-1', 'team-notes', '題名', '/folder-1/');
     const row = sqlite
       .prepare('SELECT * FROM folders WHERE id = ?')
       .get('folder-1');
     assert.equal(row?.visibility, 'public');
+    assert.equal(row?.effective_visibility, 'public');
+    assert.equal(row?.parent_id, null);
+    assert.equal(row?.access_root_id, null);
     assert.equal(row?.accept_submissions, 0);
     assert.equal(row?.owner_user_id, null);
     assert.equal(row?.owner_provider, null);
@@ -85,8 +163,10 @@ describe('folders テーブル', () => {
     assert.throws(
       () =>
         sqlite
-          .prepare('INSERT INTO folders (id, slug, title) VALUES (?, ?, ?)')
-          .run(null, 'team-notes', '題名'),
+          .prepare(
+            "INSERT INTO folders (id, slug, title, path, depth, effective_visibility) VALUES (?, ?, ?, ?, 0, 'public')",
+          )
+          .run(null, 'team-notes', '題名', '/x/'),
       /NOT NULL/,
     );
   });
@@ -97,6 +177,20 @@ describe('folders テーブル', () => {
     assert.throws(
       () => insertFolder(sqlite, 'folder-2', 'team-notes'),
       /UNIQUE/,
+    );
+  });
+
+  test('実効の公開範囲に範囲外の値を指定した挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            `INSERT INTO folders (id, slug, title, path, depth, effective_visibility)
+             VALUES ('a', 'aaa', '題名', '/a/', 0, 'x')`,
+          )
+          .run(),
+      /CHECK/,
     );
   });
 
@@ -126,6 +220,550 @@ describe('folders テーブル', () => {
     insertFolder(sqlite, 'f3', 'ccc', { visibility: 'protected' });
     const count = sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
     assert.equal(count?.n, 3);
+  });
+});
+
+describe('folders テーブルの階層', () => {
+  test('最上位のフォルダの経路が、自分の ID と一致しない挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            "INSERT INTO folders (id, slug, title, path, depth, effective_visibility) VALUES (?, ?, ?, ?, 0, 'public')",
+          )
+          .run('a', 'aaa', '題名', '/other/'),
+      /CHECK/,
+    );
+  });
+
+  test('親の無いフォルダの経路が、複数の段を持つ挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    // 経路の末尾と深さは整合するが、親が無いのに経路が 2 段ある。
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            "INSERT INTO folders (id, slug, title, path, depth, effective_visibility) VALUES (?, ?, ?, ?, 1, 'public')",
+          )
+          .run('a', 'aaa', '題名', '/x/a/'),
+      /CHECK/,
+    );
+  });
+
+  test('最上位のフォルダの深さが 0 でない挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            "INSERT INTO folders (id, slug, title, path, depth, effective_visibility) VALUES (?, ?, ?, ?, 1, 'public')",
+          )
+          .run('a', 'aaa', '題名', '/a/'),
+      /CHECK/,
+    );
+  });
+
+  test('最上位の保護のフォルダの、パスコードの境界が自分でない挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            `INSERT INTO folders (id, slug, title, path, depth, visibility, effective_visibility)
+             VALUES (?, ?, ?, ?, 0, 'protected', 'protected')`,
+          )
+          .run('a', 'aaa', '題名', '/a/'),
+      /CHECK/,
+    );
+  });
+
+  test('最上位のフォルダの実効の公開範囲が、自分の公開範囲と違う挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            `INSERT INTO folders (id, slug, title, path, depth, visibility, effective_visibility)
+             VALUES (?, ?, ?, ?, 0, 'public', 'unlisted')`,
+          )
+          .run('a', 'aaa', '題名', '/a/'),
+      /CHECK/,
+    );
+  });
+
+  test('子フォルダの挿入に成功。実効の公開範囲と、パスコードの境界を親から引き継げる。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner', 'protected');
+    insertChildFolder(sqlite, {
+      id: 'b',
+      parentId: 'a',
+      path: '/a/b/',
+      depth: 1,
+      visibility: 'public',
+      effectiveVisibility: 'protected',
+      accessRootId: 'a',
+    });
+    const row = sqlite.prepare('SELECT * FROM folders WHERE id = ?').get('b');
+    assert.equal(row?.parent_id, 'a');
+    assert.equal(row?.effective_visibility, 'protected');
+    assert.equal(row?.access_root_id, 'a');
+  });
+
+  test('所有者の無い子フォルダ (匿名のフォルダの階層) の挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+          ownerUserId: null,
+        }),
+      /CHECK|same owner/,
+    );
+  });
+
+  test('深さが経路の段数と食い違う子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 2,
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('深さが 0 の子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/b/',
+          depth: 0,
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('深さが上限の 10 段目になる子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'f0', 'owner');
+    let path = '/f0/';
+    for (let depth = 1; depth < MAX_FOLDER_DEPTH; depth += 1) {
+      path += `f${depth}/`;
+      insertChildFolder(sqlite, {
+        id: `f${depth}`,
+        parentId: `f${depth - 1}`,
+        path,
+        depth,
+      });
+    }
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'f10',
+          parentId: `f${MAX_FOLDER_DEPTH - 1}`,
+          path: `${path}f10/`,
+          depth: MAX_FOLDER_DEPTH,
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('実効の公開範囲が、自分の公開範囲より緩い挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+          visibility: 'unlisted',
+          effectiveVisibility: 'public',
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('実効の公開範囲が保護なのに、パスコードの境界が無い挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+          effectiveVisibility: 'protected',
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('保護でない実効の公開範囲に、パスコードの境界がある挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+          accessRootId: 'a',
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('保護の子フォルダのパスコードの境界が、自分でない挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner', 'protected');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+          visibility: 'protected',
+          effectiveVisibility: 'protected',
+          accessRootId: 'a',
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('匿名のフォルダを親にした、所有者のある子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertFolder(sqlite, 'a', 'aaa');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+        }),
+      /same owner/,
+    );
+  });
+
+  test('別の所有者のフォルダを親にした子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    sqlite
+      .prepare(
+        `INSERT INTO folders (id, slug, title, path, depth, effective_visibility, owner_user_id, owner_provider)
+         VALUES ('a', 'aaa', '題名', '/a/', 0, 'public', 'other', 'github')`,
+      )
+      .run();
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+        }),
+      /same owner/,
+    );
+  });
+
+  test('子フォルダの親を、別の所有者のフォルダへ付け替える更新に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    insertOwnedTopLevelFolder(sqlite, 'x', 'other');
+    insertChildFolder(sqlite, {
+      id: 'b',
+      parentId: 'a',
+      path: '/a/b/',
+      depth: 1,
+    });
+    assert.throws(
+      () =>
+        sqlite
+          .prepare('UPDATE folders SET parent_id = ? WHERE id = ?')
+          .run('x', 'b'),
+      /same owner/,
+    );
+  });
+
+  test('自分自身を親にする挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'b',
+          path: '/b/',
+          depth: 0,
+        }),
+      /CHECK|FOREIGN KEY|same owner/,
+    );
+  });
+
+  test('経路の末尾の段が、自分の ID を含むだけの子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/xb/',
+          depth: 1,
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('所有者のプロバイダが親と違う子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            `INSERT INTO folders (id, slug, title, parent_id, path, depth, effective_visibility, owner_user_id, owner_provider)
+             VALUES ('b', 'slug-b', '題名', 'a', '/a/b/', 1, 'public', 'owner', 'discord')`,
+          )
+          .run(),
+      /same owner/,
+    );
+  });
+
+  test('子を持つフォルダの所有者の変更に失敗。子の無いフォルダの所有者の変更に成功。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    insertOwnedTopLevelFolder(sqlite, 'z', 'owner');
+    insertChildFolder(sqlite, {
+      id: 'b',
+      parentId: 'a',
+      path: '/a/b/',
+      depth: 1,
+    });
+    assert.throws(
+      () =>
+        sqlite
+          .prepare('UPDATE folders SET owner_user_id = NULL WHERE id = ?')
+          .run('a'),
+      /cannot change owner/,
+    );
+    assert.throws(
+      () =>
+        sqlite
+          .prepare("UPDATE folders SET owner_provider = 'discord' WHERE id = ?")
+          .run('a'),
+      /cannot change owner/,
+    );
+    sqlite
+      .prepare("UPDATE folders SET owner_user_id = 'other' WHERE id = ?")
+      .run('z');
+  });
+
+  test('実効の公開範囲の列には、既定値が無い。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            'INSERT INTO folders (id, slug, title, path, depth) VALUES (?, ?, ?, ?, 0)',
+          )
+          .run('a', 'aaa', '題名', '/a/'),
+      /NOT NULL/,
+    );
+  });
+
+  test('子フォルダの親を、自分自身へ付け替える更新に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    insertChildFolder(sqlite, {
+      id: 'b',
+      parentId: 'a',
+      path: '/a/b/',
+      depth: 1,
+    });
+    assert.throws(
+      () =>
+        sqlite
+          .prepare('UPDATE folders SET parent_id = ? WHERE id = ?')
+          .run('b', 'b'),
+      /CHECK/,
+    );
+  });
+
+  test('子フォルダの所有者を、親と違う値へ変える更新に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    insertChildFolder(sqlite, {
+      id: 'b',
+      parentId: 'a',
+      path: '/a/b/',
+      depth: 1,
+    });
+    assert.throws(
+      () =>
+        sqlite
+          .prepare("UPDATE folders SET owner_user_id = 'other' WHERE id = ?")
+          .run('b'),
+      /same owner/,
+    );
+  });
+
+  test('保護された最上位のフォルダ (自分を境界にする行) の削除に成功。', () => {
+    const sqlite = createDatabase();
+    insertFolder(sqlite, 'a', 'aaa', { visibility: 'protected' });
+    sqlite.prepare('DELETE FROM folders WHERE id = ?').run('a');
+    const count = sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
+    assert.equal(count?.n, 0);
+  });
+
+  test('経路が自分の ID で終わらない子フォルダの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/zzz/',
+          depth: 1,
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('保護でない子フォルダが、自分をパスコードの境界にする挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+          effectiveVisibility: 'protected',
+          accessRootId: 'b',
+        }),
+      /CHECK/,
+    );
+  });
+
+  test('存在しないフォルダをパスコードの境界にする挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'a',
+          path: '/a/b/',
+          depth: 1,
+          effectiveVisibility: 'protected',
+          accessRootId: 'missing',
+        }),
+      /FOREIGN KEY/,
+    );
+  });
+
+  test('パスコードの境界の列は、索引で引ける。', () => {
+    const sqlite = createDatabase();
+    const plan = sqlite
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT id FROM folders WHERE access_root_id = ?',
+      )
+      .all('a')
+      .map((row) => String(row.detail))
+      .join('\n');
+    assert.match(plan, /idx_folders_access_root/);
+  });
+
+  test('存在しない親の指定に失敗。', () => {
+    const sqlite = createDatabase();
+    assert.throws(
+      () =>
+        insertChildFolder(sqlite, {
+          id: 'b',
+          parentId: 'missing',
+          path: '/missing/b/',
+          depth: 1,
+        }),
+      /FOREIGN KEY|same owner/,
+    );
+  });
+
+  test('子フォルダが残る親の削除に失敗。子を消した後の削除に成功。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    insertChildFolder(sqlite, {
+      id: 'b',
+      parentId: 'a',
+      path: '/a/b/',
+      depth: 1,
+    });
+    assert.throws(
+      () => sqlite.prepare('DELETE FROM folders WHERE id = ?').run('a'),
+      /FOREIGN KEY/,
+    );
+    sqlite.prepare('DELETE FROM folders WHERE id = ?').run('b');
+    sqlite.prepare('DELETE FROM folders WHERE id = ?').run('a');
+  });
+
+  test('経路の範囲検索が、部分木だけを索引で引く。', () => {
+    const sqlite = createDatabase();
+    insertOwnedTopLevelFolder(sqlite, 'a', 'owner');
+    insertChildFolder(sqlite, {
+      id: 'b',
+      parentId: 'a',
+      path: '/a/b/',
+      depth: 1,
+    });
+    insertChildFolder(sqlite, {
+      id: 'c',
+      parentId: 'b',
+      path: '/a/b/c/',
+      depth: 2,
+    });
+    // 同じ接頭辞を持つ兄弟は、範囲に含まれない。
+    insertChildFolder(sqlite, {
+      id: 'bb',
+      parentId: 'a',
+      path: '/a/bb/',
+      depth: 1,
+    });
+    const { lower, upper } = getSubtreePathRange('/a/b/');
+    const rows = sqlite
+      .prepare(
+        'SELECT id FROM folders WHERE path >= ? AND path < ? ORDER BY id',
+      )
+      .all(lower, upper);
+    assert.deepEqual(
+      rows.map((row) => row.id),
+      ['b', 'c'],
+    );
+    const plan = sqlite
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT id FROM folders WHERE path >= ? AND path < ?',
+      )
+      .all(lower, upper)
+      .map((row) => String(row.detail))
+      .join('\n');
+    assert.match(plan, /SEARCH folders USING .*INDEX/);
   });
 });
 

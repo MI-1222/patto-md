@@ -26,8 +26,23 @@ export interface FolderRecord {
   /** 所有者ユーザーの認証プロバイダ種別。 */
   owner_provider: OwnerProvider | null;
 
-  /** フォルダの公開範囲。 */
+  /** 親のフォルダの ID (最上位のフォルダは `null`)。 */
+  parent_id: string | null;
+
+  /** 祖先から自分までの ID を `/` で囲んでつないだ経路 (例: `/rootid/childid/`)。子孫の範囲検索に使う。 */
+  path: string;
+
+  /** 最上位を 0 とする深さ。 */
+  depth: number;
+
+  /** 自分に設定した公開範囲。 */
   visibility: FolderVisibility;
+
+  /** 祖先と自分の公開範囲のうち、最も厳しいもの。祖先から継承した結果で、子孫の保護の判定の元になる。 */
+  effective_visibility: FolderVisibility;
+
+  /** パスコードを照合するフォルダの ID。自分を含めて最も近い保護されたフォルダで、保護されていなければ `null`。 */
+  access_root_id: string | null;
 
   /** パスコード保護時の照合用ハッシュ値。 */
   passcode_hash: string | null;

@@ -27,6 +27,7 @@ import { defaultCacheStore } from '../src/lib/rate-limit.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
 beforeEach(() => {
   defaultCacheStore.clear();
@@ -200,25 +201,20 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
     } = {},
   ) => {
     const visibility = options.visibility ?? 'public';
-    sqlite
-      .prepare(
-        `INSERT INTO folders
-           (id, slug, title, visibility, passcode_hash, accept_submissions,
-            owner_user_id, owner_provider, edit_token_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'github', ?)`,
-      )
-      .run(
-        id,
-        options.slug ?? `slug-${id}`,
-        `フォルダ ${id}`,
-        visibility,
+    insertTopLevelFolder(sqlite, {
+      id,
+      slug: options.slug ?? `slug-${id}`,
+      title: `フォルダ ${id}`,
+      visibility,
+      passcodeHash:
         visibility === 'protected'
           ? await hashPasscode('folder-pass-1234')
           : null,
-        options.acceptSubmissions ? 1 : 0,
-        options.ownerUserId ?? 'user-a',
-        await hashToken(generateCapabilityToken('edit')),
-      );
+      acceptSubmissions: options.acceptSubmissions,
+      ownerUserId: options.ownerUserId ?? 'user-a',
+      ownerProvider: 'github',
+      editTokenHash: await hashToken(generateCapabilityToken('edit')),
+    });
   };
 
   /** 文書を登録する。所有者は既定で `user-a` で、`null` で所有者なし。 */

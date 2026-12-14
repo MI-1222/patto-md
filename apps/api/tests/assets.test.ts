@@ -28,6 +28,7 @@ import { SERVABLE_ASSET_SQL } from '../src/lib/asset-access.ts';
 import { calculateAssetCacheControl } from '../src/lib/cache.ts';
 import app from '../src/index.ts';
 import type { AppBindings } from '../src/types.ts';
+import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
 /** 配信対象の R2 キーの例。 */
 const ASSET_KEY = 'exp-7d/uploads/uuid-1/file';
@@ -411,21 +412,16 @@ describe('フォルダに所属する文書のアセット配信', () => {
     const passcodeHash =
       visibility === 'protected' ? await hashPasscode(PASSCODE) : null;
     const editToken = generateCapabilityToken('edit');
-    sqlite
-      .prepare(
-        `INSERT INTO folders (id, slug, title, visibility, passcode_hash, owner_user_id, owner_provider, edit_token_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        `folder-${id}`,
-        'フォルダ',
-        visibility,
-        passcodeHash,
-        'owner-a',
-        'github',
-        await hashToken(editToken),
-      );
+    insertTopLevelFolder(sqlite, {
+      id,
+      slug: `folder-${id}`,
+      title: 'フォルダ',
+      visibility,
+      passcodeHash,
+      ownerUserId: 'owner-a',
+      ownerProvider: 'github',
+      editTokenHash: await hashToken(editToken),
+    });
     return { passcodeHash: passcodeHash ?? '', editToken };
   }
 
