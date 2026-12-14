@@ -1,7 +1,6 @@
 import { SHARED_MODULE_NAME, TURNSTILE_TOKEN_HEADER } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { logger } from 'hono/logger';
 import { documentsRouter } from './routes/documents.ts';
 import { uploadRouter } from './routes/upload.ts';
 import { assetsRouter } from './routes/assets.ts';
@@ -9,6 +8,7 @@ import { authRouter } from './routes/auth.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
 import { mcpRouter } from './routes/mcp.ts';
 import { resolveAllowedOrigin } from './lib/cors.ts';
+import { createRequestLogger } from './middlewares/request-logger.ts';
 import type { AppEnv } from './types.ts';
 
 export * from './types.ts';
@@ -17,8 +17,8 @@ export { resolveAllowedOrigin } from './lib/cors.ts';
 /** Hono アプリケーションインスタンスの初期化。 */
 const app = new Hono<AppEnv>();
 
-// アクセスログ出力ミドルウェアの登録。
-app.use('*', logger());
+// アクセスログ出力ミドルウェアの登録。クエリ文字列は記録しない。
+app.use('*', createRequestLogger());
 
 // CORS(Cross-Origin Resource Sharing)ミドルウェアの設定。
 app.use(
