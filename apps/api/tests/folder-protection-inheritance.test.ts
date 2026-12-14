@@ -17,6 +17,7 @@ import {
   hashToken,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { createFolder, findFolderById } from '../src/lib/folder-store.ts';
 import { hashPasscode } from '../src/lib/passcode.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import {
@@ -131,7 +132,16 @@ function createApi() {
     return pat;
   };
 
-  return { seedFolder, seedDocument, get, list, bucketReads, sqlite, issuePat };
+  return {
+    seedFolder,
+    seedDocument,
+    get,
+    list,
+    bucketReads,
+    sqlite,
+    issuePat,
+    db,
+  };
 }
 
 /** 閲覧トークンを作る。 */
@@ -489,5 +499,163 @@ describe('フォルダの文書の一覧への掲載 (GET /api/documents)', () =
       'docInUnlist1',
       'docNoFolder1',
     ]);
+  });
+});
+
+describe('階層のフォルダでの保護の継承 (文書)', () => {
+  /** 親のフォルダの下に、子フォルダを作る。パスコードを指定すると、子も保護する。 */
+  async function seedChild(
+    api: ReturnType<typeof createApi>,
+    parentId: string,
+    id: string,
+    passcode?: string,
+  ) {
+    const parent = await findFolderById(api.db, parentId);
+    assert.ok(parent, '親のフォルダが見つかりません。');
+    const { folder } = await createFolder(api.db, {
+      title: `子 ${id}`,
+      slug: `slug-${id}`,
+      visibility: passcode ? 'protected' : 'public',
+      passcode,
+      acceptSubmissions: false,
+      parent,
+    });
+    return folder;
+  }
+
+  test('保護の親の下の子の文書は、親の閲覧トークンで取得でき、認証が無ければ 401。', async () => {
+    const api = createApi();
+    const parent = await api.seedFolder('f1', 'protected');
+    const child = await seedChild(api, 'f1', 'c1');
+    api.seedDocument({ id: 'docInChild01', folderId: child.id });
+
+    const denied = await api.get('docInChild01');
+    assert.equal(denied.status, 401);
+    assert.deepEqual(api.bucketReads, []);
+
+    const token = await viewToken(
+      getFolderViewSubject('f1'),
+      parent.passcodeHash,
+    );
+    const cookie = buildFolderPasscodeSetCookieHeader('f1', token).split(
+      ';',
+    )[0];
+    const allowed = await api.get('docInChild01', { Cookie: cookie });
+    assert.equal(allowed.status, 200);
+  });
+
+  test('子が自分のパスコードを持つ場合、親の閲覧トークンでは取得できない。', async () => {
+    const api = createApi();
+    const parent = await api.seedFolder('f1', 'protected');
+    const child = await seedChild(api, 'f1', 'c1', 'child-pass-1234');
+    api.seedDocument({ id: 'docInChild01', folderId: child.id });
+
+    const parentToken = await viewToken(
+      getFolderViewSubject('f1'),
+      parent.passcodeHash,
+    );
+    const parentCookie = buildFolderPasscodeSetCookieHeader(
+      'f1',
+      parentToken,
+    ).split(';')[0];
+    assert.equal(
+      (await api.get('docInChild01', { Cookie: parentCookie })).status,
+      401,
+    );
+
+    const childRow = await findFolderById(api.db, child.id);
+    const childToken = await viewToken(
+      getFolderViewSubject(child.id),
+      childRow?.passcode_hash ?? '',
+    );
+    const childCookie = buildFolderPasscodeSetCookieHeader(
+      child.id,
+      childToken,
+    ).split(';')[0];
+    assert.equal(
+      (await api.get('docInChild01', { Cookie: childCookie })).status,
+      200,
+    );
+  });
+
+  test('保護の親の下の子の文書は、全体の一覧と ID 指定の一覧に載らない。', async () => {
+    const api = createApi();
+    await api.seedFolder('f1', 'protected');
+    const child = await seedChild(api, 'f1', 'c1');
+    api.seedDocument({ id: 'docInChild01', folderId: child.id });
+    api.seedDocument({ id: 'docNoFolder1' });
+    const listed = (await (await api.list('')).json()) as DocumentListResponse;
+    assert.deepEqual(
+      listed.items.map((item) => item.id),
+      ['docNoFolder1'],
+    );
+    const byIds = (await (
+      await api.list('ids=docInChild01,docNoFolder1')
+    ).json()) as DocumentListResponse;
+    assert.deepEqual(
+      byIds.items.map((item) => item.id),
+      ['docNoFolder1'],
+    );
+  });
+});
+
+describe('階層のフォルダでの継承 (一覧と限定公開)', () => {
+  /** 親のフォルダの下に、公開の子フォルダを作る。 */
+  async function seedChild(
+    api: ReturnType<typeof createApi>,
+    parentId: string,
+    id: string,
+  ) {
+    const parent = await findFolderById(api.db, parentId);
+    assert.ok(parent, '親のフォルダが見つかりません。');
+    const { folder } = await createFolder(api.db, {
+      title: `子 ${id}`,
+      slug: `slug-${id}`,
+      visibility: 'public',
+      acceptSubmissions: false,
+      parent,
+    });
+    return folder;
+  }
+
+  test('保護の親の下の子を指定した一覧は、閲覧認証が無ければ 401。', async () => {
+    const api = createApi();
+    const parent = await api.seedFolder('f1', 'protected');
+    await seedChild(api, 'f1', 'c1');
+    assert.equal((await api.list('folder=slug-c1')).status, 401);
+
+    const token = await viewToken(
+      getFolderViewSubject('f1'),
+      parent.passcodeHash,
+    );
+    const cookie = buildFolderPasscodeSetCookieHeader('f1', token).split(
+      ';',
+    )[0];
+    assert.equal(
+      (await api.list('folder=slug-c1', { Cookie: cookie })).status,
+      200,
+    );
+  });
+
+  test('限定公開の親の下の子の文書は、全体の一覧に載らず、ID を指定すれば載る。', async () => {
+    const api = createApi();
+    await api.seedFolder('f1', 'unlisted');
+    const child = await seedChild(api, 'f1', 'c1');
+    api.seedDocument({ id: 'docInChild01', folderId: child.id });
+    api.seedDocument({ id: 'docNoFolder1' });
+    const listed = (await (await api.list('')).json()) as DocumentListResponse;
+    assert.deepEqual(
+      listed.items.map((item) => item.id),
+      ['docNoFolder1'],
+    );
+    const byIds = (await (
+      await api.list('ids=docInChild01')
+    ).json()) as DocumentListResponse;
+    assert.deepEqual(
+      byIds.items.map((item) => item.id),
+      ['docInChild01'],
+    );
+    // 実効の公開範囲が公開でない子のフォルダ情報は、一覧の応答に出さない。
+    assert.equal(byIds.items[0].folder, undefined);
   });
 });

@@ -462,6 +462,41 @@ describe('フォルダに所属する文書のアセット配信', () => {
     assert.deepStrictEqual(bucketReads, []);
   });
 
+  test('保護の親の下の子フォルダの添付は、親の閲覧トークンで配信し、認証が無ければ 401 を返すこと。', async () => {
+    const testEnv = createTestEnv('image/png');
+    const parent = await seedFolder(testEnv.sqlite, 'folder-1', 'protected');
+    testEnv.sqlite
+      .prepare(
+        `INSERT INTO folders
+           (id, slug, title, parent_id, path, depth, visibility, effective_visibility,
+            access_root_id, owner_user_id, owner_provider)
+         SELECT 'folder-child', 'folder-child', '子', id, path || 'folder-child/', 1,
+           'public', 'protected', id, owner_user_id, owner_provider
+         FROM folders WHERE id = 'folder-1'`,
+      )
+      .run();
+    testEnv.seed({ attachmentKeys: [ASSET_KEY], folderId: 'folder-child' });
+
+    const denied = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      {},
+      testEnv.env,
+    );
+    assert.strictEqual(denied.status, 401);
+    assert.deepStrictEqual(testEnv.bucketReads, []);
+
+    const token = await viewToken(testEnv.env, 'folder-1', parent.passcodeHash);
+    const cookie = buildFolderPasscodeSetCookieHeader('folder-1', token).split(
+      ';',
+    )[0];
+    const allowed = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      { headers: { Cookie: cookie } },
+      testEnv.env,
+    );
+    assert.strictEqual(allowed.status, 200);
+  });
+
   test('保護のフォルダの添付は、閲覧トークンの Cookie と Bearer で配信し、private にすること。', async () => {
     const { env, folder } = await setup('protected');
     const token = await viewToken(env, 'folder-1', folder.passcodeHash);

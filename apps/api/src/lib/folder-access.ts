@@ -14,7 +14,7 @@ import { resolveSessionUser } from '../middlewares/session.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import type { AppEnv } from '../types.ts';
 import { extractBearerToken } from './bearer.ts';
-import type { FolderOwner } from './folder-store.ts';
+import { type FolderOwner, resolveAccessRoot } from './folder-store.ts';
 import { isPat, parseUserId } from './pat.ts';
 import {
   extractFolderViewTokenFromCookie,
@@ -189,6 +189,8 @@ export async function authorizeFolderAdmin(
  *
  * トークンは、フォルダ専用の Cookie か、`Authorization` の Bearer で受け取る。
  * 署名の鍵に現在のパスコードのハッシュを含むため、パスコードを変えると発行済みのトークンは無効になる。
+ * 保護を継承する子孫のフォルダは、パスコードを照合する境界のフォルダ (自分を含めて最も近い保護のフォルダ) の
+ * 閲覧認証で判定する。
  *
  * @param c - 要求のコンテキスト。
  * @param folder - 対象のフォルダ。
@@ -198,14 +200,15 @@ export async function hasFolderViewAccess(
   c: Context<AppEnv>,
   folder: FolderRecord,
 ): Promise<boolean> {
-  if (!folder.passcode_hash) {
+  const accessRoot = await resolveAccessRoot(c.env.DB, folder);
+  if (!accessRoot?.passcode_hash) {
     return false;
   }
-  const secret = resolveViewTokenSecret(c.env, folder.passcode_hash);
-  const subject = getFolderViewSubject(folder.id);
+  const secret = resolveViewTokenSecret(c.env, accessRoot.passcode_hash);
+  const subject = getFolderViewSubject(accessRoot.id);
   const cookieToken = extractFolderViewTokenFromCookie(
     c.req.header('Cookie'),
-    folder.id,
+    accessRoot.id,
   );
   if (cookieToken && (await verifyViewToken(cookieToken, subject, secret))) {
     return true;
@@ -245,7 +248,7 @@ export async function authorizeFolderPost(
     };
   }
   if (
-    folder.visibility === 'protected' &&
+    folder.effective_visibility === 'protected' &&
     !(await hasFolderViewAccess(c, folder))
   ) {
     return {

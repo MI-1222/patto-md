@@ -88,6 +88,7 @@ import {
   FolderStaleError,
   isForeignKeyError,
   listFolders,
+  resolveAccessRoot,
   updateFolder,
 } from '../lib/folder-store.ts';
 import {
@@ -1252,13 +1253,15 @@ mcpRouter.post('/', async (c) => {
           folder.owner_user_id === folderUser.providerUserId &&
           folder.owner_provider === folderUser.provider;
         if (
-          folder.visibility === 'public' ||
+          folder.effective_visibility === 'public' ||
           isDocumentOwner ||
           isFolderOwner
         ) {
           revealedFolder = folder;
         }
-        if (folder.visibility === 'protected') {
+        if (folder.effective_visibility === 'protected') {
+          // パスコードは、保護を継承する場合も、境界のフォルダのものを照合する。
+          const accessRoot = await resolveAccessRoot(c.env.DB, folder);
           if (!isDocumentOwner && !isFolderOwner) {
             if (!passcode) {
               return {
@@ -1273,7 +1276,7 @@ mcpRouter.post('/', async (c) => {
             }
             const { allowed } = await checkRateLimit({
               action: 'mcp-verify-passcode',
-              key: `${patUser.userId}:folder:${folder.id}`,
+              key: `${patUser.userId}:folder:${accessRoot?.id ?? folder.id}`,
               limit: RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
               windowSeconds: RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
               executionCtx: safelyGetExecutionCtx(c) as
@@ -1285,7 +1288,9 @@ mcpRouter.post('/', async (c) => {
                 content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
               };
             }
-            if (!(await verifyPasscode(passcode, folder.passcode_hash || ''))) {
+            if (
+              !(await verifyPasscode(passcode, accessRoot?.passcode_hash || ''))
+            ) {
               return {
                 isError: true,
                 content: [

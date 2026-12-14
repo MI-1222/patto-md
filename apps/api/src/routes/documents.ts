@@ -822,7 +822,7 @@ documentsRouter.get('/', async (c) => {
         d.folder_id,
         fo.slug AS folder_slug,
         fo.title AS folder_title,
-        fo.visibility AS folder_visibility,
+        fo.effective_visibility AS folder_visibility,
         (SELECT COUNT(*) FROM attachments a WHERE a.document_id = d.id) AS attachment_count
       FROM ${pageFrom}
       LEFT JOIN folders fo ON fo.id = d.folder_id
@@ -1077,7 +1077,7 @@ documentsRouter.get('/:id', async (c) => {
         )) AS tags_json,
         (SELECT json_object('id', f.id, 'slug', f.slug, 'title', f.title)
           FROM folders f
-          WHERE f.id = documents.folder_id AND f.visibility = 'public') AS folder_json
+          WHERE f.id = documents.folder_id AND f.effective_visibility = 'public') AS folder_json
       FROM documents
       WHERE id = ?
         AND status = 'published'
@@ -1164,7 +1164,7 @@ documentsRouter.get('/:id', async (c) => {
           404,
         );
       }
-      if (folder.visibility === 'protected') {
+      if (folder.effective_visibility === 'protected') {
         protectedFolder = folder;
       }
     } catch (error) {

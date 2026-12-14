@@ -139,7 +139,7 @@ assetsRouter.get('/:key{.+}', async (c) => {
       if (!folder) {
         return c.json(errorBody('アセットが見つかりません。'), 404);
       }
-      if (folder.visibility === 'protected') {
+      if (folder.effective_visibility === 'protected') {
         const sessionUser = await getSessionUser();
         const isDocumentOwner =
           (sessionUser !== null &&

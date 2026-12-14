@@ -22,6 +22,7 @@ import {
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { createFolder, findFolderBySlug } from '../src/lib/folder-store.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import {
   createViewToken,
@@ -107,7 +108,7 @@ function createApi() {
     return token;
   };
 
-  return { send, issuePat, sqlite };
+  return { send, issuePat, sqlite, db };
 }
 
 /** 指定のユーザーのセッションの Cookie ヘッダーを返す。 */
@@ -1369,5 +1370,166 @@ describe('POST /api/folders/:slug/verify-passcode', () => {
       },
     });
     assert.equal(response.status, 200);
+  });
+});
+
+describe('階層のフォルダでの保護の継承', () => {
+  /** 親のフォルダの下に、子フォルダを作る。 */
+  const createChild = async (
+    api: ReturnType<typeof createApi>,
+    parentSlug: string,
+    options: { slug: string; visibility?: 'public' | 'protected' },
+  ) => {
+    const parent = (await findFolderBySlug(api.db, parentSlug))?.folder;
+    assert.ok(parent, '親のフォルダが見つかりません。');
+    const visibility = options.visibility ?? 'public';
+    const { folder } = await createFolder(api.db, {
+      title: '子',
+      slug: options.slug,
+      visibility,
+      passcode: visibility === 'protected' ? 'child-pass99' : undefined,
+      acceptSubmissions: false,
+      parent,
+    });
+    return folder;
+  };
+
+  /** パスコードを照合する。 */
+  const verify = (
+    api: ReturnType<typeof createApi>,
+    slug: string,
+    passcode: string,
+  ) => api.send('POST', `/api/folders/${slug}/verify-passcode`, { passcode });
+
+  /** 照合の応答から、Cookie の組を取り出す。 */
+  const cookieOf = (response: Response) =>
+    (response.headers.get('Set-Cookie') ?? '').split(';')[0];
+
+  test('保護の親の下の公開の子は、パスコードが無いと 401。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await createChild(api, 'team-notes', { slug: 'child-a' });
+    const response = await api.send('GET', '/api/folders/child-a');
+    assert.equal(response.status, 401);
+  });
+
+  test('子の URL で親のパスコードを照合すると、親の閲覧認証が発行され、親と子の両方を開ける。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await createChild(api, 'team-notes', { slug: 'child-a' });
+    const verified = await verify(api, 'child-a', 'abcd1234');
+    assert.equal(verified.status, 200);
+    const cookie = cookieOf(verified);
+    assert.ok(cookie.startsWith(`patto_doc_auth_folder_${parent.id}=`));
+    for (const slug of ['child-a', 'team-notes']) {
+      const response = await api.send(
+        'GET',
+        `/api/folders/${slug}`,
+        undefined,
+        {
+          headers: { Cookie: cookie },
+        },
+      );
+      assert.equal(response.status, 200, slug);
+    }
+  });
+
+  test('子が自分のパスコードを持つ場合、親のパスコードでは子を開けず、子のパスコードでは親を開けない。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const child = await createChild(api, 'team-notes', {
+      slug: 'child-b',
+      visibility: 'protected',
+    });
+    assert.equal((await verify(api, 'child-b', 'abcd1234')).status, 401);
+
+    const parentVerified = await verify(api, 'team-notes', 'abcd1234');
+    const parentCookie = cookieOf(parentVerified);
+    const withParentCookie = await api.send(
+      'GET',
+      '/api/folders/child-b',
+      undefined,
+      { headers: { Cookie: parentCookie } },
+    );
+    assert.equal(withParentCookie.status, 401);
+
+    const childVerified = await verify(api, 'child-b', 'child-pass99');
+    assert.equal(childVerified.status, 200);
+    const childCookie = cookieOf(childVerified);
+    assert.ok(childCookie.startsWith(`patto_doc_auth_folder_${child.id}=`));
+    const childOpen = await api.send('GET', '/api/folders/child-b', undefined, {
+      headers: { Cookie: childCookie },
+    });
+    assert.equal(childOpen.status, 200);
+    const parentOpen = await api.send(
+      'GET',
+      '/api/folders/team-notes',
+      undefined,
+      { headers: { Cookie: childCookie } },
+    );
+    assert.equal(parentOpen.status, 401);
+  });
+
+  test('保護を継承しない子の照合は、400。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, { visibility: 'public' });
+    await createChild(api, 'team-notes', { slug: 'child-c' });
+    assert.equal((await verify(api, 'child-c', 'abcd1234')).status, 400);
+  });
+
+  test('保護の親の下の子は、公開の一覧に出ない。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, { slug: 'open-folder' });
+    await createOwnedFolder(api, {
+      slug: 'locked-folder',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await createChild(api, 'open-folder', { slug: 'child-open' });
+    await createChild(api, 'locked-folder', { slug: 'child-locked' });
+    const response = await api.send('GET', '/api/folders');
+    const body = folderListResponseSchema.parse(await response.json());
+    const slugs = body.items.map((item) => item.slug).sort();
+    assert.deepEqual(slugs, ['child-open', 'open-folder']);
+  });
+
+  test('パスコードの照合の試行回数は、同じ境界の子孫で共有する。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await createChild(api, 'team-notes', { slug: 'child-a' });
+    await createChild(api, 'team-notes', { slug: 'child-d' });
+    const ip = '203.0.113.7';
+    const slugs = ['team-notes', 'child-a', 'child-d'];
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_VERIFY_PASSCODE_LIMIT;
+      attempt += 1
+    ) {
+      await api.send(
+        'POST',
+        `/api/folders/${slugs[attempt % slugs.length]}/verify-passcode`,
+        { passcode: 'wrong-pass' },
+        { ip },
+      );
+    }
+    const blocked = await api.send(
+      'POST',
+      '/api/folders/child-d/verify-passcode',
+      { passcode: 'abcd1234' },
+      { ip },
+    );
+    assert.equal(blocked.status, 429);
   });
 });

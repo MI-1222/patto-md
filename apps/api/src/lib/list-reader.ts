@@ -122,7 +122,7 @@ export async function resolveListFolder(
     isFolderAdmin = (await authorizeFolderAdmin(c, folder, 'documents:read'))
       .ok;
     if (
-      folder.visibility === 'protected' &&
+      folder.effective_visibility === 'protected' &&
       !isFolderAdmin &&
       !(await hasFolderViewAccess(c, folder))
     ) {

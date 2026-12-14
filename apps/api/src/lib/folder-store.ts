@@ -488,6 +488,29 @@ export async function findFolderById(
 }
 
 /**
+ * フォルダが保護の継承を受ける場合に、パスコードを照合する境界のフォルダを返す。
+ *
+ * 境界は、自分を含めて最も近い保護のフォルダである。自分が保護なら自分を返す。
+ * 保護を継承しないフォルダ (実効の公開範囲が保護でない) では `null`。
+ *
+ * @param db - D1 データベース。
+ * @param folder - 対象のフォルダ。
+ * @returns 境界のフォルダ。無ければ `null`。
+ */
+export async function resolveAccessRoot(
+  db: D1Database,
+  folder: FolderRecord,
+): Promise<FolderRecord | null> {
+  if (!folder.access_root_id) {
+    return null;
+  }
+  if (folder.access_root_id === folder.id) {
+    return folder;
+  }
+  return findFolderById(db, folder.access_root_id);
+}
+
+/**
  * フォルダの別名の slug を、作成の古い順に返す。
  *
  * @param db - D1 データベース。
@@ -764,10 +787,18 @@ export async function updateFolder(
           `DELETE FROM folder_aliases
           WHERE alias_slug = ? AND folder_id = ?
             AND EXISTS (
-              SELECT 1 FROM folders WHERE id = ? AND slug = ? AND updated_at = ?
+              SELECT 1 FROM folders
+              WHERE id = ? AND slug = ? AND updated_at = ? AND path = ?
             )`,
         )
-        .bind(next.slug, folder.id, folder.id, folder.slug, folder.updated_at),
+        .bind(
+          next.slug,
+          folder.id,
+          folder.id,
+          folder.slug,
+          folder.updated_at,
+          folder.path,
+        ),
       db
         .prepare(
           `${updateSql}
@@ -779,7 +810,8 @@ export async function updateFolder(
           `INSERT INTO folder_aliases (alias_slug, folder_id, created_at)
           SELECT ?, ?, ?
           WHERE EXISTS (
-            SELECT 1 FROM folders WHERE id = ? AND slug = ? AND updated_at = ?
+            SELECT 1 FROM folders
+            WHERE id = ? AND slug = ? AND updated_at = ? AND path = ?
           )
             AND NOT EXISTS (SELECT 1 FROM folder_aliases WHERE alias_slug = ?)`,
         )
@@ -790,6 +822,7 @@ export async function updateFolder(
           folder.id,
           next.slug,
           next.updated_at,
+          folder.path,
           folder.slug,
         ),
     ];
@@ -1176,7 +1209,7 @@ export async function listFolders(
 ): Promise<{ rows: FolderListRow[]; total: number }> {
   const where = options.owner
     ? 'f.owner_provider = ? AND f.owner_user_id = ?'
-    : "f.visibility = 'public'";
+    : "f.effective_visibility = 'public'";
   const whereParams = options.owner
     ? [options.owner.ownerProvider, options.owner.ownerUserId]
     : [];

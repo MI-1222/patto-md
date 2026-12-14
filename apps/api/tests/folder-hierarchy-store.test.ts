@@ -13,6 +13,7 @@ import {
   planSubtreePlacement,
 } from '@patto-md/shared';
 import {
+  addFolderAlias,
   createFolder,
   type FolderOwner,
   deleteFolder,
@@ -25,6 +26,7 @@ import {
   FolderNotFoundError,
   FolderParentInvalidError,
   FolderStaleError,
+  listFolderAliases,
   moveFolder,
   updateFolder,
 } from '../src/lib/folder-store.ts';
@@ -342,6 +344,21 @@ describe('公開範囲の変更と部分木', () => {
       FolderStaleError,
     );
     assert.equal((await reload(db, a)).visibility, 'public');
+  });
+
+  test('経路が変わっていた場合は、自分の別名への改名に失敗しても、別名を消さない。', async () => {
+    const { db } = createSqliteD1();
+    const { a } = await chain(db);
+    await addFolderAlias(db, a, 'old-alias');
+    await db
+      .prepare('UPDATE folders SET path = ? WHERE id = ?')
+      .bind(`/other/${a.id}/`, a.id)
+      .run();
+    await assert.rejects(
+      () => updateFolder(db, a, { slug: 'old-alias' }),
+      FolderStaleError,
+    );
+    assert.deepEqual(await listFolderAliases(db, a.id), ['old-alias']);
   });
 
   test('公開範囲を変えない更新は、子孫の配置を書き換えない。', async () => {

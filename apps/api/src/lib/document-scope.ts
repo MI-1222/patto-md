@@ -70,16 +70,16 @@ export function buildDocumentScope(
       if (!folder) {
         // パスコード保護のフォルダの文書は、ID を指定しても一覧に出さない。
         where += ` AND (d.folder_id IS NULL OR NOT EXISTS (
-          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility = 'protected'))`;
+          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.effective_visibility = 'protected'))`;
       }
     } else {
       if (!isFolderAdmin) {
         where += " AND d.visibility = 'public'";
       }
       if (!folder) {
-        // 公開でないフォルダ (限定公開、パスコード保護) の文書は、全体の一覧に出さない。
+        // 実効の公開範囲が公開でないフォルダ (限定公開、パスコード保護、それらの子孫) の文書は、全体の一覧に出さない。
         where += ` AND (d.folder_id IS NULL OR NOT EXISTS (
-          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility != 'public'))`;
+          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.effective_visibility != 'public'))`;
       }
     }
   }

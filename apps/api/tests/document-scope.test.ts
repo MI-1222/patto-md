@@ -26,7 +26,7 @@ describe('buildDocumentScope', () => {
     assert.deepEqual(scope.params, [NOW]);
     assert.match(scope.where, /d\.status = 'published'/);
     assert.match(scope.where, /d\.visibility = 'public'/);
-    assert.match(scope.where, /f\.visibility != 'public'/);
+    assert.match(scope.where, /f\.effective_visibility != 'public'/);
   });
 
   test('所有者を指定すると、その利用者の文書に絞り、公開状態と期限を問わない。', () => {
@@ -60,7 +60,7 @@ describe('buildDocumentScope', () => {
     const scope = buildDocumentScope({ ...base, targetIds: ['a', 'b'] });
     assert.deepEqual(scope.params, [NOW, '["a","b"]']);
     assert.match(scope.where, /json_each\(\?\)/);
-    assert.match(scope.where, /f\.visibility = 'protected'/);
+    assert.match(scope.where, /f\.effective_visibility = 'protected'/);
     assert.doesNotMatch(scope.where, /d\.visibility = 'public'/);
   });
 

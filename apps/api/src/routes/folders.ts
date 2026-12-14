@@ -50,6 +50,7 @@ import {
   toFolderResponse,
   updateFolder,
   type FolderOwner,
+  resolveAccessRoot,
 } from '../lib/folder-store.ts';
 import { verifyPasscode } from '../lib/passcode.ts';
 import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
@@ -353,7 +354,7 @@ foldersRouter.get('/:slug', async (c) => {
     const { folder } = found;
     const hasAuthorization = Boolean(c.req.header('Authorization'));
 
-    if (folder.visibility === 'protected') {
+    if (folder.effective_visibility === 'protected') {
       c.header('Cache-Control', 'private, no-cache, no-store');
       const viewed = await hasFolderViewAccess(c, folder);
       const admin = viewed
@@ -413,7 +414,12 @@ foldersRouter.post(
       if (!found) {
         return respondFolderNotFound(c);
       }
-      c.set('verifyTargetFolder', found.folder);
+      // 保護を継承するフォルダは、パスコードを照合する境界のフォルダを対象にする。
+      // 回数の制限と閲覧の Cookie が、同じ境界の子孫のフォルダで分かれないようにするためである。
+      c.set(
+        'verifyTargetFolder',
+        (await resolveAccessRoot(c.env.DB, found.folder)) ?? found.folder,
+      );
     } catch (error) {
       console.error('D1フォルダ照合クエリエラー:', error);
       return c.json(errorBody('データベースの参照に失敗しました。'), 500);
