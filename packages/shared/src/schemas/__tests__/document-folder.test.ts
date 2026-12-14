@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAX_TAGS_PER_DOCUMENT } from '../../constants/limits.ts';
 import {
   documentCommitRequestSchema,
+  documentFolderSummarySchema,
+  documentListItemSchema,
   documentOrganizeRequestSchema,
   documentOrganizeResponseSchema,
   documentResponseSchema,
@@ -97,12 +99,68 @@ describe('文書のレスポンスのスキーマ', () => {
       attachments: [],
     };
     expect(documentResponseSchema.safeParse(base).success).toBe(true);
+    const parsed = documentResponseSchema.parse({
+      ...base,
+      folder: { id: 'f1', slug: 'team-notes', title: '資料' },
+      tags: ['memo'],
+    });
+    expect(parsed.folder).toEqual({
+      id: 'f1',
+      slug: 'team-notes',
+      title: '資料',
+    });
+    expect(parsed.tags).toEqual(['memo']);
+  });
+});
+
+describe('一覧の項目のフォルダとタグ', () => {
+  const BASE_ITEM = {
+    id: 'AbCdEf123456',
+    title: '資料',
+    description: null,
+    expiresAt: null,
+    createdAt: '2026-12-14T00:00:00.000Z',
+    attachmentCount: 0,
+  } as const;
+
+  it('フォルダとタグを持たない項目の検証に成功。', () => {
+    const result = documentListItemSchema.parse(BASE_ITEM);
+    expect(result.folder).toBeUndefined();
+    expect(result.tags).toBeUndefined();
+  });
+
+  it('フォルダとタグを持つ項目と、フォルダに属さない項目の検証に成功。', () => {
+    const folder = { id: 'folder-1', slug: 'notes', title: 'ノート' };
+    const inFolder = documentListItemSchema.parse({
+      ...BASE_ITEM,
+      folder,
+      tags: ['memo'],
+    });
+    expect(inFolder.folder).toEqual(folder);
+    expect(inFolder.tags).toEqual(['memo']);
     expect(
-      documentResponseSchema.safeParse({
-        ...base,
-        folder: { id: 'f1', slug: 'team-notes', title: '資料' },
-        tags: ['memo'],
-      }).success,
-    ).toBe(true);
+      documentListItemSchema.parse({ ...BASE_ITEM, folder: null }).folder,
+    ).toBeNull();
+  });
+
+  it('id、slug、title のいずれかを欠くフォルダの要約の検証に失敗。', () => {
+    const summary = { id: 'folder-1', slug: 'notes', title: 'ノート' };
+    for (const key of ['id', 'slug', 'title'] as const) {
+      const { [key]: _omitted, ...rest } = summary;
+      expect(documentFolderSummarySchema.safeParse(rest).success).toBe(false);
+    }
+  });
+
+  it('不正なフォルダとタグを持つ項目の検証に失敗。', () => {
+    expect(
+      documentListItemSchema.safeParse({ ...BASE_ITEM, folder: 'notes' })
+        .success,
+    ).toBe(false);
+    expect(
+      documentListItemSchema.safeParse({ ...BASE_ITEM, tags: 'memo' }).success,
+    ).toBe(false);
+    expect(
+      documentListItemSchema.safeParse({ ...BASE_ITEM, tags: [1] }).success,
+    ).toBe(false);
   });
 });

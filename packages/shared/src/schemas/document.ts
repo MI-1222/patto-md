@@ -208,6 +208,21 @@ export type DocumentCommitResponse = z.infer<
   typeof documentCommitResponseSchema
 >;
 
+/** 文書の所属先として応答に含める、フォルダの要約のスキーマ。 */
+export const documentFolderSummarySchema = z.object({
+  /** フォルダの ID。 */
+  id: z.string(),
+
+  /** フォルダの正規の slug。 */
+  slug: z.string(),
+
+  /** フォルダの名前。 */
+  title: z.string(),
+});
+
+/** 文書の所属先として応答に含める、フォルダの要約の型。 */
+export type DocumentFolderSummary = z.infer<typeof documentFolderSummarySchema>;
+
 /** ドキュメント詳細閲覧レスポンス(`GET /api/documents/:id`)のスキーマ。 */
 export const documentResponseSchema = z.object({
   /** ドキュメントID(Slug)。 */
@@ -255,15 +270,11 @@ export const documentResponseSchema = z.object({
   /** 添付ファイル一覧。 */
   attachments: z.array(documentAttachmentSchema),
 
-  /** 所属するフォルダ(所属しない場合は `null`)。 */
-  folder: z
-    .object({
-      id: z.string(),
-      slug: z.string(),
-      title: z.string(),
-    })
-    .nullable()
-    .optional(),
+  /**
+   * 所属するフォルダ(所属しない場合は `null`)。
+   * 限定公開とパスコード保護のフォルダは、フォルダの URL を知らせないため、成功の応答には含めない (キーを省く)。
+   */
+  folder: documentFolderSummarySchema.nullable().optional(),
 
   /** 文書に付けられたタグ。 */
   tags: z.array(z.string()).optional(),
@@ -294,6 +305,16 @@ export const documentListItemSchema = z.object({
 
   /** 添付ファイル数。 */
   attachmentCount: z.number().int().nonnegative(),
+
+  /**
+   * 所属するフォルダ(所属しない場合は `null`)。
+   * 所有者向けの一覧 (`mine`) と、フォルダを指定した一覧のほかでは、公開のフォルダだけを含める。
+   * 限定公開とパスコード保護のフォルダに属する文書では、キーを省く。
+   */
+  folder: documentFolderSummarySchema.nullable().optional(),
+
+  /** 文書に付けられたタグ。 */
+  tags: z.array(z.string()).optional(),
 });
 
 /** ドキュメント一覧の単一要素型。 */
