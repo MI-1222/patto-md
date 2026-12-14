@@ -12,10 +12,12 @@ import {
   type FolderVisibility,
   type OwnerProvider,
   computeFolderPlacement,
+  type FolderPlacement,
   generateCapabilityToken,
   generateRandomFolderSlug,
   hashToken,
   MAX_FOLDER_ALIASES,
+  MAX_FOLDER_DEPTH,
   MAX_FOLDERS_PER_OWNER,
 } from '@patto-md/shared';
 import { hashPasscode } from './passcode.ts';
@@ -58,6 +60,24 @@ export class FolderNotEmptyError extends Error {
   ) {
     super(message);
     this.name = 'FolderNotEmptyError';
+  }
+}
+
+/** 階層の深さの上限を超える操作の場合のエラー。 */
+export class FolderDepthError extends Error {
+  constructor(message = `フォルダの階層は ${MAX_FOLDER_DEPTH} 段までです。`) {
+    super(message);
+    this.name = 'FolderDepthError';
+  }
+}
+
+/** 親にできないフォルダ (所有者のいないフォルダ、別の所有者のフォルダ) を指定した場合のエラー。 */
+export class FolderParentInvalidError extends Error {
+  constructor(
+    message = '親にできないフォルダが指定されました。自分が所有するフォルダだけを、親にできます。',
+  ) {
+    super(message);
+    this.name = 'FolderParentInvalidError';
   }
 }
 
@@ -128,16 +148,41 @@ export interface FolderOwner {
 }
 
 /**
- * 最上位のフォルダの配置 (経路、深さ、継承の結果) を計算する。
+ * フォルダの行から、階層上の位置と継承の結果を取り出す。
+ *
+ * @param folder - フォルダの行。
+ * @returns 配置。
+ */
+export function toFolderPlacement(folder: FolderRecord): FolderPlacement {
+  return {
+    path: folder.path,
+    depth: folder.depth,
+    effectiveVisibility: folder.effective_visibility,
+    accessRootId: folder.access_root_id,
+  };
+}
+
+/**
+ * 新しいフォルダの配置 (経路、深さ、継承の結果) を計算する。
  *
  * @param id - フォルダの ID。
  * @param visibility - 自分に設定した公開範囲。
+ * @param parent - 親のフォルダ。最上位は `null`。
  * @returns 配置。
+ * @throws {FolderDepthError} 階層の深さの上限を超える場合。
  */
-function placeTopLevelFolder(id: string, visibility: FolderVisibility) {
-  const computed = computeFolderPlacement({ id, visibility, parent: null });
+function placeFolder(
+  id: string,
+  visibility: FolderVisibility,
+  parent: FolderRecord | null,
+): FolderPlacement {
+  const computed = computeFolderPlacement({
+    id,
+    visibility,
+    parent: parent ? toFolderPlacement(parent) : null,
+  });
   if (!computed.ok) {
-    throw new Error('最上位のフォルダの配置の計算に失敗しました。');
+    throw new FolderDepthError();
   }
   return computed.placement;
 }
@@ -156,8 +201,13 @@ export interface CreateFolderInput {
   passcode?: string;
   /** 他のユーザーからの投稿を受け付けるか。 */
   acceptSubmissions: boolean;
-  /** 所有者 (匿名で作る場合は省く)。 */
+  /** 所有者 (匿名で作る場合は省く)。親を指定する場合は、親の所有者を使うため、指定しない。 */
   owner?: FolderOwner | null;
+  /**
+   * 親のフォルダ (最上位のフォルダは省く)。呼び出し側が、親を管理する権限を確かめてから渡す。
+   * 所有者は親の所有者になり、匿名のフォルダは親にできない。
+   */
+  parent?: FolderRecord;
 }
 
 /** フォルダ作成の結果。 */
@@ -166,6 +216,43 @@ export interface CreateFolderResult {
   folder: FolderRecord;
   /** 管理用 (`edit`) トークン (平文)。この結果でだけ得られる。 */
   editToken: string;
+}
+
+/**
+ * 作成の条件に合わなかった理由を調べて、失敗させる。
+ *
+ * 件数の上限と、親の状態 (削除、変更) のどちらも、書き込みの SQL の条件に含めている。
+ * 条件に合わなかった場合に、原因を区別するために読み直す。
+ *
+ * @param db - D1 データベース。
+ * @param owner - 所有者。
+ * @param parent - 作成時に読んでいた親。最上位は `null`。
+ * @throws {FolderLimitError} 所有者のフォルダ数が上限に達している場合。
+ * @throws {FolderNotFoundError} 親が削除されている場合。
+ * @throws {FolderStaleError} 親が、読んだ後に別の要求で変更された場合。
+ */
+async function throwFolderCreateRefusedError(
+  db: D1Database,
+  owner: FolderOwner | null,
+  parent: FolderRecord | null,
+): Promise<never> {
+  if (owner) {
+    const row = await db
+      .prepare(
+        'SELECT COUNT(*) AS total FROM folders WHERE owner_provider = ? AND owner_user_id = ?',
+      )
+      .bind(owner.ownerProvider, owner.ownerUserId)
+      .first<{ total: number }>();
+    if ((row?.total ?? 0) >= MAX_FOLDERS_PER_OWNER) {
+      throw new FolderLimitError();
+    }
+  } else if (!parent) {
+    throw new FolderLimitError();
+  }
+  if (parent) {
+    await throwFolderChangedError(db, parent.id);
+  }
+  throw new FolderLimitError();
 }
 
 /**
@@ -181,6 +268,10 @@ export interface CreateFolderResult {
  * @throws {FolderSlugTakenError} 指定した slug が使われている場合と、ランダムな slug の発行を引き直しても重複した場合。
  * @throws {FolderLimitError} 所有者のフォルダ数が上限に達している場合。
  * @throws {FolderPasscodeRequiredError} 保護の公開範囲で、パスコードが無い場合。
+ * @throws {FolderDepthError} 階層の深さの上限を超える場合。
+ * @throws {FolderParentInvalidError} 親が、所有者のいないフォルダの場合。
+ * @throws {FolderNotFoundError} 作成の間に、親が削除された場合。
+ * @throws {FolderStaleError} 作成の間に、別の要求が親を変更した場合。
  */
 export async function createFolder(
   db: D1Database,
@@ -199,13 +290,22 @@ export async function createFolder(
   ]);
 
   const now = new Date().toISOString();
-  const owner = input.owner ?? null;
+  const parent = input.parent ?? null;
+  if (parent && (!parent.owner_user_id || !parent.owner_provider)) {
+    throw new FolderParentInvalidError();
+  }
+  const owner: FolderOwner | null = parent
+    ? {
+        ownerUserId: parent.owner_user_id as string,
+        ownerProvider: parent.owner_provider as OwnerProvider,
+      }
+    : (input.owner ?? null);
   const attempts = input.slug ? 1 : MAX_FOLDER_SLUG_RETRIES;
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const slug = input.slug ?? generateRandomFolderSlug();
     const id = crypto.randomUUID();
-    const placement = placeTopLevelFolder(id, input.visibility);
+    const placement = placeFolder(id, input.visibility, parent);
 
     try {
       const result = await db
@@ -214,10 +314,15 @@ export async function createFolder(
             id, slug, title, description, owner_user_id, owner_provider,
             parent_id, path, depth, visibility, effective_visibility, access_root_id,
             passcode_hash, accept_submissions, edit_token_hash, created_at, updated_at
-          ) SELECT ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-          WHERE ? IS NULL OR (
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (? IS NULL OR (
             SELECT COUNT(*) FROM folders WHERE owner_provider = ? AND owner_user_id = ?
-          ) < ?`,
+          ) < ?)
+          AND (? IS NULL OR EXISTS (
+            SELECT 1 FROM folders p
+            WHERE p.id = ? AND p.path = ? AND p.effective_visibility = ?
+              AND p.access_root_id IS ? AND p.owner_user_id = ? AND p.owner_provider = ?
+          ))`,
         )
         .bind(
           id,
@@ -226,6 +331,7 @@ export async function createFolder(
           input.description ?? null,
           owner?.ownerUserId ?? null,
           owner?.ownerProvider ?? null,
+          parent?.id ?? null,
           placement.path,
           placement.depth,
           input.visibility,
@@ -240,11 +346,18 @@ export async function createFolder(
           owner?.ownerProvider ?? null,
           owner?.ownerUserId ?? null,
           MAX_FOLDERS_PER_OWNER,
+          parent?.id ?? null,
+          parent?.id ?? null,
+          parent?.path ?? null,
+          parent?.effective_visibility ?? null,
+          parent?.access_root_id ?? null,
+          parent?.owner_user_id ?? null,
+          parent?.owner_provider ?? null,
         )
         .run();
 
       if (result.meta.changes === 0) {
-        throw new FolderLimitError();
+        await throwFolderCreateRefusedError(db, owner, parent);
       }
 
       return {
@@ -256,7 +369,7 @@ export async function createFolder(
           description: input.description ?? null,
           owner_user_id: owner?.ownerUserId ?? null,
           owner_provider: owner?.ownerProvider ?? null,
-          parent_id: null,
+          parent_id: parent?.id ?? null,
           path: placement.path,
           depth: placement.depth,
           visibility: input.visibility,
@@ -451,7 +564,7 @@ export async function updateFolder(
   if (folder.parent_id !== null) {
     throw new Error('階層の下にあるフォルダの更新には、まだ対応していません。');
   }
-  const placement = placeTopLevelFolder(folder.id, visibility);
+  const placement = placeFolder(folder.id, visibility, null);
   const next: FolderRecord = {
     ...folder,
     effective_visibility: placement.effectiveVisibility,
