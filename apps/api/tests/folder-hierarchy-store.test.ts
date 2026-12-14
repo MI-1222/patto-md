@@ -17,18 +17,24 @@ import {
   type FolderOwner,
   deleteFolder,
   findFolderById,
+  FolderConfirmRequiredError,
+  FolderCycleError,
   FolderDepthError,
   FolderHasChildrenError,
   FolderLimitError,
   FolderNotFoundError,
   FolderParentInvalidError,
   FolderStaleError,
+  moveFolder,
   updateFolder,
 } from '../src/lib/folder-store.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 所有者 A。 */
 const OWNER_A = { ownerProvider: 'github', ownerUserId: 'owner-a' } as const;
+
+/** 所有者 B。 */
+const OWNER_B = { ownerProvider: 'github', ownerUserId: 'owner-b' } as const;
 
 /** フォルダを作る。親を指定すると子になる。 */
 async function make(
@@ -63,6 +69,32 @@ async function reload(db: D1Database, folder: FolderRecord) {
   const row = await findFolderById(db, folder.id);
   assert.ok(row, 'フォルダが見つかりません。');
   return row;
+}
+
+/**
+ * 読み取りと書き込みの間に、別の要求が割り込んだ状況を再現する。
+ * `batch` の直前に、1 度だけ `interrupt` を実行する DB を返す。
+ */
+function withInterruptBeforeBatch(
+  db: D1Database,
+  interrupt: () => Promise<void>,
+): D1Database {
+  let interrupted = false;
+  return new Proxy(db, {
+    get(target, property) {
+      if (property === 'batch') {
+        return async (statements: D1PreparedStatement[]) => {
+          if (!interrupted) {
+            interrupted = true;
+            await interrupt();
+          }
+          return target.batch(statements);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 describe('子フォルダの作成', () => {
@@ -397,6 +429,275 @@ describe('公開範囲の変更と部分木', () => {
     assert.equal(updated.title, '新しい名前');
     assert.equal(updated.path, a.path);
     assert.equal(updated.depth, 1);
+  });
+});
+
+describe('フォルダの移動', () => {
+  test('別の親の下へ移すと、部分木の経路と深さが付け替わる。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const r2 = await make(db, 'r2');
+    const a = await make(db, 'a', { parent: r1 });
+    const b = await make(db, 'b', { parent: a });
+    const moved = await moveFolder(db, a, { parent: r2, confirm: false });
+    assert.equal(moved.parent_id, r2.id);
+    assert.equal(moved.path, `${r2.path}${a.id}/`);
+    assert.equal(moved.depth, 1);
+    const child = await reload(db, b);
+    assert.equal(child.path, `${r2.path}${a.id}/${b.id}/`);
+    assert.equal(child.depth, 2);
+    assert.deepEqual({ ...(await reload(db, a)) }, moved);
+  });
+
+  test('最上位へ移すと、経路と深さが最上位の値になる。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const a = await make(db, 'a', { parent: r1 });
+    const b = await make(db, 'b', { parent: a });
+    const moved = await moveFolder(db, a, { parent: null, confirm: false });
+    assert.equal(moved.parent_id, null);
+    assert.equal(moved.path, `/${a.id}/`);
+    assert.equal(moved.depth, 0);
+    assert.equal((await reload(db, b)).path, `/${a.id}/${b.id}/`);
+  });
+
+  test('保護の親の下へ移すと、部分木が保護を継承する。', async () => {
+    const { db } = createSqliteD1();
+    const locked = await make(db, '保護', { visibility: 'protected' });
+    const a = await make(db, 'a');
+    const b = await make(db, 'b', { parent: a });
+    const moved = await moveFolder(db, a, {
+      parent: locked,
+      confirm: false,
+    });
+    assert.equal(moved.effective_visibility, 'protected');
+    assert.equal(moved.access_root_id, locked.id);
+    assert.equal((await reload(db, b)).access_root_id, locked.id);
+  });
+
+  test('自分の子孫の下へは移せない。', async () => {
+    const { db } = createSqliteD1();
+    const a = await make(db, 'a');
+    const b = await make(db, 'b', { parent: a });
+    const c = await make(db, 'c', { parent: b });
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: c, confirm: true }),
+      FolderCycleError,
+    );
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: a, confirm: true }),
+      FolderCycleError,
+    );
+    assert.equal((await reload(db, a)).path, a.path);
+  });
+
+  test('移した後に、部分木が深さの上限を超えるなら失敗。', async () => {
+    const { db } = createSqliteD1();
+    let deepest = await make(db, 'd0');
+    for (let depth = 1; depth < MAX_FOLDER_DEPTH - 1; depth += 1) {
+      deepest = await make(db, `d${depth}`, { parent: deepest });
+    }
+    const a = await make(db, 'a');
+    await make(db, 'a1', { parent: a });
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: deepest, confirm: true }),
+      FolderDepthError,
+    );
+    assert.equal((await reload(db, a)).parent_id, null);
+  });
+
+  test('実効の公開範囲が緩む移動は、確認が無ければ失敗し、確認があれば成功。', async () => {
+    const { db } = createSqliteD1();
+    const locked = await make(db, '保護', { visibility: 'protected' });
+    const a = await make(db, 'a', { parent: locked });
+    const b = await make(db, 'b', { parent: a });
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: null, confirm: false }),
+      (error) =>
+        error instanceof FolderConfirmRequiredError &&
+        error.loosenedCount === 2,
+    );
+    assert.equal((await reload(db, a)).parent_id, locked.id);
+
+    const moved = await moveFolder(db, a, { parent: null, confirm: true });
+    assert.equal(moved.effective_visibility, 'public');
+    assert.equal(moved.access_root_id, null);
+    assert.equal((await reload(db, b)).effective_visibility, 'public');
+  });
+
+  test('緩まない移動は、確認が無くても成功。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const r2 = await make(db, 'r2', { visibility: 'unlisted' });
+    const a = await make(db, 'a', { parent: r1 });
+    const moved = await moveFolder(db, a, { parent: r2, confirm: false });
+    assert.equal(moved.effective_visibility, 'unlisted');
+  });
+
+  test('別の所有者のフォルダの下へは移せない。', async () => {
+    const { db } = createSqliteD1();
+    const other = await make(db, '他人', { owner: OWNER_B });
+    const a = await make(db, 'a');
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: other, confirm: true }),
+      FolderParentInvalidError,
+    );
+  });
+
+  test('匿名のフォルダは、移動できない。', async () => {
+    const { db } = createSqliteD1();
+    const anonymous = await make(db, '匿名', { owner: null });
+    const parent = await make(db, '親');
+    await assert.rejects(
+      () => moveFolder(db, anonymous, { parent, confirm: true }),
+      FolderParentInvalidError,
+    );
+  });
+
+  test('読み取りの後に別の要求が親を変えていた場合は、失敗。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const r2 = await make(db, 'r2');
+    const a = await make(db, 'a', { parent: r1 });
+    await moveFolder(db, a, { parent: r2, confirm: false });
+    // 古い行 (親が r1) を元にした、別の移動。
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: null, confirm: true }),
+      FolderStaleError,
+    );
+  });
+
+  test('移動の直前に、新しい親の公開範囲が変わっていた場合は、失敗。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const r2 = await make(db, 'r2');
+    const a = await make(db, 'a', { parent: r1 });
+    await updateFolder(db, r2, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: r2, confirm: true }),
+      FolderStaleError,
+    );
+    assert.equal((await reload(db, a)).parent_id, r1.id);
+  });
+
+  test('読み取りの後に祖先が保護された場合は、確認が無いまま公開範囲を緩めずに失敗。', async () => {
+    const { db } = createSqliteD1();
+    const root = await make(db, '根');
+    const a = await make(db, 'a', { parent: root });
+    const b = await make(db, 'b', { parent: a });
+    const racing = withInterruptBeforeBatch(db, async () => {
+      await updateFolder(db, root, {
+        visibility: 'protected',
+        passcode: 'abcd1234',
+      });
+    });
+    await assert.rejects(
+      () => moveFolder(racing, a, { parent: null, confirm: false }),
+      FolderStaleError,
+    );
+    assert.equal((await reload(db, a)).parent_id, root.id);
+    assert.equal((await reload(db, b)).effective_visibility, 'protected');
+  });
+
+  test('読み取りの後に移動するフォルダが更新された場合は、書き換えずに失敗。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const a = await make(db, 'a');
+    const b = await make(db, 'b', { parent: a });
+    const racing = withInterruptBeforeBatch(db, async () => {
+      await updateFolder(db, a, { title: '先に変更' });
+    });
+    await assert.rejects(
+      () => moveFolder(racing, a, { parent: r1, confirm: true }),
+      FolderStaleError,
+    );
+    assert.equal((await reload(db, a)).parent_id, null);
+    assert.equal((await reload(db, b)).path, b.path);
+  });
+
+  test('読み取りの後に新しい親が移動された場合は、書き換えずに失敗。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const r2 = await make(db, 'r2');
+    const a = await make(db, 'a');
+    const racing = withInterruptBeforeBatch(db, async () => {
+      await moveFolder(db, r2, { parent: r1, confirm: true });
+    });
+    await assert.rejects(
+      () => moveFolder(racing, a, { parent: r2, confirm: true }),
+      FolderStaleError,
+    );
+    assert.equal((await reload(db, a)).parent_id, null);
+  });
+
+  test('読み取りの後に新しい親の公開範囲だけが変わった場合は、書き換えずに失敗。', async () => {
+    const { db } = createSqliteD1();
+    const r2 = await make(db, 'r2');
+    const a = await make(db, 'a');
+    const racing = withInterruptBeforeBatch(db, async () => {
+      await updateFolder(db, r2, { visibility: 'unlisted' });
+    });
+    await assert.rejects(
+      () => moveFolder(racing, a, { parent: r2, confirm: true }),
+      FolderStaleError,
+    );
+    assert.equal((await reload(db, a)).parent_id, null);
+  });
+
+  test('読み取りの後に新しい親が削除された場合は、書き換えずに失敗。', async () => {
+    const { db } = createSqliteD1();
+    const r2 = await make(db, 'r2');
+    const a = await make(db, 'a');
+    const racing = withInterruptBeforeBatch(db, async () => {
+      await deleteFolder(db, r2);
+    });
+    await assert.rejects(
+      () => moveFolder(racing, a, { parent: r2, confirm: true }),
+      FolderStaleError,
+    );
+    assert.equal((await reload(db, a)).parent_id, null);
+  });
+
+  test('深さの上限ちょうどまでなら、移動に成功。', async () => {
+    const { db } = createSqliteD1();
+    let deepest = await make(db, 'd0');
+    for (let depth = 1; depth < MAX_FOLDER_DEPTH - 2; depth += 1) {
+      deepest = await make(db, `d${depth}`, { parent: deepest });
+    }
+    const a = await make(db, 'a');
+    const a1 = await make(db, 'a1', { parent: a });
+    const moved = await moveFolder(db, a, { parent: deepest, confirm: true });
+    assert.equal(moved.depth, MAX_FOLDER_DEPTH - 2);
+    assert.equal((await reload(db, a1)).depth, MAX_FOLDER_DEPTH - 1);
+  });
+
+  test('読み取りの後に部分木が深くなった場合は、書き換えずに深さの上限で失敗。', async () => {
+    const { db } = createSqliteD1();
+    let deepest = await make(db, 'd0');
+    for (let depth = 1; depth < MAX_FOLDER_DEPTH - 2; depth += 1) {
+      deepest = await make(db, `d${depth}`, { parent: deepest });
+    }
+    const a = await make(db, 'a');
+    const a1 = await make(db, 'a1', { parent: a });
+    const racing = withInterruptBeforeBatch(db, async () => {
+      await make(db, 'a2', { parent: a1 });
+    });
+    await assert.rejects(
+      () => moveFolder(racing, a, { parent: deepest, confirm: true }),
+      FolderDepthError,
+    );
+    assert.equal((await reload(db, a)).parent_id, null);
+  });
+
+  test('移動は、更新日時を進める。', async () => {
+    const { db } = createSqliteD1();
+    const r1 = await make(db, 'r1');
+    const a = await make(db, 'a');
+    const moved = await moveFolder(db, a, { parent: r1, confirm: false });
+    assert.ok(moved.updated_at > a.updated_at);
   });
 });
 

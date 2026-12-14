@@ -13,6 +13,7 @@ import {
   type FolderVisibility,
   type OwnerProvider,
   computeFolderPlacement,
+  findLoosenedFolders,
   type FolderPlacement,
   generateCapabilityToken,
   generateRandomFolderSlug,
@@ -21,6 +22,7 @@ import {
   MAX_FOLDER_ALIASES,
   MAX_FOLDER_DEPTH,
   MAX_FOLDERS_PER_OWNER,
+  planSubtreePlacement,
 } from '@patto-md/shared';
 import { hashPasscode } from './passcode.ts';
 
@@ -90,6 +92,30 @@ export class FolderHasChildrenError extends Error {
   ) {
     super(message);
     this.name = 'FolderHasChildrenError';
+  }
+}
+
+/** 自分の部分木 (自分、子孫) の下へ移そうとした場合のエラー。 */
+export class FolderCycleError extends Error {
+  constructor(
+    message = 'フォルダを、自分自身や自分の子孫の下へは移動できません。',
+  ) {
+    super(message);
+    this.name = 'FolderCycleError';
+  }
+}
+
+/** 実効の公開範囲が緩む移動に、確認が無い場合のエラー。 */
+export class FolderConfirmRequiredError extends Error {
+  /** 公開範囲が緩むフォルダの数。 */
+  readonly loosenedCount: number;
+
+  constructor(loosenedCount: number) {
+    super(
+      `この移動で、${loosenedCount} 件のフォルダの公開範囲が緩みます。確認したうえで、やり直してください。`,
+    );
+    this.name = 'FolderConfirmRequiredError';
+    this.loosenedCount = loosenedCount;
   }
 }
 
@@ -793,6 +819,198 @@ export async function updateFolder(
     }
     throw error;
   }
+}
+
+/** フォルダの移動の入力。 */
+export interface MoveFolderInput {
+  /** 移動先の親のフォルダ。最上位へ移す場合は `null`。 */
+  parent: FolderRecord | null;
+  /** 実効の公開範囲が緩む移動を許可するか。 */
+  confirm: boolean;
+}
+
+/**
+ * フォルダを、部分木ごと別の親の下 (または最上位) へ移し、移動後の行を返す。
+ *
+ * 書き込みの前に、部分木の行を読み、循環、深さの上限、公開範囲が緩むかを検査する。
+ * 実効の公開範囲が緩む場合 (保護の祖先から外れるなど) は、`confirm` が `true` でなければ失敗させる。
+ * 書き込みは 1 つの batch で、根の付け替えと、子孫の経路、深さ、継承の結果の書き換えを行う。
+ * 根の更新は、読み取った時点の `updated_at`、経路、実効の公開範囲 (祖先の変更を検出する)、新しい親の配置、
+ * 部分木の深さの上限を条件に含める。
+ * 読み取りの後に別の要求が変更していた場合は、何も書き換えずに失敗させる。
+ * 所有者のいないフォルダは、移動できない。親にできるのは、同じ所有者のフォルダだけである。
+ *
+ * @param db - D1 データベース。
+ * @param folder - 移動するフォルダ。
+ * @param input - 移動の入力。
+ * @returns 移動後のフォルダ。
+ * @throws {FolderParentInvalidError} 所有者のいないフォルダの場合、または親が別の所有者のフォルダの場合。
+ * @throws {FolderCycleError} 自分の部分木の下へ移そうとした場合。
+ * @throws {FolderDepthError} 移動後に、部分木が深さの上限を超える場合。
+ * @throws {FolderConfirmRequiredError} 公開範囲が緩むのに、確認が無い場合。
+ * @throws {FolderNotFoundError} 移動の間に、フォルダが削除された場合。
+ * @throws {FolderStaleError} 移動の間に、別の要求がフォルダや新しい親を変更した場合。
+ */
+export async function moveFolder(
+  db: D1Database,
+  folder: FolderRecord,
+  input: MoveFolderInput,
+): Promise<FolderRecord> {
+  const { parent, confirm } = input;
+  if (!folder.owner_user_id || !folder.owner_provider) {
+    throw new FolderParentInvalidError(
+      '所有者のいないフォルダは、移動できません。',
+    );
+  }
+  if (
+    parent &&
+    (parent.owner_user_id !== folder.owner_user_id ||
+      parent.owner_provider !== folder.owner_provider)
+  ) {
+    throw new FolderParentInvalidError();
+  }
+
+  const range = getSubtreePathRange(folder.path);
+  const { results: subtreeRows } = await db
+    .prepare(
+      `SELECT id, parent_id, visibility, effective_visibility FROM folders
+      WHERE path >= ? AND path < ?`,
+    )
+    .bind(range.lower, range.upper)
+    .all<
+      Pick<
+        FolderRecord,
+        'id' | 'parent_id' | 'visibility' | 'effective_visibility'
+      >
+    >();
+  const plan = planSubtreePlacement({
+    rootId: folder.id,
+    newParent: parent ? { id: parent.id, ...toFolderPlacement(parent) } : null,
+    folders: subtreeRows.map((row) => ({
+      id: row.id,
+      parentId: row.parent_id,
+      visibility: row.visibility,
+    })),
+  });
+  if (!plan.ok) {
+    if (plan.reason === 'cycle') throw new FolderCycleError();
+    if (plan.reason === 'depth') throw new FolderDepthError();
+    // 根が読めないのは、読み取りの後に、削除または経路の変更があった場合。
+    return await throwFolderMoveRefusedError(db, folder, parent);
+  }
+  const loosened = findLoosenedFolders(
+    subtreeRows.map((row) => ({
+      id: row.id,
+      effectiveVisibility: row.effective_visibility,
+    })),
+    plan.placements,
+  );
+  if (loosened.length > 0 && !confirm) {
+    throw new FolderConfirmRequiredError(loosened.length);
+  }
+
+  const rootPlacement = plan.placements[0];
+  const updatedAt = nextUpdatedAt(folder.updated_at);
+  const [result] = await db.batch([
+    db
+      .prepare(
+        `UPDATE folders
+        SET parent_id = ?, path = ?, depth = ?, effective_visibility = ?,
+            access_root_id = ?, updated_at = ?
+        WHERE id = ? AND updated_at = ? AND path = ? AND parent_id IS ?
+          AND effective_visibility = ? AND access_root_id IS ?
+          AND (? IS NULL OR EXISTS (
+            SELECT 1 FROM folders p
+            WHERE p.id = ? AND p.path = ? AND p.effective_visibility = ?
+              AND p.access_root_id IS ? AND p.owner_user_id = ? AND p.owner_provider = ?
+          ))
+          AND (
+            SELECT COALESCE(MAX(s.depth), ?) FROM folders s
+            WHERE s.path >= ? AND s.path < ?
+          ) - ? + ? < ?`,
+      )
+      .bind(
+        parent?.id ?? null,
+        rootPlacement.path,
+        rootPlacement.depth,
+        rootPlacement.effectiveVisibility,
+        rootPlacement.accessRootId,
+        updatedAt,
+        folder.id,
+        folder.updated_at,
+        folder.path,
+        folder.parent_id,
+        folder.effective_visibility,
+        folder.access_root_id,
+        parent?.id ?? null,
+        parent?.id ?? null,
+        parent?.path ?? null,
+        parent?.effective_visibility ?? null,
+        parent?.access_root_id ?? null,
+        folder.owner_user_id,
+        folder.owner_provider,
+        folder.depth,
+        range.lower,
+        range.upper,
+        folder.depth,
+        rootPlacement.depth,
+        MAX_FOLDER_DEPTH,
+      ),
+    prepareSubtreeRecompute(db, folder.id, updatedAt, folder.path),
+  ]);
+  if (result.meta.changes === 0) {
+    await throwFolderMoveRefusedError(db, folder, parent);
+  }
+  // 子孫の書き換えは、読み取りの後の変更を反映するため、書き換え後の行を読み直して返す。
+  const moved = await findFolderById(db, folder.id);
+  if (!moved) {
+    throw new FolderNotFoundError();
+  }
+  return { ...moved };
+}
+
+/**
+ * 移動の条件に合わなかった理由を調べて、失敗させる。
+ *
+ * @param db - D1 データベース。
+ * @param folder - 移動しようとしたフォルダ (読み取り時点の行)。
+ * @param parent - 移動先の親 (読み取り時点の行)。
+ * @throws {FolderNotFoundError} フォルダが削除されている場合。
+ * @throws {FolderStaleError} フォルダや新しい親が、読み取りの後に変更された場合。
+ * @throws {FolderDepthError} 変更が無く、深さの上限が原因の場合 (読み取りの後に、部分木が深くなった場合)。
+ */
+async function throwFolderMoveRefusedError(
+  db: D1Database,
+  folder: FolderRecord,
+  parent: FolderRecord | null,
+): Promise<never> {
+  const current = await findFolderById(db, folder.id);
+  if (!current) {
+    throw new FolderNotFoundError();
+  }
+  if (
+    current.updated_at !== folder.updated_at ||
+    current.path !== folder.path ||
+    current.parent_id !== folder.parent_id ||
+    current.effective_visibility !== folder.effective_visibility ||
+    current.access_root_id !== folder.access_root_id
+  ) {
+    throw new FolderStaleError();
+  }
+  if (parent) {
+    const currentParent = await findFolderById(db, parent.id);
+    if (
+      !currentParent ||
+      currentParent.path !== parent.path ||
+      currentParent.effective_visibility !== parent.effective_visibility ||
+      currentParent.access_root_id !== parent.access_root_id ||
+      currentParent.owner_user_id !== parent.owner_user_id ||
+      currentParent.owner_provider !== parent.owner_provider
+    ) {
+      throw new FolderStaleError();
+    }
+  }
+  throw new FolderDepthError();
 }
 
 /**
