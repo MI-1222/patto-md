@@ -1,14 +1,18 @@
 import {
   ALLOWED_TEXT_MIME_TYPES,
   createAssetHeaders,
+  getExpirationPrefix,
+  inferExpirationPresetFromDates,
   MAX_SINGLE_FILE_SIZE,
   PRESIGNED_PUT_CONDITION_HEADER,
   PRESIGNED_PUT_CONDITION_VALUE,
   PRESIGNED_URL_EXPIRATION_SECONDS,
+  resolveExpirationPresetFromKey,
 } from '@patto-md/shared';
 import { AwsClient } from 'aws4fetch';
 
 export {
+  extractExpirationPrefix,
   generateR2Key,
   getExpirationPrefix,
   isValidR2Key,
@@ -19,20 +23,10 @@ export {
 export const DEFAULT_R2_BUCKET_NAME = 'patto-md-r2';
 
 /**
- * R2オブジェクトキーから有効期限プレフィックスを抽出する。
- *
- * @param key - R2オブジェクトキー。
- * @returns 抽出されたプレフィックス。プレフィックスが存在しない場合は `null`。
- */
-export function extractExpirationPrefix(key: string): string | null {
-  const match = key.match(/^(exp-(?:1d|7d|30d)\/|permanent\/)/);
-  return match ? match[1] : null;
-}
-
-/**
  * ドキュメント情報から期待されるR2オブジェクトキーの失効プレフィックスを解決する。
  * 本文キーにプレフィックスが含まれる場合はそれを優先し、
  * 移行前のキー(temp/uploads/)等の場合は有効期限日時(expires_at)から算出する。
+ * 日時から求められない場合 (作成日時が無い、日時が不正、有効期限が作成日時以前) は `exp-7d/` とする。
  *
  * @param doc - ドキュメントレコード情報。
  * @returns 期待される失効プレフィックス文字列。
@@ -42,30 +36,10 @@ export function resolveDocumentExpectedPrefix(doc: {
   expires_at: string | null;
   created_at?: string;
 }): string {
-  const extracted = extractExpirationPrefix(doc.content_r2_key);
-  if (extracted) {
-    return extracted;
-  }
-
-  if (doc.expires_at === null) {
-    return 'permanent/';
-  }
-
-  if (doc.created_at) {
-    const expiresMs = new Date(doc.expires_at).getTime();
-    const createdMs = new Date(doc.created_at).getTime();
-    const diffHours = (expiresMs - createdMs) / (1000 * 60 * 60);
-
-    if (diffHours <= 36) {
-      return 'exp-1d/';
-    }
-    if (diffHours <= 14 * 24) {
-      return 'exp-7d/';
-    }
-    return 'exp-30d/';
-  }
-
-  return 'exp-7d/';
+  const preset =
+    resolveExpirationPresetFromKey(doc.content_r2_key) ??
+    inferExpirationPresetFromDates(doc.expires_at, doc.created_at);
+  return getExpirationPrefix(preset ?? '7days');
 }
 
 /**

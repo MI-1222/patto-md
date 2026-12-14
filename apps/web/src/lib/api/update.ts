@@ -1,6 +1,8 @@
 import {
+  inferExpirationPresetFromDates,
   MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
+  resolveExpirationPresetFromKey,
   type DocumentAttachmentCommit,
   type DocumentUpdateResponse,
   type ExpirationPreset,
@@ -128,45 +130,18 @@ export function resolveUpdateExpiration(params: {
   }
 
   if (params.existingAttachments && params.existingAttachments.length > 0) {
-    const sampleKey = params.existingAttachments[0].r2Key;
-    if (sampleKey.startsWith('exp-1d/')) {
-      return '1day';
-    }
-    if (sampleKey.startsWith('exp-7d/')) {
-      return '7days';
-    }
-    if (sampleKey.startsWith('exp-30d/')) {
-      return '30days';
-    }
-    if (sampleKey.startsWith('permanent/')) {
-      return 'never';
+    const fromKey = resolveExpirationPresetFromKey(
+      params.existingAttachments[0].r2Key,
+    );
+    if (fromKey) {
+      return fromKey;
     }
   }
 
-  if (params.expiresAt === null) {
-    return 'never';
+  if (params.expiresAt === undefined) {
+    return undefined;
   }
-
-  if (params.expiresAt && params.createdAt) {
-    const expiresTime = new Date(params.expiresAt).getTime();
-    const createdTime = new Date(params.createdAt).getTime();
-    if (
-      !Number.isNaN(expiresTime) &&
-      !Number.isNaN(createdTime) &&
-      expiresTime > createdTime
-    ) {
-      const diffHours = (expiresTime - createdTime) / (1000 * 60 * 60);
-      if (diffHours <= 36) {
-        return '1day';
-      }
-      if (diffHours <= 14 * 24) {
-        return '7days';
-      }
-      return '30days';
-    }
-  }
-
-  return undefined;
+  return inferExpirationPresetFromDates(params.expiresAt, params.createdAt);
 }
 
 /**
