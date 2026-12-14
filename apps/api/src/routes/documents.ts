@@ -1490,7 +1490,8 @@ documentsRouter.delete(
  * 本文か添付の実体が無い場合は 410、処理中に文書が変更された場合は 409 を返す。
  * 本文が上限を超える場合 (画像の URL の置換で超える場合を含む) は、何も書き込まずに 413 を返す。
  * 所有者のいない文書を無期限 (`never`) へ再公開する要求は、何も書き込まずに 403 を返す。
- * いずれの場合も D1 は変更せず、旧キーを削除しない。
+ * いずれの場合も D1 は変更せず、旧キーを削除しない。中止した場合は、この要求が作ったコピー先を削除する。
+ * `permanent/` に置かれたままの添付は書き直さず、キーが変わらない添付の D1 の行も更新しない。
  */
 documentsRouter.post(
   '/:id/renew',
@@ -1548,6 +1549,8 @@ documentsRouter.post(
 
     /** 延長後の有効期限プリセットに対応する新プレフィックス。 */
     const newPrefix = getExpirationPrefix(expiration);
+    /** ライフサイクルで消えない、無期限のプレフィックス。 */
+    const permanentPrefix = getExpirationPrefix('never');
     const oldContentKey = authDoc.content_r2_key;
     const r2Creds = resolveR2FallbackCredentials(c.env);
     const conflictBody = {
@@ -1593,6 +1596,41 @@ documentsRouter.post(
 
     /** 参照を付け替えた後に削除する旧キー。 */
     let replacedKeys: string[] = [];
+
+    /** この要求が新しく作るコピー先のキー。中止した場合に、どの文書も参照していなければ削除する。 */
+    const createdKeys: string[] = [];
+
+    /** D1 の更新が確定した後は `true`。 */
+    let isCommitted = false;
+
+    /**
+     * 中止した場合に、この要求が作ったコピー先を削除する。
+     *
+     * D1 の更新が確定していた場合は削除しない。確定したかどうかが分からない失敗では、
+     * 文書がコピー先を参照しているかを読み直して確かめる。
+     * 参照を確かめられない場合も削除せず、残すことを選ぶ。削除の失敗は記録に留める。
+     */
+    const discardCreatedKeys = async () => {
+      if (isCommitted || createdKeys.length === 0) {
+        return;
+      }
+      try {
+        const referenced = await findReferencedR2Keys(c.env.DB, createdKeys);
+        const deletions = await Promise.allSettled(
+          createdKeys
+            .filter((key) => !referenced.has(key))
+            .map((key) => c.env.BUCKET.delete(key)),
+        );
+        const failure = deletions.find(
+          (result) => result.status === 'rejected',
+        );
+        if (failure) {
+          throw failure.reason;
+        }
+      } catch (error) {
+        console.warn('中止した再公開のコピー先の削除に失敗しました。', error);
+      }
+    };
 
     try {
       // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
@@ -1676,15 +1714,40 @@ documentsRouter.post(
         }
       }
 
-      const copied = await Promise.all(
-        [...keyMigrations]
-          // 本文は画像 URL を置換して保存するため、コピーの対象から除く。
-          .filter(([oldKey]) => oldKey !== oldContentKey)
-          .map(([oldKey, newKey]) =>
-            copyR2Object(c.env.BUCKET, oldKey, newKey),
-          ),
+      /** 本文以外の添付。本文は画像 URL を置換して保存するため、別に扱う。 */
+      const attachmentEntries = [...keyMigrations].filter(
+        ([oldKey]) => oldKey !== oldContentKey,
       );
+      /**
+       * `permanent/` に置かれたままの添付。ライフサイクルの起点を更新する必要が無いため書き直さず、実体の存在だけを確かめる。
+       */
+      const permanentEntries = attachmentEntries.filter(
+        ([oldKey, newKey]) =>
+          oldKey === newKey && newKey.startsWith(permanentPrefix),
+      );
+      const attachmentCopies = attachmentEntries.filter(
+        (entry) => !permanentEntries.includes(entry),
+      );
+      createdKeys.push(
+        ...attachmentCopies
+          .filter(([oldKey, newKey]) => oldKey !== newKey)
+          .map(([, newKey]) => newKey),
+      );
+      if (newContentKey !== oldContentKey) {
+        createdKeys.push(newContentKey);
+      }
+
+      const copied = await Promise.all([
+        ...attachmentCopies.map(([oldKey, newKey]) =>
+          copyR2Object(c.env.BUCKET, oldKey, newKey),
+        ),
+        // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
+        ...permanentEntries.map(
+          async ([key]) => (await c.env.BUCKET.head(key)) !== null,
+        ),
+      ]);
       if (copied.includes(false)) {
+        await discardCreatedKeys();
         return await respondMissingSource();
       }
 
@@ -1704,11 +1767,14 @@ documentsRouter.post(
         params: [id, authDoc.updated_at, authDoc.status],
       };
 
-      const attachmentStatements = attachmentMigrations.map((migration) =>
-        c.env.DB.prepare(
-          `UPDATE attachments SET r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
-        ).bind(migration.newR2Key, migration.id, ...unchanged.params),
-      );
+      // キーが変わらない添付の行は、書き直さない。
+      const attachmentStatements = attachmentMigrations
+        .filter((migration) => migration.oldR2Key !== migration.newR2Key)
+        .map((migration) =>
+          c.env.DB.prepare(
+            `UPDATE attachments SET r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
+          ).bind(migration.newR2Key, migration.id, ...unchanged.params),
+        );
       const documentStatement = c.env.DB.prepare(
         `UPDATE documents
         SET expires_at = ?,
@@ -1731,13 +1797,16 @@ documentsRouter.post(
         documentStatement,
       ]);
       if (batchResults.at(-1)?.meta.changes === 0) {
+        await discardCreatedKeys();
         return c.json(conflictBody, 409);
       }
+      isCommitted = true;
 
       replacedKeys = [...keyMigrations]
         .filter(([oldKey, newKey]) => oldKey !== newKey)
         .map(([oldKey]) => oldKey);
     } catch (error) {
+      await discardCreatedKeys();
       if (error instanceof R2ContentTooLargeError) {
         return respondContentTooLarge();
       }
