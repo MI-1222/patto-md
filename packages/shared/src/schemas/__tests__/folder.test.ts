@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_DOCUMENT_TITLE_QUERY_LENGTH,
   MAX_FOLDER_TITLE_LENGTH,
   MAX_PASSCODE_LENGTH,
   MAX_TAG_COUNT_LIMIT,
@@ -518,17 +519,52 @@ describe('応答のスキーマ', () => {
 });
 
 describe('documentListFilterInputSchema', () => {
-  it('MCP の入力に使う shape が、4 つの絞り込みの項目を持つ。', () => {
+  it('MCP の入力に使う shape が、5 つの絞り込みの項目を持つ。', () => {
     expect(Object.keys(documentListFilterInputSchema.shape).sort()).toEqual([
       'descendants',
       'folder',
       'mine',
+      'q',
       'tag',
     ]);
   });
 });
 
 describe('documentListFilterSchema', () => {
+  describe('題名の検索語 (q)', () => {
+    it('前後の空白を除いて受け取る。', () => {
+      expect(documentListFilterSchema.parse({ q: '  設計 メモ ' }).q).toBe(
+        '設計 メモ',
+      );
+    });
+
+    it('空文字列と空白だけの値は、指定が無いものとして、キーを持たない。', () => {
+      expect(documentListFilterSchema.parse({ q: '' })).toStrictEqual({});
+      expect(documentListFilterSchema.parse({ q: '   ' })).toStrictEqual({});
+    });
+
+    it('上限の文字数ちょうどは受け付け、超えると検証に失敗。', () => {
+      expect(
+        documentListFilterSchema.safeParse({
+          q: 'a'.repeat(MAX_DOCUMENT_TITLE_QUERY_LENGTH),
+        }).success,
+      ).toBe(true);
+      expect(
+        documentListFilterSchema.safeParse({
+          q: 'a'.repeat(MAX_DOCUMENT_TITLE_QUERY_LENGTH + 1),
+        }).success,
+      ).toBe(false);
+    });
+
+    it('前後の空白を除いた長さで、上限を数える。', () => {
+      expect(
+        documentListFilterSchema.safeParse({
+          q: ` ${'a'.repeat(MAX_DOCUMENT_TITLE_QUERY_LENGTH)} `,
+        }).success,
+      ).toBe(true);
+    });
+  });
+
   it('何も指定しない場合は、絞り込みなしになる。', () => {
     expect(documentListFilterSchema.parse({})).toStrictEqual({});
   });

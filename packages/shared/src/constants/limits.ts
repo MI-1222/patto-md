@@ -441,6 +441,9 @@ export const MAX_TAGS_PER_DOCUMENT = 30;
  */
 export const MAX_TAGS_PER_FOLDER = 200;
 
+/** 文書一覧のタイトル検索 (`q`) の最大文字数。前後の空白を除いた後の長さで数える。 */
+export const MAX_DOCUMENT_TITLE_QUERY_LENGTH = 100;
+
 /** タグの件数の一覧で、件数の上限を指定しなかったときの件数。 */
 export const TAG_COUNT_DEFAULT_LIMIT = 50;
 

@@ -7,6 +7,7 @@ import {
   MAX_FOLDER_SLUG_LENGTH,
   MAX_FOLDER_TITLE_LENGTH,
   MAX_PASSCODE_LENGTH,
+  MAX_DOCUMENT_TITLE_QUERY_LENGTH,
   MAX_TAG_COUNT_LIMIT,
   MAX_TAGS_PER_FOLDER,
   MAX_TAG_LENGTH,
@@ -538,6 +539,28 @@ export const documentListFilterInputSchema = z.object({
     folderSlugReferenceSchema
       .optional()
       .describe('このフォルダ (slug または別名) の文書だけに絞る。'),
+  ),
+
+  /**
+   * 題名に含まれる文字列で絞る (部分一致。ASCII の英字の大文字と小文字は区別しない)。前後の空白は除き、空白だけなら指定が無いものとする。
+   * 全件の走査を避けるため、`folder` か `mine` と一緒に指定する (API が検査する)。
+   */
+  q: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .transform((value) => value.trim())
+      .pipe(
+        z
+          .string()
+          .max(
+            MAX_DOCUMENT_TITLE_QUERY_LENGTH,
+            `題名の検索語は ${MAX_DOCUMENT_TITLE_QUERY_LENGTH} 文字までです。`,
+          ),
+      )
+      .transform((value) => (value === '' ? undefined : value))
+      .optional()
+      .describe('題名に含まれる文字列で絞る (部分一致)。'),
   ),
 
   /**

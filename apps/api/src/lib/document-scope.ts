@@ -30,6 +30,8 @@ export interface DocumentScopeOptions {
    * `showAll` でなければ、子孫のフォルダの文書は、管理者にも公開の文書だけを含める。
    */
   descendants?: { showAll: boolean; includeBoundary: boolean } | null;
+  /** 題名に含まれる文字列。指定すると、題名にこの文字列を含む文書に絞る (ASCII の英字の大文字と小文字は区別しない)。 */
+  titleQuery?: string;
   /** 期限の判定に使う現在の日時 (ISO 8601 文字列)。 */
   nowIso: string;
 }
@@ -48,6 +50,7 @@ export interface DocumentScope {
  * - それ以外: 公開中で期限内の文書。フォルダ管理者でなければ、公開範囲が `public` のものだけ。
  *   フォルダを指定しなければ、公開でないフォルダの文書を除く
  * - `folder` あり: そのフォルダの文書に絞る (上の条件と AND)。`descendants` があれば、見せてよい子孫のフォルダの文書も含める
+ * - `titleQuery` あり: 題名にその文字列を含む文書に絞る (上の条件と AND)。`LIKE` の記号や長さの制限を避けるため、`instr` で照合する
  *
  * パスコード保護のフォルダの閲覧認証と、管理者の判定は、呼び出し側が済ませてから渡す。
  * パスコード保護の文書のタグを伏せる条件は含まない。タグを照合や集計に使う呼び出し側が、`mineUser` なしのときに足す。
@@ -124,6 +127,11 @@ export function buildDocumentScope(
   } else if (folder) {
     where += ' AND d.folder_id = ?';
     params.push(folder.id);
+  }
+
+  if (options.titleQuery) {
+    where += ' AND instr(lower(d.title), lower(?)) > 0';
+    params.push(options.titleQuery);
   }
 
   return { where, params };

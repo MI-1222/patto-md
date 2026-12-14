@@ -11,6 +11,8 @@ import {
   AUTH_SESSION_COOKIE_NAME,
   type DocumentListResponse,
   type DocumentResponse,
+  type FolderPlacement,
+  computeFolderPlacement,
   generateCapabilityToken,
   generatePat,
   hashPat,
@@ -71,6 +73,7 @@ function createApi() {
       tags?: string[];
       visibility?: 'public' | 'unlisted' | 'protected';
       ownerUserId?: string;
+      title?: string;
     } = {},
   ) => {
     sequence++;
@@ -83,7 +86,7 @@ function createApi() {
       )
       .run(
         id,
-        `題名 ${id}`,
+        options.title ?? `題名 ${id}`,
         `概要 ${id}`,
         options.visibility ?? 'public',
         `exp-7d/uploads/${id}/content.md`,
@@ -99,6 +102,39 @@ function createApi() {
         )
         .run(id, tag, id);
     }
+  };
+
+  /** 親の下に、公開の子フォルダを挿入する。slug は `slug-<id>`。 */
+  const seedChildFolder = (parentId: string, id: string) => {
+    const parent = sqlite
+      .prepare(
+        'SELECT path, depth, effective_visibility AS effectiveVisibility, access_root_id AS accessRootId FROM folders WHERE id = ?',
+      )
+      .get(parentId) as unknown as FolderPlacement;
+    const computed = computeFolderPlacement({
+      id,
+      visibility: 'public',
+      parent,
+    });
+    if (!computed.ok) throw new Error('子フォルダの配置の計算に失敗しました。');
+    const { placement } = computed;
+    sqlite
+      .prepare(
+        `INSERT INTO folders
+           (id, slug, title, parent_id, path, depth, visibility, effective_visibility, access_root_id,
+            owner_user_id, owner_provider)
+         VALUES (?, ?, ?, ?, ?, ?, 'public', ?, ?, 'folder-owner', 'github')`,
+      )
+      .run(
+        id,
+        `slug-${id}`,
+        `フォルダ ${id}`,
+        parentId,
+        placement.path,
+        placement.depth,
+        placement.effectiveVisibility,
+        placement.accessRootId,
+      );
   };
 
   const addAlias = (folderId: string, alias: string) =>
@@ -134,7 +170,16 @@ function createApi() {
     return pat;
   };
 
-  return { seedFolder, seedDocument, addAlias, list, get, issuePat };
+  return {
+    seedFolder,
+    seedChildFolder,
+    seedDocument,
+    addAlias,
+    list,
+    get,
+    issuePat,
+    sqlite,
+  };
 }
 
 /** 一覧のレスポンスを読み、文書の ID の一覧を返す。 */
@@ -682,6 +727,268 @@ describe('フォルダによる絞り込み', () => {
         )
       ).sort(),
       ['docPublic0001', 'docUnlisted01'],
+    );
+  });
+});
+
+describe('タイトルによる絞り込み (q)', () => {
+  test('フォルダの文書を、題名に q を含むものだけに絞る。ASCII の英字の大文字と小文字は区別しない。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    api.seedDocument('docAlpha0001', { folderId: 'pub', title: 'Rust 入門' });
+    api.seedDocument('docAlpha0002', { folderId: 'pub', title: '設計メモ' });
+    api.seedDocument('docAlpha0003', { folderId: 'pub', title: 'rustの設計' });
+    assert.deepEqual(
+      (await listIds(await api.list('folder=slug-pub&q=RUST'))).sort(),
+      ['docAlpha0001', 'docAlpha0003'],
+    );
+    assert.deepEqual(
+      await listIds(
+        await api.list(`folder=slug-pub&q=${encodeURIComponent('メモ')}`),
+      ),
+      ['docAlpha0002'],
+    );
+    assert.deepEqual(
+      await listIds(await api.list('folder=slug-pub&q=none')),
+      [],
+    );
+  });
+
+  test('q の % と _ と \\ は、ワイルドカードや記号ではなく、そのままの文字として照合する。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    api.seedDocument('docWild00001', { folderId: 'pub', title: '100% 達成' });
+    api.seedDocument('docWild00002', { folderId: 'pub', title: 'a_b' });
+    api.seedDocument('docWild00003', { folderId: 'pub', title: 'axb' });
+    api.seedDocument('docWild00004', { folderId: 'pub', title: 'c\\d' });
+    assert.deepEqual(await listIds(await api.list('folder=slug-pub&q=%25')), [
+      'docWild00001',
+    ]);
+    assert.deepEqual(await listIds(await api.list('folder=slug-pub&q=a_b')), [
+      'docWild00002',
+    ]);
+    assert.deepEqual(await listIds(await api.list('folder=slug-pub&q=%5C')), [
+      'docWild00004',
+    ]);
+  });
+
+  test('前後の空白は無視する。空白だけの q は、指定が無いものとして扱う。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    api.seedDocument('docTrim00001', { folderId: 'pub', title: '設計' });
+    api.seedDocument('docTrim00002', { folderId: 'pub', title: '運用' });
+    assert.deepEqual(
+      await listIds(
+        await api.list(`folder=slug-pub&q=${encodeURIComponent('  設計 ')}`),
+      ),
+      ['docTrim00001'],
+    );
+    assert.deepEqual(
+      (await listIds(await api.list('folder=slug-pub&q=%20%20'))).sort(),
+      ['docTrim00001', 'docTrim00002'],
+    );
+    assert.deepEqual(
+      (await listIds(await api.list('folder=slug-pub&q='))).sort(),
+      ['docTrim00001', 'docTrim00002'],
+    );
+  });
+
+  test('子孫のフォルダの文書も、descendants で含めて絞れる。フォルダの外の文書は含めない。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    await api.seedFolder('other', 'public');
+    api.seedChildFolder('pub', 'kid');
+    api.seedDocument('docDesc00001', { folderId: 'pub', title: 'メモ A' });
+    api.seedDocument('docDesc00002', { folderId: 'kid', title: 'メモ B' });
+    api.seedDocument('docDesc00003', { folderId: 'kid', title: '別件' });
+    api.seedDocument('docDesc00004', { folderId: 'other', title: 'メモ C' });
+    api.seedDocument('docDesc00005', { title: 'メモ D' });
+    const q = encodeURIComponent('メモ');
+    assert.deepEqual(
+      (
+        await listIds(await api.list(`folder=slug-pub&descendants=true&q=${q}`))
+      ).sort(),
+      ['docDesc00001', 'docDesc00002'],
+    );
+    assert.deepEqual(await listIds(await api.list(`folder=slug-pub&q=${q}`)), [
+      'docDesc00001',
+    ]);
+  });
+
+  test('tag、mine と AND で組み合わせられる。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    api.seedDocument('docAnd000001', {
+      folderId: 'pub',
+      title: '設計 一',
+      tags: ['a'],
+      ownerUserId: 'me',
+    });
+    api.seedDocument('docAnd000002', {
+      folderId: 'pub',
+      title: '設計 二',
+      tags: ['b'],
+      ownerUserId: 'me',
+    });
+    api.seedDocument('docAnd000003', { title: '設計 三', ownerUserId: 'me' });
+    api.seedDocument('docAnd000004', {
+      title: '設計 四',
+      ownerUserId: 'someone',
+    });
+    const q = encodeURIComponent('設計');
+    assert.deepEqual(
+      await listIds(await api.list(`folder=slug-pub&tag=a&q=${q}`)),
+      ['docAnd000001'],
+    );
+    assert.deepEqual(
+      (
+        await listIds(
+          await api.list(`mine=true&q=${q}`, await sessionCookie('me')),
+        )
+      ).sort(),
+      ['docAnd000001', 'docAnd000002', 'docAnd000003'],
+    );
+  });
+
+  test('管理者以外には、公開範囲が公開でない文書を、題名が一致しても返さない。', async () => {
+    const api = createApi();
+    const { editToken } = await api.seedFolder('pub', 'public');
+    api.seedDocument('docHide00001', { folderId: 'pub', title: '秘密 公開' });
+    api.seedDocument('docHide00002', {
+      folderId: 'pub',
+      title: '秘密 限定',
+      visibility: 'unlisted',
+    });
+    const q = encodeURIComponent('秘密');
+    assert.deepEqual(await listIds(await api.list(`folder=slug-pub&q=${q}`)), [
+      'docHide00001',
+    ]);
+    assert.deepEqual(
+      (
+        await listIds(
+          await api.list(`folder=slug-pub&q=${q}`, {
+            Authorization: `Bearer ${editToken}`,
+          }),
+        )
+      ).sort(),
+      ['docHide00001', 'docHide00002'],
+    );
+  });
+
+  test('期限切れの文書と削除済みの文書は、題名が一致しても返さない。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    api.seedDocument('docLive00001', {
+      folderId: 'pub',
+      title: '一致 生きている',
+    });
+    api.seedDocument('docExp000001', {
+      folderId: 'pub',
+      title: '一致 期限切れ',
+    });
+    api.seedDocument('docDel000001', { folderId: 'pub', title: '一致 削除' });
+    api.sqlite
+      .prepare(
+        "UPDATE documents SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = 'docExp000001'",
+      )
+      .run();
+    api.sqlite
+      .prepare(
+        "UPDATE documents SET status = 'deleted' WHERE id = 'docDel000001'",
+      )
+      .run();
+    assert.deepEqual(
+      await listIds(
+        await api.list(`folder=slug-pub&q=${encodeURIComponent('一致')}`),
+      ),
+      ['docLive00001'],
+    );
+  });
+
+  test('パスコード保護のフォルダは、q を付けても、認証が無ければ 401 で題名を返さない。', async () => {
+    const api = createApi();
+    await api.seedFolder('prt', 'protected');
+    api.seedDocument('docSecret001', { folderId: 'prt', title: '秘密の題名' });
+    const res = await api.list(
+      `folder=slug-prt&q=${encodeURIComponent('秘密')}`,
+    );
+    assert.equal(res.status, 401);
+    assert.ok(!(await res.text()).includes('秘密の題名'));
+  });
+
+  test('mine と folder と q を併用すると、フォルダの中の自分の文書のうち、題名が一致するものだけを返す。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    api.seedDocument('docMine000001', {
+      folderId: 'pub',
+      title: '設計 自分',
+      ownerUserId: 'me',
+    });
+    api.seedDocument('docMine000002', {
+      folderId: 'pub',
+      title: '運用 自分',
+      ownerUserId: 'me',
+    });
+    api.seedDocument('docOther00001', {
+      folderId: 'pub',
+      title: '設計 他人',
+      ownerUserId: 'someone',
+    });
+    api.seedDocument('docMine000003', { title: '設計 外', ownerUserId: 'me' });
+    assert.deepEqual(
+      await listIds(
+        await api.list(
+          `mine=true&folder=slug-pub&q=${encodeURIComponent('設計')}`,
+          await sessionCookie('me'),
+        ),
+      ),
+      ['docMine000001'],
+    );
+  });
+
+  test('ページ送りと併用でき、次のページの有無は絞り込み後の件数で決まる。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    for (let i = 1; i <= 5; i++) {
+      api.seedDocument(`docPage0000${i}`, {
+        folderId: 'pub',
+        title: `一致 ${i}`,
+      });
+    }
+    api.seedDocument('docPage00009', { folderId: 'pub', title: '無関係' });
+    const first = (await (
+      await api.list(
+        `folder=slug-pub&q=${encodeURIComponent('一致')}&limit=3&page=1`,
+      )
+    ).json()) as DocumentListResponse;
+    assert.equal(first.items.length, 3);
+    assert.equal(first.hasNext, true);
+    const second = (await (
+      await api.list(
+        `folder=slug-pub&q=${encodeURIComponent('一致')}&limit=3&page=2`,
+      )
+    ).json()) as DocumentListResponse;
+    assert.equal(second.items.length, 2);
+    assert.equal(second.hasNext, false);
+  });
+
+  test('folder も mine も指定しない q は、全件の走査を避けるため 400。ids との併用も同じ。', async () => {
+    const api = createApi();
+    assert.equal((await api.list('q=abc')).status, 400);
+    assert.equal((await api.list('q=abc&tag=a')).status, 400);
+    assert.equal((await api.list('q=abc&ids=docAnd000001')).status, 400);
+  });
+
+  test('長すぎる q は 400。上限ちょうどは受け付ける。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    assert.equal(
+      (await api.list(`folder=slug-pub&q=${'a'.repeat(100)}`)).status,
+      200,
+    );
+    assert.equal(
+      (await api.list(`folder=slug-pub&q=${'a'.repeat(101)}`)).status,
+      400,
     );
   });
 });

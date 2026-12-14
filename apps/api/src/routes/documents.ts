@@ -657,7 +657,7 @@ documentsRouter.get(
  * 総件数は数えず、次のページがあるかを `hasNext` で返す (件数に比例する読み取りを避けるため)。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
- * 絞り込みは `mine`、`tag`、`folder` (と、子孫を含める `descendants`) を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
+ * 絞り込みは `mine`、`tag`、`folder` (と、子孫を含める `descendants`)、`q` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
  * - `mine=true` (旧来の `owner=me` も同じ): ログイン中ユーザーが所有する全ドキュメントを抽出する
  * - `tag`: タグの式で絞る。タグ 1 件のほか、空白区切りの AND、縦棒の OR、括弧、タグの直前のハイフンの除外を使える
  *   (`parseTagFilter`)。パスコード保護の文書は、除外の式でも、`mine` を除いて照合させない。
@@ -666,6 +666,7 @@ documentsRouter.get(
  * - `folder`: そのフォルダ (slug または別名) の文書に絞る。存在しないフォルダは空の一覧を返す。
  *   パスコード保護のフォルダは、フォルダ管理者かフォルダの閲覧認証が無いと 401 を返す (`mine` との併用を除く)。
  *   フォルダ管理者には、そのフォルダの文書を公開範囲によらず返す
+ * - `q`: 題名に含まれる文字列で絞る (部分一致、ASCII の英字の大文字と小文字は区別しない)。`folder` か `mine` と一緒に指定しなければ 400 を返す
  * 各項目には、タグと所属するフォルダを含める。限定公開とパスコード保護のフォルダは、`mine` とフォルダの指定の
  * 一覧のほかでは、フォルダの slug が手がかりになるため含めない。
  * 概要(`description`)は本文の冒頭を含むため、所有者向けの一覧を除き、パスコード保護ドキュメントの分は `null` にする。
@@ -689,6 +690,7 @@ documentsRouter.get('/', async (c) => {
     tag: c.req.query('tag'),
     folder: c.req.query('folder'),
     descendants: c.req.query('descendants'),
+    q: c.req.query('q'),
   });
   if (!filterResult.success) {
     return c.json(
@@ -703,6 +705,17 @@ documentsRouter.get('/', async (c) => {
   }
   const filter = filterResult.data;
   const isMine = filter.mine === true;
+  if (filter.q && !isMine && !filter.folder) {
+    // 題名の検索は、範囲を絞らないと全件の走査になるため、フォルダか自分の文書の指定を必須にする。
+    return c.json(
+      {
+        error: {
+          message: '題名の検索には、folder か mine の指定が必要です。',
+        },
+      },
+      400,
+    );
+  }
 
   let currentUser = null;
   if (isMine) {
@@ -788,6 +801,7 @@ documentsRouter.get('/', async (c) => {
       folder: filterFolder,
       isFolderAdmin,
       descendants,
+      titleQuery: filter.q,
       nowIso,
     });
     let whereClause = scope.where;

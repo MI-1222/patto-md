@@ -182,6 +182,28 @@ describe('公開一覧の実行計画', () => {
   });
 });
 
+describe('題名の検索 (q) の実行計画', () => {
+  test('フォルダを指定した検索は、フォルダの索引で範囲を絞ってから題名を照合する。', async () => {
+    const api = createApi();
+    api.seedFolder('fld000000001');
+    api.seedDocument('docAaaaaaa01', { folderId: 'fld000000001' });
+    api.seedDocument('docAaaaaaa02', { folderId: 'fld000000001' });
+    // 題名は「題名 <id>」。末尾の ID で、片方だけに一致させる。
+    const res = await api.list('folder=slug-fld000000001&q=aaaaaa01');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as DocumentListResponse;
+    assert.deepEqual(
+      body.items.map((item) => item.id),
+      ['docAaaaaaa01'],
+    );
+    const plan = api.pagePlan();
+    assert.ok(
+      plan.some((detail) => detail.includes('idx_documents_folder')),
+      `フォルダの索引を使っていません: ${plan.join(' / ')}`,
+    );
+  });
+});
+
 describe('公開一覧の項目', () => {
   test('添付の件数を、文書ごとに数える。添付の無い文書は 0 件。', async () => {
     const api = createApi();
