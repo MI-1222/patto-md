@@ -2,6 +2,7 @@
 
 import {
   hashPat,
+  PATTO_PAT_PREFIX,
   timingSafeEqualHex,
   type OwnerProvider,
   type TokenScope,
@@ -105,7 +106,7 @@ export async function verifyAndResolvePat(params: {
 }): Promise<PatAuthContext | null> {
   const { db, token, executionCtx } = params;
 
-  if (!token || !token.startsWith('pmd_pat_')) {
+  if (!token || !token.startsWith(PATTO_PAT_PREFIX)) {
     return null;
   }
 

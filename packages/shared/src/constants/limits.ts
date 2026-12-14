@@ -44,6 +44,15 @@ export const MIN_TITLE_LENGTH = 1;
 /** ドキュメントタイトルの最大文字数。 */
 export const MAX_TITLE_LENGTH = 100;
 
+/** 文書の要約・抜粋の最大文字数。 */
+export const MAX_DESCRIPTION_LENGTH = 500;
+
+/** 添付ファイル名の最大文字数。 */
+export const MAX_FILE_NAME_LENGTH = 255;
+
+/** MCP の 1 回の要求で渡せる添付画像の最大件数。 */
+export const MAX_MCP_IMAGES_PER_REQUEST = 10;
+
 /** 公開用Slugの文字数(NanoID Base62)。 */
 export const SLUG_LENGTH = 12;
 
@@ -175,6 +184,14 @@ export const RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS = 60;
  * MCP で保存した本文は、そのまま `update_document` に渡せる大きさになる。
  */
 export const MAX_MCP_CONTENT_BYTES = 1024 * 1024;
+
+/** 文書の公開状態の選択肢リスト。 */
+export const DOCUMENT_STATUSES = [
+  'published',
+  'expired',
+  'deleted',
+  'suspended',
+] as const;
 
 /** ドキュメント公開範囲の選択肢リスト。 */
 export const DOCUMENT_VISIBILITIES = [

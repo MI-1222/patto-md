@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  DOCUMENT_STATUSES,
   DOCUMENT_VISIBILITIES,
   EXPIRATION_PRESETS,
   MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_FILE_NAME_LENGTH,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -37,7 +40,10 @@ const documentAttachmentSchema = z.object({
   fileName: z
     .string()
     .min(1, 'ファイル名は必須である。')
-    .max(255, 'ファイル名は255文字以下である必要がある。'),
+    .max(
+      MAX_FILE_NAME_LENGTH,
+      `ファイル名は${MAX_FILE_NAME_LENGTH}文字以下である必要がある。`,
+    ),
 
   /** ファイルサイズ(バイト単位)。 */
   fileSize: z
@@ -108,7 +114,10 @@ export const documentCommitRequestSchema = z
     /** 本文の要約・抜粋テキスト(任意)。 */
     description: z
       .string()
-      .max(500, '抜粋は500文字以下である必要がある。')
+      .max(
+        MAX_DESCRIPTION_LENGTH,
+        `抜粋は${MAX_DESCRIPTION_LENGTH}文字以下である必要がある。`,
+      )
       .optional(),
 
     /** R2にアップロード済みのMarkdown本文のオブジェクトキー。 */
@@ -204,7 +213,7 @@ export const documentResponseSchema = z.object({
   isProtected: z.boolean().optional(),
 
   /** 公開ステータス。 */
-  status: z.enum(['published', 'expired', 'deleted', 'suspended']),
+  status: z.enum(DOCUMENT_STATUSES),
 
   /** 所有者ユーザー識別子(`null` の場合は匿名ドキュメント)。 */
   ownerUserId: z.string().nullable().optional(),
@@ -292,7 +301,10 @@ export const documentUpdateRequestSchema = z
     /** 本文の要約・抜粋テキスト(任意)。 */
     description: z
       .string()
-      .max(500, '抜粋は500文字以下である必要がある。')
+      .max(
+        MAX_DESCRIPTION_LENGTH,
+        `抜粋は${MAX_DESCRIPTION_LENGTH}文字以下である必要がある。`,
+      )
       .optional(),
 
     /** R2にアップロード済みのMarkdown本文オブジェクトキー。 */
@@ -446,7 +458,7 @@ export const documentProtectedInfoSchema = z.object({
   isProtected: z.literal(true),
 
   /** 公開ステータス。 */
-  status: z.enum(['published', 'expired', 'deleted', 'suspended']),
+  status: z.enum(DOCUMENT_STATUSES),
 
   /** 所有者ユーザー識別子(`null` の場合は匿名ドキュメント)。 */
   ownerUserId: z.string().nullable().optional(),

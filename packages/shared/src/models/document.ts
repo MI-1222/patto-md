@@ -1,13 +1,19 @@
 /** D1データベースのエンティティ型定義。 */
 
+import type {
+  DOCUMENT_STATUSES,
+  DOCUMENT_VISIBILITIES,
+  OAUTH_PROVIDERS,
+} from '../constants/limits.ts';
+
 /** ドキュメントの公開状態を表すステータス型。 */
-export type DocumentStatus = 'published' | 'expired' | 'deleted' | 'suspended';
+export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 
 /** ドキュメントの公開範囲を表す型。 */
-export type DocumentVisibility = 'public' | 'unlisted' | 'protected';
+export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES)[number];
 
 /** ドキュメント所有者のOAuth認証プロバイダ種別。 */
-export type OwnerProvider = 'discord' | 'github';
+export type OwnerProvider = (typeof OAUTH_PROVIDERS)[number];
 
 /** D1 `documents` テーブルのレコード型。 */
 export interface DocumentRecord {

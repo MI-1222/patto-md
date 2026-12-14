@@ -26,6 +26,8 @@ import {
   RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+  MAX_PASSCODE_LENGTH,
+  MIN_PASSCODE_LENGTH,
   verifyTokenHash,
   type AttachmentRecord,
   type DocumentClaimResponse,
@@ -1247,8 +1249,7 @@ documentsRouter.put(
           return c.json(
             {
               error: {
-                message:
-                  'パスコード保護設定時は4〜32文字のパスコードが必須です。',
+                message: `パスコード保護設定時は${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードが必須です。`,
               },
             },
             400,

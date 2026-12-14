@@ -4,6 +4,7 @@ import {
   ALLOWED_TEXT_MIME_TYPES,
   EXPIRATION_PRESETS,
   MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_FILE_NAME_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
   SLUG_PATTERN,
@@ -15,7 +16,10 @@ export const uploadSignFileItemSchema = z.object({
   name: z
     .string()
     .min(1, 'ファイル名は必須である。')
-    .max(255, 'ファイル名は255文字以下である必要がある。'),
+    .max(
+      MAX_FILE_NAME_LENGTH,
+      `ファイル名は${MAX_FILE_NAME_LENGTH}文字以下である必要がある。`,
+    ),
 
   /** ファイルサイズ(バイト単位)。 */
   size: z

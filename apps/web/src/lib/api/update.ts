@@ -1,4 +1,5 @@
 import {
+  MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
   type DocumentAttachmentCommit,
   type DocumentUpdateResponse,
@@ -519,7 +520,7 @@ export async function executeUpdatePipeline(
   const updateResponse = await updateDocument(
     documentId,
     {
-      title: normalizedTitle.slice(0, 100),
+      title: normalizedTitle.slice(0, MAX_TITLE_LENGTH),
       description: docDescription ?? undefined,
       contentR2Key: markdownSign.r2Key,
       attachments: finalAttachments,
