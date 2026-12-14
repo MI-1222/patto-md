@@ -26,6 +26,8 @@ import {
   FolderNotFoundError,
   FolderParentInvalidError,
   FolderStaleError,
+  listAncestorFolders,
+  listChildFolders,
   listFolderAliases,
   moveFolder,
   updateFolder,
@@ -750,5 +752,118 @@ describe('フォルダの削除', () => {
     await deleteFolder(db, child);
     await deleteFolder(db, parent);
     assert.equal(await findFolderById(db, parent.id), null);
+  });
+});
+
+describe('祖先と子フォルダの取得', () => {
+  test('祖先を、最上位から親の順に返す。', async () => {
+    const { db } = createSqliteD1();
+    const root = await make(db, '根');
+    const a = await make(db, 'a', { parent: root });
+    const b = await make(db, 'b', { parent: a });
+    const ancestors = await listAncestorFolders(db, b);
+    assert.deepEqual(
+      ancestors.map((row) => row.id),
+      [root.id, a.id],
+    );
+    assert.deepEqual(await listAncestorFolders(db, root), []);
+  });
+
+  test('子フォルダを、名前の順に、文書と子の数とともに返す。', async () => {
+    const { db, sqlite } = createSqliteD1();
+    const parent = await make(db, '親');
+    const second = await make(db, 'b 子', { parent });
+    const first = await make(db, 'a 子', { parent });
+    await make(db, '孫', { parent: first });
+    sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, folder_id) VALUES ('doc1', 't', 'k1', ?)`,
+      )
+      .run(first.id);
+    const children = await listChildFolders(db, parent, new Date(), {
+      isAdmin: true,
+      includeBoundary: false,
+    });
+    assert.deepEqual(
+      children.map((row) => row.id),
+      [first.id, second.id],
+    );
+    assert.equal(children[0].document_count, 1);
+    assert.equal(children[0].child_count, 1);
+    assert.equal(children[1].document_count, 0);
+    assert.equal(children[1].child_count, 0);
+  });
+
+  test('管理者以外には、公開の子と、同じ境界の保護の子だけを返す。', async () => {
+    const { db } = createSqliteD1();
+    const open = await make(db, '公開の親');
+    const publicChild = await make(db, '公開の子', { parent: open });
+    await make(db, '限定公開の子', { parent: open }).then((child) =>
+      updateFolder(db, child, { visibility: 'unlisted' }),
+    );
+    await make(db, '保護の子', {
+      parent: open,
+      visibility: 'protected',
+    });
+    const asViewer = await listChildFolders(db, open, new Date(), {
+      isAdmin: false,
+      includeBoundary: true,
+    });
+    assert.deepEqual(
+      asViewer.map((row) => row.id),
+      [publicChild.id],
+    );
+    const asAdmin = await listChildFolders(db, open, new Date(), {
+      isAdmin: true,
+      includeBoundary: false,
+    });
+    assert.equal(asAdmin.length, 3);
+  });
+
+  test('保護の親を開いた閲覧者には、親と同じ境界の子を返し、別のパスコードの子は返さない。', async () => {
+    const { db } = createSqliteD1();
+    const locked = await make(db, '保護の親', { visibility: 'protected' });
+    const inherited = await make(db, '継承する子', { parent: locked });
+    await make(db, '別のパスコードの子', {
+      parent: locked,
+      visibility: 'protected',
+    });
+    const viewer = await listChildFolders(db, locked, new Date(), {
+      isAdmin: false,
+      includeBoundary: true,
+    });
+    assert.deepEqual(
+      viewer.map((row) => row.id),
+      [inherited.id],
+    );
+  });
+
+  test('パスコードを通していない閲覧者には、同じ境界の保護の子も返さない。', async () => {
+    const { db } = createSqliteD1();
+    const locked = await make(db, '保護の親', { visibility: 'protected' });
+    await make(db, '継承する子', { parent: locked });
+    const rows = await listChildFolders(db, locked, new Date(), {
+      isAdmin: false,
+      includeBoundary: false,
+    });
+    assert.deepEqual(rows, []);
+  });
+
+  test('管理者以外の子の数は、見せてよい孫だけを数える。', async () => {
+    const { db } = createSqliteD1();
+    const parent = await make(db, '親');
+    const child = await make(db, '子', { parent });
+    await make(db, '公開の孫', { parent: child });
+    await make(db, '保護の孫', { parent: child, visibility: 'protected' });
+    const [viewerRow] = await listChildFolders(db, parent, new Date(), {
+      isAdmin: false,
+      includeBoundary: true,
+    });
+    const [adminRow] = await listChildFolders(db, parent, new Date(), {
+      isAdmin: true,
+      includeBoundary: false,
+    });
+    assert.equal(viewerRow.child_count, 1);
+    assert.equal(adminRow.child_count, 2);
   });
 });

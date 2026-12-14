@@ -13,7 +13,9 @@ import {
   documentListFilterSchema,
   folderAliasCreateRequestSchema,
   folderCreateRequestSchema,
+  folderChildSchema,
   folderCreateResponseSchema,
+  folderDetailResponseSchema,
   folderListResponseSchema,
   folderMoveRequestSchema,
   folderResponseSchema,
@@ -768,5 +770,68 @@ describe('folderMoveRequestSchema', () => {
     expect(folderMoveRequestSchema.safeParse({ parentId: '' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('フォルダの取得の応答のスキーマ', () => {
+  const child = {
+    id: 'child-1',
+    slug: 'child',
+    title: '子',
+    description: null,
+    parentId: 'folder-1',
+    depth: 1,
+    visibility: 'public',
+    effectiveVisibility: 'public',
+    acceptSubmissions: false,
+    documentCount: 0,
+    childCount: 0,
+    createdAt: '2026-12-14T00:00:00.000Z',
+  };
+  const detail = {
+    id: 'folder-1',
+    slug: 'team-notes',
+    title: '資料',
+    description: null,
+    parentId: null,
+    depth: 0,
+    visibility: 'public',
+    effectiveVisibility: 'public',
+    isProtected: false,
+    acceptSubmissions: false,
+    ownerUserId: null,
+    ownerProvider: null,
+    aliases: [],
+    createdAt: '2026-12-14T00:00:00.000Z',
+    updatedAt: '2026-12-14T00:00:00.000Z',
+    ancestors: [],
+    children: [child],
+  };
+
+  it('祖先と子フォルダを含む応答の検証に成功。', () => {
+    expect(folderDetailResponseSchema.safeParse(detail).success).toBe(true);
+    expect(
+      folderDetailResponseSchema.safeParse({
+        ...detail,
+        ancestors: [{ id: 'root', slug: 'root', title: '根' }],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('祖先と子フォルダの無い応答の検証に失敗。', () => {
+    const { ancestors: _ancestors, ...withoutAncestors } = detail;
+    const { children: _children, ...withoutChildren } = detail;
+    expect(folderDetailResponseSchema.safeParse(withoutAncestors).success).toBe(
+      false,
+    );
+    expect(folderDetailResponseSchema.safeParse(withoutChildren).success).toBe(
+      false,
+    );
+  });
+
+  it('子フォルダの数が負の値の検証に失敗。', () => {
+    expect(
+      folderChildSchema.safeParse({ ...child, childCount: -1 }).success,
+    ).toBe(false);
   });
 });

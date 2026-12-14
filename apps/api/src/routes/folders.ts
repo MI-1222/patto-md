@@ -4,6 +4,8 @@ import {
   type DocumentVerifyPasscodeResponse,
   type FolderCreateResponse,
   type FolderDeleteResponse,
+  type FolderDetailResponse,
+  type FolderListItem,
   type FolderListResponse,
   type FolderRecord,
   type FolderResolveResponse,
@@ -50,8 +52,11 @@ import {
   FolderPasscodeRequiredError,
   FolderSlugTakenError,
   FolderStaleError,
+  listAncestorFolders,
+  listChildFolders,
   listFolderAliases,
   listFolders,
+  type FolderListRow,
   moveFolder,
   removeFolderAlias,
   toFolderResponse,
@@ -128,6 +133,23 @@ function respondToStoreError(c: Context<AppEnv>, error: unknown): Response {
   }
   console.error('D1フォルダ操作エラー:', error);
   return c.json(errorBody('フォルダの操作に失敗しました。'), 500);
+}
+
+/** 一覧の行を、API の一覧の項目の形へ変換する。 */
+function toFolderListItem(row: FolderListRow): FolderListItem {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    description: row.description,
+    parentId: row.parent_id,
+    depth: row.depth,
+    visibility: row.visibility,
+    effectiveVisibility: row.effective_visibility,
+    acceptSubmissions: row.accept_submissions === 1,
+    documentCount: Number(row.document_count ?? 0),
+    createdAt: row.created_at,
+  };
 }
 
 /** パスの slug を検証して正規化する。形式が不正な場合は `null`。予約語は、既存の参照として受け付ける。 */
@@ -308,19 +330,7 @@ foldersRouter.get('/', async (c) => {
       new Date(),
     );
     const payload: FolderListResponse = {
-      items: rows.map((row) => ({
-        id: row.id,
-        slug: row.slug,
-        title: row.title,
-        description: row.description,
-        parentId: row.parent_id,
-        depth: row.depth,
-        visibility: row.visibility,
-        effectiveVisibility: row.effective_visibility,
-        acceptSubmissions: row.accept_submissions === 1,
-        documentCount: Number(row.document_count ?? 0),
-        createdAt: row.created_at,
-      })),
+      items: rows.map(toFolderListItem),
       total,
       page,
       limit,
@@ -391,7 +401,15 @@ foldersRouter.get('/:slug/resolve', async (c) => {
  * フォルダの取得 (`GET /api/folders/:slug`)。
  *
  * 正規の slug と別名のどちらでも引ける。応答の `slug` は常に正規の値である。
+ * 応答には、祖先 (パンくず) と直下の子フォルダを含める。
  * 保護のフォルダは、管理者でも、パスコード照合の済んだ要求でもない場合、名前と保護の状態だけを 401 で返す。
+ *
+ * 所有者以外には、閲覧者に見せてよいものだけを含める (管理用トークンの保持者も、閲覧者と同じ範囲である)。
+ * - 祖先: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つフォルダ
+ * - 子フォルダ: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つ保護のフォルダ
+ *   (限定公開と、別のパスコードを持つ子は含めない)
+ *
+ * 所有者の応答は、見せてよいものが閲覧者と異なるため、共有キャッシュに載せない。
  */
 foldersRouter.get('/:slug', async (c) => {
   const slug = parseSlugParam(c.req.param('slug'));
@@ -406,14 +424,18 @@ foldersRouter.get('/:slug', async (c) => {
     }
     const { folder } = found;
     const hasAuthorization = Boolean(c.req.header('Authorization'));
+    // 階層の全体 (限定公開の子、祖先) を見せるのは、所有者だけである。
+    // 管理用トークンは、渡された相手に、閲覧者に見せない階層の情報 (限定公開の子や祖先) を知らせないため、閲覧者と同じ範囲にする。
+    let isOwner = false;
+    /** パスコードの閲覧認証を持つか。同じ境界の保護の祖先と子を見せてよい根拠になる。 */
+    let viewed = false;
 
     if (folder.effective_visibility === 'protected') {
       c.header('Cache-Control', 'private, no-cache, no-store');
-      const viewed = await hasFolderViewAccess(c, folder);
-      const admin = viewed
-        ? { ok: true as const }
-        : await authorizeFolderAdmin(c, folder, 'documents:read');
-      if (!admin.ok) {
+      viewed = await hasFolderViewAccess(c, folder);
+      const admin = await authorizeFolderAdmin(c, folder, 'documents:read');
+      isOwner = admin.ok && admin.via === 'owner';
+      if (!viewed && !admin.ok) {
         return c.json(
           {
             error: { message: 'このフォルダはパスコードで保護されています。' },
@@ -427,14 +449,46 @@ foldersRouter.get('/:slug', async (c) => {
           401,
         );
       }
-    } else if (hasAuthorization) {
-      c.header('Cache-Control', 'private, no-cache, no-store');
     } else {
-      c.header('Cache-Control', 'public, max-age=10, s-maxage=30');
+      const admin = await authorizeFolderAdmin(c, folder, 'documents:read');
+      isOwner = admin.ok && admin.via === 'owner';
+      if (hasAuthorization || isOwner) {
+        c.header('Cache-Control', 'private, no-cache, no-store');
+      } else {
+        c.header('Cache-Control', 'public, max-age=10, s-maxage=30');
+      }
     }
 
-    const aliases = await listFolderAliases(c.env.DB, folder.id);
-    return c.json(toFolderResponse(folder, aliases), 200);
+    const [aliases, ancestorRows, childRows] = await Promise.all([
+      listFolderAliases(c.env.DB, folder.id),
+      listAncestorFolders(c.env.DB, folder),
+      listChildFolders(c.env.DB, folder, new Date(), {
+        isAdmin: isOwner,
+        includeBoundary: viewed,
+      }),
+    ]);
+    const payload: FolderDetailResponse = {
+      ...toFolderResponse(folder, aliases),
+      ancestors: ancestorRows
+        .filter(
+          (ancestor) =>
+            isOwner ||
+            ancestor.effective_visibility === 'public' ||
+            (viewed &&
+              folder.access_root_id !== null &&
+              ancestor.access_root_id === folder.access_root_id),
+        )
+        .map((ancestor) => ({
+          id: ancestor.id,
+          slug: ancestor.slug,
+          title: ancestor.title,
+        })),
+      children: childRows.map((row) => ({
+        ...toFolderListItem(row),
+        childCount: Number(row.child_count ?? 0),
+      })),
+    };
+    return c.json(payload, 200);
   } catch (error) {
     console.error('D1フォルダ取得エラー:', error);
     c.header('Cache-Control', 'no-store');

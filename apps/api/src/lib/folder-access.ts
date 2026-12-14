@@ -101,7 +101,13 @@ export async function resolveRequester(
 }
 
 /** フォルダの管理の権限を確かめた結果。 */
-export type AdminCheck = { ok: true } | { ok: false; response: Response };
+export type AdminCheck =
+  | {
+      ok: true;
+      /** 権限の根拠。`owner` は所有者のセッションまたは PAT、`edit-token` は管理用トークン。 */
+      via: 'owner' | 'edit-token';
+    }
+  | { ok: false; response: Response };
 
 /**
  * 要求が、フォルダの管理者 (所有者のセッション、管理用トークン、所有者の PAT) によるものかを確かめる。
@@ -135,7 +141,7 @@ export async function authorizeFolderAdmin(
         return { ok: false, response: requester.response };
       }
       return requester.kind === 'user' && isOwner(requester.owner)
-        ? { ok: true }
+        ? { ok: true, via: 'owner' }
         : {
             ok: false,
             response: c.json(errorBody('操作を行う権限がありません。'), 403),
@@ -143,7 +149,19 @@ export async function authorizeFolderAdmin(
     }
     if (CAPABILITY_TOKEN_PATTERN.test(bearer)) {
       if (await verifyTokenHash(bearer, folder.edit_token_hash)) {
-        return { ok: true };
+        // 所有者のセッションも併せて持つ場合は、所有者として扱う。
+        const sessionUser = await resolveSessionUser(c);
+        return {
+          ok: true,
+          via:
+            sessionUser &&
+            isOwner({
+              ownerProvider: sessionUser.provider,
+              ownerUserId: sessionUser.providerUserId,
+            })
+              ? 'owner'
+              : 'edit-token',
+        };
       }
     } else {
       isMalformedBearer = true;
@@ -177,7 +195,7 @@ export async function authorizeFolderAdmin(
     ownerProvider: sessionUser.provider,
     ownerUserId: sessionUser.providerUserId,
   })
-    ? { ok: true }
+    ? { ok: true, via: 'owner' }
     : {
         ok: false,
         response: c.json(errorBody('操作を行う権限がありません。'), 403),

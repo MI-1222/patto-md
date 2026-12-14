@@ -17,6 +17,7 @@ import {
   type FolderPlacement,
   generateCapabilityToken,
   generateRandomFolderSlug,
+  getFolderAncestorIds,
   getSubtreePathRange,
   hashToken,
   MAX_FOLDER_ALIASES,
@@ -1240,6 +1241,116 @@ export async function listFolders(
     .all<FolderListRow>();
 
   return { rows: results, total: totalRow?.total ?? 0 };
+}
+
+/** 子フォルダの 1 行。文書の件数と、さらに下の子フォルダの数を含む。 */
+export interface FolderChildRow extends FolderListRow {
+  /** 直下の子フォルダの数。 */
+  child_count: number;
+}
+
+/**
+ * フォルダの祖先を、最上位から親の順に返す。自分は含めない。
+ *
+ * 経路に含まれる ID を使って 1 回の問い合わせで引くため、深さによらず読み取りは 1 回である。
+ *
+ * @param db - D1 データベース。
+ * @param folder - 対象のフォルダ。
+ * @returns 祖先のフォルダ。最上位のフォルダでは空。
+ */
+export async function listAncestorFolders(
+  db: D1Database,
+  folder: FolderRecord,
+): Promise<FolderRecord[]> {
+  const ancestorIds = getFolderAncestorIds(folder.path);
+  if (ancestorIds.length === 0) {
+    return [];
+  }
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM folders
+      WHERE id IN (SELECT value FROM json_each(?))
+      ORDER BY depth ASC`,
+    )
+    .bind(JSON.stringify(ancestorIds))
+    .all<FolderRecord>();
+  return results;
+}
+
+/**
+ * 子フォルダを閲覧者へ見せてよいかを判定する SQL の条件を返す。
+ *
+ * すべてを見せる閲覧者 (フォルダの所有者) には、すべてを見せる。それ以外には、実効の公開範囲が公開のフォルダと、
+ * 親と同じパスコードの境界を持つ保護のフォルダ (パスコードを通した閲覧者だけ) を見せる。
+ * 実効の公開範囲が限定公開の子と、親とは別のパスコードを持つ子は、存在を知らせない。
+ *
+ * @param child - 子の行を表す SQL の別名。
+ * @param parentAccessRoot - 親の境界を表す SQL の式。
+ * @param options - `showAll` はすべてを見せるか、`includeBoundary` は同じ境界の保護の子を見せるか。
+ * @returns 条件の SQL。値は束縛しない。
+ */
+function visibleChildCondition(
+  child: string,
+  parentAccessRoot: string,
+  options: { showAll: boolean; includeBoundary: boolean },
+): string {
+  if (options.showAll) {
+    return '1 = 1';
+  }
+  if (!options.includeBoundary) {
+    return `${child}.effective_visibility = 'public'`;
+  }
+  return `(${child}.effective_visibility = 'public'
+        OR (${child}.effective_visibility = 'protected'
+          AND ${parentAccessRoot} IS NOT NULL
+          AND ${child}.access_root_id = ${parentAccessRoot}))`;
+}
+
+/**
+ * フォルダの直下の子フォルダを、名前の順に返す。
+ *
+ * 管理者以外には、見せてよい子だけを返し、孫の数も見せてよいものだけを数える。
+ * 見せてよい子は、実効の公開範囲が公開のフォルダと、親と同じパスコードの境界を持つ保護のフォルダである。
+ *
+ * @param db - D1 データベース。
+ * @param parent - 親のフォルダ。
+ * @param now - 文書の期限を判定する現在日時。
+ * @param options - `isAdmin` は、すべてを見せる閲覧者 (所有者) か。`includeBoundary` は、パスコードを通した閲覧者に、
+ *   同じ境界の保護の子を見せるか。
+ * @returns 子フォルダの行。文書の件数と、見せてよい子フォルダの数を含む。
+ */
+export async function listChildFolders(
+  db: D1Database,
+  parent: FolderRecord,
+  now: Date,
+  options: { isAdmin: boolean; includeBoundary: boolean },
+): Promise<FolderChildRow[]> {
+  const visibility = {
+    showAll: options.isAdmin,
+    includeBoundary: options.includeBoundary,
+  };
+  const { results } = await db
+    .prepare(
+      `SELECT f.*, (
+        SELECT COUNT(*) FROM documents d
+        WHERE d.folder_id = f.id AND d.status = 'published'
+          AND (d.expires_at IS NULL OR d.expires_at > ?1)
+      ) AS document_count,
+      (SELECT COUNT(*) FROM folders g WHERE g.parent_id = f.id
+        AND ${visibleChildCondition('g', 'f.access_root_id', visibility)}) AS child_count
+      FROM folders f
+      WHERE f.parent_id = ?2
+        AND ${visibleChildCondition('f', '?3', visibility)}
+      ORDER BY f.title ASC, f.id ASC`,
+    )
+    // 境界を参照しない条件では、参照しない番号の値は束縛しない。
+    .bind(
+      ...(options.isAdmin || !options.includeBoundary
+        ? [now.toISOString(), parent.id]
+        : [now.toISOString(), parent.id, parent.access_root_id]),
+    )
+    .all<FolderChildRow>();
+  return results;
 }
 
 /**

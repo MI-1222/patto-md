@@ -287,6 +287,21 @@ export const folderResponseSchema = z.object({
 /** フォルダの詳細の応答の型。 */
 export type FolderResponse = z.infer<typeof folderResponseSchema>;
 
+/** 祖先 (パンくず) の 1 件のスキーマ。 */
+export const folderSummarySchema = z.object({
+  /** フォルダの ID。 */
+  id: z.string(),
+
+  /** 正規の slug。 */
+  slug: z.string(),
+
+  /** フォルダの名前。 */
+  title: z.string(),
+});
+
+/** 祖先 (パンくず) の 1 件の型。 */
+export type FolderSummary = z.infer<typeof folderSummarySchema>;
+
 /** フォルダ作成の応答のスキーマ。管理用トークンは、この応答でだけ返す。 */
 export const folderCreateResponseSchema = folderResponseSchema.extend({
   /** フォルダのパス (`/f/<slug>`)。 */
@@ -351,6 +366,30 @@ export const folderListItemSchema = z.object({
 
 /** フォルダ一覧の 1 件の型。 */
 export type FolderListItem = z.infer<typeof folderListItemSchema>;
+
+/** 子フォルダの 1 件のスキーマ。一覧の項目に、子の数を加える。 */
+export const folderChildSchema = folderListItemSchema.extend({
+  /** 直下の子フォルダのうち、閲覧者に見せてよいものの数。 */
+  childCount: z.number().int().nonnegative(),
+});
+
+/** 子フォルダの 1 件の型。 */
+export type FolderChild = z.infer<typeof folderChildSchema>;
+
+/**
+ * フォルダの取得の応答 (`GET /api/folders/:slug`) のスキーマ。
+ * 詳細に、祖先 (パンくず) と、閲覧者に見せてよい子フォルダを加える。
+ */
+export const folderDetailResponseSchema = folderResponseSchema.extend({
+  /** 祖先を、最上位から親の順に並べたもの。閲覧者に見せてよい祖先だけを含む。 */
+  ancestors: z.array(folderSummarySchema),
+
+  /** 閲覧者に見せてよい子フォルダ。名前の順。 */
+  children: z.array(folderChildSchema),
+});
+
+/** フォルダの取得の応答の型。 */
+export type FolderDetailResponse = z.infer<typeof folderDetailResponseSchema>;
 
 /** フォルダ一覧の応答 (`GET /api/folders`) のスキーマ。 */
 export const folderListResponseSchema = z.object({

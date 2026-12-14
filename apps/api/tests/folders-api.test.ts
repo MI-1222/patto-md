@@ -11,6 +11,7 @@ import {
   EDIT_TOKEN_PATTERN,
   folderCreateResponseSchema,
   folderDeleteResponseSchema,
+  folderDetailResponseSchema,
   folderListResponseSchema,
   folderResolveResponseSchema,
   folderResponseSchema,
@@ -1906,5 +1907,277 @@ describe('POST /api/folders/:slug/move', () => {
     await createOwnedFolder(api, { slug: 'root-one' });
     const response = await move(api, anonymous.slug, { parentId: null });
     assert.equal(response.status, 403);
+  });
+});
+
+describe('GET /api/folders/:slug の祖先と子フォルダ', () => {
+  /** 親の下に子フォルダを作る。 */
+  const createChildOf = async (
+    api: ReturnType<typeof createApi>,
+    parentId: string,
+    body: Record<string, unknown>,
+  ) => {
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', ...body, parentId },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 201);
+    return folderCreateResponseSchema.parse(await response.json());
+  };
+
+  /** フォルダを取得して、応答の本文を検証して返す。 */
+  const fetchDetail = async (
+    api: ReturnType<typeof createApi>,
+    slug: string,
+    headers?: Record<string, string>,
+  ) => {
+    const response = await api.send('GET', `/api/folders/${slug}`, undefined, {
+      headers,
+    });
+    assert.equal(response.status, 200, slug);
+    return {
+      response,
+      body: folderDetailResponseSchema.parse(await response.json()),
+    };
+  };
+
+  test('祖先を最上位から親の順に、子フォルダを名前の順に返す。共有キャッシュに載せられる。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, { slug: 'root-one' });
+    const mid = await createChildOf(api, root.id, {
+      slug: 'mid-one',
+      title: 'b 中間',
+    });
+    await createChildOf(api, root.id, { slug: 'mid-two', title: 'a 中間' });
+    await createChildOf(api, mid.id, { slug: 'leaf-one' });
+    const rootDetail = await fetchDetail(api, 'root-one');
+    assert.deepEqual(rootDetail.body.ancestors, []);
+    assert.deepEqual(
+      rootDetail.body.children.map((child) => child.slug),
+      ['mid-two', 'mid-one'],
+    );
+    assert.equal(rootDetail.body.children[1].childCount, 1);
+    assert.match(
+      rootDetail.response.headers.get('Cache-Control') ?? '',
+      /public/,
+    );
+
+    const leafDetail = await fetchDetail(api, 'leaf-one');
+    assert.deepEqual(
+      leafDetail.body.ancestors.map((ancestor) => ancestor.slug),
+      ['root-one', 'mid-one'],
+    );
+  });
+
+  test('管理者以外には、限定公開と保護の子を見せない。管理者には見せ、共有キャッシュに載せない。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, { slug: 'root-one' });
+    await createChildOf(api, root.id, { slug: 'open-child' });
+    await createChildOf(api, root.id, {
+      slug: 'hidden-child',
+      visibility: 'unlisted',
+    });
+    await createChildOf(api, root.id, {
+      slug: 'locked-child',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const viewer = await fetchDetail(api, 'root-one');
+    assert.deepEqual(
+      viewer.body.children.map((child) => child.slug),
+      ['open-child'],
+    );
+    const admin = await fetchDetail(
+      api,
+      'root-one',
+      await sessionHeaders(OWNER),
+    );
+    assert.deepEqual(admin.body.children.map((child) => child.slug).sort(), [
+      'hidden-child',
+      'locked-child',
+      'open-child',
+    ]);
+    assert.match(admin.response.headers.get('Cache-Control') ?? '', /private/);
+  });
+
+  test('限定公開の祖先は、管理者以外のパンくずに含めない。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, {
+      slug: 'root-one',
+      visibility: 'unlisted',
+    });
+    await createChildOf(api, root.id, { slug: 'leaf-one' });
+    const viewer = await fetchDetail(api, 'leaf-one');
+    assert.deepEqual(viewer.body.ancestors, []);
+    const admin = await fetchDetail(
+      api,
+      'leaf-one',
+      await sessionHeaders(OWNER),
+    );
+    assert.deepEqual(
+      admin.body.ancestors.map((ancestor) => ancestor.slug),
+      ['root-one'],
+    );
+  });
+
+  test('保護の親を開いた閲覧者には、同じ境界の子と祖先を見せ、別のパスコードの子は見せない。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, {
+      slug: 'root-one',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await createChildOf(api, root.id, { slug: 'inherited-child' });
+    await createChildOf(api, root.id, {
+      slug: 'locked-child',
+      visibility: 'protected',
+      passcode: 'child-pass99',
+    });
+    const verified = await api.send(
+      'POST',
+      '/api/folders/root-one/verify-passcode',
+      { passcode: 'abcd1234' },
+    );
+    const cookie = (verified.headers.get('Set-Cookie') ?? '').split(';')[0];
+    const rootDetail = await fetchDetail(api, 'root-one', { Cookie: cookie });
+    assert.deepEqual(
+      rootDetail.body.children.map((child) => child.slug),
+      ['inherited-child'],
+    );
+    const childDetail = await fetchDetail(api, 'inherited-child', {
+      Cookie: cookie,
+    });
+    assert.deepEqual(
+      childDetail.body.ancestors.map((ancestor) => ancestor.slug),
+      ['root-one'],
+    );
+  });
+
+  test('所有者は、パスコードの閲覧 Cookie を持っていても、すべての子と祖先を見られる。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, {
+      slug: 'root-one',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await createChildOf(api, root.id, { slug: 'open-child' });
+    await createChildOf(api, root.id, {
+      slug: 'locked-child',
+      visibility: 'protected',
+      passcode: 'child-pass99',
+    });
+    const verified = await api.send(
+      'POST',
+      '/api/folders/root-one/verify-passcode',
+      { passcode: 'abcd1234' },
+    );
+    const cookie = (verified.headers.get('Set-Cookie') ?? '').split(';')[0];
+    const sessionCookie = (await sessionHeaders(OWNER)).Cookie;
+    const owner = await fetchDetail(api, 'root-one', {
+      Cookie: `${cookie}; ${sessionCookie}`,
+    });
+    assert.deepEqual(owner.body.children.map((child) => child.slug).sort(), [
+      'locked-child',
+      'open-child',
+    ]);
+    const viewer = await fetchDetail(api, 'root-one', { Cookie: cookie });
+    assert.deepEqual(
+      viewer.body.children.map((child) => child.slug),
+      ['open-child'],
+    );
+  });
+
+  test('管理用トークンの保持者には、閲覧者と同じ範囲の子と祖先を返し、所有者には全体を返す。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, {
+      slug: 'root-one',
+      visibility: 'unlisted',
+    });
+    const child = await createChildOf(api, root.id, { slug: 'leaf-one' });
+    await createChildOf(api, child.id, { slug: 'grand-one' });
+    const viaToken = await fetchDetail(
+      api,
+      'leaf-one',
+      bearer(child.editToken),
+    );
+    assert.deepEqual(viaToken.body.ancestors, []);
+    assert.deepEqual(viaToken.body.children, []);
+    const viaOwner = await fetchDetail(
+      api,
+      'leaf-one',
+      await sessionHeaders(OWNER),
+    );
+    assert.deepEqual(
+      viaOwner.body.ancestors.map((ancestor) => ancestor.slug),
+      ['root-one'],
+    );
+    assert.deepEqual(
+      viaOwner.body.children.map((entry) => entry.slug),
+      ['grand-one'],
+    );
+    const ownerPat = await api.issuePat('github:owner-a', ['documents:read']);
+    const viaPat = await fetchDetail(api, 'leaf-one', bearer(ownerPat));
+    assert.equal(viaPat.body.children.length, 1);
+  });
+
+  test('パスコードを通した閲覧者には、別の境界の祖先を見せない。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, {
+      slug: 'root-one',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const mid = await createChildOf(api, root.id, {
+      slug: 'mid-one',
+      visibility: 'protected',
+      passcode: 'child-pass99',
+    });
+    await createChildOf(api, mid.id, { slug: 'leaf-one' });
+    const verified = await api.send(
+      'POST',
+      '/api/folders/leaf-one/verify-passcode',
+      { passcode: 'child-pass99' },
+    );
+    assert.equal(verified.status, 200);
+    const cookie = (verified.headers.get('Set-Cookie') ?? '').split(';')[0];
+    const detail = await fetchDetail(api, 'leaf-one', { Cookie: cookie });
+    assert.deepEqual(
+      detail.body.ancestors.map((ancestor) => ancestor.slug),
+      ['mid-one'],
+    );
+  });
+
+  test('管理用トークンだけで開いた保護のフォルダには、同じ境界の祖先と子を見せない。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, {
+      slug: 'root-one',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const mid = await createChildOf(api, root.id, { slug: 'mid-one' });
+    await createChildOf(api, mid.id, { slug: 'leaf-one' });
+    const detail = await fetchDetail(api, 'mid-one', bearer(mid.editToken));
+    assert.deepEqual(detail.body.ancestors, []);
+    assert.deepEqual(detail.body.children, []);
+  });
+
+  test('所有者のセッションと管理用トークンを併せて送ると、所有者として扱う。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, { slug: 'root-one' });
+    const child = await createChildOf(api, root.id, {
+      slug: 'hidden-child',
+      visibility: 'unlisted',
+    });
+    const detail = await fetchDetail(api, 'root-one', {
+      ...(await sessionHeaders(OWNER)),
+      Authorization: `Bearer ${root.editToken}`,
+    });
+    assert.deepEqual(
+      detail.body.children.map((entry) => entry.slug),
+      ['hidden-child'],
+    );
+    assert.equal(child.slug, 'hidden-child');
   });
 });
