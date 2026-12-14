@@ -544,6 +544,89 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(json.result.serverInfo.name, 'patto-md');
   });
 
+  test('`initialize` の応答に、運用規律の指示が含まれること。', async () => {
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0' },
+        },
+      }),
+    });
+
+    const json = (await res.json()) as { result: { instructions?: string } };
+    const instructions = json.result.instructions ?? '';
+    assert.match(instructions, /原則として有効期限付き/);
+    assert.match(instructions, /無期限の文書を update_document で更新する前に/);
+    assert.match(instructions, /delete_document は元に戻せません/);
+    assert.match(instructions, /原本は、patto-md ではなく、ローカルの Git/);
+    assert.match(
+      instructions,
+      /猶予の期間\(7 日\)内に限り、所有者とフォルダの所有者が取得できます/,
+    );
+    assert.match(instructions, /削除は、期限に関係なく/);
+    assert.match(instructions, /更新の直前に取得し直してください/);
+    assert.match(
+      instructions,
+      /人間が内容を承認して無期限にした後に、元の文書を削除/,
+    );
+    assert.match(
+      instructions,
+      /画像を images で渡し直して公開してから、元を削除/,
+    );
+    assert.match(instructions, /無期限で公開し直します/);
+    assert.match(
+      instructions,
+      /他の利用者のフォルダの ID は、その利用者から受け取ります/,
+    );
+    assert.match(instructions, /期限の延長\(再公開\)は、MCP にはありません/);
+  });
+
+  test('`tools/list` の説明に、運用規律が含まれること。', async () => {
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+
+    const json = (await res.json()) as {
+      result: { tools: Array<{ name: string; description: string }> };
+    };
+    const descriptionOf = (name: string) =>
+      json.result.tools.find((tool) => tool.name === name)?.description ?? '';
+    assert.match(descriptionOf('publish_document'), /原則として有効期限付き/);
+    assert.match(
+      descriptionOf('publish_document'),
+      /無期限\(never\)は、人間が/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /人間に確認するか、更新案を下書きとして提示/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /更新の直前に取得し直してください/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /自分が所有するドキュメントのみ/,
+    );
+    assert.match(descriptionOf('delete_document'), /元に戻せません/);
+    assert.match(descriptionOf('delete_document'), /confirm に true/);
+  });
+
   test('`tools/list` リクエストで `publish_document`, `update_document`, `get_document`, `list_documents`, `list_folders`, `delete_document`, `whoami` が返却されること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',

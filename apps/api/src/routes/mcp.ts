@@ -80,6 +80,11 @@ import {
   toSingleLine,
 } from '../lib/mcp-format.ts';
 import { authorizeFolderPost } from '../lib/folder-access.ts';
+import {
+  MCP_SERVER_INSTRUCTIONS,
+  PUBLISH_GUIDANCE,
+  UPDATE_GUIDANCE,
+} from '../lib/mcp-guidance.ts';
 import { resolveFrontendOrigin } from '../lib/origin.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
@@ -312,16 +317,18 @@ mcpRouter.post('/', async (c) => {
     return parsed.errorResponse;
   }
 
-  const server = new McpServer({
-    name: 'patto-md',
-    version: '1.0.0',
-  });
+  const server = new McpServer(
+    {
+      name: 'patto-md',
+      version: '1.0.0',
+    },
+    { instructions: MCP_SERVER_INSTRUCTIONS },
+  );
 
   server.registerTool(
     'publish_document',
     {
-      description:
-        'Markdownドキュメントおよび添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。',
+      description: `Markdownドキュメントおよび添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。folderId でフォルダへ所属させ、tags でタグを付けられます。${PUBLISH_GUIDANCE}`,
       inputSchema: mcpPublishDocumentBaseSchema.shape,
     },
     async (params) => {
@@ -615,8 +622,7 @@ mcpRouter.post('/', async (c) => {
   server.registerTool(
     'update_document',
     {
-      description:
-        '既存のドキュメントの Markdown 本文やタイトル、メタデータを更新します。自身の PAT で作成したドキュメントのみ更新可能です。',
+      description: `既存のドキュメントの Markdown 本文やタイトル、メタデータを更新します。folderId でフォルダを移し、tags でタグを置き換えられます。自分が所有するドキュメントのみ更新可能です。${UPDATE_GUIDANCE}`,
       inputSchema: mcpUpdateDocumentBaseSchema.shape,
     },
     async (params) => {
