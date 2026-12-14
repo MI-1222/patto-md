@@ -28,7 +28,7 @@ import {
   folderTitleSchema,
   TAG_FILTER_DESCRIPTION,
 } from './folder.ts';
-import { documentTagsSchema } from './tag.ts';
+import { documentTagsSchema, tagSchema } from './tag.ts';
 
 /** タグの指定の説明に共通する、件数と長さの制限。 */
 const TAG_LIMIT_DESCRIPTION = `最大${MAX_TAGS_PER_DOCUMENT}件、1 件${MAX_TAG_LENGTH}文字以内。空白、カンマ、見えない文字は使えない。正規化して重複を除く`;
@@ -502,6 +502,32 @@ export const mcpDeleteDocumentSchema = z.object({
 
 /** 文書削除ツールの入力型。 */
 export type McpDeleteDocumentInput = z.infer<typeof mcpDeleteDocumentSchema>;
+
+/** フォルダのタグ削除ツール(`remove_folder_tag`)の入力バリデーションスキーマ。 */
+export const mcpRemoveFolderTagSchema = z.object({
+  /** タグを外す対象のフォルダの ID。自分が所有するフォルダに限る。 */
+  folderId: documentFolderIdSchema.describe(
+    'タグを外す対象のフォルダのID。自分が所有するフォルダに限る(list_folders で確認する)',
+  ),
+
+  /** 外すタグ。正規化した値になる。 */
+  tag: tagSchema.describe(
+    '外すタグ。list_tags の folder と descendants で、使われているタグを確認する',
+  ),
+
+  /** 削除の意思の確認。`true` のみ受け付ける。 */
+  confirm: z
+    .literal(true, {
+      error:
+        'タグを外すには、利用者に確認した上で confirm に true を指定する必要があります。',
+    })
+    .describe(
+      '削除の確認。人間の利用者が、このタグを外すことを明示的に承認した場合に限り true を指定する',
+    ),
+});
+
+/** フォルダのタグ削除ツールの入力型。 */
+export type McpRemoveFolderTagInput = z.infer<typeof mcpRemoveFolderTagSchema>;
 
 /** フォルダ管理ツール(`manage_folder`)の操作。 */
 export const MCP_FOLDER_ACTIONS = ['create', 'update'] as const;

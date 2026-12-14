@@ -19,6 +19,8 @@ import {
   folderDetailResponseSchema,
   folderListResponseSchema,
   folderMoveRequestSchema,
+  folderTagRemoveRequestSchema,
+  folderTagRemoveResponseSchema,
   folderResponseSchema,
   folderResolveResponseSchema,
   folderSlugReferenceSchema,
@@ -870,5 +872,35 @@ describe('子孫のフォルダを含める指定', () => {
       descendants: 'true',
     });
     expect(query.descendants).toBe(true);
+  });
+});
+
+describe('folderTagRemoveRequestSchema', () => {
+  it('タグを正規化して受け付ける。', () => {
+    expect(folderTagRemoveRequestSchema.parse({ tag: ' Draft ' })).toEqual({
+      tag: 'draft',
+    });
+  });
+
+  it.each([{}, { tag: '' }, { tag: 'a b' }, { tag: 1 }, { tag: null }])(
+    '%j の検証に失敗。',
+    (body) => {
+      expect(folderTagRemoveRequestSchema.safeParse(body).success).toBe(false);
+    },
+  );
+});
+
+describe('folderTagRemoveResponseSchema', () => {
+  it('件数と範囲を持つ応答の検証に成功。', () => {
+    const body = { tag: 'draft', removedCount: 3, scope: 'subtree' };
+    expect(folderTagRemoveResponseSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    { tag: 'draft', removedCount: -1, scope: 'folder' },
+    { tag: 'draft', removedCount: 1.5, scope: 'folder' },
+    { tag: 'draft', removedCount: 1, scope: 'all' },
+  ])('%j の検証に失敗。', (body) => {
+    expect(folderTagRemoveResponseSchema.safeParse(body).success).toBe(false);
   });
 });

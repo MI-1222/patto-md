@@ -7,6 +7,7 @@ import {
 } from '../../constants/limits.ts';
 import {
   mcpDeleteDocumentSchema,
+  mcpRemoveFolderTagSchema,
   mcpListDocumentsBaseSchema,
   mcpListDocumentsSchema,
   mcpListFoldersSchema,
@@ -365,5 +366,27 @@ describe('mcpManageFolderSchema', () => {
     expect(
       result.error?.issues.map((issue) => issue.message).join('\n'),
     ).toMatch(message);
+  });
+});
+
+describe('mcpRemoveFolderTagSchema', () => {
+  it('フォルダ、タグ、確認の指定を受け付け、タグを正規化する。', () => {
+    expect(
+      mcpRemoveFolderTagSchema.parse({
+        folderId: 'folder-1',
+        tag: 'Draft',
+        confirm: true,
+      }),
+    ).toEqual({ folderId: 'folder-1', tag: 'draft', confirm: true });
+  });
+
+  it.each([
+    { folderId: 'folder-1', tag: 'draft' },
+    { folderId: 'folder-1', tag: 'draft', confirm: false },
+    { folderId: 'folder-1', tag: 'draft', confirm: 'true' },
+    { folderId: 'folder-1', tag: 'a b', confirm: true },
+    { tag: 'draft', confirm: true },
+  ])('%j の検証に失敗。', (body) => {
+    expect(mcpRemoveFolderTagSchema.safeParse(body).success).toBe(false);
   });
 });

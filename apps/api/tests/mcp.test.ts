@@ -681,6 +681,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(toolNames.includes('list_documents'), true);
     assert.strictEqual(toolNames.includes('list_folders'), true);
     assert.strictEqual(toolNames.includes('manage_folder'), true);
+    assert.strictEqual(toolNames.includes('remove_folder_tag'), true);
     assert.strictEqual(toolNames.includes('delete_document'), true);
     assert.strictEqual(toolNames.includes('whoami'), true);
   });

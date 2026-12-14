@@ -7,7 +7,7 @@
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
- * 取得(`get_document`)、文書の一覧(`list_documents`)、タグの一覧(`list_tags`)、フォルダの一覧(`list_folders`)、フォルダの作成と変更(`manage_folder`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
+ * 取得(`get_document`)、文書の一覧(`list_documents`)、タグの一覧(`list_tags`)、フォルダの一覧(`list_folders`)、フォルダの作成と変更(`manage_folder`)、フォルダのタグの削除(`remove_folder_tag`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
  *
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
@@ -32,6 +32,7 @@ import {
   mcpListTagsSchema,
   MCP_LIST_DEFAULT_LIMIT,
   mcpManageFolderBaseSchema,
+  mcpRemoveFolderTagSchema,
   mcpManageFolderSchema,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
@@ -92,6 +93,7 @@ import {
   isFolderTagLimitError,
   isForeignKeyError,
   listFolders,
+  removeTagFromFolderDocuments,
   resolveAccessRoot,
   updateFolder,
 } from '../lib/folder-store.ts';
@@ -108,6 +110,7 @@ import {
 import { authorizeFolderPost } from '../lib/folder-access.ts';
 import {
   MANAGE_FOLDER_GUIDANCE,
+  REMOVE_FOLDER_TAG_GUIDANCE,
   MCP_SERVER_INSTRUCTIONS,
   PUBLISH_GUIDANCE,
   UPDATE_GUIDANCE,
@@ -2217,6 +2220,112 @@ mcpRouter.post('/', async (c) => {
           content: [
             { type: 'text', text: 'ドキュメントの削除に失敗しました。' },
           ],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'remove_folder_tag',
+    {
+      description: REMOVE_FOLDER_TAG_GUIDANCE,
+      inputSchema: mcpRemoveFolderTagSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:write')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:write)がありません。',
+            },
+          ],
+        };
+      }
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'フォルダの管理には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+
+      const { allowed } = await checkRateLimit({
+        action: 'mcp-remove-folder-tag',
+        key: patUser.userId,
+        limit: RATE_LIMIT_FOLDER_UPDATE_LIMIT,
+        windowSeconds: RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+        };
+      }
+
+      const parseResult = mcpRemoveFolderTagSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { folderId, tag } = parseResult.data;
+
+      try {
+        const folder = await findFolderById(c.env.DB, folderId);
+        // 存在しない場合と、他の利用者のフォルダの場合は、区別しない。
+        if (
+          !folder ||
+          folder.owner_provider !== requester.provider ||
+          folder.owner_user_id !== requester.providerUserId
+        ) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+
+        const removedCount = await removeTagFromFolderDocuments(
+          c.env.DB,
+          folder,
+          tag,
+          true,
+        );
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `タグ「${tag}」を、フォルダ「${toSingleLine(folder.title)}」と子孫のフォルダの文書から外しました。`,
+                '',
+                `- 外した文書の件数: ${removedCount}`,
+                '',
+                'この操作は元に戻せません。',
+              ].join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP フォルダのタグの削除エラー:', error);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'タグの削除に失敗しました。' }],
         };
       }
     },

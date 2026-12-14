@@ -9,6 +9,7 @@ import {
   type FolderListResponse,
   type FolderRecord,
   type FolderResolveResponse,
+  type FolderTagRemoveResponse,
   RATE_LIMIT_DOCUMENT_LIST_LIMIT,
   RATE_LIMIT_DOCUMENT_LIST_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
@@ -23,6 +24,7 @@ import {
   folderAliasCreateRequestSchema,
   folderCreateRequestSchema,
   folderMoveRequestSchema,
+  folderTagRemoveRequestSchema,
   folderUpdateRequestSchema,
   validateFolderSlug,
   z,
@@ -60,6 +62,7 @@ import {
   type FolderListRow,
   moveFolder,
   removeFolderAlias,
+  removeTagFromFolderDocuments,
   toFolderResponse,
   updateFolder,
   type FolderOwner,
@@ -613,7 +616,7 @@ foldersRouter.post(
 
 /**
  * 更新系の操作に、IP と PAT の利用者の単位のレートリミットを適用する。
- * 数える枠は、更新、削除、移動、別名の追加と削除で共有する。
+ * 数える枠は、更新、削除、移動、別名の追加と削除、タグの削除で共有する。
  */
 const folderWriteIpRateLimit = createRateLimitMiddleware<AppEnv>({
   action: 'folder-update',
@@ -639,7 +642,9 @@ const folderWritePatRateLimit = createPatUserRateLimitMiddleware({
 async function loadFolderForAdmin(
   c: Context<AppEnv>,
   scope: 'documents:write' | 'documents:delete',
-): Promise<{ folder: FolderRecord } | { response: Response }> {
+): Promise<
+  { folder: FolderRecord; via: 'owner' | 'edit-token' } | { response: Response }
+> {
   c.header('Cache-Control', 'no-store');
   const slug = parseSlugParam(c.req.param('slug'));
   if (!slug) {
@@ -661,7 +666,7 @@ async function loadFolderForAdmin(
   if (!admin.ok) {
     return { response: admin.response };
   }
-  return { folder: found.folder };
+  return { folder: found.folder, via: admin.via };
 }
 
 /**
@@ -849,6 +854,63 @@ foldersRouter.post(
       });
       const aliases = await listFolderAliases(c.env.DB, moved.id);
       return c.json(toFolderResponse(moved, aliases), 200);
+    } catch (error) {
+      return respondToStoreError(c, error);
+    }
+  },
+);
+
+/**
+ * フォルダの管理者によるタグの削除 (`POST /api/folders/:slug/tags/remove`)。
+ *
+ * 対象のフォルダの文書すべてから、指定したタグを外す (他の利用者の投稿も含む)。取り消せない操作である。
+ * 所有者のセッションと PAT は、子孫のフォルダの文書も対象にする。
+ * フォルダの `edit` トークンは、そのフォルダ自身の文書だけを対象にする (子孫のフォルダの管理権限を持たないため)。
+ * 応答に、タグを外した文書の件数と対象にした範囲を含める。
+ */
+foldersRouter.post(
+  '/:slug/tags/remove',
+  folderWriteIpRateLimit,
+  folderWritePatRateLimit,
+  async (c) => {
+    const loaded = await loadFolderForAdmin(c, 'documents:write');
+    if ('response' in loaded) {
+      return loaded.response;
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
+    }
+    const parsed = folderTagRemoveRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: {
+            message: 'タグの検証に失敗しました。',
+            details: z.flattenError(parsed.error),
+          },
+        },
+        400,
+      );
+    }
+
+    const includeDescendants = loaded.via === 'owner';
+    try {
+      const removedCount = await removeTagFromFolderDocuments(
+        c.env.DB,
+        loaded.folder,
+        parsed.data.tag,
+        includeDescendants,
+      );
+      const payload: FolderTagRemoveResponse = {
+        tag: parsed.data.tag,
+        removedCount,
+        scope: includeDescendants ? 'subtree' : 'folder',
+      };
+      return c.json(payload, 200);
     } catch (error) {
       return respondToStoreError(c, error);
     }

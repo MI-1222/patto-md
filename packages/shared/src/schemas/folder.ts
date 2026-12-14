@@ -23,7 +23,7 @@ import {
   validateFolderSlug,
 } from '../utils/folder.ts';
 import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
-import { tagFilterSchema } from './tag.ts';
+import { tagFilterSchema, tagSchema } from './tag.ts';
 
 /** slug の検証で拒否された理由ごとの文言。 */
 const FOLDER_SLUG_MESSAGES = {
@@ -242,6 +242,37 @@ export const folderMoveRequestSchema = z.object({
 
 /** フォルダの移動要求の型 (入力側)。 */
 export type FolderMoveRequest = z.input<typeof folderMoveRequestSchema>;
+
+/**
+ * フォルダの管理者によるタグの削除要求 (`POST /api/folders/:slug/tags/remove`) のスキーマ。
+ * 対象のフォルダの文書 (所有者のセッションと PAT は、子孫のフォルダの文書を含む) すべてから、指定したタグを外す。
+ */
+export const folderTagRemoveRequestSchema = z.object({
+  /** 外すタグ。正規化した値になる。 */
+  tag: tagSchema,
+});
+
+/** フォルダの管理者によるタグの削除要求の型 (入力側)。 */
+export type FolderTagRemoveRequest = z.input<
+  typeof folderTagRemoveRequestSchema
+>;
+
+/** フォルダの管理者によるタグの削除の応答のスキーマ。 */
+export const folderTagRemoveResponseSchema = z.object({
+  /** 外したタグ。 */
+  tag: z.string(),
+
+  /** タグを外した文書の件数。 */
+  removedCount: z.number().int().nonnegative(),
+
+  /** 対象にした範囲。`subtree` は子孫のフォルダを含み、`folder` はそのフォルダの文書だけ。 */
+  scope: z.enum(['subtree', 'folder']),
+});
+
+/** フォルダの管理者によるタグの削除の応答の型。 */
+export type FolderTagRemoveResponse = z.infer<
+  typeof folderTagRemoveResponseSchema
+>;
 
 /** 別名の追加要求 (`POST /api/folders/:slug/aliases`) のスキーマ。 */
 export const folderAliasCreateRequestSchema = z.object({

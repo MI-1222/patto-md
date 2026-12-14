@@ -3306,3 +3306,144 @@ describe('MCP の階層フォルダ', () => {
     assert.doesNotMatch(blockOf(result.text, 'folder-1'), /親フォルダID/);
   });
 });
+
+describe('MCP remove_folder_tag ツール', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  const removeTag = (api: Api, pat: string, args: Record<string, unknown>) =>
+    api.call(pat, 'remove_folder_tag', args);
+  const tagsOf = (api: Api, id: string) =>
+    api.sqlite
+      .prepare(
+        'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+      )
+      .all(id)
+      .map((row) => String(row.tag));
+  /** 親フォルダ、子フォルダ、別の所有者のフォルダのそれぞれに、同じタグを持つ文書を置く。 */
+  const seed = async (api: Api) => {
+    await api.seedFolder('parent-1');
+    await api.seedFolder('child-1');
+    api.sqlite
+      .prepare(
+        `UPDATE folders SET parent_id = 'parent-1', path = '/parent-1/child-1/', depth = 1
+         WHERE id = 'child-1'`,
+      )
+      .run();
+    await api.seedFolder('grand-1');
+    api.sqlite
+      .prepare(
+        `UPDATE folders SET parent_id = 'child-1', path = '/parent-1/child-1/grand-1/', depth = 2
+         WHERE id = 'grand-1'`,
+      )
+      .run();
+    await api.seedFolder('other-1', { ownerUserId: 'user-b' });
+    await api.seedDocument('doc-grand-001', {
+      folderId: 'grand-1',
+      tags: ['draft'],
+    });
+    await api.seedDocument('doc-parent-01', {
+      folderId: 'parent-1',
+      tags: ['draft', 'keep'],
+    });
+    await api.seedDocument('doc-child-001', {
+      folderId: 'child-1',
+      tags: ['draft'],
+      owner: 'user-c',
+    });
+    await api.seedDocument('doc-other-001', {
+      folderId: 'other-1',
+      tags: ['draft'],
+    });
+    await api.seedDocument('doc-free-0001', { tags: ['draft'] });
+  };
+
+  test('フォルダと子孫のフォルダの文書から、他の利用者の投稿も含めてタグを外す。他の範囲とタグは変えない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api);
+
+    const result = await removeTag(api, pat, {
+      folderId: 'parent-1',
+      tag: 'Draft',
+      confirm: true,
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /外した文書の件数: 3/);
+    assert.deepStrictEqual(tagsOf(api, 'doc-grand-001'), []);
+    assert.deepStrictEqual(tagsOf(api, 'doc-parent-01'), ['keep']);
+    assert.deepStrictEqual(tagsOf(api, 'doc-child-001'), []);
+    assert.deepStrictEqual(tagsOf(api, 'doc-other-001'), ['draft']);
+    assert.deepStrictEqual(tagsOf(api, 'doc-free-0001'), ['draft']);
+  });
+
+  test('confirm が true でない呼び出しは、何も外さずに失敗。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api);
+
+    for (const confirm of [false, undefined, 'true']) {
+      const result = await removeTag(api, pat, {
+        folderId: 'parent-1',
+        tag: 'draft',
+        confirm,
+      });
+      assert.strictEqual(result.isError, true);
+    }
+    assert.deepStrictEqual(tagsOf(api, 'doc-parent-01'), ['draft', 'keep']);
+  });
+
+  test('他の利用者のフォルダと存在しないフォルダは、同じ失敗になり、何も外さない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api);
+
+    const other = await removeTag(api, pat, {
+      folderId: 'other-1',
+      tag: 'draft',
+      confirm: true,
+    });
+    const missing = await removeTag(api, pat, {
+      folderId: 'missing-1',
+      tag: 'draft',
+      confirm: true,
+    });
+
+    assert.strictEqual(other.isError, true);
+    assert.strictEqual(other.text, missing.text);
+    assert.deepStrictEqual(tagsOf(api, 'doc-other-001'), ['draft']);
+  });
+
+  test('書き込みのスコープが無い PAT は失敗。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a', ['documents:read']);
+    await seed(api);
+
+    const result = await removeTag(api, pat, {
+      folderId: 'parent-1',
+      tag: 'draft',
+      confirm: true,
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /documents:write/);
+    assert.deepStrictEqual(tagsOf(api, 'doc-parent-01'), ['draft', 'keep']);
+  });
+
+  test('削除済みの文書のタグは外さず、件数にも数えない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api);
+    api.sqlite
+      .prepare("UPDATE documents SET status = 'deleted' WHERE id = ?")
+      .run('doc-child-001');
+
+    const result = await removeTag(api, pat, {
+      folderId: 'parent-1',
+      tag: 'draft',
+      confirm: true,
+    });
+
+    assert.match(result.text, /外した文書の件数: 2/);
+    assert.deepStrictEqual(tagsOf(api, 'doc-child-001'), ['draft']);
+  });
+});

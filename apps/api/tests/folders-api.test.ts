@@ -15,6 +15,7 @@ import {
   folderListResponseSchema,
   folderResolveResponseSchema,
   folderResponseSchema,
+  folderTagRemoveResponseSchema,
   generateCapabilityToken,
   generatePat,
   hashPat,
@@ -2244,5 +2245,254 @@ describe('GET /api/folders/:slug の祖先と子フォルダ', () => {
       ['hidden-child'],
     );
     assert.equal(child.slug, 'hidden-child');
+  });
+});
+
+describe('POST /api/folders/:slug/tags/remove', () => {
+  /** 親、子、別のフォルダのそれぞれに、同じタグを持つ文書を置く。 */
+  const seed = async (api: ReturnType<typeof createApi>) => {
+    const parent = await createOwnedFolder(api, { slug: 'root-one' });
+    const child = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', slug: 'child-a', parentId: parent.id },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(child.status, 201);
+    const childId = folderCreateResponseSchema.parse(await child.json()).id;
+    const grandchild = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '孫', slug: 'grand-a', parentId: childId },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(grandchild.status, 201);
+    const grandchildId = folderCreateResponseSchema.parse(
+      await grandchild.json(),
+    ).id;
+    const other = await createOwnedFolder(api, { slug: 'root-two' });
+    const place = (
+      documentId: string,
+      folderId: string | null,
+      tags: string[],
+    ) => {
+      api.sqlite
+        .prepare(
+          'INSERT INTO documents (id, title, content_r2_key, folder_id) VALUES (?, ?, ?, ?)',
+        )
+        .run(documentId, '題名', `key-${documentId}`, folderId);
+      for (const tag of tags) {
+        api.sqlite
+          .prepare(
+            `INSERT INTO document_tags (document_id, tag, doc_created_at)
+             SELECT ?, ?, created_at FROM documents WHERE id = ?`,
+          )
+          .run(documentId, tag, documentId);
+      }
+    };
+    place('doc-parent', parent.id, ['draft', 'keep']);
+    place('doc-child', childId, ['draft']);
+    place('doc-grand', grandchildId, ['draft']);
+    place('doc-other', other.id, ['draft']);
+    place('doc-free', null, ['draft']);
+    return { parent, other };
+  };
+  const tagsOf = (api: ReturnType<typeof createApi>, id: string) =>
+    api.sqlite
+      .prepare(
+        'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+      )
+      .all(id)
+      .map((row) => String(row.tag));
+  const remove = (
+    api: ReturnType<typeof createApi>,
+    slug: string,
+    body: unknown,
+    headers: Record<string, string>,
+  ) => api.send('POST', `/api/folders/${slug}/tags/remove`, body, { headers });
+
+  test('所有者のセッションは、子孫のフォルダの文書を含めてタグを外せる。他の範囲は変えない。', async () => {
+    const api = createApi();
+    await seed(api);
+    const response = await remove(
+      api,
+      'root-one',
+      { tag: 'Draft' },
+      await sessionHeaders(OWNER),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(
+      folderTagRemoveResponseSchema.parse(await response.json()),
+      { tag: 'draft', removedCount: 3, scope: 'subtree' },
+    );
+    assert.deepEqual(tagsOf(api, 'doc-parent'), ['keep']);
+    assert.deepEqual(tagsOf(api, 'doc-child'), []);
+    assert.deepEqual(tagsOf(api, 'doc-grand'), []);
+    assert.deepEqual(tagsOf(api, 'doc-other'), ['draft']);
+    assert.deepEqual(tagsOf(api, 'doc-free'), ['draft']);
+  });
+
+  test('edit トークンは、そのフォルダ自身の文書だけからタグを外せる。', async () => {
+    const api = createApi();
+    const { parent } = await seed(api);
+    const response = await remove(
+      api,
+      'root-one',
+      { tag: 'draft' },
+      bearer(parent.editToken),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      folderTagRemoveResponseSchema.parse(await response.json()),
+      { tag: 'draft', removedCount: 1, scope: 'folder' },
+    );
+    assert.deepEqual(tagsOf(api, 'doc-parent'), ['keep']);
+    assert.deepEqual(tagsOf(api, 'doc-child'), ['draft']);
+    assert.deepEqual(tagsOf(api, 'doc-grand'), ['draft']);
+  });
+
+  test('所有者の PAT は、子孫のフォルダの文書を含めてタグを外せる。', async () => {
+    const api = createApi();
+    await seed(api);
+    const pat = generatePat();
+    api.sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        'github:owner-a',
+        'テスト',
+        await hashPat(pat),
+        pat.slice(-4),
+        JSON.stringify(['documents:write']),
+        new Date().toISOString(),
+      );
+    const response = await remove(
+      api,
+      'root-one',
+      { tag: 'draft' },
+      bearer(pat),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      folderTagRemoveResponseSchema.parse(await response.json()).removedCount,
+      3,
+    );
+  });
+
+  test('書き込みのスコープが無い PAT は 403 になり、何も外さない。', async () => {
+    const api = createApi();
+    await seed(api);
+    const pat = generatePat();
+    api.sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        'github:owner-a',
+        'テスト',
+        await hashPat(pat),
+        pat.slice(-4),
+        JSON.stringify(['documents:read']),
+        new Date().toISOString(),
+      );
+    const response = await remove(
+      api,
+      'root-one',
+      { tag: 'draft' },
+      bearer(pat),
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(tagsOf(api, 'doc-parent'), ['draft', 'keep']);
+  });
+
+  test('所有者のセッションと管理用トークンを併せて送ると、子孫を含めて外せる。', async () => {
+    const api = createApi();
+    const { parent } = await seed(api);
+    const response = await remove(
+      api,
+      'root-one',
+      { tag: 'draft' },
+      { ...(await sessionHeaders(OWNER)), ...bearer(parent.editToken) },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      folderTagRemoveResponseSchema.parse(await response.json()).scope,
+      'subtree',
+    );
+  });
+
+  test('タグを外した文書の更新日時を更新し、外していない文書の更新日時は変えない。', async () => {
+    const api = createApi();
+    await seed(api);
+    const updatedAtOf = (id: string) =>
+      String(
+        api.sqlite
+          .prepare('SELECT updated_at FROM documents WHERE id = ?')
+          .get(id)?.updated_at,
+      );
+    api.sqlite
+      .prepare("UPDATE documents SET updated_at = '2000-01-01T00:00:00.000Z'")
+      .run();
+    await remove(api, 'root-one', { tag: 'keep' }, await sessionHeaders(OWNER));
+    assert.notEqual(updatedAtOf('doc-parent'), '2000-01-01T00:00:00.000Z');
+    assert.equal(updatedAtOf('doc-child'), '2000-01-01T00:00:00.000Z');
+  });
+
+  test('管理者以外と、別のフォルダの管理用トークンは、タグを外せない。', async () => {
+    const api = createApi();
+    const { other } = await seed(api);
+    const stranger = await remove(
+      api,
+      'root-one',
+      { tag: 'draft' },
+      await sessionHeaders(STRANGER),
+    );
+    assert.equal(stranger.status, 403);
+    const anonymous = await remove(api, 'root-one', { tag: 'draft' }, {});
+    assert.equal(anonymous.status, 401);
+    const wrongToken = await remove(
+      api,
+      'root-one',
+      { tag: 'draft' },
+      bearer(other.editToken),
+    );
+    assert.equal(wrongToken.status, 403);
+    assert.deepEqual(tagsOf(api, 'doc-parent'), ['draft', 'keep']);
+  });
+
+  test('不正なタグと存在しないフォルダは、それぞれ 400 と 404 になる。', async () => {
+    const api = createApi();
+    await seed(api);
+    const headers = await sessionHeaders(OWNER);
+    for (const body of [{}, { tag: '' }, { tag: 'a b' }, { tag: 1 }]) {
+      const response = await remove(api, 'root-one', body, headers);
+      assert.equal(response.status, 400, JSON.stringify(body));
+    }
+    const missing = await remove(api, 'no-such', { tag: 'draft' }, headers);
+    assert.equal(missing.status, 404);
+  });
+
+  test('付いていないタグを外すと、件数 0 で成功。', async () => {
+    const api = createApi();
+    await seed(api);
+    const response = await remove(
+      api,
+      'root-one',
+      { tag: 'none' },
+      await sessionHeaders(OWNER),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      folderTagRemoveResponseSchema.parse(await response.json()).removedCount,
+      0,
+    );
   });
 });

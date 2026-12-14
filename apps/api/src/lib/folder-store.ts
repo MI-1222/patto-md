@@ -661,6 +661,58 @@ export function prepareSubtreeRecompute(
 }
 
 /**
+ * フォルダの文書から、指定したタグを外す。
+ *
+ * 他の利用者が投稿した文書のタグも外す。タグを外した文書の更新日時を更新し、外す前に取得した内容からの
+ * 更新 (更新日時を条件にする更新) が、外したタグを黙って戻さないようにする。削除済みの文書は対象にしない。
+ * 部分木を対象にする場合は、フォルダの経路の範囲検索で子孫のフォルダの文書を含める。
+ * 読み取りの後にフォルダが移動した場合、古い経路の範囲には他のフォルダが無いため、何も外さない。
+ *
+ * @param db - D1 データベース。
+ * @param folder - 対象のフォルダ。
+ * @param tag - 外すタグ (正規化済み)。
+ * @param includeDescendants - 子孫のフォルダの文書も対象にするか。
+ * @returns タグを外した文書の件数。
+ */
+export async function removeTagFromFolderDocuments(
+  db: D1Database,
+  folder: FolderRecord,
+  tag: string,
+  includeDescendants: boolean,
+): Promise<number> {
+  const range = getSubtreePathRange(folder.path);
+  const folderCondition = includeDescendants
+    ? 'f.path >= ? AND f.path < ?'
+    : 'f.id = ? AND f.path = ?';
+  const folderParams = includeDescendants
+    ? [range.lower, range.upper]
+    : [folder.id, folder.path];
+  const targetsSql = `SELECT d.id
+        FROM folders f CROSS JOIN documents d
+        WHERE ${folderCondition}
+          AND d.folder_id = f.id AND d.status != 'deleted'`;
+  // 更新日時の更新は、タグの行を消す前に行う。同じ batch で、どちらも成功するか、どちらも失敗する。
+  const [, result] = await db.batch([
+    db
+      .prepare(
+        `UPDATE documents SET updated_at = ?
+        WHERE id IN (${targetsSql})
+          AND EXISTS (
+            SELECT 1 FROM document_tags t WHERE t.document_id = documents.id AND t.tag = ?
+          )`,
+      )
+      .bind(new Date().toISOString(), ...folderParams, tag),
+    db
+      .prepare(
+        `DELETE FROM document_tags
+        WHERE tag = ? AND document_id IN (${targetsSql})`,
+      )
+      .bind(tag, ...folderParams),
+  ]);
+  return result.meta.changes;
+}
+
+/**
  * 更新の条件に合わなかったフォルダについて、削除されたか、別の要求が変更したかを区別して失敗させる。
  *
  * @param db - D1 データベース。
