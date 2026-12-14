@@ -284,3 +284,83 @@ export const RATE_LIMIT_PAT_CREATE_LIMIT = 5;
 
 /** PAT発行APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_PAT_CREATE_WINDOW_SECONDS = 60;
+
+/** フォルダの slug の最小文字数。 */
+export const MIN_FOLDER_SLUG_LENGTH = 3;
+
+/** フォルダの slug の最大文字数。 */
+export const MAX_FOLDER_SLUG_LENGTH = 40;
+
+/**
+ * フォルダの slug の形式。
+ *
+ * 小文字の英数字とハイフンだけを使い、ハイフンは先頭、末尾、連続を許さない。
+ * 長さは `MIN_FOLDER_SLUG_LENGTH` と `MAX_FOLDER_SLUG_LENGTH` で別に検査する。
+ */
+export const FOLDER_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** ランダムに生成するフォルダの slug の既定の文字数。 */
+export const RANDOM_FOLDER_SLUG_LENGTH = 12;
+
+/**
+ * ランダムに生成するフォルダの slug の最小文字数。
+ * 推測されにくさに頼る URL のため、36 種の文字で 8 文字 (約 2.8 兆通り) を下限にする。
+ */
+export const MIN_RANDOM_FOLDER_SLUG_LENGTH = 8;
+
+/**
+ * フォルダの slug として使えない予約語。
+ *
+ * サービスの機能名や、将来の経路と紛らわしい語を含む。
+ * 別名にも同じ制限を適用する。比較は小文字にそろえた後の完全一致で行う。
+ */
+export const RESERVED_FOLDER_SLUGS = [
+  'about',
+  'abuse',
+  'admin',
+  'administrator',
+  'aliases',
+  'all',
+  'api',
+  'assets',
+  'auth',
+  'create',
+  'delete',
+  'docs',
+  'documents',
+  'edit',
+  'explore',
+  'folder',
+  'folders',
+  'health',
+  'help',
+  'index',
+  'login',
+  'logout',
+  'mcp',
+  'migrate',
+  'mine',
+  'new',
+  'null',
+  'oauth',
+  'privacy',
+  'resolve',
+  'root',
+  'search',
+  'settings',
+  'static',
+  'support',
+  'system',
+  'tag',
+  'tags',
+  'terms',
+  'tokens',
+  'undefined',
+  'upload',
+  'user',
+  'users',
+  'www',
+] as const;
+
+/** タグの最大文字数 (正規化の後のコードポイント数)。 */
+export const MAX_TAG_LENGTH = 32;

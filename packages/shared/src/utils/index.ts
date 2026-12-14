@@ -5,3 +5,4 @@ export * from './pat.ts';
 export * from './mime.ts';
 export * from './asset.ts';
 export * from './expiration.ts';
+export * from './folder.ts';
