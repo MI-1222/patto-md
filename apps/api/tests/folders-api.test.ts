@@ -1,0 +1,1080 @@
+/**
+ * フォルダ API (`/api/folders`) の検査。
+ *
+ * 全マイグレーションを適用した SQLite を D1 の形で包み、認可、検証、別名、削除を確かめる。
+ */
+
+import assert from 'node:assert/strict';
+import test, { describe } from 'node:test';
+import {
+  AUTH_SESSION_COOKIE_NAME,
+  EDIT_TOKEN_PATTERN,
+  folderCreateResponseSchema,
+  folderDeleteResponseSchema,
+  folderListResponseSchema,
+  folderResolveResponseSchema,
+  folderResponseSchema,
+  generateCapabilityToken,
+  generatePat,
+  hashPat,
+  RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
+  RATE_LIMIT_FOLDER_CREATE_LIMIT,
+} from '@patto-md/shared';
+import { Hono } from 'hono';
+import { createSessionToken } from '../src/lib/session.ts';
+import { foldersRouter } from '../src/routes/folders.ts';
+import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+
+/** セッションの署名に使う秘密鍵。 */
+const JWT_SECRET = 'test-jwt-secret';
+
+/** 所有者のユーザー情報。 */
+const OWNER = { provider: 'github', providerUserId: 'owner-a' } as const;
+
+/** 所有者以外のユーザー情報。 */
+const STRANGER = { provider: 'github', providerUserId: 'stranger' } as const;
+
+/** 送信元の IP を要求ごとに変えるための連番。 */
+let clientNumber = 0;
+
+/** 要求の送り方の指定。 */
+interface SendOptions {
+  /** 追加するヘッダー。 */
+  headers?: Record<string, string>;
+  /** 送信元の IP。省くと、要求ごとに別の IP を使う。 */
+  ip?: string;
+  /** `JSON.stringify` を通さずに送る本文。 */
+  rawBody?: string;
+}
+
+/** 全マイグレーションを適用した D1 の代用品と、API を呼ぶ手段を返す。 */
+function createApi() {
+  const { db, sqlite } = createSqliteD1();
+  const app = new Hono<AppEnv>();
+  app.route('/api/folders', foldersRouter);
+  const env = { DB: db, JWT_SECRET };
+
+  const send = (
+    method: string,
+    path: string,
+    body?: unknown,
+    options: SendOptions = {},
+  ) => {
+    clientNumber += 1;
+    return app.request(
+      path,
+      {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip':
+            options.ip ??
+            `198.51.${(clientNumber >> 8) & 255}.${clientNumber & 255}`,
+          ...options.headers,
+        },
+        body:
+          options.rawBody ??
+          (body === undefined ? undefined : JSON.stringify(body)),
+      },
+      env,
+    );
+  };
+
+  /** 指定の利用者の PAT を発行して返す。 */
+  const issuePat = async (userId: string, scopes: string[]) => {
+    const token = generatePat();
+    sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        userId,
+        'テスト',
+        await hashPat(token),
+        token.slice(-4),
+        JSON.stringify(scopes),
+        new Date().toISOString(),
+      );
+    return token;
+  };
+
+  return { send, issuePat, sqlite };
+}
+
+/** 指定のユーザーのセッションの Cookie ヘッダーを返す。 */
+async function sessionHeaders(
+  user: typeof OWNER | typeof STRANGER,
+): Promise<Record<string, string>> {
+  const { token } = await createSessionToken(
+    { ...user, username: user.providerUserId, avatarUrl: null },
+    JWT_SECRET,
+  );
+  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
+}
+
+/** 所有者として、フォルダを作成して応答の本文を返す。 */
+async function createOwnedFolder(
+  api: ReturnType<typeof createApi>,
+  body: Record<string, unknown> = {},
+) {
+  const response = await api.send(
+    'POST',
+    '/api/folders',
+    { title: '資料', slug: 'team-notes', ...body },
+    { headers: await sessionHeaders(OWNER) },
+  );
+  assert.equal(response.status, 201);
+  return folderCreateResponseSchema.parse(await response.json());
+}
+
+/** 匿名で、ランダムな URL のフォルダを作成して応答の本文を返す。 */
+async function createOwnedAnonymousFolder(api: ReturnType<typeof createApi>) {
+  const response = await api.send('POST', '/api/folders', { title: '匿名' });
+  assert.equal(response.status, 201);
+  return folderCreateResponseSchema.parse(await response.json());
+}
+
+/** 管理用トークンの認証ヘッダーを返す。 */
+function bearer(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}` };
+}
+
+describe('POST /api/folders', () => {
+  test('匿名でランダムな URL のフォルダの作成に成功。管理用トークンを返す。', async () => {
+    const api = createApi();
+    const response = await api.send('POST', '/api/folders', { title: '資料' });
+    assert.equal(response.status, 201);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    const body = folderCreateResponseSchema.parse(await response.json());
+    assert.match(body.editToken, EDIT_TOKEN_PATTERN);
+    assert.equal(body.slug.length, 12);
+    assert.equal(body.url, `/f/${body.slug}`);
+    assert.equal(body.ownerUserId, null);
+    assert.equal(body.visibility, 'public');
+    assert.equal(body.acceptSubmissions, false);
+    assert.deepEqual(body.aliases, []);
+    assert.ok(!JSON.stringify(body).includes('hash'));
+  });
+
+  test('匿名のカスタム URL の指定に失敗。', async () => {
+    const api = createApi();
+    const response = await api.send('POST', '/api/folders', {
+      title: '資料',
+      slug: 'team-notes',
+    });
+    assert.equal(response.status, 403);
+    const count = api.sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
+    assert.equal(count?.n, 0);
+  });
+
+  test('ログイン中の利用者のカスタム URL のフォルダの作成に成功。所有者になる。', async () => {
+    const api = createApi();
+    const body = await createOwnedFolder(api, {
+      slug: 'My-Notes',
+      acceptSubmissions: true,
+    });
+    assert.equal(body.slug, 'my-notes');
+    assert.equal(body.ownerUserId, 'owner-a');
+    assert.equal(body.ownerProvider, 'github');
+    assert.equal(body.acceptSubmissions, true);
+  });
+
+  test('ログイン中の利用者がカスタム URL を省いた場合は、ランダムな URL を発行する。', async () => {
+    const api = createApi();
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 201);
+    const body = folderCreateResponseSchema.parse(await response.json());
+    assert.equal(body.slug.length, 12);
+    assert.equal(body.ownerUserId, 'owner-a');
+  });
+
+  test('documents:write を持つ PAT でのフォルダの作成に成功。所有者は PAT の利用者になる。', async () => {
+    const api = createApi();
+    const pat = await api.issuePat('github:owner-a', ['documents:write']);
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料', slug: 'pat-folder' },
+      { headers: bearer(pat) },
+    );
+    assert.equal(response.status, 201);
+    const body = folderCreateResponseSchema.parse(await response.json());
+    assert.equal(body.ownerUserId, 'owner-a');
+  });
+
+  test('documents:write を持たない PAT での作成に失敗。', async () => {
+    const api = createApi();
+    const pat = await api.issuePat('github:owner-a', ['documents:read']);
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料' },
+      { headers: bearer(pat) },
+    );
+    assert.equal(response.status, 403);
+  });
+
+  test('無効な PAT での作成に失敗。匿名として扱わない。', async () => {
+    const api = createApi();
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料' },
+      { headers: bearer(generatePat()) },
+    );
+    assert.equal(response.status, 401);
+    const count = api.sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
+    assert.equal(count?.n, 0);
+  });
+
+  test('形式の壊れた PAT での作成に失敗。匿名として扱わない。', async () => {
+    const api = createApi();
+    for (const token of ['xxx', generatePat().slice(0, -5)]) {
+      const response = await api.send(
+        'POST',
+        '/api/folders',
+        { title: '資料' },
+        { headers: bearer(token) },
+      );
+      assert.equal(response.status, 401, token);
+    }
+    const count = api.sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
+    assert.equal(count?.n, 0);
+  });
+
+  test('JSON でない本文での作成に失敗。', async () => {
+    const api = createApi();
+    const response = await api.send('POST', '/api/folders', undefined, {
+      rawBody: '{broken',
+    });
+    assert.equal(response.status, 400);
+  });
+
+  for (const [name, body] of [
+    ['名前が無い', {}],
+    ['予約語の URL', { title: '資料', slug: 'admin' }],
+    ['保護でパスコードが無い', { title: '資料', visibility: 'protected' }],
+    ['範囲外の公開範囲', { title: '資料', visibility: 'private' }],
+  ]) {
+    test(`${name}場合の作成に失敗。`, async () => {
+      const api = createApi();
+      const response = await api.send('POST', '/api/folders', body, {
+        headers: await sessionHeaders(OWNER),
+      });
+      assert.equal(response.status, 400);
+      const count = api.sqlite
+        .prepare('SELECT COUNT(*) AS n FROM folders')
+        .get();
+      assert.equal(count?.n, 0);
+    });
+  }
+
+  test('使われている URL の指定に失敗。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '別の資料', slug: 'team-notes' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 409);
+  });
+
+  test('同じ IP からの作成は、上限を超えると 429 になる。', async () => {
+    const api = createApi();
+    const ip = '203.0.113.201';
+    for (let i = 0; i < RATE_LIMIT_FOLDER_CREATE_LIMIT; i += 1) {
+      const response = await api.send(
+        'POST',
+        '/api/folders',
+        { title: '資料' },
+        { ip },
+      );
+      assert.equal(response.status, 201);
+    }
+    const blocked = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料' },
+      { ip },
+    );
+    assert.equal(blocked.status, 429);
+  });
+});
+
+describe('GET /api/folders', () => {
+  test('公開のフォルダだけを返す。限定公開と保護は含めない。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, { slug: 'public-one' });
+    await createOwnedFolder(api, {
+      slug: 'unlisted-one',
+      visibility: 'unlisted',
+    });
+    await createOwnedFolder(api, {
+      slug: 'protected-one',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const response = await api.send('GET', '/api/folders');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('Cache-Control') ?? '', /public/);
+    const body = folderListResponseSchema.parse(await response.json());
+    assert.deepEqual(
+      body.items.map((item) => item.slug),
+      ['public-one'],
+    );
+    assert.equal(body.total, 1);
+    assert.equal(body.items[0].documentCount, 0);
+  });
+
+  test('ページ番号と件数を指定できる。件数は上限を超えない。', async () => {
+    const api = createApi();
+    for (let i = 0; i < 3; i += 1) {
+      await createOwnedFolder(api, { slug: `folder-${i}` });
+    }
+    const page2 = folderListResponseSchema.parse(
+      await (await api.send('GET', '/api/folders?page=2&limit=2')).json(),
+    );
+    assert.equal(page2.items.length, 1);
+    assert.equal(page2.totalPages, 2);
+    assert.equal(page2.page, 2);
+    const huge = folderListResponseSchema.parse(
+      await (await api.send('GET', '/api/folders?limit=1000')).json(),
+    );
+    assert.equal(huge.limit, 50);
+    const invalid = folderListResponseSchema.parse(
+      await (await api.send('GET', '/api/folders?page=abc&limit=-1')).json(),
+    );
+    assert.equal(invalid.page, 1);
+    assert.equal(invalid.limit, 12);
+  });
+
+  test('mine は未ログインの場合に 401 を返す。', async () => {
+    const api = createApi();
+    const response = await api.send('GET', '/api/folders?mine=true');
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  });
+
+  test('mine はログイン中の利用者のフォルダを、公開範囲によらず返す。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, { slug: 'mine-public' });
+    await createOwnedFolder(api, {
+      slug: 'mine-protected',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await api.send(
+      'POST',
+      '/api/folders',
+      { title: '他人' },
+      {
+        headers: await sessionHeaders(STRANGER),
+      },
+    );
+    const response = await api.send('GET', '/api/folders?mine=1', undefined, {
+      headers: await sessionHeaders(OWNER),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    const body = folderListResponseSchema.parse(await response.json());
+    assert.deepEqual(body.items.map((item) => item.slug).sort(), [
+      'mine-protected',
+      'mine-public',
+    ]);
+  });
+
+  test('mine は documents:read を持つ PAT で利用できる。持たない PAT は 403 になる。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, { slug: 'mine-public' });
+    const readable = await api.issuePat('github:owner-a', ['documents:read']);
+    const writeOnly = await api.issuePat('github:owner-a', ['documents:write']);
+    const ok = await api.send('GET', '/api/folders?mine=true', undefined, {
+      headers: bearer(readable),
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(
+      folderListResponseSchema.parse(await ok.json()).items.length,
+      1,
+    );
+    const denied = await api.send('GET', '/api/folders?mine=true', undefined, {
+      headers: bearer(writeOnly),
+    });
+    assert.equal(denied.status, 403);
+  });
+});
+
+describe('GET /api/folders/:slug', () => {
+  test('正規の URL と別名のどちらでも、正規の URL のフォルダを返す。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'old-name' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    for (const slug of ['team-notes', 'old-name', 'OLD-NAME']) {
+      const response = await api.send('GET', `/api/folders/${slug}`);
+      assert.equal(response.status, 200);
+      const body = folderResponseSchema.parse(await response.json());
+      assert.equal(body.id, created.id);
+      assert.equal(body.slug, 'team-notes');
+      assert.deepEqual(body.aliases, ['old-name']);
+    }
+  });
+
+  test('限定公開のフォルダも、URL を知っていれば取得できる。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, { visibility: 'unlisted' });
+    const response = await api.send('GET', '/api/folders/team-notes');
+    assert.equal(response.status, 200);
+  });
+
+  for (const slug of ['missing-folder', 'ab', 'a_b', 'x'.repeat(41)]) {
+    test(`存在しない、または形式が不正な URL (${slug.slice(0, 12)}) は 404 を返す。`, async () => {
+      const api = createApi();
+      const response = await api.send('GET', `/api/folders/${slug}`);
+      assert.equal(response.status, 404);
+    });
+  }
+
+  test('保護のフォルダは、認証のない要求に名前と保護の状態だけを 401 で返す。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+      description: '秘密の説明',
+    });
+    const response = await api.send('GET', '/api/folders/team-notes');
+    assert.equal(response.status, 401);
+    assert.equal(
+      response.headers.get('Cache-Control'),
+      'private, no-cache, no-store',
+    );
+    const text = await response.text();
+    assert.ok(!text.includes('秘密の説明'));
+    assert.ok(!text.includes('owner-a'));
+    const body = JSON.parse(text);
+    assert.equal(body.folder.isProtected, true);
+    assert.equal(body.folder.title, '資料');
+  });
+
+  test('保護のフォルダを、管理用トークン、所有者のセッション、documents:read を持つ所有者の PAT で取得できる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const readPat = await api.issuePat('github:owner-a', ['documents:read']);
+    for (const headers of [
+      bearer(created.editToken),
+      await sessionHeaders(OWNER),
+      bearer(readPat),
+    ]) {
+      const response = await api.send(
+        'GET',
+        '/api/folders/team-notes',
+        undefined,
+        {
+          headers,
+        },
+      );
+      assert.equal(response.status, 200);
+      assert.equal(
+        response.headers.get('Cache-Control'),
+        'private, no-cache, no-store',
+      );
+    }
+  });
+
+  test('保護のフォルダを、他人のセッションと別のフォルダの管理用トークンでは取得できない。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const other = await createOwnedFolder(api, { slug: 'other-folder' });
+    for (const headers of [
+      await sessionHeaders(STRANGER),
+      bearer(other.editToken),
+      bearer(generateCapabilityToken('edit')),
+    ]) {
+      const response = await api.send(
+        'GET',
+        '/api/folders/team-notes',
+        undefined,
+        {
+          headers,
+        },
+      );
+      assert.equal(response.status, 401);
+    }
+  });
+
+  test('認証ヘッダーのある要求は、共有キャッシュに保存させない。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const response = await api.send(
+      'GET',
+      '/api/folders/team-notes',
+      undefined,
+      {
+        headers: bearer(generateCapabilityToken('edit')),
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.headers.get('Cache-Control'),
+      'private, no-cache, no-store',
+    );
+  });
+});
+
+describe('GET /api/folders/:slug/resolve', () => {
+  test('別名から正規の URL を返す。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'old-name' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    const alias = folderResolveResponseSchema.parse(
+      await (await api.send('GET', '/api/folders/old-name/resolve')).json(),
+    );
+    assert.deepEqual(alias, {
+      id: created.id,
+      slug: 'team-notes',
+      requestedSlug: 'old-name',
+      isAlias: true,
+    });
+    const canonical = folderResolveResponseSchema.parse(
+      await (await api.send('GET', '/api/folders/team-notes/resolve')).json(),
+    );
+    assert.equal(canonical.isAlias, false);
+  });
+
+  test('同じ IP からの解決は、上限を超えると 429 になる。', async () => {
+    const api = createApi();
+    const ip = '203.0.113.202';
+    for (let i = 0; i < RATE_LIMIT_DOCUMENT_VIEW_LIMIT; i += 1) {
+      const response = await api.send(
+        'GET',
+        '/api/folders/missing-folder/resolve',
+        undefined,
+        { ip },
+      );
+      assert.equal(response.status, 404);
+    }
+    const blocked = await api.send(
+      'GET',
+      '/api/folders/missing-folder/resolve',
+      undefined,
+      { ip },
+    );
+    assert.equal(blocked.status, 429);
+  });
+
+  test('保護のフォルダでも、内容を含めずに解決できる。存在しない URL は 404 を返す。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+      description: '秘密の説明',
+    });
+    const response = await api.send('GET', '/api/folders/team-notes/resolve');
+    assert.equal(response.status, 200);
+    assert.ok(!(await response.text()).includes('秘密の説明'));
+    const missing = await api.send(
+      'GET',
+      '/api/folders/missing-folder/resolve',
+    );
+    assert.equal(missing.status, 404);
+  });
+});
+
+describe('PUT /api/folders/:slug', () => {
+  test('認証のない要求は 401、権限のない要求は 403 になる。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const other = await createOwnedFolder(api, { slug: 'other-folder' });
+    const anonymous = await api.send('PUT', '/api/folders/team-notes', {
+      title: '改ざん',
+    });
+    assert.equal(anonymous.status, 401);
+    const cases: Array<Record<string, string>> = [
+      await sessionHeaders(STRANGER),
+      bearer(other.editToken),
+      bearer(generateCapabilityToken('edit')),
+      bearer(generateCapabilityToken('modify')),
+      bearer(await api.issuePat('github:stranger', ['documents:write'])),
+      bearer(await api.issuePat('github:owner-a', ['documents:read'])),
+    ];
+    for (const headers of cases) {
+      const response = await api.send(
+        'PUT',
+        '/api/folders/team-notes',
+        { title: '改ざん' },
+        { headers },
+      );
+      assert.equal(response.status, 403, JSON.stringify(headers));
+    }
+    const stored = api.sqlite
+      .prepare('SELECT title FROM folders WHERE slug = ?')
+      .get('team-notes');
+    assert.equal(stored?.title, '資料');
+  });
+
+  test('同じ ID でも別のプロバイダの利用者は、フォルダを更新できない。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const sameIdOtherProvider = {
+      provider: 'discord',
+      providerUserId: OWNER.providerUserId,
+    } as const;
+    const pat = await api.issuePat(`discord:${OWNER.providerUserId}`, [
+      'documents:write',
+    ]);
+    for (const headers of [
+      await sessionHeaders(sameIdOtherProvider),
+      bearer(pat),
+    ]) {
+      const response = await api.send(
+        'PUT',
+        '/api/folders/team-notes',
+        { title: '改ざん' },
+        { headers },
+      );
+      assert.equal(response.status, 403);
+    }
+  });
+
+  test('管理用トークンが一致しなくても、所有者のセッションがあれば更新に成功。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const other = await createOwnedFolder(api, { slug: 'other-folder' });
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      { title: 'セッションで更新' },
+      {
+        headers: {
+          ...bearer(other.editToken),
+          ...(await sessionHeaders(OWNER)),
+        },
+      },
+    );
+    assert.equal(response.status, 200);
+  });
+
+  test('不正な形式のトークンは 401 になる。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      { title: '改ざん' },
+      { headers: bearer('not-a-token') },
+    );
+    assert.equal(response.status, 401);
+  });
+
+  test('管理用トークン、所有者のセッション、所有者の PAT での更新に成功。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const pat = await api.issuePat('github:owner-a', ['documents:write']);
+    const cases: Array<[Record<string, string>, string]> = [
+      [bearer(created.editToken), '管理用トークンで更新'],
+      [await sessionHeaders(OWNER), 'セッションで更新'],
+      [bearer(pat), 'PAT で更新'],
+    ];
+    for (const [headers, title] of cases) {
+      const response = await api.send(
+        'PUT',
+        '/api/folders/team-notes',
+        { title },
+        { headers },
+      );
+      assert.equal(response.status, 200);
+      const body = folderResponseSchema.parse(await response.json());
+      assert.equal(body.title, title);
+    }
+  });
+
+  test('投稿の受付、公開範囲、パスコードの更新に成功。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      {
+        acceptSubmissions: true,
+        visibility: 'protected',
+        passcode: 'abcd1234',
+      },
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 200);
+    const body = folderResponseSchema.parse(await response.json());
+    assert.equal(body.acceptSubmissions, true);
+    assert.equal(body.isProtected, true);
+    const stored = api.sqlite
+      .prepare('SELECT passcode_hash FROM folders WHERE slug = ?')
+      .get('team-notes');
+    assert.ok(stored?.passcode_hash);
+  });
+
+  test('保護にするパスコードが無い更新は 400 になる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      { visibility: 'protected' },
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 400);
+  });
+
+  test('空の更新と不正な値の更新は 400 になる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    for (const body of [{}, { slug: 'admin' }, { title: '' }]) {
+      const response = await api.send('PUT', '/api/folders/team-notes', body, {
+        headers: bearer(created.editToken),
+      });
+      assert.equal(response.status, 400, JSON.stringify(body));
+    }
+    const broken = await api.send('PUT', '/api/folders/team-notes', undefined, {
+      headers: bearer(created.editToken),
+      rawBody: '{broken',
+    });
+    assert.equal(broken.status, 400);
+  });
+
+  test('URL の変更で、古い URL が別名として残る。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      { slug: 'New-Name' },
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 200);
+    const body = folderResponseSchema.parse(await response.json());
+    assert.equal(body.slug, 'new-name');
+    assert.deepEqual(body.aliases, ['team-notes']);
+    const viaOld = folderResponseSchema.parse(
+      await (await api.send('GET', '/api/folders/team-notes')).json(),
+    );
+    assert.equal(viaOld.slug, 'new-name');
+  });
+
+  test('別名の URL からも更新できる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'old-name' },
+      { headers: bearer(created.editToken) },
+    );
+    const response = await api.send(
+      'PUT',
+      '/api/folders/old-name',
+      { title: '別名から更新' },
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 200);
+  });
+
+  test('他のフォルダの URL への変更は 409 になる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    await createOwnedFolder(api, { slug: 'other-folder' });
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      { slug: 'other-folder' },
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 409);
+  });
+
+  test('匿名で作成したフォルダは、管理用トークンで slug を変更できない。他の項目は更新できる。', async () => {
+    const api = createApi();
+    const created = await createOwnedAnonymousFolder(api);
+    const headers = bearer(created.editToken);
+    const renamed = await api.send(
+      'PUT',
+      `/api/folders/${created.slug}`,
+      { slug: 'official-news' },
+      { headers },
+    );
+    assert.equal(renamed.status, 403);
+    const titled = await api.send(
+      'PUT',
+      `/api/folders/${created.slug}`,
+      { title: '更新後の名前' },
+      { headers },
+    );
+    assert.equal(titled.status, 200);
+    const stored = api.sqlite
+      .prepare('SELECT slug FROM folders WHERE id = ?')
+      .get(created.id);
+    assert.equal(stored?.slug, created.slug);
+  });
+
+  test('匿名で作成したフォルダに、現在と同じ slug を含む更新は成功。', async () => {
+    const api = createApi();
+    const created = await createOwnedAnonymousFolder(api);
+    const response = await api.send(
+      'PUT',
+      `/api/folders/${created.slug}`,
+      { slug: created.slug, title: '全項目を送る更新' },
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 200);
+  });
+
+  test('存在しないフォルダの更新は 404 になる。', async () => {
+    const api = createApi();
+    const response = await api.send(
+      'PUT',
+      '/api/folders/missing-folder',
+      { title: '資料' },
+      { headers: bearer(generateCapabilityToken('edit')) },
+    );
+    assert.equal(response.status, 404);
+  });
+});
+
+describe('DELETE /api/folders/:slug', () => {
+  test('管理用トークンでの削除に成功。別名も消える。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'old-name' },
+      { headers: bearer(created.editToken) },
+    );
+    const response = await api.send(
+      'DELETE',
+      '/api/folders/team-notes',
+      undefined,
+      {
+        headers: bearer(created.editToken),
+      },
+    );
+    assert.equal(response.status, 200);
+    const body = folderDeleteResponseSchema.parse(await response.json());
+    assert.equal(body.id, created.id);
+    assert.equal((await api.send('GET', '/api/folders/old-name')).status, 404);
+  });
+
+  test('権限のない要求の削除に失敗。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const anonymous = await api.send('DELETE', '/api/folders/team-notes');
+    assert.equal(anonymous.status, 401);
+    const stranger = await api.send(
+      'DELETE',
+      '/api/folders/team-notes',
+      undefined,
+      {
+        headers: await sessionHeaders(STRANGER),
+      },
+    );
+    assert.equal(stranger.status, 403);
+    assert.equal(
+      (await api.send('GET', '/api/folders/team-notes')).status,
+      200,
+    );
+  });
+
+  test('PAT での削除には documents:delete が要る。', async () => {
+    const api = createApi();
+    await createOwnedFolder(api);
+    const writeOnly = await api.issuePat('github:owner-a', ['documents:write']);
+    const denied = await api.send(
+      'DELETE',
+      '/api/folders/team-notes',
+      undefined,
+      {
+        headers: bearer(writeOnly),
+      },
+    );
+    assert.equal(denied.status, 403);
+    const allowed = await api.issuePat('github:owner-a', ['documents:delete']);
+    const ok = await api.send('DELETE', '/api/folders/team-notes', undefined, {
+      headers: bearer(allowed),
+    });
+    assert.equal(ok.status, 200);
+  });
+
+  test('文書が残るフォルダの削除は 409 になる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    api.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, folder_id)
+         VALUES ('abcdefghijkl', '題名', 'exp-7d/a.md', ?)`,
+      )
+      .run(created.id);
+    const response = await api.send(
+      'DELETE',
+      '/api/folders/team-notes',
+      undefined,
+      {
+        headers: bearer(created.editToken),
+      },
+    );
+    assert.equal(response.status, 409);
+    assert.equal(
+      (await api.send('GET', '/api/folders/team-notes')).status,
+      200,
+    );
+  });
+});
+
+describe('別名の API', () => {
+  test('別名の追加と削除に成功。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const headers = bearer(created.editToken);
+    const added = await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'Old-Name' },
+      { headers },
+    );
+    assert.equal(added.status, 201);
+    assert.deepEqual(folderResponseSchema.parse(await added.json()).aliases, [
+      'old-name',
+    ]);
+    const removed = await api.send(
+      'DELETE',
+      '/api/folders/team-notes/aliases/old-name',
+      undefined,
+      { headers },
+    );
+    assert.equal(removed.status, 200);
+    assert.deepEqual(
+      folderResponseSchema.parse(await removed.json()).aliases,
+      [],
+    );
+  });
+
+  test('存在しない別名の削除は 404 になる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const response = await api.send(
+      'DELETE',
+      '/api/folders/team-notes/aliases/missing-alias',
+      undefined,
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 404);
+  });
+
+  for (const [name, body] of [
+    ['予約語', { alias: 'admin' }],
+    ['短すぎる別名', { alias: 'ab' }],
+    ['別名が無い', {}],
+  ]) {
+    test(`${name}の別名の追加は 400 になる。`, async () => {
+      const api = createApi();
+      const created = await createOwnedFolder(api);
+      const response = await api.send(
+        'POST',
+        '/api/folders/team-notes/aliases',
+        body,
+        {
+          headers: bearer(created.editToken),
+        },
+      );
+      assert.equal(response.status, 400);
+    });
+  }
+
+  test('他のフォルダの URL や別名と同じ別名の追加は 409 になる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const other = await createOwnedFolder(api, { slug: 'other-folder' });
+    await api.send(
+      'POST',
+      '/api/folders/other-folder/aliases',
+      { alias: 'taken-alias' },
+      { headers: bearer(other.editToken) },
+    );
+    for (const alias of ['other-folder', 'taken-alias', 'team-notes']) {
+      const response = await api.send(
+        'POST',
+        '/api/folders/team-notes/aliases',
+        { alias },
+        { headers: bearer(created.editToken) },
+      );
+      assert.equal(response.status, 409, alias);
+    }
+  });
+
+  test('匿名で作成したフォルダへの別名の追加に失敗。', async () => {
+    const api = createApi();
+    const created = await createOwnedAnonymousFolder(api);
+    const response = await api.send(
+      'POST',
+      `/api/folders/${created.slug}/aliases`,
+      { alias: 'official-news' },
+      { headers: bearer(created.editToken) },
+    );
+    assert.equal(response.status, 403);
+    const count = api.sqlite
+      .prepare('SELECT COUNT(*) AS count FROM folder_aliases')
+      .get();
+    assert.equal(count?.count, 0);
+  });
+
+  test('権限のない要求の別名の追加と削除に失敗。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'old-name' },
+      { headers: bearer(created.editToken) },
+    );
+    const strangerHeaders = await sessionHeaders(STRANGER);
+    const add = await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'new-alias' },
+      { headers: strangerHeaders },
+    );
+    assert.equal(add.status, 403);
+    const remove = await api.send(
+      'DELETE',
+      '/api/folders/team-notes/aliases/old-name',
+      undefined,
+      { headers: strangerHeaders },
+    );
+    assert.equal(remove.status, 403);
+    const stored = folderResponseSchema.parse(
+      await (await api.send('GET', '/api/folders/team-notes')).json(),
+    );
+    assert.deepEqual(stored.aliases, ['old-name']);
+  });
+});

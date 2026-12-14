@@ -315,6 +315,18 @@ export const folderCreateResponseSchema = folderResponseSchema.extend({
 /** フォルダ作成の応答の型。 */
 export type FolderCreateResponse = z.infer<typeof folderCreateResponseSchema>;
 
+/** フォルダ削除の応答のスキーマ。 */
+export const folderDeleteResponseSchema = z.object({
+  /** 削除に成功したか。 */
+  success: z.literal(true),
+
+  /** 削除したフォルダの ID。 */
+  id: z.string(),
+});
+
+/** フォルダ削除の応答の型。 */
+export type FolderDeleteResponse = z.infer<typeof folderDeleteResponseSchema>;
+
 /** フォルダ一覧の 1 件のスキーマ。 */
 export const folderListItemSchema = z.object({
   /** フォルダの ID。 */
@@ -326,7 +338,7 @@ export const folderListItemSchema = z.object({
   /** フォルダの名前。 */
   title: z.string(),
 
-  /** フォルダの説明 (未設定の場合、および保護されたフォルダは `null`)。 */
+  /** フォルダの説明 (未設定の場合は `null`)。 */
   description: z.string().nullable(),
 
   /** 公開範囲。 */

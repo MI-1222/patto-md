@@ -379,3 +379,18 @@ export const MAX_FOLDER_TITLE_LENGTH = MAX_TITLE_LENGTH;
 
 /** 1 つの文書に付けられるタグの最大件数。 */
 export const MAX_TAGS_PER_DOCUMENT = 10;
+
+/** フォルダ作成 API のレートリミット上限 (1 分あたりの最大リクエスト数)。 */
+export const RATE_LIMIT_FOLDER_CREATE_LIMIT = 3;
+
+/** フォルダ作成 API のレートリミットウィンドウ秒数 (1 分)。 */
+export const RATE_LIMIT_FOLDER_CREATE_WINDOW_SECONDS = 60;
+
+/** フォルダの更新、削除、別名の操作 API のレートリミット上限 (1 分あたりの最大リクエスト数)。 */
+export const RATE_LIMIT_FOLDER_UPDATE_LIMIT = 10;
+
+/** フォルダの更新、削除、別名の操作 API のレートリミットウィンドウ秒数 (1 分)。 */
+export const RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS = 60;
+
+/** 1 人が所有できるフォルダの最大件数。 */
+export const MAX_FOLDERS_PER_OWNER = 50;
