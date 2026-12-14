@@ -574,7 +574,13 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       /猶予の期間\(7 日\)内に限り、所有者とフォルダの所有者が取得できます/,
     );
     assert.match(instructions, /削除は、期限に関係なく/);
-    assert.match(instructions, /更新の直前に取得し直してください/);
+    assert.match(instructions, /更新案の元にした取得の「更新日時」/);
+    assert.match(instructions, /expectedUpdatedAt に指定/);
+    assert.match(instructions, /手元の原稿から更新する場合/);
+    assert.match(
+      instructions,
+      /指定しない更新は、取得の後の更新を検知せず、上書き/,
+    );
     assert.match(
       instructions,
       /人間が内容を承認して無期限にした後に、元の文書を削除/,
@@ -617,7 +623,11 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     );
     assert.match(
       descriptionOf('update_document'),
-      /更新の直前に取得し直してください/,
+      /更新案の元にした取得の「更新日時」を expectedUpdatedAt に指定/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /拒否されたら、取得し直して他の更新を反映し/,
     );
     assert.match(
       descriptionOf('update_document'),

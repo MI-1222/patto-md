@@ -600,6 +600,7 @@ mcpRouter.post('/', async (c) => {
               `- タイトル: ${title}`,
               `- 公開URL: ${publicUrl}`,
               `- ドキュメントID: ${createResult.slug}`,
+              `- 更新日時: ${createResult.updatedAt}`,
               `- 公開範囲: ${visibility}`,
               `- 有効期限: ${createResult.expiresAt ?? '無期限'}`,
               folder
@@ -678,6 +679,7 @@ mcpRouter.post('/', async (c) => {
         images = [],
         folderId: requestedFolderId,
         tags,
+        expectedUpdatedAt,
       } = parseResult.data;
 
       const doc = await c.env.DB.prepare('SELECT * FROM documents WHERE id = ?')
@@ -724,6 +726,22 @@ mcpRouter.post('/', async (c) => {
             {
               type: 'text',
               text: 'このドキュメントの更新権限がありません(所有者が一致しません)。',
+            },
+          ],
+        };
+      }
+
+      // 取得の後に他の更新があった場合は、保存より前に断る。現在の更新日時は返さず、取得し直させる。
+      if (
+        expectedUpdatedAt !== undefined &&
+        expectedUpdatedAt !== doc.updated_at
+      ) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'ドキュメントが、取得の後に更新されています。get_document で最新の内容を取得し直し、他の更新を反映してから更新してください。',
             },
           ],
         };

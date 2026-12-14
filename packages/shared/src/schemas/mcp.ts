@@ -216,6 +216,21 @@ export const mcpUpdateDocumentBaseSchema = z.object({
     .regex(SLUG_PATTERN, '無効なドキュメントID形式です。')
     .describe('更新対象ドキュメントのID(Slug 12文字)'),
 
+  /**
+   * 更新の前提とする、取得時の更新日時(任意)。
+   *
+   * 保存済みの更新日時と一致しない場合は、取得の後に他の更新があったとして更新を拒否する。
+   * 形式は、`get_document` と更新の応答が返す値をそのまま受け取るため、検査しない。
+   */
+  expectedUpdatedAt: z
+    .string()
+    .min(1, '取得時の更新日時が空です。')
+    .max(64, '取得時の更新日時が長すぎます。')
+    .optional()
+    .describe(
+      'get_document で取得した「更新日時」の値(任意。指定すると、取得の後に他の更新があった場合に更新を拒否する。無期限の文書では指定を推奨)',
+    ),
+
   /** 更新後の Markdown 本文。 */
   content: mcpContentSchema.describe(
     `更新後の Markdown 本文(UTF-8 で最大${MAX_MCP_CONTENT_MIB}MiB。画像パスを置換した後も同じ上限)`,

@@ -51,6 +51,45 @@ describe('mcpPublishDocumentSchema のフォルダとタグ', () => {
   });
 });
 
+describe('mcpUpdateDocumentSchema の取得時の更新日時', () => {
+  it('指定しない入力は、未指定のまま返す。', () => {
+    expect(
+      mcpUpdateDocumentSchema.parse(BASE_UPDATE).expectedUpdatedAt,
+    ).toBeUndefined();
+  });
+
+  it('取得時の値を、形式を変えずに受け取る。', () => {
+    for (const value of ['2026-12-14T00:00:00.000Z', '2026-12-14 00:00:00']) {
+      expect(
+        mcpUpdateDocumentSchema.parse({
+          ...BASE_UPDATE,
+          expectedUpdatedAt: value,
+        }).expectedUpdatedAt,
+      ).toBe(value);
+    }
+  });
+
+  it('64 文字の値の検証に成功。', () => {
+    expect(
+      mcpUpdateDocumentSchema.safeParse({
+        ...BASE_UPDATE,
+        expectedUpdatedAt: 'x'.repeat(64),
+      }).success,
+    ).toBe(true);
+  });
+
+  it('空の値と、長すぎる値の検証に失敗。', () => {
+    for (const value of ['', 'x'.repeat(65)]) {
+      expect(
+        mcpUpdateDocumentSchema.safeParse({
+          ...BASE_UPDATE,
+          expectedUpdatedAt: value,
+        }).success,
+      ).toBe(false);
+    }
+  });
+});
+
 describe('mcpUpdateDocumentSchema のフォルダとタグ', () => {
   it('フォルダを外す null と、空のタグの配列の検証に成功。', () => {
     const result = mcpUpdateDocumentSchema.parse({

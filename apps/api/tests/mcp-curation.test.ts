@@ -1565,6 +1565,148 @@ describe('MCP update_document のフォルダとタグ', () => {
   });
 });
 
+describe('MCP update_document の更新日時の検査', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  const update = (api: Api, pat: string, extra: Record<string, unknown>) =>
+    api.call(pat, 'update_document', {
+      id: 'docupdate001',
+      content: '# 更新後',
+      ...extra,
+    });
+  const rowOf = (api: Api) =>
+    api.sqlite
+      .prepare('SELECT content_r2_key, updated_at FROM documents WHERE id = ?')
+      .get('docupdate001') as { content_r2_key: string; updated_at: string };
+  const seedWithBody = async (api: Api) => {
+    await api.seedDocument('docupdate001');
+    api.bucket.store.set('exp-7d/uploads/docupdate001/content.md', '# 旧本文');
+  };
+  const updatedAtLine = (text: string) =>
+    /^- 更新日時: (.+)$/m.exec(text)?.[1] ?? '';
+
+  test('get_document で取得した更新日時を指定すると、更新に成功し、新しい更新日時を返す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seedWithBody(api);
+    const fetched = await api.call(pat, 'get_document', {
+      id: 'docupdate001',
+    });
+    const expectedUpdatedAt = updatedAtLine(fetched.text);
+    assert.notStrictEqual(expectedUpdatedAt, '');
+
+    const result = await update(api, pat, { expectedUpdatedAt });
+
+    assert.strictEqual(result.isError, false);
+    const nextUpdatedAt = updatedAtLine(result.text);
+    assert.match(nextUpdatedAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.strictEqual(rowOf(api).updated_at, nextUpdatedAt);
+
+    // 応答の更新日時を使って、続けて更新できる。
+    const again = await update(api, pat, {
+      expectedUpdatedAt: nextUpdatedAt,
+    });
+    assert.strictEqual(again.isError, false);
+  });
+
+  test('取得の後に更新されていた場合は、何も変えず、保存もせずに断る。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seedWithBody(api);
+    const fetched = await api.call(pat, 'get_document', {
+      id: 'docupdate001',
+    });
+    const stale = updatedAtLine(fetched.text);
+    api.sqlite
+      .prepare('UPDATE documents SET updated_at = ? WHERE id = ?')
+      .run('2030-01-01T00:00:00.000Z', 'docupdate001');
+    const before = rowOf(api);
+
+    const result = await update(api, pat, {
+      expectedUpdatedAt: stale,
+      images: [IMAGE],
+      content: '![図](./a.png)',
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /取得の後に更新されています/);
+    assert.doesNotMatch(result.text, /2030-01-01/);
+    assert.deepStrictEqual(rowOf(api), before);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('保存済みより新しい更新日時も、一致しないため断る。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seedWithBody(api);
+    const before = rowOf(api);
+
+    const result = await update(api, pat, {
+      expectedUpdatedAt: '2099-01-01T00:00:00.000Z',
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /取得の後に更新されています/);
+    assert.deepStrictEqual(rowOf(api), before);
+  });
+
+  test('所有者でない利用者の古い更新日時は、更新権限が無いと断り、更新日時を知らせない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-b');
+    await seedWithBody(api);
+    api.sqlite
+      .prepare('UPDATE documents SET updated_at = ? WHERE id = ?')
+      .run('2030-01-01T00:00:00.000Z', 'docupdate001');
+
+    const result = await update(api, pat, {
+      expectedUpdatedAt: '2020-01-01T00:00:00.000Z',
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /更新権限がありません/);
+    assert.doesNotMatch(result.text, /2030-01-01/);
+  });
+
+  test('更新日時を指定しない更新は、これまでどおり成功する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docupdate001');
+
+    const result = await update(api, pat, {});
+
+    assert.strictEqual(result.isError, false);
+  });
+
+  test('公開の応答の更新日時を、続く更新の expectedUpdatedAt に使える。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    const published = await api.call(pat, 'publish_document', {
+      title: '新規',
+      content: '# 新規',
+    });
+    assert.strictEqual(published.isError, false);
+    const id = /^- ドキュメントID: (.+)$/m.exec(published.text)?.[1] ?? '';
+
+    const result = await api.call(pat, 'update_document', {
+      id,
+      content: '# 更新後',
+      expectedUpdatedAt: updatedAtLine(published.text),
+    });
+
+    assert.strictEqual(result.isError, false);
+  });
+
+  test('空の更新日時は、入力の検証で断る。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docupdate001');
+
+    const result = await update(api, pat, { expectedUpdatedAt: '' });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /更新日時が空です/);
+  });
+});
+
 describe('MCP get_document のタグとフォルダ', () => {
   type Api = ReturnType<typeof createMcpApi>;
   /** 本文を R2 に置いた文書を登録する。 */
