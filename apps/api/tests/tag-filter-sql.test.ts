@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { parseTagFilter, type TagFilterNode } from '@patto-md/shared';
-import { buildTagFilterCondition } from '../src/lib/tag-filter-sql.ts';
+import {
+  buildTagFilterCondition,
+  splitTagFilterDriver,
+} from '../src/lib/tag-filter-sql.ts';
 
 /** 式の評価器。文書が持つタグの集合に対して、式が成り立つかを返す。 */
 function evaluate(node: TagFilterNode, tags: ReadonlySet<string>): boolean {
@@ -142,5 +145,75 @@ describe('buildTagFilterCondition の絞り込みの結果', () => {
       .all('doc-a', ...condition.params) as { id: string }[];
     assert.ok(!rows.some((row) => row.id === 'doc-a'));
     assert.ok(rows.some((row) => row.id === 'doc-b'));
+  });
+});
+
+describe('splitTagFilterDriver', () => {
+  test('タグ 1 件の式は、そのタグを駆動タグにし、残りの式は無い。', () => {
+    const split = splitTagFilterDriver(parse('memo'));
+    assert.deepEqual(split, { driver: 'memo', rest: null });
+  });
+
+  test('AND の式は、先頭のタグを駆動タグにし、残りの項を AND のまま残す。', () => {
+    const split = splitTagFilterDriver(parse('memo design (a|b)'));
+    assert.ok(split);
+    assert.equal(split.driver, 'memo');
+    assert.deepEqual(split.rest, parse('design (a|b)'));
+  });
+
+  test('AND の項が駆動タグと残り 1 項だけなら、残りはその項そのものである。', () => {
+    const split = splitTagFilterDriver(parse('memo -draft'));
+    assert.deepEqual(split, { driver: 'memo', rest: parse('-draft') });
+  });
+
+  test('AND の先頭がタグでなくても、2 番目以降の肯定のタグを駆動タグにする。', () => {
+    const split = splitTagFilterDriver(parse('-draft memo'));
+    assert.deepEqual(split, { driver: 'memo', rest: parse('-draft') });
+  });
+
+  test('AND の先頭が OR や除外でも、その項は残りの式に残す。', () => {
+    const split = splitTagFilterDriver(parse('(a|b) c d'));
+    assert.ok(split);
+    assert.equal(split.driver, 'c');
+    assert.deepEqual(split.rest, parse('(a|b) d'));
+  });
+
+  test('OR の式は、駆動タグにできない。', () => {
+    assert.equal(splitTagFilterDriver(parse('a|b')), null);
+  });
+
+  test('除外だけの式は、駆動タグにできない。', () => {
+    assert.equal(splitTagFilterDriver(parse('-a')), null);
+    assert.equal(splitTagFilterDriver(parse('-a -b')), null);
+  });
+
+  test('AND の中の OR のタグは、駆動タグにしない。', () => {
+    assert.equal(splitTagFilterDriver(parse('(a|b) -c')), null);
+  });
+
+  test('駆動タグと残りの式を AND でつないだ結果は、元の式と同じ文書を選ぶ。', () => {
+    const sqlite = createDatabase();
+    const inputs = ['a', 'a b', 'a -b', '-b a c', '(a|b) c', 'a (b|-c)'];
+    for (const input of inputs) {
+      const filter = parse(input);
+      const full = buildTagFilterCondition(filter, 'd.id');
+      const expected = sqlite
+        .prepare(`SELECT d.id FROM documents d WHERE ${full.sql} ORDER BY d.id`)
+        .all(...full.params);
+      const split = splitTagFilterDriver(filter);
+      assert.ok(split, `駆動タグを切り出せません: ${input}`);
+      let where =
+        'EXISTS (SELECT 1 FROM document_tags t WHERE t.document_id = d.id AND t.tag = ?)';
+      const params: string[] = [split.driver];
+      if (split.rest) {
+        const rest = buildTagFilterCondition(split.rest, 'd.id');
+        where += ` AND ${rest.sql}`;
+        params.push(...rest.params);
+      }
+      const actual = sqlite
+        .prepare(`SELECT d.id FROM documents d WHERE ${where} ORDER BY d.id`)
+        .all(...params);
+      assert.deepEqual(actual, expected, `結果が一致しません: ${input}`);
+    }
   });
 });

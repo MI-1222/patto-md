@@ -4,6 +4,8 @@
  * 実際に発行した SQL と束縛値を記録し、SQLite の `EXPLAIN QUERY PLAN` で、
  * 公開一覧が作成日時の索引で先頭だけを読み、一時的な並べ替えを使わないこと、
  * フォルダを指定した一覧が、公開一覧の索引ではなくフォルダの索引を使うことを確かめる。
+ * タグを指定した公開一覧は、タグの索引から先頭だけを読み、文書の全件走査も一時的な並べ替えも使わないこと、
+ * 駆動に使わない経路 (OR の式、フォルダ、ID の指定) が従来の問い合わせのままであることも確かめる。
  * 総件数の問い合わせは対象にしない。
  */
 
@@ -100,13 +102,25 @@ function createApi() {
     }
   };
 
+  const seedTags = (documentId: string, tags: string[]) => {
+    for (const tag of tags) {
+      const result = sqlite
+        .prepare(
+          `INSERT INTO document_tags (document_id, tag, doc_created_at)
+           SELECT ?, ?, created_at FROM documents WHERE id = ?`,
+        )
+        .run(documentId, tag, documentId);
+      assert.equal(Number(result.changes), 1, '文書が存在しません。');
+    }
+  };
+
   const list = (query: string) =>
     app.request(`/api/documents?${query}`, {}, env);
 
   /** 直前の一覧の、ページを取り出す問い合わせの実行計画を返す。 */
   const pagePlan = () => {
     const page = recorded.queries.findLast((query) =>
-      query.sql.includes('ORDER BY d.created_at DESC'),
+      query.sql.includes('LIMIT ? OFFSET ?'),
     );
     assert.ok(page, 'ページを取り出す問い合わせが記録されていません。');
     return sqlite
@@ -119,6 +133,8 @@ function createApi() {
     seedDocument,
     seedFolder,
     seedAttachments,
+    seedTags,
+    sqlite,
     list,
     pagePlan,
     queries: recorded.queries,
@@ -236,5 +252,221 @@ describe('公開一覧の項目', () => {
       'docDddddddd4',
       'docEeeeeeee5',
     ]);
+  });
+});
+
+describe('タグを指定した公開一覧の実行計画', () => {
+  /** 多くの文書に付くタグ `other` と、1 件だけに付く `memo design` を用意する。 */
+  function seedCrowd() {
+    const api = createApi();
+    for (let index = 1; index <= 30; index++) {
+      const id = `docOther${String(index).padStart(4, '0')}`;
+      api.seedDocument(id);
+      api.seedTags(id, ['other']);
+    }
+    api.seedDocument('docMemo000001', {
+      createdAt: '2025-01-01T00:00:00.000Z',
+    });
+    api.seedTags('docMemo000001', ['memo', 'design']);
+    return api;
+  }
+
+  for (const [name, query] of [
+    ['稀なタグ 1 件', 'memo'],
+    ['多くの文書に付くタグ 1 件', 'other'],
+    ['AND の式', 'memo design'],
+    ['AND と除外の式', 'memo -draft'],
+  ] as const) {
+    test(`${name}は、タグの索引から先頭だけを読み、文書の全件走査も一時的な並べ替えもしない。`, async () => {
+      const api = seedCrowd();
+      const res = await api.list(`tag=${encodeURIComponent(query)}`);
+      assert.equal(res.status, 200);
+      const plan = api.pagePlan();
+      assert.ok(
+        plan.some((detail) =>
+          /^SEARCH dt USING (COVERING )?INDEX idx_document_tags_tag \(tag=\?\)/.test(
+            detail,
+          ),
+        ),
+        `タグの索引でタグを指定して読んでいません: ${plan.join(' / ')}`,
+      );
+      assert.ok(
+        !plan.some((detail) => /SCAN d(\s|$)/.test(detail)),
+        `文書を全件走査しています: ${plan.join(' / ')}`,
+      );
+      assert.ok(
+        !plan.some((detail) => detail.includes('TEMP B-TREE')),
+        `一時的な並べ替えを使っています: ${plan.join(' / ')}`,
+      );
+    });
+  }
+
+  test('OR の式は、タグの索引を駆動にしない。', async () => {
+    const api = seedCrowd();
+    const res = await api.list(`tag=${encodeURIComponent('memo|other')}`);
+    assert.equal(res.status, 200);
+    const plan = api.pagePlan();
+    assert.ok(
+      plan.some((detail) => detail.includes('idx_documents_public_feed')),
+      `公開一覧の索引を使っていません: ${plan.join(' / ')}`,
+    );
+  });
+
+  test('フォルダを指定した一覧は、タグの索引を駆動にしない。', async () => {
+    const api = createApi();
+    api.seedFolder('fld000000001');
+    api.seedDocument('docAaaaaaa01', { folderId: 'fld000000001' });
+    api.seedTags('docAaaaaaa01', ['memo']);
+    const res = await api.list('folder=slug-fld000000001&tag=memo');
+    assert.equal(res.status, 200);
+    const page = api.queries.findLast((query) =>
+      query.sql.includes('LIMIT ? OFFSET ?'),
+    );
+    assert.ok(page);
+    assert.ok(!page.sql.includes('dt.tag'), '駆動の結合を使っています。');
+  });
+});
+
+describe('タグを指定した公開一覧の結果', () => {
+  test('駆動のタグの索引を通しても、新着順で、除外と公開状態の条件を守る。', async () => {
+    const api = createApi();
+    api.seedDocument('docAaaaaaa01', { createdAt: '2026-01-01T00:00:00.000Z' });
+    api.seedDocument('docAaaaaaa02', { createdAt: '2026-01-02T00:00:00.000Z' });
+    api.seedDocument('docAaaaaaa03', { createdAt: '2026-01-03T00:00:00.000Z' });
+    api.seedDocument('docAaaaaaa04', {
+      createdAt: '2026-01-04T00:00:00.000Z',
+      visibility: 'protected',
+    });
+    api.seedDocument('docAaaaaaa05', { createdAt: '2026-01-05T00:00:00.000Z' });
+    api.seedTags('docAaaaaaa01', ['memo']);
+    api.seedTags('docAaaaaaa02', ['memo', 'draft']);
+    api.seedTags('docAaaaaaa03', ['memo']);
+    api.seedTags('docAaaaaaa04', ['memo']);
+    api.seedTags('docAaaaaaa05', ['other']);
+    const body = (await (
+      await api.list(`tag=${encodeURIComponent('memo -draft')}`)
+    ).json()) as DocumentListResponse;
+    assert.deepEqual(
+      body.items.map((item) => item.id),
+      ['docAaaaaaa03', 'docAaaaaaa01'],
+    );
+    assert.equal(body.total, 2);
+  });
+
+  test('期限切れの文書と、削除済みの文書は含めない。', async () => {
+    const api = createApi();
+    api.seedDocument('docAaaaaaa01');
+    api.seedDocument('docAaaaaaa02');
+    api.seedDocument('docAaaaaaa03');
+    api.seedTags('docAaaaaaa01', ['memo']);
+    api.seedTags('docAaaaaaa02', ['memo']);
+    api.seedTags('docAaaaaaa03', ['memo']);
+    api.sqlite
+      .prepare(
+        "UPDATE documents SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?",
+      )
+      .run('docAaaaaaa01');
+    api.sqlite
+      .prepare("UPDATE documents SET status = 'deleted' WHERE id = ?")
+      .run('docAaaaaaa02');
+    const body = (await (
+      await api.list('tag=memo')
+    ).json()) as DocumentListResponse;
+    assert.deepEqual(
+      body.items.map((item) => item.id),
+      ['docAaaaaaa03'],
+    );
+  });
+
+  test('多くの文書に付くタグでも、ページを送ると重複も欠落も無く続きを返す。', async () => {
+    const api = createApi();
+    for (let index = 1; index <= 5; index++) {
+      api.seedDocument(`docAaaaaaa0${index}`);
+      api.seedTags(`docAaaaaaa0${index}`, ['memo']);
+    }
+    const ids: string[] = [];
+    for (const page of [1, 2, 3]) {
+      const body = (await (
+        await api.list(`tag=memo&limit=2&page=${page}`)
+      ).json()) as DocumentListResponse;
+      ids.push(...body.items.map((item) => item.id));
+    }
+    assert.deepEqual(ids, [
+      'docAaaaaaa05',
+      'docAaaaaaa04',
+      'docAaaaaaa03',
+      'docAaaaaaa02',
+      'docAaaaaaa01',
+    ]);
+  });
+});
+
+describe('タグを指定した公開一覧の絞り込み', () => {
+  test('限定公開の文書と、公開でないフォルダの文書は、タグが付いていても含めない。', async () => {
+    const api = createApi();
+    api.seedFolder('fld000000001');
+    api.sqlite
+      .prepare("UPDATE folders SET visibility = 'unlisted' WHERE id = ?")
+      .run('fld000000001');
+    api.seedDocument('docAaaaaaa01');
+    api.seedDocument('docAaaaaaa02', { visibility: 'unlisted' });
+    api.seedDocument('docAaaaaaa03', { folderId: 'fld000000001' });
+    for (const id of ['docAaaaaaa01', 'docAaaaaaa02', 'docAaaaaaa03']) {
+      api.seedTags(id, ['memo']);
+    }
+    const body = (await (
+      await api.list('tag=memo')
+    ).json()) as DocumentListResponse;
+    assert.deepEqual(
+      body.items.map((item) => item.id),
+      ['docAaaaaaa01'],
+    );
+  });
+
+  test('除外される文書を挟んでも、ページの境目で重複も欠落も無く、同時刻は ID の昇順に並ぶ。', async () => {
+    const api = createApi();
+    const sameTime = '2026-02-01T00:00:00.000Z';
+    const expected: string[] = [];
+    for (const [id, visibility] of [
+      ['docCccccccc3', 'public'],
+      ['docAaaaaaaa1', 'public'],
+      ['docXxxxxxxx9', 'unlisted'],
+      ['docBbbbbbbb2', 'public'],
+      ['docDddddddd4', 'public'],
+    ] as const) {
+      api.seedDocument(id, { createdAt: sameTime, visibility });
+      api.seedTags(id, ['memo']);
+      if (visibility === 'public') expected.push(id);
+    }
+    expected.sort();
+    const ids: string[] = [];
+    for (const page of [1, 2, 3]) {
+      const body = (await (
+        await api.list(`tag=memo&limit=2&page=${page}`)
+      ).json()) as DocumentListResponse;
+      ids.push(...body.items.map((item) => item.id));
+    }
+    assert.deepEqual(ids, expected);
+  });
+
+  test('ID を指定した一覧は、タグの索引を駆動にせず、ID とタグの両方で絞る。', async () => {
+    const api = createApi();
+    api.seedDocument('docAaaaaaa01');
+    api.seedDocument('docAaaaaaa02');
+    api.seedDocument('docAaaaaaa03');
+    api.seedTags('docAaaaaaa01', ['memo']);
+    api.seedTags('docAaaaaaa03', ['memo']);
+    const res = await api.list('ids=docAaaaaaa01,docAaaaaaa02&tag=memo');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as DocumentListResponse;
+    assert.deepEqual(
+      body.items.map((item) => item.id),
+      ['docAaaaaaa01'],
+    );
+    const page = api.queries.findLast((query) =>
+      query.sql.includes('LIMIT ? OFFSET ?'),
+    );
+    assert.ok(page);
+    assert.ok(!page.sql.includes('dt.tag'), '駆動の結合を使っています。');
   });
 });

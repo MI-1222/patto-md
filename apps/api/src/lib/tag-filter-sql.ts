@@ -45,3 +45,46 @@ export function buildTagFilterCondition(
   const sql = build(filter);
   return { sql, params };
 }
+
+/** 駆動タグと、それを除いた残りの式。 */
+export interface TagFilterDriverSplit {
+  /** 先に引くタグ。文書は、このタグの索引から作成日時の新しい順に読む。 */
+  driver: string;
+  /** 駆動タグを除いた式。駆動タグだけの式なら `null`。 */
+  rest: TagFilterNode | null;
+}
+
+/**
+ * 式から、先に引く 1 つのタグ (駆動タグ) を切り出す。
+ *
+ * 文書が必ず持つタグでなければ、そのタグの索引は駆動に使えない。
+ * そのため、式の全体が 1 つのタグである場合と、式が AND で、その直下にタグがある場合に限る。
+ * 直下のタグが複数あるときは、先頭のタグを選ぶ。選び方は、タグが付いた文書の件数を見ない。
+ * 先頭のタグが多くの文書に付いていると、残りの式で飛ばす行が増えて読む行数も増える。
+ *
+ * @param filter - タグの絞り込みの構文木。
+ * @returns 駆動タグと残りの式。切り出せない式 (OR、除外だけの式など) は `null`。
+ */
+export function splitTagFilterDriver(
+  filter: TagFilterNode,
+): TagFilterDriverSplit | null {
+  if (filter.kind === 'tag') {
+    return { driver: filter.tag, rest: null };
+  }
+  if (filter.kind !== 'and') {
+    return null;
+  }
+  const index = filter.operands.findIndex((operand) => operand.kind === 'tag');
+  const driverNode = filter.operands[index];
+  if (index < 0 || driverNode?.kind !== 'tag') {
+    return null;
+  }
+  const others = filter.operands.filter((_operand, i) => i !== index);
+  let rest: TagFilterNode | null = null;
+  if (others.length === 1) {
+    rest = others[0] ?? null;
+  } else if (others.length > 1) {
+    rest = { kind: 'and', operands: others };
+  }
+  return { driver: driverNode.tag, rest };
+}

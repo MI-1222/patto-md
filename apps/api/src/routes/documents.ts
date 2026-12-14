@@ -126,7 +126,10 @@ import {
   type DocumentOwner,
   type StorageAddition,
 } from '../lib/storage-quota.ts';
-import { buildTagFilterCondition } from '../lib/tag-filter-sql.ts';
+import {
+  buildTagFilterCondition,
+  splitTagFilterDriver,
+} from '../lib/tag-filter-sql.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
@@ -649,7 +652,9 @@ documentsRouter.get(
  * 絞り込みは `mine`、`tag`、`folder` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
  * - `mine=true` (旧来の `owner=me` も同じ): ログイン中ユーザーが所有する全ドキュメントを抽出する
  * - `tag`: タグの式で絞る。タグ 1 件のほか、空白区切りの AND、縦棒の OR、括弧、タグの直前のハイフンの除外を使える
- *   (`parseTagFilter`)。パスコード保護の文書は、除外の式でも、`mine` を除いて照合させない
+ *   (`parseTagFilter`)。パスコード保護の文書は、除外の式でも、`mine` を除いて照合させない。
+ *   全体の一覧 (`mine`、`folder`、`ids` を指定しない) で、式が 1 つのタグか、AND の直下にタグを持つ場合は、
+ *   そのタグ (先頭の 1 件) の索引から新しい順に読み、残りの式は読んだ行ごとに確かめる
  * - `folder`: そのフォルダ (slug または別名) の文書に絞る。存在しないフォルダは空の一覧を返す。
  *   パスコード保護のフォルダは、フォルダ管理者かフォルダの閲覧認証が無いと 401 を返す (`mine` との併用を除く)。
  *   フォルダ管理者には、そのフォルダの文書を公開範囲によらず返す
@@ -870,6 +875,10 @@ documentsRouter.get('/', async (c) => {
       whereClause += ' AND d.folder_id = ?';
       queryParams.push(filterFolder.id);
     }
+
+    // タグの条件を除いた条件と束縛値。ページの問い合わせは、駆動タグを使う場合にこれへ別の条件を足す。
+    const baseWhere = whereClause;
+    const baseParams = [...queryParams];
     if (filter.tag) {
       const tagCondition = buildTagFilterCondition(filter.tag, 'd.id');
       whereClause += ` AND ${tagCondition.sql}`;
@@ -885,6 +894,31 @@ documentsRouter.get('/', async (c) => {
     const countResult = await countStatement.first<{ total: number }>();
     const total = countResult?.total ?? 0;
 
+    // 全体の公開一覧にタグの式がある場合は、タグの索引から新しい順に読み始める。
+    // 自分の一覧、フォルダの一覧、ID の指定は、それぞれの索引で絞れるため対象にしない。
+    const driverSplit =
+      filter.tag && !isMine && !filterFolder && targetIds.length === 0
+        ? splitTagFilterDriver(filter.tag)
+        : null;
+    let pageFrom = 'documents d';
+    let pageWhere = whereClause;
+    let pageParams = queryParams;
+    let pageOrder = 'd.created_at DESC, d.id';
+    if (driverSplit) {
+      pageFrom =
+        'document_tags dt CROSS JOIN documents d ON d.id = dt.document_id';
+      pageWhere = `dt.tag = ? AND ${baseWhere}`;
+      pageParams = [driverSplit.driver, ...baseParams];
+      if (driverSplit.rest) {
+        const restCondition = buildTagFilterCondition(driverSplit.rest, 'd.id');
+        pageWhere += ` AND ${restCondition.sql}`;
+        pageParams.push(...restCondition.params);
+      }
+      // 基本の条件が公開のみに絞るため、保護の除外は重ねた確認である。タグの照合の漏れを防ぐ。
+      pageWhere += " AND d.visibility != 'protected'";
+      pageOrder = 'dt.doc_created_at DESC, dt.document_id';
+    }
+
     const listQuery = `
       SELECT
         d.id,
@@ -898,15 +932,15 @@ documentsRouter.get('/', async (c) => {
         fo.title AS folder_title,
         fo.visibility AS folder_visibility,
         (SELECT COUNT(*) FROM attachments a WHERE a.document_id = d.id) AS attachment_count
-      FROM documents d
+      FROM ${pageFrom}
       LEFT JOIN folders fo ON fo.id = d.folder_id
-      WHERE ${whereClause}
-      ORDER BY d.created_at DESC, d.id
+      WHERE ${pageWhere}
+      ORDER BY ${pageOrder}
       LIMIT ? OFFSET ?
     `;
 
     const listStatement = c.env.DB.prepare(listQuery).bind(
-      ...queryParams,
+      ...pageParams,
       limit,
       offset,
     );
