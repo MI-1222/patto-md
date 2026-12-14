@@ -409,7 +409,7 @@ export const folderListItemSchema = z.object({
   /** 他のユーザーからの投稿を受け付けているか。 */
   acceptSubmissions: z.boolean(),
 
-  /** フォルダ内の文書の件数 (子フォルダの文書は含めない)。 */
+  /** フォルダ内の文書の件数 (子フォルダの文書は含めない)。所有者以外には、公開範囲が公開の文書だけを数える。 */
   documentCount: z.number().int().nonnegative(),
 
   /** 作成日時 (ISO 8601 文字列)。 */
@@ -430,9 +430,12 @@ export type FolderChild = z.infer<typeof folderChildSchema>;
 
 /**
  * フォルダの取得の応答 (`GET /api/folders/:slug`) のスキーマ。
- * 詳細に、祖先 (パンくず) と、閲覧者に見せてよい子フォルダを加える。
+ * 詳細に、文書の件数と、祖先 (パンくず)、閲覧者に見せてよい子フォルダを加える。
  */
 export const folderDetailResponseSchema = folderResponseSchema.extend({
+  /** このフォルダ自身の文書の件数 (子孫のフォルダの文書は含めない)。公開中で期限内のものを数え、所有者以外には公開範囲が公開の文書だけを数える。 */
+  documentCount: z.number().int().nonnegative(),
+
   /** 祖先を、最上位から親の順に並べたもの。閲覧者に見せてよい祖先だけを含む。 */
   ancestors: z.array(folderSummarySchema),
 

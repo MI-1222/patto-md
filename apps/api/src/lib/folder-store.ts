@@ -1291,7 +1291,7 @@ export interface ListFoldersOptions {
 
 /** 一覧の 1 行。文書の件数を含む。 */
 export interface FolderListRow extends FolderRecord {
-  /** 公開中で期限内の文書の件数。 */
+  /** 公開中で期限内の文書の件数。所有者の一覧以外は、一覧に出る公開範囲が公開の文書だけを数える。 */
   document_count: number;
 }
 
@@ -1326,6 +1326,7 @@ export async function listFolders(
         SELECT COUNT(*) FROM documents d
         WHERE d.folder_id = f.id AND d.status = 'published'
           AND (d.expires_at IS NULL OR d.expires_at > ?)
+          ${options.owner ? '' : "AND d.visibility = 'public'"}
       ) AS document_count
       FROM folders f
       WHERE ${where}
@@ -1407,6 +1408,36 @@ function visibleChildCondition(
 }
 
 /**
+ * フォルダ自身の文書の件数を返す。子孫のフォルダの文書は含めない。
+ *
+ * 一覧の各行の `document_count` と同じく、公開中で期限内の文書を数える。
+ * 管理者でなければ、文書の一覧に出る公開範囲が公開の文書だけを数える (限定公開と保護の文書は数えない)。
+ *
+ * @param db - D1 データベース。
+ * @param folderId - 対象のフォルダの ID。
+ * @param now - 文書の期限を判定する現在日時。
+ * @param options - `isAdmin` は、公開範囲によらず数える閲覧者 (所有者) か。
+ * @returns 文書の件数。
+ */
+export async function countFolderDocuments(
+  db: D1Database,
+  folderId: string,
+  now: Date,
+  options: { isAdmin: boolean },
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS document_count FROM documents d
+      WHERE d.folder_id = ? AND d.status = 'published'
+        AND (d.expires_at IS NULL OR d.expires_at > ?)
+        ${options.isAdmin ? '' : "AND d.visibility = 'public'"}`,
+    )
+    .bind(folderId, now.toISOString())
+    .first<{ document_count: number }>();
+  return Number(row?.document_count ?? 0);
+}
+
+/**
  * フォルダの直下の子フォルダを、名前の順に返す。
  *
  * 管理者以外には、見せてよい子だけを返し、孫の数も見せてよいものだけを数える。
@@ -1417,7 +1448,7 @@ function visibleChildCondition(
  * @param now - 文書の期限を判定する現在日時。
  * @param options - `isAdmin` は、すべてを見せる閲覧者 (所有者) か。`includeBoundary` は、パスコードを通した閲覧者に、
  *   同じ境界の保護の子を見せるか。
- * @returns 子フォルダの行。文書の件数と、見せてよい子フォルダの数を含む。
+ * @returns 子フォルダの行。文書の件数 (管理者以外は公開の文書だけ) と、見せてよい子フォルダの数を含む。
  */
 export async function listChildFolders(
   db: D1Database,
@@ -1435,6 +1466,7 @@ export async function listChildFolders(
         SELECT COUNT(*) FROM documents d
         WHERE d.folder_id = f.id AND d.status = 'published'
           AND (d.expires_at IS NULL OR d.expires_at > ?1)
+          ${options.isAdmin ? '' : "AND d.visibility = 'public'"}
       ) AS document_count,
       (SELECT COUNT(*) FROM folders g WHERE g.parent_id = f.id
         AND ${visibleChildCondition('g', 'f.access_root_id', visibility)}) AS child_count

@@ -57,6 +57,7 @@ import {
   FolderTagLimitError,
   listAncestorFolders,
   listChildFolders,
+  countFolderDocuments,
   listFolderAliases,
   listFolders,
   type FolderListRow,
@@ -408,7 +409,7 @@ foldersRouter.get('/:slug/resolve', async (c) => {
  * フォルダの取得 (`GET /api/folders/:slug`)。
  *
  * 正規の slug と別名のどちらでも引ける。応答の `slug` は常に正規の値である。
- * 応答には、祖先 (パンくず) と直下の子フォルダを含める。
+ * 応答には、このフォルダ自身の文書の件数 (`documentCount`。子孫の文書は含めない)、祖先 (パンくず)、直下の子フォルダを含める。
  * 保護のフォルダは、管理者でも、パスコード照合の済んだ要求でもない場合、名前と保護の状態だけを 401 で返す。
  *
  * 所有者以外には、閲覧者に見せてよいものだけを含める (管理用トークンの保持者も、閲覧者と同じ範囲である)。
@@ -434,6 +435,8 @@ foldersRouter.get('/:slug', async (c) => {
     // 階層の全体 (限定公開の子、祖先) を見せるのは、所有者だけである。
     // 管理用トークンは、渡された相手に、閲覧者に見せない階層の情報 (限定公開の子や祖先) を知らせないため、閲覧者と同じ範囲にする。
     let isOwner = false;
+    /** 管理者 (所有者か、管理用トークンの保持者) か。文書の件数を、一覧と同じ範囲で数える根拠になる。 */
+    let isAdmin = false;
     /** パスコードの閲覧認証を持つか。同じ境界の保護の祖先と子を見せてよい根拠になる。 */
     let viewed = false;
 
@@ -442,6 +445,7 @@ foldersRouter.get('/:slug', async (c) => {
       viewed = await hasFolderViewAccess(c, folder);
       const admin = await authorizeFolderAdmin(c, folder, 'documents:read');
       isOwner = admin.ok && admin.via === 'owner';
+      isAdmin = admin.ok;
       if (!viewed && !admin.ok) {
         return c.json(
           {
@@ -459,6 +463,7 @@ foldersRouter.get('/:slug', async (c) => {
     } else {
       const admin = await authorizeFolderAdmin(c, folder, 'documents:read');
       isOwner = admin.ok && admin.via === 'owner';
+      isAdmin = admin.ok;
       if (hasAuthorization || isOwner) {
         c.header('Cache-Control', 'private, no-cache, no-store');
       } else {
@@ -466,16 +471,21 @@ foldersRouter.get('/:slug', async (c) => {
       }
     }
 
-    const [aliases, ancestorRows, childRows] = await Promise.all([
-      listFolderAliases(c.env.DB, folder.id),
-      listAncestorFolders(c.env.DB, folder),
-      listChildFolders(c.env.DB, folder, new Date(), {
-        isAdmin: isOwner,
-        includeBoundary: viewed,
-      }),
-    ]);
+    const now = new Date();
+    const [aliases, ancestorRows, childRows, documentCount] = await Promise.all(
+      [
+        listFolderAliases(c.env.DB, folder.id),
+        listAncestorFolders(c.env.DB, folder),
+        listChildFolders(c.env.DB, folder, now, {
+          isAdmin: isOwner,
+          includeBoundary: viewed,
+        }),
+        countFolderDocuments(c.env.DB, folder.id, now, { isAdmin }),
+      ],
+    );
     const payload: FolderDetailResponse = {
       ...toFolderResponse(folder, aliases),
+      documentCount,
       ancestors: ancestorRows
         .filter(
           (ancestor) =>

@@ -811,6 +811,7 @@ describe('フォルダの取得の応答のスキーマ', () => {
     effectiveVisibility: 'public',
     isProtected: false,
     acceptSubmissions: false,
+    documentCount: 3,
     tagLimit: null,
     ownerUserId: null,
     ownerProvider: null,
@@ -840,6 +841,17 @@ describe('フォルダの取得の応答のスキーマ', () => {
     expect(folderDetailResponseSchema.safeParse(withoutChildren).success).toBe(
       false,
     );
+  });
+
+  it('文書の件数が無い、または負の値の応答の検証に失敗。', () => {
+    const { documentCount: _documentCount, ...withoutCount } = detail;
+    expect(folderDetailResponseSchema.safeParse(withoutCount).success).toBe(
+      false,
+    );
+    expect(
+      folderDetailResponseSchema.safeParse({ ...detail, documentCount: -1 })
+        .success,
+    ).toBe(false);
   });
 
   it('子フォルダの数が負の値の検証に失敗。', () => {

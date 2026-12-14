@@ -2009,6 +2009,78 @@ describe('GET /api/folders/:slug の祖先と子フォルダ', () => {
     };
   };
 
+  test('自分の文書の件数を返す。子孫の文書、期限切れ、削除済み、停止の文書は数えない。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, { slug: 'root-count' });
+    const child = await createChildOf(api, root.id, { slug: 'child-count' });
+    const insert = api.sqlite.prepare(
+      'INSERT INTO documents (id, title, content_r2_key, folder_id, status, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    insert.run('docaaaaaaaa1', '一', 'k1', root.id, 'published', null);
+    insert.run(
+      'docaaaaaaaa2',
+      '二',
+      'k2',
+      root.id,
+      'published',
+      '2999-01-01T00:00:00.000Z',
+    );
+    insert.run(
+      'docaaaaaaaa3',
+      '期限切れ',
+      'k3',
+      root.id,
+      'published',
+      '2000-01-01T00:00:00.000Z',
+    );
+    insert.run('docaaaaaaaa4', '削除', 'k4', root.id, 'deleted', null);
+    insert.run('docaaaaaaaa5', '子の文書', 'k5', child.id, 'published', null);
+    insert.run('docaaaaaaaa6', '停止', 'k6', root.id, 'suspended', null);
+    const rootDetail = await fetchDetail(api, 'root-count');
+    assert.equal(rootDetail.body.documentCount, 2);
+    assert.equal(rootDetail.body.children[0].documentCount, 1);
+    const childDetail = await fetchDetail(api, 'child-count');
+    assert.equal(childDetail.body.documentCount, 1);
+  });
+
+  test('限定公開と保護の文書は、所有者以外には数えない。所有者には数える。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, { slug: 'root-hidden' });
+    const child = await createChildOf(api, root.id, { slug: 'child-hidden' });
+    const insert = api.sqlite.prepare(
+      'INSERT INTO documents (id, title, content_r2_key, folder_id, visibility) VALUES (?, ?, ?, ?, ?)',
+    );
+    insert.run('docbbbbbbbb1', '公開', 'k1', root.id, 'public');
+    insert.run('docbbbbbbbb2', '限定', 'k2', root.id, 'unlisted');
+    insert.run('docbbbbbbbb3', '保護', 'k3', root.id, 'protected');
+    insert.run('docbbbbbbbb4', '子の限定', 'k4', child.id, 'unlisted');
+    const anonymous = await fetchDetail(api, 'root-hidden');
+    assert.equal(anonymous.body.documentCount, 1);
+    assert.equal(anonymous.body.children[0].documentCount, 0);
+    const owner = await fetchDetail(
+      api,
+      'root-hidden',
+      await sessionHeaders(OWNER),
+    );
+    assert.equal(owner.body.documentCount, 3);
+    assert.equal(owner.body.children[0].documentCount, 1);
+    // 管理用トークンの保持者には、文書の一覧と同じく、自分のフォルダの文書を公開範囲によらず数える。
+    const tokenHolder = await fetchDetail(
+      api,
+      'root-hidden',
+      bearer(root.editToken),
+    );
+    assert.equal(tokenHolder.body.documentCount, 3);
+    assert.equal(tokenHolder.body.children[0].documentCount, 0);
+    const listing = folderListResponseSchema.parse(
+      await (await api.send('GET', '/api/folders')).json(),
+    );
+    assert.equal(
+      listing.items.find((item) => item.slug === 'root-hidden')?.documentCount,
+      1,
+    );
+  });
+
   test('祖先を最上位から親の順に、子フォルダを名前の順に返す。共有キャッシュに載せられる。', async () => {
     const api = createApi();
     const root = await createOwnedFolder(api, { slug: 'root-one' });
