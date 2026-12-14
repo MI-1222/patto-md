@@ -10,6 +10,7 @@ import {
   describeFolderCounts,
   findFolderPath,
   FOLDER_VISIBILITY_LABELS,
+  withTagQuery,
 } from '../folderView';
 
 /** テスト用の子フォルダ。 */
@@ -120,5 +121,22 @@ describe('公開範囲の表示名(`FOLDER_VISIBILITY_LABELS`)', () => {
       unlisted: '限定公開',
       protected: 'パスコード保護',
     });
+  });
+});
+
+describe('クエリ文字列のタグの差し替え(`withTagQuery`)', () => {
+  it('タグを追加し、ほかのパラメータは保つ。', () => {
+    expect(withTagQuery('', 'go')).toBe('?tag=go');
+    expect(withTagQuery('?x=1', 'go')).toBe('?x=1&tag=go');
+  });
+
+  it('既存のタグを差し替える。式の記号は符号化する。', () => {
+    expect(withTagQuery('?tag=old', 'a b|c')).toBe('?tag=a+b%7Cc');
+  });
+
+  it('タグの式が空なら、tag だけを消す。', () => {
+    expect(withTagQuery('?tag=go&x=1', '')).toBe('?x=1');
+    expect(withTagQuery('?tag=go', '')).toBe('');
+    expect(withTagQuery('', '')).toBe('');
   });
 });

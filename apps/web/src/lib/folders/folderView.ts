@@ -69,3 +69,23 @@ export function describeFolderCounts(folder: TreeFolder): string | null {
 export function buildFolderPath(slug: string): string {
   return `/f/${encodeURIComponent(slug)}`;
 }
+
+/**
+ * 現在のクエリ文字列の `tag` だけを差し替えた、新しいクエリ文字列を返す。
+ *
+ * ほかのパラメータは保つ。タグの式が空なら、`tag` を消す。
+ *
+ * @param search - 現在のクエリ文字列(`?` の有無は問わない)。
+ * @param tagQuery - タグの絞り込みの式。空なら `tag` を消す。
+ * @returns 先頭に `?` を付けたクエリ文字列。パラメータが無ければ空文字。
+ */
+export function withTagQuery(search: string, tagQuery: string): string {
+  const params = new URLSearchParams(search);
+  if (tagQuery) {
+    params.set('tag', tagQuery);
+  } else {
+    params.delete('tag');
+  }
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}

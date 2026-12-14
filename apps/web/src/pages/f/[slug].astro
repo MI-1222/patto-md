@@ -113,6 +113,7 @@ const noindex = detail?.effectiveVisibility !== 'public';
       slug={slug}
       initialDetail={detail}
       protectedFolder={protectedFolder}
+      initialTag={Astro.url.searchParams.get('tag') ?? ''}
       apiBaseUrl={apiBaseUrl}
     />
   </div>

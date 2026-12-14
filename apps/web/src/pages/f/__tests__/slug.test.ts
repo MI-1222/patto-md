@@ -127,6 +127,16 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
     expect(html).not.toContain('noindex');
   });
 
+  it('URL の tag を、絞り込みの初期値として island へ渡す。', async () => {
+    const api = createApiBinding(() => json(detailBody()));
+    const html = await (
+      await renderFolderPage('team-notes', api, '?tag=go+rust')
+    ).text();
+    expect(extractProps(html).initialTag).toBe('go rust');
+    const plain = await (await renderFolderPage('team-notes', api)).text();
+    expect(extractProps(plain).initialTag).toBe('');
+  });
+
   it('全体公開ではないフォルダは、検索エンジンの対象から外す。', async () => {
     const api = createApiBinding(() =>
       json(detailBody({ effectiveVisibility: 'unlisted' })),

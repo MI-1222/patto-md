@@ -86,6 +86,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
   let routes: Record<string, () => Response>;
 
   beforeEach(() => {
+    (
+      window as unknown as { happyDOM: { setURL: (url: string) => void } }
+    ).happyDOM.setURL('https://web.example.test/f/r');
     container = window.document.createElement('div');
     window.document.body.appendChild(container);
     root = createRoot(container);
@@ -207,6 +210,166 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await Promise.resolve();
     });
     expect(tableRows()).toEqual([expect.stringContaining('文書 d2')]);
+  });
+
+  describe('タグの絞り込みと範囲の切り替え', () => {
+    /** 絞り込みの取得先を登録する。 */
+    function routeFiltered() {
+      routes['/api/documents?page=1&limit=10&tag=go&folder=r'] = () =>
+        json(documents(['tree1']));
+      routes[
+        '/api/documents?page=1&limit=20&tag=go&folder=r&descendants=true'
+      ] = () => json(documents(['flat1', 'flat2']));
+    }
+
+    /** 名前でボタンを探す。 */
+    function button(label: string): HTMLButtonElement {
+      const found =
+        container.querySelector<HTMLButtonElement>(
+          `button[aria-label="${label}"]`,
+        ) ??
+        [...container.querySelectorAll('button')].find(
+          (b) => b.textContent === label,
+        );
+      if (!found) throw new Error(`ボタン ${label} が見つかりません。`);
+      return found;
+    }
+
+    it('URL の tag で絞り込み、子孫をまとめた一覧を 1 回の取得で出す。', async () => {
+      routeFiltered();
+      await render({
+        initialDetail: detailOf('r', [child('a', 'r')]),
+        initialTag: 'go',
+      });
+
+      expect(button('タグ go を外す')).toBeDefined();
+      expect(button('タグで絞り込む(1 件選択中)')).toBeDefined();
+      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+      expect(tableRows()).toEqual([
+        expect.stringContaining('文書 flat1'),
+        expect.stringContaining('文書 flat2'),
+      ]);
+      const documentUrls = fetchMock.mock.calls
+        .map((call) => String(call[0]))
+        .filter((url) => url.includes('/api/documents'));
+      expect(
+        documentUrls.filter((url) => url.includes('descendants=true')),
+      ).toHaveLength(1);
+      expect(documentUrls).toHaveLength(2);
+    });
+
+    it('絞り込みを解除すると、URL の tag を消し、前の範囲(このフォルダ)へ戻る。', async () => {
+      routeFiltered();
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['plain1']));
+      window.history.pushState(null, '', '/f/r?tag=go&x=1');
+      await render({
+        initialDetail: detailOf('r', [child('a', 'r')]),
+        initialTag: 'go',
+      });
+
+      await act(async () => button('絞り込みを解除').click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(window.location.search).toBe('?x=1');
+      expect(button('このフォルダ').getAttribute('aria-pressed')).toBe('true');
+      expect(tableRows()).toEqual([
+        expect.stringContaining('子 a'),
+        expect.stringContaining('文書 plain1'),
+      ]);
+    });
+
+    it('絞り込まずに「子孫をまとめて」を選ぶと、タグ無しで子孫の文書をまとめて取得する。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['plain1']));
+      routes['/api/documents?page=1&limit=20&folder=r&descendants=true'] = () =>
+        json(documents(['deep1']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+      await act(async () => button('子孫をまとめて').click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(tableRows()).toEqual([expect.stringContaining('文書 deep1')]);
+    });
+
+    it('絞り込みのボタンを押すと、タグの絞り込みのモーダルを開く。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
+        json({ items: [{ tag: 'go', count: 2 }], basis: 'all' });
+      await render({ initialDetail: detailOf('r') });
+      await act(async () => button('タグで絞り込む').click());
+      expect(container.querySelector('dialog')).not.toBeNull();
+    });
+
+    it('絞り込み中に選んだ範囲は、絞り込みを外したときの範囲に影響しない。', async () => {
+      routeFiltered();
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['plain1']));
+      routes['/api/documents?page=1&limit=20&folder=r&descendants=true'] = () =>
+        json(documents(['deep1']));
+      routes['/api/documents?page=1&limit=10&tag=go&folder=r'] = () =>
+        json(documents(['tree1']));
+      await render({ initialDetail: detailOf('r') });
+      await act(async () => button('子孫をまとめて').click());
+      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+
+      window.history.pushState(null, '', '/f/r?tag=go');
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await act(async () => button('このフォルダ').click());
+      expect(button('このフォルダ').getAttribute('aria-pressed')).toBe('true');
+
+      window.history.pushState(null, '', '/f/r');
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+    });
+
+    it('戻る・進むで絞り込みが変わったら、開いているモーダルは閉じる。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
+        json({ items: [{ tag: 'go', count: 2 }], basis: 'all' });
+      await render({ initialDetail: detailOf('r') });
+      await act(async () => button('タグで絞り込む').click());
+      expect(container.querySelector('dialog')).not.toBeNull();
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      expect(container.querySelector('dialog')).toBeNull();
+    });
+
+    it('戻る・進むで URL の tag が変わったら、絞り込みを合わせる。', async () => {
+      routeFiltered();
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      await render({ initialDetail: detailOf('r') });
+      expect(container.textContent).not.toContain('絞り込みを解除');
+
+      window.history.pushState(null, '', '/f/r?tag=go');
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(button('タグ go を外す')).toBeDefined();
+      expect(tableRows()).toEqual([
+        expect.stringContaining('文書 flat1'),
+        expect.stringContaining('文書 flat2'),
+      ]);
+    });
   });
 
   it('詳細が無いときは、ブラウザから取得して描画する。', async () => {

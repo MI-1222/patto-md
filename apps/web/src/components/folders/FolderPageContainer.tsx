@@ -7,10 +7,25 @@ import {
   ProtectedFolderError,
   type ProtectedFolderSummary,
 } from '../../lib/api/client';
-import { findFolderPath } from '../../lib/folders/folderView';
-import { FolderContentsTable } from './FolderContentsTable';
+import {
+  isTagFilterActive,
+  parseTagFilterQuery,
+  tagFilterToQuery,
+  type TagFilterState,
+} from '../../lib/documents/tagFilter';
+import { findFolderPath, withTagQuery } from '../../lib/folders/folderView';
+import { TagFilterModal } from '../documents/TagFilterModal';
+import {
+  FolderContentsTable,
+  type FolderContentsTableProps,
+} from './FolderContentsTable';
 import { FolderHeader } from './FolderHeader';
+import { FolderToolbar } from './FolderToolbar';
 import { FolderTree } from './FolderTree';
+import {
+  useFolderDocuments,
+  type FolderDocumentsLoader,
+} from './useFolderDocuments';
 import { useFolderTree, type FolderTreeLoaders } from './useFolderTree';
 
 /** フォルダのページの `props` 定義。 */
@@ -21,6 +36,8 @@ export interface FolderPageContainerProps {
   initialDetail?: FolderDetailResponse;
   /** サーバーで、パスコードが必要と分かったフォルダの情報。 */
   protectedFolder?: ProtectedFolderSummary;
+  /** URL の `tag` パラメータの値。絞り込みの初期値になる。 */
+  initialTag?: string;
   /** 接続先 API のベース URL。 */
   apiBaseUrl: string;
 }
@@ -28,31 +45,53 @@ export interface FolderPageContainerProps {
 /** 選んだフォルダの中身と、階層のツリーを並べる作業の画面。 */
 const FolderWorkspace: FC<{
   detail: FolderDetailResponse;
+  initialTag: string;
   apiBaseUrl: string;
-}> = ({ detail, apiBaseUrl }) => {
+}> = ({ detail, initialTag, apiBaseUrl }) => {
+  /** 文書の取得。子孫を含めるかは、呼び出しごとに指定する。 */
+  const loadDocuments = useCallback<FolderDocumentsLoader>(
+    async (slug, page, limit, tag, descendants) =>
+      (
+        await fetchDocuments({
+          folder: slug,
+          descendants,
+          page,
+          limit,
+          tag,
+          baseUrl: apiBaseUrl,
+        })
+      ).data,
+    [apiBaseUrl],
+  );
   const loaders = useMemo<FolderTreeLoaders>(
     () => ({
       loadFolder: async (slug) =>
         (await fetchFolder({ slug, baseUrl: apiBaseUrl })).data,
-      loadDocuments: async (slug, page, limit, tag) =>
-        (
-          await fetchDocuments({
-            folder: slug,
-            page,
-            limit,
-            tag,
-            baseUrl: apiBaseUrl,
-          })
-        ).data,
+      loadDocuments: (slug, page, limit, tag) =>
+        loadDocuments(slug, page, limit, tag, false),
     }),
-    [apiBaseUrl],
+    [apiBaseUrl, loadDocuments],
   );
+
   const [selectedId, setSelectedId] = useState(detail.id);
+  const [tagFilter, setTagFilter] = useState<TagFilterState>(() =>
+    parseTagFilterQuery(initialTag),
+  );
+  const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  /** 絞り込んでいないときと、絞り込み中の、子孫をまとめるかの選択。絞り込みを外すと、前の選択へ戻る。 */
+  const [plainDescendants, setPlainDescendants] = useState(false);
+  const [filteredDescendants, setFilteredDescendants] = useState(true);
+  const tagQuery = tagFilterToQuery(tagFilter);
+  const isFiltered = isTagFilterActive(tagFilter);
+  const includeDescendants = isFiltered
+    ? filteredDescendants
+    : plainDescendants;
+
   const tree = useFolderTree({
     detail,
     loaders,
-    tag: '',
-    alwaysLoadId: selectedId,
+    tag: tagQuery,
+    alwaysLoadId: includeDescendants ? undefined : selectedId,
   });
 
   const entry = tree.state.entries[selectedId] ?? tree.state.entries[detail.id];
@@ -67,13 +106,44 @@ const FolderWorkspace: FC<{
     [expand],
   );
 
+  /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
+  const applyTagFilter = useCallback((next: TagFilterState) => {
+    setIsTagModalOpen(false);
+    setTagFilter(next);
+    const search = withTagQuery(window.location.search, tagFilterToQuery(next));
+    window.history.pushState(null, '', `${window.location.pathname}${search}`);
+  }, []);
+
+  /** 戻る・進むで URL の `tag` が変わったら、絞り込みを合わせる。 */
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsTagModalOpen(false);
+      setTagFilter(
+        parseTagFilterQuery(
+          new URLSearchParams(window.location.search).get('tag') ?? '',
+        ),
+      );
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const flat = useFolderDocuments({
+    enabled: includeDescendants,
+    slug: entry.folder.slug,
+    tag: tagQuery,
+    load: loadDocuments,
+  });
+
   const openDocument = useCallback((documentId: string) => {
     window.location.href = `/p/${encodeURIComponent(documentId)}`;
   }, []);
 
-  const folders = entry.childIds
-    .map((id) => tree.state.entries[id]?.folder)
-    .filter((folder) => folder !== undefined);
+  const folders = includeDescendants
+    ? []
+    : entry.childIds
+        .map((id) => tree.state.entries[id]?.folder)
+        .filter((folder) => folder !== undefined);
 
   const hasLoadError =
     entry.childrenStatus === 'error' || entry.documentsStatus === 'error';
@@ -82,7 +152,34 @@ const FolderWorkspace: FC<{
     entry.childrenStatus === 'loading' ||
     entry.documentsStatus === 'idle' ||
     entry.documentsStatus === 'loading';
-  const status = hasLoadError ? 'error' : isLoading ? 'loading' : 'loaded';
+  const status: FolderContentsTableProps['status'] = hasLoadError
+    ? 'error'
+    : isLoading
+      ? 'loading'
+      : 'loaded';
+
+  /** 表に渡す文書と状態。子孫をまとめるときは、まとめて取得した一覧を使う。 */
+  const table = includeDescendants
+    ? {
+        documents: flat.items,
+        status: flat.status,
+        errorMessage: flat.errorMessage,
+        hasMore: flat.hasMore,
+        isLoadingMore: flat.isLoadingMore,
+        moreErrorMessage: flat.moreErrorMessage,
+        onRetry: flat.retry,
+        onLoadMore: flat.loadMore,
+      }
+    : {
+        documents: entry.documents,
+        status,
+        errorMessage: entry.childrenError ?? entry.documentsError,
+        hasMore: entry.hasMoreDocuments,
+        isLoadingMore: entry.isLoadingMore,
+        moreErrorMessage: entry.moreError,
+        onRetry: () => tree.retry(entry.folder.id),
+        onLoadMore: () => tree.loadMore(entry.folder.id),
+      };
 
   return (
     <div className="space-y-6">
@@ -101,20 +198,36 @@ const FolderWorkspace: FC<{
           onLoadMore={tree.loadMore}
           onRetry={tree.retry}
         />
-        <FolderContentsTable
-          folders={folders}
-          documents={entry.documents}
-          status={status}
-          errorMessage={entry.childrenError ?? entry.documentsError}
-          hasMore={entry.hasMoreDocuments}
-          isLoadingMore={entry.isLoadingMore}
-          moreErrorMessage={entry.moreError}
-          isFiltered={false}
-          onSelectFolder={selectFolder}
-          onRetry={() => tree.retry(entry.folder.id)}
-          onLoadMore={() => tree.loadMore(entry.folder.id)}
-        />
+        <div className="min-w-0 space-y-3">
+          <FolderToolbar
+            tagFilter={tagFilter}
+            onOpenTagFilter={() => setIsTagModalOpen(true)}
+            onChangeTagFilter={applyTagFilter}
+            includeDescendants={includeDescendants}
+            onChangeIncludeDescendants={
+              isFiltered ? setFilteredDescendants : setPlainDescendants
+            }
+          />
+          <FolderContentsTable
+            folders={folders}
+            isFiltered={isFiltered}
+            onSelectFolder={selectFolder}
+            {...table}
+          />
+        </div>
       </div>
+      {isTagModalOpen && (
+        <TagFilterModal
+          initial={tagFilter}
+          scope={{
+            folder: entry.folder.slug,
+            descendants: filteredDescendants,
+          }}
+          apiBaseUrl={apiBaseUrl}
+          onApply={applyTagFilter}
+          onClose={() => setIsTagModalOpen(false)}
+        />
+      )}
     </div>
   );
 };
@@ -138,6 +251,7 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
   slug,
   initialDetail,
   protectedFolder,
+  initialTag = '',
   apiBaseUrl,
 }) => {
   const [loadState, setLoadState] = useState<FolderLoadState>(() =>
@@ -178,6 +292,7 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
         <FolderWorkspace
           key={loadState.detail.id}
           detail={loadState.detail}
+          initialTag={initialTag}
           apiBaseUrl={apiBaseUrl}
         />
       );
