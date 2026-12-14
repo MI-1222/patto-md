@@ -897,13 +897,11 @@ documentsRouter.get('/', async (c) => {
         fo.slug AS folder_slug,
         fo.title AS folder_title,
         fo.visibility AS folder_visibility,
-        COUNT(a.id) AS attachment_count
+        (SELECT COUNT(*) FROM attachments a WHERE a.document_id = d.id) AS attachment_count
       FROM documents d
-      LEFT JOIN attachments a ON d.id = a.document_id
       LEFT JOIN folders fo ON fo.id = d.folder_id
       WHERE ${whereClause}
-      GROUP BY d.id
-      ORDER BY d.created_at DESC
+      ORDER BY d.created_at DESC, d.id
       LIMIT ? OFFSET ?
     `;
 

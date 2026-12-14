@@ -83,3 +83,11 @@ ALTER TABLE documents ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE
 
 -- フォルダ内の文書を新着順に引くためのインデックス。大半の文書はフォルダに属さないため、所属する行だけを対象にする。
 CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder_id, created_at) WHERE folder_id IS NOT NULL;
+
+-- 公開一覧 (GET /api/documents) が、作成日時の新しい順に先頭だけを読めるようにする索引。
+-- 公開一覧の条件 (status = 'published' かつ visibility = 'public') に合う文書だけを対象にする部分索引で、
+-- 同じ条件の問い合わせでだけ使われる。有効期限とフォルダの条件は、索引の順に読みながら検査する。
+-- 作成日時が同じ文書の順を固定するため、文書の ID も索引に含める。
+CREATE INDEX IF NOT EXISTS idx_documents_public_feed
+    ON documents(created_at DESC, id)
+    WHERE status = 'published' AND visibility = 'public';
