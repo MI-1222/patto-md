@@ -1726,7 +1726,7 @@ describe('MCP update_document の失敗時に公開中の本文を保つ', () =>
   });
 });
 
-describe('MCP update_document のパスコードと添付の上限', () => {
+describe('MCP update_document のパスコード、添付の上限と参照', () => {
   const DOC_ID = 'slugLimits01';
   const CONTENT_KEY = 'exp-7d/uploads/uuid-limits/content.md';
   const IMAGE = {
@@ -1887,6 +1887,30 @@ describe('MCP update_document のパスコードと添付の上限', () => {
     assert.match(result.text, /合計サイズ/);
     assert.deepEqual([...mockR2._store.keys()], [CONTENT_KEY]);
     assert.equal(mockDb._attachmentStore.length, count);
+  });
+
+  test('エンコードした URL で参照する添付の行は、更新で削除しない。', async () => {
+    const { mockDb, update } = await setup();
+    const key = 'exp-7d/uploads/uuid-encoded/図 1.png';
+    mockDb._attachmentStore.push({
+      id: 'att-encoded',
+      document_id: DOC_ID,
+      file_name: '図 1.png',
+      file_size: 1,
+      mime_type: 'image/png',
+      r2_key: key,
+      created_at: new Date().toISOString(),
+    });
+
+    const result = await update({
+      content: `![図](/api/assets/${encodeURI(key)})`,
+    });
+
+    assert.equal(result.isError, false, result.text);
+    assert.deepEqual(
+      mockDb._attachmentStore.map((attachment) => attachment.id),
+      ['att-encoded'],
+    );
   });
 
   test('本文が参照しなくなる添付は数えず、上限ちょうどまで追加できる。', async () => {

@@ -41,6 +41,7 @@ import { Hono, type Context } from 'hono';
 import {
   processAndUploadMcpImages,
   formatImageWarnings,
+  isAssetReferenced,
   replaceMarkdownAssetPaths,
   resolvePublicUrl,
   rollbackUploadedR2Objects,
@@ -647,7 +648,7 @@ mcpRouter.post('/', async (c) => {
 
       /** 新しい本文が参照しない既存の添付。更新で外す。 */
       const unusedAttachments = (existingAttachments.results ?? []).filter(
-        (att) => !finalMarkdown.includes(att.r2_key),
+        (att) => !isAssetReferenced(finalMarkdown, att.r2_key),
       );
       /** 新しい本文の大きさ (バイト)。 */
       const contentSize = Buffer.byteLength(finalMarkdown, 'utf8');

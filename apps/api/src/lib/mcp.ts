@@ -62,6 +62,20 @@ export function sanitizeMcpFileName(
 }
 
 /**
+ * 本文が、指定のキーの添付を参照しているかを判定する。
+ *
+ * キーそのままの形と、`encodeURI` した形の両方を参照とみなす。
+ * 空白や非 ASCII の文字を含むキーは、本文の URL でエンコードされうる。
+ *
+ * @param markdown - 本文の Markdown。
+ * @param r2Key - 添付の R2 オブジェクトキー。
+ * @returns 参照している場合は `true`。
+ */
+export function isAssetReferenced(markdown: string, r2Key: string): boolean {
+  return markdown.includes(r2Key) || markdown.includes(encodeURI(r2Key));
+}
+
+/**
  * Base64 文字列を `Uint8Array` バイナリバッファへ効率的にデコードする。
  *
  * `data:image/png;base64,...` のような Data URL プレフィックスが含まれる場合は除去し、
