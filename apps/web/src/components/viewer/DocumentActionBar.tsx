@@ -40,6 +40,7 @@ import {
 import { addMyDocumentId } from '../../lib/storage/myDocuments';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
+import { formatRemainingTime } from '../../lib/documents/expiry';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
@@ -88,38 +89,6 @@ type FeedbackTarget =
 
 /** 実行中のダウンロードの種別。 */
 type DownloadKind = 'archive' | 'markdown';
-
-/**
- * 有効期限までの残り時間を表示用テキストに変換する。
- *
- * @param expiresAt - 有効期限を示すISO 8601形式の日時文字列。無期限時は `null`。
- * @returns 残り時間の文字列表現。
- */
-function formatRemainingTime(expiresAt: string | null): string {
-  if (!expiresAt) {
-    return '無期限';
-  }
-
-  const expireTime = new Date(expiresAt).getTime();
-  const nowTime = Date.now();
-  const diffMs = expireTime - nowTime;
-
-  if (diffMs <= 0) {
-    return '期限切れ';
-  }
-
-  const diffMinutes = Math.floor(diffMs / (1000 * 60));
-  const diffHours = Math.floor(diffMinutes / 60);
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffDays > 0) {
-    return `残り ${diffDays}日`;
-  }
-  if (diffHours > 0) {
-    return `残り ${diffHours}時間`;
-  }
-  return `残り ${Math.max(1, diffMinutes)}分`;
-}
 
 /**
  * 作成日時を表示用の日付形式(`YYYY/MM/DD`)に変換する。
