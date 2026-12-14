@@ -1,0 +1,119 @@
+---
+/**
+ * フォルダのページ (`/f/:slug`) のエントリーポイント。
+ *
+ * エッジ SSR で API からフォルダの詳細を取得し、階層のツリーと中身の表を描画する island へ渡す。
+ * 別名の URL は正規の slug の URL へ転送する。
+ * パスコード保護のフォルダで、閲覧の認証がサーバーに届かないときは、詳細を渡さず、
+ * ブラウザでの取得に委ねる (セッションの Cookie は API のホストに発行されるため、API と Web のホストが異なる構成では届かない)。
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import {
+  FOLDER_SLUG_PATTERN,
+  MAX_FOLDER_SLUG_LENGTH,
+  MIN_FOLDER_SLUG_LENGTH,
+} from '@patto-md/shared';
+import {
+  fetchFolder,
+  getFetcher,
+  ProtectedFolderError,
+  resolveDocumentFetchErrorStatus,
+  resolveServerApiBaseUrl,
+} from '../../lib/api';
+import type { ProtectedFolderSummary } from '../../lib/api';
+import { buildFolderPath } from '../../lib/folders/folderView';
+import { FolderPageContainer } from '../../components/folders';
+import type { FolderDetailResponse } from '@patto-md/shared';
+
+/** 別名からの転送をブラウザとキャッシュが保持する秒数。 */
+const ALIAS_REDIRECT_MAX_AGE_SECONDS = 300;
+
+const { slug } = Astro.params;
+
+if (
+  !slug ||
+  slug.length < MIN_FOLDER_SLUG_LENGTH ||
+  slug.length > MAX_FOLDER_SLUG_LENGTH ||
+  !FOLDER_SLUG_PATTERN.test(slug)
+) {
+  return Astro.redirect('/404');
+}
+
+/** サーバーサイド実行時に解決された API のベース URL。 */
+const apiBaseUrl = resolveServerApiBaseUrl(Astro.locals);
+/** サーバーサイド実行時に解決された `Fetcher` (`Service Binding` 優先)。 */
+const fetcher = getFetcher(Astro.locals);
+/** クライアントリクエストから受け取った `Cookie` ヘッダー。 */
+const cookieHeader = Astro.request.headers.get('cookie') ?? undefined;
+
+/** 取得できたフォルダの詳細。 */
+let detail: FolderDetailResponse | undefined;
+/** パスコードが必要と分かったフォルダの情報。 */
+let protectedFolder: ProtectedFolderSummary | undefined;
+/** API の `Cache-Control` ヘッダー値。 */
+let cacheControl: string | null = null;
+
+try {
+  const result = await fetchFolder({
+    slug,
+    baseUrl: apiBaseUrl,
+    customFetch: fetcher,
+    cookie: cookieHeader,
+  });
+  detail = result.data;
+  cacheControl = result.cacheControl;
+} catch (error) {
+  if (error instanceof ProtectedFolderError) {
+    protectedFolder = error.folder;
+  } else {
+    console.error('SSR fetchFolder エラー:', error);
+    // 本文の無い Response を返し、URL を保ったまま 404.astro か 500.astro を描画させる。
+    return new Response(null, {
+      status: resolveDocumentFetchErrorStatus(error),
+    });
+  }
+}
+
+// 別名で開かれたときは、正規の slug の URL へ転送する。
+if (detail && detail.slug !== slug) {
+  // 別名と正規の slug は利用者が付け替えられるため、転送の保持は短くする (行き来する転送の循環を防ぐ)。
+  return new Response(null, {
+    status: 301,
+    headers: {
+      Location: `${buildFolderPath(detail.slug)}${Astro.url.search}`,
+      'Cache-Control': `public, max-age=${ALIAS_REDIRECT_MAX_AGE_SECONDS}`,
+    },
+  });
+}
+
+if (protectedFolder) {
+  Astro.response.headers.set('Cache-Control', 'private, no-store');
+} else if (cacheControl) {
+  Astro.response.headers.set('Cache-Control', cacheControl);
+}
+
+/** 取得できたフォルダの名前。保護のフォルダでは、名前だけを知る。 */
+const folderTitle = detail?.title ?? protectedFolder?.title;
+/** ページタイトル。 */
+const pageTitle = folderTitle
+  ? `${folderTitle} - patto-md`
+  : 'フォルダ - patto-md';
+/** メタディスクリプション。 */
+const description =
+  detail?.description ??
+  'patto-md のフォルダです。Markdown 文書を階層で整理して公開します。';
+/** 検索エンジンへ載せるのは、全体公開のフォルダだけにする。 */
+const noindex = detail?.effectiveVisibility !== 'public';
+---
+
+<BaseLayout title={pageTitle} description={description} noindex={noindex}>
+  <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+    <FolderPageContainer
+      client:load
+      slug={slug}
+      initialDetail={detail}
+      protectedFolder={protectedFolder}
+      apiBaseUrl={apiBaseUrl}
+    />
+  </div>
+</BaseLayout>

@@ -1,0 +1,288 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { FolderDetailResponse } from '@patto-md/shared';
+import { FolderPageContainer } from '../FolderPageContainer';
+
+// React 19 の act 環境フラグを有効化。
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** テスト用の API のベース URL。 */
+const API = 'https://api.example.test';
+
+/** テスト用の子フォルダ。 */
+function child(id: string, parentId: string) {
+  return {
+    id,
+    slug: id,
+    title: `子 ${id}`,
+    description: null,
+    parentId,
+    depth: 1,
+    visibility: 'public',
+    effectiveVisibility: 'public',
+    acceptSubmissions: false,
+    documentCount: 1,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    childCount: 0,
+  };
+}
+
+/** テスト用のフォルダの詳細。 */
+function detailOf(
+  id: string,
+  children: ReturnType<typeof child>[] = [],
+): FolderDetailResponse {
+  return {
+    id,
+    slug: id,
+    title: `フォルダ ${id}`,
+    description: null,
+    parentId: null,
+    depth: 0,
+    visibility: 'public',
+    effectiveVisibility: 'public',
+    isProtected: false,
+    acceptSubmissions: true,
+    ancestors: [{ id: 'up', slug: 'up', title: '上位' }],
+    children,
+  } as unknown as FolderDetailResponse;
+}
+
+/** JSON の応答を作る。 */
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** 文書の一覧の応答を作る。 */
+function documents(ids: string[]) {
+  return {
+    items: ids.map((id) => ({
+      id,
+      title: `文書 ${id}`,
+      description: null,
+      expiresAt: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      attachmentCount: 0,
+    })),
+    page: 1,
+    limit: 10,
+    hasNext: false,
+  };
+}
+
+describe('フォルダのページ(`FolderPageContainer`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const originalFetch = globalThis.fetch;
+  let fetchMock: ReturnType<typeof vi.fn>;
+  /** URL ごとの応答。`fetchMock` が参照する。 */
+  let routes: Record<string, () => Response>;
+
+  beforeEach(() => {
+    container = window.document.createElement('div');
+    window.document.body.appendChild(container);
+    root = createRoot(container);
+    routes = {};
+    fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      const key = `${url.pathname}${url.search}`;
+      const handler = routes[key];
+      if (!handler) throw new Error(`想定外の取得: ${key}`);
+      return handler();
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    globalThis.fetch = originalFetch;
+  });
+
+  /** 描画し、読み込みを流し切る。 */
+  async function render(
+    props: Partial<React.ComponentProps<typeof FolderPageContainer>> = {},
+  ) {
+    await act(async () => {
+      root.render(<FolderPageContainer slug="r" apiBaseUrl={API} {...props} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  /** 表の行の文字を返す。 */
+  function tableRows(): string[] {
+    return [...container.querySelectorAll('tbody tr')].map(
+      (row) => row.textContent ?? '',
+    );
+  }
+
+  it('サーバーで取得した詳細から、見出し、ツリー、表を描画し、文書を取得する。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents(['d1']));
+    await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+    expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+    expect(container.querySelector('nav a')?.getAttribute('href')).toBe(
+      '/f/up',
+    );
+    expect(container.querySelector('[role="tree"]')).not.toBeNull();
+    expect(tableRows()).toEqual([
+      expect.stringContaining('子 a'),
+      expect.stringContaining('文書 d1'),
+    ]);
+    expect(container.textContent).toContain('投稿受付中');
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls.filter((url) => url.includes('/api/folders/'))).toEqual([]);
+    expect(urls.filter((url) => url.includes('/api/documents'))).toHaveLength(
+      1,
+    );
+  });
+
+  it('子フォルダを選ぶと、そのフォルダを開いて中身を読み込み、見出しを切り替える。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents(['d1']));
+    routes['/api/folders/a'] = () =>
+      json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+    routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+      json(documents(['d2']));
+    await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+    const target = container.querySelector<HTMLElement>(
+      '[role="tree"] [data-tree-key="f:a"]',
+    );
+    await act(async () => target?.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('h1')?.textContent).toBe('子 a');
+    expect(tableRows()).toEqual([expect.stringContaining('文書 d2')]);
+    expect(
+      [...container.querySelectorAll('nav li')].map((li) => li.textContent),
+    ).toContain('/フォルダ r');
+  });
+
+  it('選んだフォルダをツリーで閉じても、表の中身と再試行は保たれる。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents(['d1']));
+    routes['/api/folders/a'] = () =>
+      json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+    routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+      json({ error: { message: '一覧を取れません。' } }, 500);
+    await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+    const target = container.querySelector<HTMLElement>(
+      '[role="tree"] [data-tree-key="f:a"]',
+    );
+    await act(async () => target?.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const arrow = container.querySelector<HTMLButtonElement>(
+      '[role="tree"] [data-tree-key="f:a"] button',
+    );
+    await act(async () => arrow?.click());
+    expect(
+      container
+        .querySelector('[data-tree-key="f:a"]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('false');
+
+    routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+      json(documents(['d2']));
+    const retry = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'もう一度読み込む',
+    );
+    await act(async () => retry?.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(tableRows()).toEqual([expect.stringContaining('文書 d2')]);
+  });
+
+  it('詳細が無いときは、ブラウザから取得して描画する。', async () => {
+    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents([]));
+    await render();
+    expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+    expect(container.textContent).toContain('このフォルダは空です。');
+  });
+
+  it('パスコードが必要なときは、フォルダの名前と保護されている旨を出す。', async () => {
+    routes['/api/folders/r'] = () =>
+      json(
+        {
+          error: { message: '認証が必要です。' },
+          folder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
+        },
+        401,
+      );
+    await render({
+      protectedFolder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
+    });
+    expect(container.querySelector('h1')?.textContent).toBe('秘密');
+    expect(container.textContent).toContain('パスコードで保護されています。');
+  });
+
+  it('保護のフォルダでも、ブラウザに認証の Cookie があれば、取り直して中身を出す。', async () => {
+    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents(['d1']));
+    await render({
+      protectedFolder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
+    });
+    expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+    expect(tableRows()).toEqual([expect.stringContaining('文書 d1')]);
+  });
+
+  it('存在しないフォルダは、見つからない旨を出す。', async () => {
+    routes['/api/folders/r'] = () => json({ error: { message: 'なし' } }, 404);
+    await render();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'フォルダが見つかりません。',
+    );
+  });
+
+  it('取得に失敗したときは理由を出し、再試行で読み込み直す。', async () => {
+    routes['/api/folders/r'] = () =>
+      json({ error: { message: 'サーバーの失敗。' } }, 500);
+    await render();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'サーバーの失敗。',
+    );
+
+    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents([]));
+    const retry = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'もう一度読み込む',
+    );
+    await act(async () => retry?.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+  });
+
+  it('文書の取得に失敗したときは、表に理由と再試行を出す。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json({ error: { message: '一覧を取れません。' } }, 500);
+    await render({ initialDetail: detailOf('r') });
+    const alerts = [...container.querySelectorAll('[role="alert"]')].map(
+      (el) => el.textContent ?? '',
+    );
+    expect(alerts.some((text) => text.includes('一覧を取れません。'))).toBe(
+      true,
+    );
+  });
+});

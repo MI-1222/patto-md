@@ -104,13 +104,16 @@ describe('フォルダのツリーの読み込み(`useFolderTree`)', () => {
   function Harness({
     detail,
     tag,
+    alwaysLoadId,
   }: {
     detail: FolderDetailResponse;
     tag: string;
+    alwaysLoadId?: string;
   }) {
     latest = useFolderTree({
       detail,
       tag,
+      alwaysLoadId,
       loaders: {
         loadFolder: (slug) => loadFolder(slug),
         loadDocuments: (slug, pageNumber, limit, tagValue) =>
@@ -121,9 +124,15 @@ describe('フォルダのツリーの読み込み(`useFolderTree`)', () => {
   }
 
   /** 描画し、非同期の読み込みを流し切る。 */
-  async function render(detail: FolderDetailResponse, tag = '') {
+  async function render(
+    detail: FolderDetailResponse,
+    tag = '',
+    alwaysLoadId?: string,
+  ) {
     await act(async () => {
-      root.render(<Harness detail={detail} tag={tag} />);
+      root.render(
+        <Harness detail={detail} tag={tag} alwaysLoadId={alwaysLoadId} />,
+      );
     });
   }
 
@@ -308,6 +317,40 @@ describe('フォルダのツリーの読み込み(`useFolderTree`)', () => {
     });
     expect(latest.state.entries.r.documentsStatus).toBe('loaded');
     expect(latest.state.entries.r.documentsError).toBeNull();
+  });
+
+  it('閉じたフォルダでも、読み込みの対象に指定すれば、中身を読み込む。', async () => {
+    loadFolder.mockResolvedValue(detailOf('a', []));
+    await render(detailOf('r', [child('a', 'r')]), '', 'a');
+    expect(latest.state.expanded.has('a')).toBe(false);
+    expect(loadFolder).toHaveBeenCalledWith('a');
+    expect(loadDocuments).toHaveBeenCalledWith('a', 1, 10, '');
+    expect(latest.state.entries.a.documentsStatus).toBe('loaded');
+  });
+
+  it('読み込みの対象に指定したフォルダが閉じていても、絞り込みの変更で取り直す。', async () => {
+    loadFolder.mockResolvedValue(detailOf('a', []));
+    await render(detailOf('r', [child('a', 'r')]), '', 'a');
+    loadDocuments.mockClear();
+    await render(detailOf('r', [child('a', 'r')]), 'go', 'a');
+    expect(
+      loadDocuments.mock.calls.map((call) => [call[0], call[3]]).sort(),
+    ).toEqual([
+      ['a', 'go'],
+      ['r', 'go'],
+    ]);
+  });
+
+  it('失敗したフォルダは、閉じていても再試行で読み込み直せる。', async () => {
+    loadFolder.mockRejectedValueOnce(new Error('見つかりません。'));
+    await render(detailOf('r', [child('a', 'r')]));
+    await act(async () => latest.toggle('a'));
+    await act(async () => latest.toggle('a'));
+    expect(latest.state.expanded.has('a')).toBe(false);
+    loadFolder.mockResolvedValueOnce(detailOf('a', []));
+    await act(async () => latest.retry('a'));
+    expect(loadFolder).toHaveBeenCalledTimes(2);
+    expect(latest.state.entries.a.childrenStatus).toBe('loaded');
   });
 
   it('`expand` は閉じたフォルダを開き、開いていれば何もしない。', async () => {

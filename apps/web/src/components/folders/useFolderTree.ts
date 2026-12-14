@@ -41,6 +41,11 @@ export interface UseFolderTreeOptions {
   loaders: FolderTreeLoaders;
   /** 文書を絞り込むタグの式。絞り込まないときは空文字。 */
   tag: string;
+  /**
+   * ツリーで閉じていても、中身を読み込むフォルダの ID。
+   * 表に出している、選択中のフォルダを指定する。
+   */
+  alwaysLoadId?: string;
 }
 
 /** `useFolderTree` の戻り値。 */
@@ -55,7 +60,7 @@ export interface UseFolderTreeResult {
   expand: (folderId: string) => void;
   /** 文書の続きを読み込む(続きの読み込みに失敗したときの再試行も兼ねる)。 */
   loadMore: (folderId: string) => void;
-  /** 失敗した読み込みを、もう一度行う。 */
+  /** 失敗した読み込みを、もう一度行う。フォルダが閉じていても行う。 */
   retry: (folderId: string) => void;
 }
 
@@ -88,7 +93,7 @@ export function describeLoadError(error: unknown, fallback: string): string {
 export function useFolderTree(
   options: UseFolderTreeOptions,
 ): UseFolderTreeResult {
-  const { detail, loaders, tag } = options;
+  const { detail, loaders, tag, alwaysLoadId } = options;
   const [state, setState] = useState<FolderTreeState>(() =>
     createFolderTree(detail),
   );
@@ -187,11 +192,24 @@ export function useFolderTree(
 
   /** 開いているフォルダの、未読み込みの中身を読み込む。 */
   useEffect(() => {
-    for (const load of listPendingLoads(state)) {
+    const loads = listPendingLoads(state);
+    const pinned = alwaysLoadId ? state.entries[alwaysLoadId] : undefined;
+    if (
+      alwaysLoadId &&
+      pinned &&
+      !loads.some((load) => load.folderId === alwaysLoadId)
+    ) {
+      loads.push({
+        folderId: alwaysLoadId,
+        children: pinned.childrenStatus === 'idle',
+        documents: pinned.documentsStatus === 'idle',
+      });
+    }
+    for (const load of loads) {
       if (load.children) startChildren(load.folderId);
       if (load.documents) startDocuments(load.folderId, 1, false);
     }
-  }, [state, startChildren, startDocuments]);
+  }, [state, alwaysLoadId, startChildren, startDocuments]);
 
   const toggle = useCallback((folderId: string) => {
     setState((current) => toggleExpanded(current, folderId));
@@ -212,12 +230,10 @@ export function useFolderTree(
 
   const retry = useCallback(
     (folderId: string) => {
-      const load = listPendingLoads(stateRef.current, true).find(
-        (pending) => pending.folderId === folderId,
-      );
-      if (!load) return;
-      if (load.children) startChildren(folderId);
-      if (load.documents) startDocuments(folderId, 1, false);
+      const entry = stateRef.current.entries[folderId];
+      if (!entry) return;
+      if (entry.childrenStatus === 'error') startChildren(folderId);
+      if (entry.documentsStatus === 'error') startDocuments(folderId, 1, false);
     },
     [startChildren, startDocuments],
   );
