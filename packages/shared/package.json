@@ -32,13 +32,13 @@
     "@types/mdast": "^4.0.4",
     "@types/unist": "^3.0.3",
     "typescript": "^5.7.3",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "unified": "^11.0.5",
-    "unist-util-visit": "^5.1.0",
+    "unist-util-visit": "^5.2.0",
     "zod": "^4.6.7"
   }
 }
