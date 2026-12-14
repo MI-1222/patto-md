@@ -108,7 +108,13 @@ if (!isProtected && doc.content) {
         <DocumentActionBar
           client:load
           documentId={doc.id}
+          title={doc.title}
           rawMarkdown={doc.content}
+          attachments={doc.attachments.map(({ fileName, r2Key, mimeType }) => ({
+            fileName,
+            r2Key,
+            mimeType,
+          }))}
           expiresAt={doc.expiresAt}
           createdAt={doc.createdAt}
           visibility={doc.visibility}

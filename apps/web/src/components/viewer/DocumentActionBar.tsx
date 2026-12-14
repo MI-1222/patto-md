@@ -16,6 +16,7 @@ import {
   LinkIcon,
   ClockIcon,
   RawTextIcon,
+  DownloadIcon,
   EditIcon,
   TrashIcon,
   RenewIcon,
@@ -37,6 +38,8 @@ import {
   type DocumentTokenRole,
 } from '../../lib/storage';
 import { addMyDocumentId } from '../../lib/storage/myDocuments';
+import type { DownloadAttachment } from '../../lib/download/archivePlan';
+import { saveBlob } from '../../lib/download/saveBlob';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
@@ -48,8 +51,12 @@ const FEEDBACK_DISPLAY_MS = 2000;
 export interface DocumentActionBarProps {
   /** ドキュメントID(`slug`)。 */
   documentId: string;
+  /** ドキュメントのタイトル。ダウンロードするファイル名に使う。 */
+  title: string;
   /** Markdown本文のテキスト。 */
   rawMarkdown: string;
+  /** 文書の添付。画像を同梱した zip の作成に使う。 */
+  attachments: readonly DownloadAttachment[];
   /** 有効期限日時文字列(ISO 8601形式、無期限時は `null`)。 */
   expiresAt: string | null;
   /** 作成日時文字列(ISO 8601形式)。 */
@@ -70,7 +77,17 @@ export interface DocumentActionBarProps {
 
 /** コピーおよび操作状態のフィードバック種別定義。 */
 type FeedbackTarget =
-  'markdown' | 'url' | 'admin-url' | 'action' | 'claim' | null;
+  | 'markdown'
+  | 'url'
+  | 'admin-url'
+  | 'download-archive'
+  | 'download-markdown'
+  | 'action'
+  | 'claim'
+  | null;
+
+/** 実行中のダウンロードの種別。 */
+type DownloadKind = 'archive' | 'markdown';
 
 /**
  * 有効期限までの残り時間を表示用テキストに変換する。
@@ -163,7 +180,9 @@ const SwapLabel: React.FC<SwapLabelProps> = ({
  */
 export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   documentId,
+  title,
   rawMarkdown,
+  attachments,
   expiresAt,
   createdAt,
   visibility,
@@ -191,6 +210,10 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   );
   const [isClaiming, setIsClaiming] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  /** 実行中のダウンロード。実行中は、どちらのダウンロードも受け付けない。 */
+  const [downloading, setDownloading] = useState<DownloadKind | null>(null);
+  /** 本文が参照する添付があり、画像を同梱した zip を作れるか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
+  const [canDownloadArchive, setCanDownloadArchive] = useState(false);
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
@@ -273,6 +296,34 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       isCancelled = true;
     };
   }, [documentId]);
+
+  useEffect(() => {
+    let isCancelled = false;
+    // 添付が無い文書は、解析のライブラリを読み込まずに、zip を作れないと決める。
+    if (attachments.length === 0) {
+      setCanDownloadArchive(false);
+      return;
+    }
+    void import('../../lib/download/archive')
+      .then(({ hasArchivableAssets }) =>
+        hasArchivableAssets(rawMarkdown, attachments),
+      )
+      .then((canArchive) => {
+        if (!isCancelled) {
+          setCanDownloadArchive(canArchive);
+        }
+      })
+      .catch((error) => {
+        // 判定できない場合は、zip のボタンを出さず、Markdown のダウンロードだけにする。
+        console.warn('画像を同梱できるかの判定に失敗。', error);
+        if (!isCancelled) {
+          setCanDownloadArchive(false);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [rawMarkdown, attachments]);
 
   /** 通知を消すタイマーと、同じ文言を入れ直すタイマーを兼ねる。予約は常に 1 つだけ持つ。 */
   const feedbackTimeout = useResettableTimeout();
@@ -358,6 +409,75 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       triggerFeedback('admin-url', 'コピーに失敗しました。');
     }
   }, [documentId, triggerFeedback]);
+
+  /**
+   * 画像を同梱した zip を保存し、結果を通知する。
+   *
+   * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった件数を通知する。
+   * 失敗の通知は、ボタンの「保存完了」の表示を伴わないよう、対象のボタンを指定しない。
+   */
+  const handleDownloadArchive = useCallback(async () => {
+    if (downloading) return;
+    setDownloading('archive');
+    try {
+      const { createDocumentArchive, describeAssetFailure } =
+        await import('../../lib/download/archive');
+      const download = await createDocumentArchive({
+        title,
+        content: rawMarkdown,
+        attachments,
+        apiBaseUrl: getApiBaseUrl(),
+      });
+      saveBlob(download.blob, download.fileName);
+      const failureNotice = describeAssetFailure(download);
+      if (failureNotice) {
+        // 1 つも取得できなかった場合の案内は、保存したファイルにも触れているため、そのまま通知する。
+        triggerFeedback(
+          'action',
+          download.includedAssetCount === 0
+            ? failureNotice
+            : `${download.fileName} を保存しました。${failureNotice}`,
+        );
+      } else {
+        triggerFeedback(
+          'download-archive',
+          `${download.fileName} を保存しました。`,
+        );
+      }
+    } catch (error) {
+      console.error('zip のダウンロードに失敗。', error);
+      triggerFeedback('action', 'zip のダウンロードに失敗しました。');
+    } finally {
+      setDownloading(null);
+    }
+  }, [attachments, downloading, rawMarkdown, title, triggerFeedback]);
+
+  /**
+   * Markdown だけを保存し、結果を通知する。画像の参照は、API の絶対 URL にする。
+   */
+  const handleDownloadMarkdown = useCallback(async () => {
+    if (downloading) return;
+    setDownloading('markdown');
+    try {
+      const { createMarkdownDownload } =
+        await import('../../lib/download/archive');
+      const download = await createMarkdownDownload(
+        title,
+        rawMarkdown,
+        getApiBaseUrl(),
+      );
+      saveBlob(download.blob, download.fileName);
+      triggerFeedback(
+        'download-markdown',
+        `${download.fileName} を保存しました。`,
+      );
+    } catch (error) {
+      console.error('Markdown のダウンロードに失敗。', error);
+      triggerFeedback('action', 'Markdown のダウンロードに失敗しました。');
+    } finally {
+      setDownloading(null);
+    }
+  }, [downloading, rawMarkdown, title, triggerFeedback]);
 
   /** Markdown本文からBlob URLを生成し、別タブでプレーンテキストを開く。 */
   const handleOpenRaw = useCallback(() => {
@@ -616,6 +736,48 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           >
             <RawTextIcon className="size-3.5 text-neutral-400" />
             <span>Raw</span>
+          </button>
+
+          {canDownloadArchive && (
+            <button
+              type="button"
+              onClick={handleDownloadArchive}
+              disabled={downloading !== null}
+              aria-busy={downloading === 'archive'}
+              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:opacity-50"
+              title="画像を同梱した zip を保存"
+            >
+              {feedbackTarget === 'download-archive' ? (
+                <CheckIcon className="size-3.5 text-emerald-400" />
+              ) : (
+                <DownloadIcon className="size-3.5 text-neutral-400" />
+              )}
+              <SwapLabel
+                isDone={feedbackTarget === 'download-archive'}
+                idleLabel={downloading === 'archive' ? '作成中...' : 'zip 保存'}
+                doneLabel="保存完了"
+              />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleDownloadMarkdown}
+            disabled={downloading !== null}
+            aria-busy={downloading === 'markdown'}
+            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:opacity-50"
+            title="Markdown だけを保存 (画像は https の URL で参照)"
+          >
+            {feedbackTarget === 'download-markdown' ? (
+              <CheckIcon className="size-3.5 text-emerald-400" />
+            ) : (
+              <DownloadIcon className="size-3.5 text-neutral-400" />
+            )}
+            <SwapLabel
+              isDone={feedbackTarget === 'download-markdown'}
+              idleLabel=".md 保存"
+              doneLabel="保存完了"
+            />
           </button>
         </div>
       </div>
