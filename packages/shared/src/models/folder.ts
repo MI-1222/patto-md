@@ -65,6 +65,9 @@ export interface DocumentTagRecord {
   /** 正規化済みのタグ。 */
   tag: string;
 
+  /** タグを付けた文書の作成日時の写し。タグごとに文書を新しい順に読むための列で、文書の作成日時と一致する。 */
+  doc_created_at: string;
+
   /** レコード作成日時 (ISO 8601 文字列)。 */
   created_at: string;
 }

@@ -308,11 +308,17 @@ export async function createDocument(
     const tagStatements = tags.map((tag) =>
       db
         .prepare(
-          `INSERT INTO document_tags (document_id, tag, created_at)
-        SELECT ?, ?, ?
+          `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+        SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
         WHERE ${keysUnused.sql}`,
         )
-        .bind(candidateSlug, tag, createdAt, ...keysUnused.params),
+        .bind(
+          candidateSlug,
+          tag,
+          candidateSlug,
+          createdAt,
+          ...keysUnused.params,
+        ),
     );
 
     try {

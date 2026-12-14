@@ -67,15 +67,45 @@ BEGIN
 END;
 
 -- 文書のタグ。同じ文書に同じタグは 1 つだけ付けられる。
+-- doc_created_at は、文書の作成日時の写しである。タグを軸に、文書を新しい順に先頭から読むための列で、
+-- 下の索引と合わせて、タグから文書を新しい順に読む問い合わせの土台になる。
+-- 索引は文書の公開状態を持たないため、非公開の文書の行は、読みながら飛ばす。
+-- 写しがずれないよう、文書の作成日時との一致を下のトリガーで検査し、文書の作成日時の変更を拒否する。
 CREATE TABLE IF NOT EXISTS document_tags (
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     tag TEXT NOT NULL,
+    doc_created_at TEXT NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (document_id, tag)
 );
 
--- タグから文書を引くためのインデックス。
-CREATE INDEX IF NOT EXISTS idx_document_tags_tag ON document_tags(tag, document_id);
+-- タグから文書を新しい順に引くためのインデックス。
+CREATE INDEX IF NOT EXISTS idx_document_tags_tag
+    ON document_tags(tag, doc_created_at DESC, document_id);
+
+-- 写しが、文書の作成日時と一致しないタグは挿入できない。
+CREATE TRIGGER IF NOT EXISTS trg_document_tags_created_at_insert
+BEFORE INSERT ON document_tags
+WHEN NEW.doc_created_at IS NOT (SELECT created_at FROM documents WHERE id = NEW.document_id)
+BEGIN
+    SELECT RAISE(ABORT, 'doc_created_at does not match documents.created_at');
+END;
+
+-- 写しや文書の ID を、文書の作成日時と一致しない値へ更新することもできない。
+CREATE TRIGGER IF NOT EXISTS trg_document_tags_created_at_update
+BEFORE UPDATE OF document_id, doc_created_at ON document_tags
+WHEN NEW.doc_created_at IS NOT (SELECT created_at FROM documents WHERE id = NEW.document_id)
+BEGIN
+    SELECT RAISE(ABORT, 'doc_created_at does not match documents.created_at');
+END;
+
+-- 文書の作成日時は変更できない (タグの写しがずれるため)。
+CREATE TRIGGER IF NOT EXISTS trg_documents_created_at_immutable
+BEFORE UPDATE OF created_at ON documents
+WHEN NEW.created_at IS NOT OLD.created_at
+BEGIN
+    SELECT RAISE(ABORT, 'documents.created_at is immutable');
+END;
 
 -- 文書が所属するフォルダ (1 文書につき最大 1 つ)。既存の文書は、どのフォルダにも属さない。
 -- フォルダを消すと、保護を引き継いでいた文書が公開されてしまうため、文書が残る間はフォルダを消せない。

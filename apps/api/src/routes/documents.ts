@@ -2022,10 +2022,10 @@ documentsRouter.patch(
         ).bind(id, id, ...guardBinds),
         ...tags.map((tag) =>
           c.env.DB.prepare(
-            `INSERT INTO document_tags (document_id, tag, created_at)
-            SELECT ?, ?, ?
+            `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+            SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
             WHERE ${existsGuard}`,
-          ).bind(id, tag, updatedAt, id, ...guardBinds),
+          ).bind(id, tag, id, updatedAt, id, ...guardBinds),
         ),
       );
     }

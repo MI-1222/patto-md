@@ -200,8 +200,11 @@ function createApi() {
     sqlite.prepare('DELETE FROM folders WHERE id = ?').run(id);
   const seedTag = (id: string, tag: string) =>
     sqlite
-      .prepare('INSERT INTO document_tags (document_id, tag) VALUES (?, ?)')
-      .run(id, tag);
+      .prepare(
+        `INSERT INTO document_tags (document_id, tag, doc_created_at)
+           SELECT ?, ?, created_at FROM documents WHERE id = ?`,
+      )
+      .run(id, tag, id);
   const setStatus = (id: string, status: string) =>
     sqlite
       .prepare('UPDATE documents SET status = ? WHERE id = ?')

@@ -1034,10 +1034,10 @@ mcpRouter.post('/', async (c) => {
               ).bind(id, ...unchanged.params),
               ...tags.map((tag) =>
                 c.env.DB.prepare(
-                  `INSERT INTO document_tags (document_id, tag, created_at)
-                  SELECT ?, ?, ?
+                  `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+                  SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
                   WHERE ${unchanged.sql}`,
-                ).bind(id, tag, updatedAt, ...unchanged.params),
+                ).bind(id, tag, id, updatedAt, ...unchanged.params),
               ),
             ];
 

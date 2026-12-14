@@ -256,17 +256,25 @@ describe('folder_aliases テーブル', () => {
   });
 });
 
+/** 文書にタグを付ける。文書の作成日時を、並べ替え用の列へ写す。 */
+function insertTag(sqlite: DatabaseSync, documentId: string, tag: string) {
+  const result = sqlite
+    .prepare(
+      `INSERT INTO document_tags (document_id, tag, doc_created_at)
+       SELECT ?, ?, created_at FROM documents WHERE id = ?`,
+    )
+    .run(documentId, tag, documentId);
+  assert.equal(Number(result.changes), 1, '文書が存在しません。');
+}
+
 describe('document_tags テーブル', () => {
   test('同じ文書への同じタグの重複に失敗。別の文書には付けられる。', () => {
     const sqlite = createDatabase();
     insertDocument(sqlite, 'doc-1');
     insertDocument(sqlite, 'doc-2');
-    const insert = sqlite.prepare(
-      'INSERT INTO document_tags (document_id, tag) VALUES (?, ?)',
-    );
-    insert.run('doc-1', 'メモ');
-    assert.throws(() => insert.run('doc-1', 'メモ'), /UNIQUE|PRIMARY/);
-    insert.run('doc-2', 'メモ');
+    insertTag(sqlite, 'doc-1', 'メモ');
+    assert.throws(() => insertTag(sqlite, 'doc-1', 'メモ'), /UNIQUE|PRIMARY/);
+    insertTag(sqlite, 'doc-2', 'メモ');
   });
 
   test('存在しない文書へのタグの挿入に失敗。', () => {
@@ -274,18 +282,95 @@ describe('document_tags テーブル', () => {
     assert.throws(
       () =>
         sqlite
-          .prepare('INSERT INTO document_tags (document_id, tag) VALUES (?, ?)')
-          .run('missing', 'メモ'),
-      /FOREIGN KEY/,
+          .prepare(
+            'INSERT INTO document_tags (document_id, tag, doc_created_at) VALUES (?, ?, ?)',
+          )
+          .run('missing', 'メモ', '2026-01-01T00:00:00.000Z'),
+      /FOREIGN KEY|doc_created_at/,
     );
+  });
+
+  test('document_id は文書への外部キーで、文書の削除に連動して削除する。', () => {
+    const sqlite = createDatabase();
+    const keys = sqlite
+      .prepare("PRAGMA foreign_key_list('document_tags')")
+      .all();
+    assert.equal(keys.length, 1);
+    assert.equal(keys[0].table, 'documents');
+    assert.equal(keys[0].from, 'document_id');
+    assert.equal(keys[0].on_delete, 'CASCADE');
+  });
+
+  test('doc_created_at は NOT NULL で、写しが無いタグの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    const column = sqlite
+      .prepare("PRAGMA table_info('document_tags')")
+      .all()
+      .find((row) => row.name === 'doc_created_at');
+    assert.equal(column?.notnull, 1);
+    insertDocument(sqlite, 'doc-1');
+    assert.throws(
+      () =>
+        sqlite
+          .prepare('INSERT INTO document_tags (document_id, tag) VALUES (?, ?)')
+          .run('doc-1', 'メモ'),
+      /NOT NULL|doc_created_at/,
+    );
+  });
+
+  test('タグの doc_created_at を、文書の作成日時と食い違う値へ更新できない。', () => {
+    const sqlite = createDatabase();
+    insertDocument(sqlite, 'doc-1');
+    insertTag(sqlite, 'doc-1', 'メモ');
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            'UPDATE document_tags SET doc_created_at = ? WHERE document_id = ?',
+          )
+          .run('1999-01-01T00:00:00.000Z', 'doc-1'),
+      /doc_created_at/,
+    );
+  });
+
+  test('文書の作成日時と食い違う doc_created_at のタグの挿入に失敗。', () => {
+    const sqlite = createDatabase();
+    insertDocument(sqlite, 'doc-1');
+    assert.throws(
+      () =>
+        sqlite
+          .prepare(
+            'INSERT INTO document_tags (document_id, tag, doc_created_at) VALUES (?, ?, ?)',
+          )
+          .run('doc-1', 'メモ', '1999-01-01T00:00:00.000Z'),
+      /doc_created_at/,
+    );
+  });
+
+  test('文書の作成日時の更新に失敗。他の列の更新には成功。', () => {
+    const sqlite = createDatabase();
+    insertDocument(sqlite, 'doc-1');
+    insertTag(sqlite, 'doc-1', 'メモ');
+    assert.throws(
+      () =>
+        sqlite
+          .prepare('UPDATE documents SET created_at = ? WHERE id = ?')
+          .run('2030-01-01T00:00:00.000Z', 'doc-1'),
+      /created_at/,
+    );
+    sqlite
+      .prepare('UPDATE documents SET title = ? WHERE id = ?')
+      .run('新しい題名', 'doc-1');
+    const same = sqlite
+      .prepare('UPDATE documents SET created_at = created_at WHERE id = ?')
+      .run('doc-1');
+    assert.equal(Number(same.changes), 1);
   });
 
   test('文書の削除でタグも削除される。', () => {
     const sqlite = createDatabase();
     insertDocument(sqlite, 'doc-1');
-    sqlite
-      .prepare('INSERT INTO document_tags (document_id, tag) VALUES (?, ?)')
-      .run('doc-1', 'メモ');
+    insertTag(sqlite, 'doc-1', 'メモ');
     sqlite.prepare('DELETE FROM documents WHERE id = ?').run('doc-1');
     const count = sqlite
       .prepare('SELECT COUNT(*) AS n FROM document_tags')
@@ -303,6 +388,25 @@ describe('document_tags テーブル', () => {
     assert.ok(
       plan.some((row) => String(row.detail).includes('idx_document_tags_tag')),
       JSON.stringify(plan),
+    );
+  });
+
+  test('タグの文書を新しい順に先頭から読むとき、一時的な並べ替えを使わない。', () => {
+    const sqlite = createDatabase();
+    const plan = sqlite
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT document_id FROM document_tags
+         WHERE tag = ? ORDER BY doc_created_at DESC, document_id LIMIT 12`,
+      )
+      .all('メモ')
+      .map((row) => String(row.detail));
+    assert.ok(
+      plan.some((detail) => detail.includes('idx_document_tags_tag')),
+      plan.join(' / '),
+    );
+    assert.ok(
+      !plan.some((detail) => detail.includes('TEMP B-TREE')),
+      plan.join(' / '),
     );
   });
 });
