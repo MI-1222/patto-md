@@ -553,6 +553,13 @@ export interface FetchDocumentsParams {
   folder?: string;
   /** `folder` の子孫のフォルダの文書も含めるかどうか。`folder` を指定しない場合は無視される。 */
   descendants?: boolean;
+  /**
+   * 題名に含まれる文字列で絞る(部分一致)。
+   *
+   * API が `folder` か `mine` との併用だけを受け付けるため、どちらも指定しない場合は送らない。
+   * 前後が空白だけの場合は、指定がないものとして扱う。
+   */
+  q?: string;
   /** 接続先APIのベースURL。 */
   baseUrl?: string;
   /** リクエスト送信に使用するカスタム fetch 関数(Service Binding 等)。 */
@@ -584,6 +591,7 @@ export async function fetchDocuments(
     tag,
     folder,
     descendants,
+    q,
     baseUrl = getApiBaseUrl(),
     customFetch = fetch,
   } = params;
@@ -610,6 +618,10 @@ export async function fetchDocuments(
     if (descendants) {
       query.set('descendants', 'true');
     }
+  }
+  const trimmedQuery = q?.trim();
+  if (trimmedQuery && (mine || folder)) {
+    query.set('q', trimmedQuery);
   }
 
   const queryString = query.toString();

@@ -189,7 +189,7 @@ export const FolderContentsTable: FC<FolderContentsTableProps> = ({
         {isEmpty && (
           <p className="text-neutral-500">
             {isFiltered
-              ? 'タグの条件に一致する文書はありません。'
+              ? '絞り込みの条件に一致する文書はありません。'
               : 'このフォルダは空です。'}
           </p>
         )}

@@ -52,7 +52,7 @@ const FolderWorkspace: FC<{
 }> = ({ detail, initialTag, apiBaseUrl }) => {
   /** 文書の取得。子孫を含めるかは、呼び出しごとに指定する。 */
   const loadDocuments = useCallback<FolderDocumentsLoader>(
-    async (slug, page, limit, tag, descendants) =>
+    async (slug, page, limit, tag, descendants, query) =>
       (
         await fetchDocuments({
           folder: slug,
@@ -60,6 +60,7 @@ const FolderWorkspace: FC<{
           page,
           limit,
           tag,
+          q: query,
           baseUrl: apiBaseUrl,
         })
       ).data,
@@ -70,7 +71,7 @@ const FolderWorkspace: FC<{
       loadFolder: async (slug) =>
         (await fetchFolder({ slug, baseUrl: apiBaseUrl })).data,
       loadDocuments: (slug, page, limit, tag) =>
-        loadDocuments(slug, page, limit, tag, false),
+        loadDocuments(slug, page, limit, tag, false, ''),
     }),
     [apiBaseUrl, loadDocuments],
   );
@@ -83,17 +84,24 @@ const FolderWorkspace: FC<{
   /** 絞り込んでいないときと、絞り込み中の、子孫をまとめるかの選択。絞り込みを外すと、前の選択へ戻る。 */
   const [plainDescendants, setPlainDescendants] = useState(false);
   const [filteredDescendants, setFilteredDescendants] = useState(true);
+  /** 実行中の題名の検索語。検索していないときは空文字。URL には載せない。 */
+  const [searchQuery, setSearchQuery] = useState('');
   const tagQuery = tagFilterToQuery(tagFilter);
-  const isFiltered = isTagFilterActive(tagFilter);
+  const isFiltered = isTagFilterActive(tagFilter) || searchQuery !== '';
   const includeDescendants = isFiltered
     ? filteredDescendants
     : plainDescendants;
+  /**
+   * 表に、フォルダ別のツリーの読み込みではなく、文書だけの 1 本の一覧を出すか。
+   * 子孫をまとめるときと、題名で検索するとき(子フォルダの行は出さない)が当たる。
+   */
+  const isFlat = includeDescendants || searchQuery !== '';
 
   const tree = useFolderTree({
     detail,
     loaders,
     tag: tagQuery,
-    alwaysLoadId: includeDescendants ? undefined : selectedId,
+    alwaysLoadId: isFlat ? undefined : selectedId,
   });
 
   const entry = tree.state.entries[selectedId] ?? tree.state.entries[detail.id];
@@ -131,9 +139,11 @@ const FolderWorkspace: FC<{
   }, []);
 
   const flat = useFolderDocuments({
-    enabled: includeDescendants,
+    enabled: isFlat,
     slug: entry.folder.slug,
     tag: tagQuery,
+    query: searchQuery,
+    descendants: includeDescendants,
     load: loadDocuments,
   });
 
@@ -141,7 +151,7 @@ const FolderWorkspace: FC<{
     window.location.href = `/p/${encodeURIComponent(documentId)}`;
   }, []);
 
-  const folders = includeDescendants
+  const folders = isFlat
     ? []
     : entry.childIds
         .map((id) => tree.state.entries[id]?.folder)
@@ -160,8 +170,8 @@ const FolderWorkspace: FC<{
       ? 'loading'
       : 'loaded';
 
-  /** 表に渡す文書と状態。子孫をまとめるときは、まとめて取得した一覧を使う。 */
-  const table = includeDescendants
+  /** 表に渡す文書と状態。子孫をまとめるときと検索中は、まとめて取得した一覧を使う。 */
+  const table = isFlat
     ? {
         documents: flat.items,
         status: flat.status,
@@ -210,6 +220,8 @@ const FolderWorkspace: FC<{
             tagFilter={tagFilter}
             onOpenTagFilter={() => setIsTagModalOpen(true)}
             onChangeTagFilter={applyTagFilter}
+            searchQuery={searchQuery}
+            onSubmitSearch={setSearchQuery}
             includeDescendants={includeDescendants}
             onChangeIncludeDescendants={
               isFiltered ? setFilteredDescendants : setPlainDescendants

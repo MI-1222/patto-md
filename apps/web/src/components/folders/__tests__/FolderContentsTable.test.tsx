@@ -169,14 +169,14 @@ describe('フォルダの中身の表(`FolderContentsTable`)', () => {
     expect(container.textContent).toContain('このフォルダは空です。');
     render({ isFiltered: true });
     expect(container.textContent).toContain(
-      'タグの条件に一致する文書はありません。',
+      '絞り込みの条件に一致する文書はありません。',
     );
   });
 
   it('絞り込み中は、子フォルダがあっても、一致する文書が無ければ空の表示を出す。', () => {
     render({ folders: [folder('a')], isFiltered: true });
     expect(container.textContent).toContain(
-      'タグの条件に一致する文書はありません。',
+      '絞り込みの条件に一致する文書はありません。',
     );
   });
 

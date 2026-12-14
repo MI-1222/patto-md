@@ -47,6 +47,7 @@ function detailOf(
     effectiveVisibility: 'public',
     isProtected: false,
     acceptSubmissions: true,
+    documentCount: 1,
     ancestors: [{ id: 'up', slug: 'up', title: '上位' }],
     children,
   } as unknown as FolderDetailResponse;
@@ -395,6 +396,195 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     });
     expect(container.querySelector('h1')?.textContent).toBe('秘密');
     expect(container.textContent).toContain('パスコードで保護されています。');
+  });
+
+  describe('題名の検索', () => {
+    const encoded = encodeURIComponent('設計');
+    const flatKey = `/api/documents?page=1&limit=20&folder=r&descendants=true&q=${encoded}`;
+    const thisFolderKey = `/api/documents?page=1&limit=20&folder=r&q=${encoded}`;
+
+    /** 名前でボタンを探す。 */
+    function button(label: string): HTMLButtonElement {
+      const found =
+        container.querySelector<HTMLButtonElement>(
+          `button[aria-label="${label}"]`,
+        ) ??
+        [...container.querySelectorAll('button')].find(
+          (b) => b.textContent === label,
+        );
+      if (!found) throw new Error(`ボタン ${label} が見つかりません。`);
+      return found;
+    }
+
+    /** 検索欄に入力する。送信はしない。 */
+    async function type(value: string) {
+      const input = container.querySelector<HTMLInputElement>(
+        'input[aria-label="題名で検索"]',
+      );
+      if (!input) throw new Error('検索欄が見つかりません。');
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      await act(async () => {
+        setter?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    /** 検索のフォームを送信し、読み込みを流し切る。 */
+    async function submit() {
+      const form = container.querySelector('form[role="search"]');
+      await act(async () => {
+        form?.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    /** 文書の取得の URL を返す。 */
+    function documentUrls(): string[] {
+      return fetchMock.mock.calls
+        .map((call) => {
+          const url = new URL(String(call[0]));
+          return `${url.pathname}${url.search}`;
+        })
+        .filter((url) => url.startsWith('/api/documents'));
+    }
+
+    it('入力しただけでは取得せず、送信すると、子孫をまとめた検索結果だけを表に出す。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes[flatKey] = () => json(documents(['hit1', 'hit2']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+      expect(tableRows()).toHaveLength(2);
+
+      await type('設計');
+      expect(documentUrls()).toEqual([
+        '/api/documents?page=1&limit=10&folder=r',
+      ]);
+
+      await submit();
+      expect(documentUrls()).toContain(flatKey);
+      expect(tableRows()).toEqual([
+        expect.stringContaining('文書 hit1'),
+        expect.stringContaining('文書 hit2'),
+      ]);
+      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+    });
+
+    it('範囲を「このフォルダ」に切り替えると、子孫を含めない検索で取り直す。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes[flatKey] = () => json(documents(['hit1', 'hit2']));
+      routes[thisFolderKey] = () => json(documents(['own1']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+      await type('設計');
+      await submit();
+
+      await act(async () => button('このフォルダ').click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(documentUrls()).toContain(thisFolderKey);
+      expect(tableRows()).toEqual([expect.stringContaining('文書 own1')]);
+    });
+
+    it('検索語のチップを押すと解除し、元の表(子フォルダ付き)へ戻る。取り直しはしない。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes[flatKey] = () => json(documents(['hit1']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+      await type('設計');
+      await submit();
+      const before = documentUrls().length;
+
+      await act(async () => button('題名「設計」の検索を解除').click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(tableRows()).toEqual([
+        expect.stringContaining('子 a'),
+        expect.stringContaining('文書 d1'),
+      ]);
+      expect(container.textContent).not.toContain('題名: 設計');
+      expect(documentUrls()).toHaveLength(before);
+    });
+
+    it('空のまま送信しても解除になる。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes[flatKey] = () => json(documents(['hit1']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+      await type('設計');
+      await submit();
+      await type('');
+      await submit();
+      expect(tableRows()).toEqual([
+        expect.stringContaining('子 a'),
+        expect.stringContaining('文書 d1'),
+      ]);
+    });
+
+    it('検索中にツリーで別のフォルダを選ぶと、検索語を保ったまま、そのフォルダを検索する。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes[flatKey] = () => json(documents(['hit1']));
+      routes['/api/folders/a'] = () =>
+        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+      routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+        json(documents(['d2']));
+      routes[
+        `/api/documents?page=1&limit=20&folder=a&descendants=true&q=${encoded}`
+      ] = () => json(documents(['hitA']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+      await type('設計');
+      await submit();
+
+      const target = container.querySelector<HTMLElement>(
+        '[role="tree"] [data-tree-key="f:a"]',
+      );
+      await act(async () => target?.click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(tableRows()).toEqual([expect.stringContaining('文書 hitA')]);
+      expect(container.textContent).toContain('題名: 設計');
+    });
+
+    it('タグの絞り込みと併用すると、両方の条件を付けて取得する。', async () => {
+      routes['/api/documents?page=1&limit=10&tag=go&folder=r'] = () =>
+        json(documents(['tree1']));
+      routes[
+        '/api/documents?page=1&limit=20&tag=go&folder=r&descendants=true'
+      ] = () => json(documents(['flat1']));
+      routes[
+        `/api/documents?page=1&limit=20&tag=go&folder=r&descendants=true&q=${encoded}`
+      ] = () => json(documents(['both1']));
+      await render({
+        initialDetail: detailOf('r', [child('a', 'r')]),
+        initialTag: 'go',
+      });
+      await type('設計');
+      await submit();
+      expect(tableRows()).toEqual([expect.stringContaining('文書 both1')]);
+    });
+
+    it('検索結果が無いときは、絞り込み中の空表示を出す。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes[flatKey] = () => json(documents([]));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+      await type('設計');
+      await submit();
+      expect(tableRows()).toEqual([]);
+      expect(container.textContent).toContain('一致する文書');
+    });
   });
 
   describe('パスコードの入力', () => {

@@ -2,16 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DocumentListItem, DocumentListResponse } from '@patto-md/shared';
 import { describeLoadError } from './useFolderTree';
 
-/** 子孫をまとめて表示するときの、1 回の取得件数。 */
+/** 文書をまとめて表示するときの、1 回の取得件数。 */
 export const FLAT_DOCUMENTS_PAGE_SIZE = 20;
 
-/** 文書の取得。`descendants` が `true` なら、子孫のフォルダの文書も含める。 */
+/** 文書の取得。`descendants` が `true` なら、子孫のフォルダの文書も含める。`query` は題名の検索語で、空文字なら絞らない。 */
 export type FolderDocumentsLoader = (
   slug: string,
   page: number,
   limit: number,
   tag: string,
   descendants: boolean,
+  query: string,
 ) => Promise<DocumentListResponse>;
 
 /** `useFolderDocuments` のオプション。 */
@@ -22,6 +23,10 @@ export interface UseFolderDocumentsOptions {
   slug: string;
   /** 絞り込むタグの式。絞り込まないときは空文字。 */
   tag: string;
+  /** 題名の検索語。絞り込まないときは空文字。 */
+  query: string;
+  /** 子孫のフォルダの文書も含めるか。 */
+  descendants: boolean;
   /** 文書の取得。 */
   load: FolderDocumentsLoader;
 }
@@ -71,9 +76,9 @@ export interface UseFolderDocumentsResult extends FolderDocumentsState {
 }
 
 /**
- * フォルダと子孫の文書を、1 本の一覧として取得する。
+ * フォルダの文書を、1 本の一覧として取得する。子孫のフォルダの文書を含めることも選べる。
  *
- * 取得の対象(フォルダ、絞り込み)が変わったら、読み込み済みの結果を捨てて取り直し、
+ * 取得の対象(フォルダ、絞り込み、子孫を含めるか)が変わったら、読み込み済みの結果を捨てて取り直し、
  * 変わる前の対象の応答は、あとから届いても捨てる。
  *
  * @param options - 取得の対象と、取得の関数。
@@ -82,8 +87,8 @@ export interface UseFolderDocumentsResult extends FolderDocumentsState {
 export function useFolderDocuments(
   options: UseFolderDocumentsOptions,
 ): UseFolderDocumentsResult {
-  const { enabled, slug, tag, load } = options;
-  const targetKey = `${slug}\n${tag}`;
+  const { enabled, slug, tag, query, descendants, load } = options;
+  const targetKey = `${slug}\n${tag}\n${query}\n${descendants}`;
   const [state, setState] = useState<InternalState>(INITIAL_STATE);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -101,7 +106,7 @@ export function useFolderDocuments(
     loadingMoreRef.current = false;
     setState({ ...INITIAL_STATE, targetKey });
     loadRef
-      .current(slug, 1, FLAT_DOCUMENTS_PAGE_SIZE, tag, true)
+      .current(slug, 1, FLAT_DOCUMENTS_PAGE_SIZE, tag, descendants, query)
       .then((result) => {
         if (generation !== generationRef.current) return;
         setState({
@@ -127,7 +132,7 @@ export function useFolderDocuments(
           ),
         });
       });
-  }, [slug, tag, targetKey]);
+  }, [slug, tag, query, descendants, targetKey]);
 
   useEffect(() => {
     if (!enabled) {
@@ -157,7 +162,14 @@ export function useFolderDocuments(
       moreErrorMessage: null,
     }));
     loadRef
-      .current(slug, current.page + 1, FLAT_DOCUMENTS_PAGE_SIZE, tag, true)
+      .current(
+        slug,
+        current.page + 1,
+        FLAT_DOCUMENTS_PAGE_SIZE,
+        tag,
+        descendants,
+        query,
+      )
       .then((result) => {
         if (generation !== generationRef.current) return;
         setState((previous) => ({
@@ -189,7 +201,7 @@ export function useFolderDocuments(
           loadingMoreRef.current = false;
         }
       });
-  }, [slug, tag, targetKey]);
+  }, [slug, tag, query, descendants, targetKey]);
 
   const retry = useCallback(() => {
     if (enabledRef.current) fetchFirst();

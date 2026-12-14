@@ -63,7 +63,13 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
   let load: Mock<FolderDocumentsLoader>;
 
   /** フックの結果を `latest` に保つ部品。 */
-  function Harness(props: { enabled: boolean; slug: string; tag: string }) {
+  function Harness(props: {
+    enabled: boolean;
+    slug: string;
+    tag: string;
+    query: string;
+    descendants: boolean;
+  }) {
     latest = useFolderDocuments({ ...props, load: (...args) => load(...args) });
     snapshots.push(latest);
     return null;
@@ -71,7 +77,13 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
 
   /** 描画する。 */
   async function render(
-    props: { enabled?: boolean; slug?: string; tag?: string } = {},
+    props: {
+      enabled?: boolean;
+      slug?: string;
+      tag?: string;
+      query?: string;
+      descendants?: boolean;
+    } = {},
   ) {
     await act(async () => {
       root.render(
@@ -79,6 +91,8 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
           enabled={props.enabled ?? true}
           slug={props.slug ?? 'r'}
           tag={props.tag ?? ''}
+          query={props.query ?? ''}
+          descendants={props.descendants ?? true}
         />,
       );
     });
@@ -102,7 +116,7 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
     load.mockResolvedValue(page([doc('d1')], 1, true));
     await render({ tag: 'go' });
     expect(load).toHaveBeenCalledTimes(1);
-    expect(load).toHaveBeenCalledWith('r', 1, 20, 'go', true);
+    expect(load).toHaveBeenCalledWith('r', 1, 20, 'go', true, '');
     expect(latest.status).toBe('loaded');
     expect(latest.items.map((d) => d.id)).toEqual(['d1']);
     expect(latest.hasMore).toBe(true);
@@ -119,7 +133,7 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
     await render();
     load.mockResolvedValueOnce(page([doc('d1'), doc('d2')], 2, false));
     await act(async () => latest.loadMore());
-    expect(load).toHaveBeenLastCalledWith('r', 2, 20, '', true);
+    expect(load).toHaveBeenLastCalledWith('r', 2, 20, '', true, '');
     expect(latest.items.map((d) => d.id)).toEqual(['d1', 'd2']);
     expect(latest.hasMore).toBe(false);
   });
@@ -175,7 +189,7 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
     await render();
     load.mockResolvedValueOnce(page([doc('new')], 1, false));
     await render({ tag: 'go' });
-    expect(load).toHaveBeenLastCalledWith('r', 1, 20, 'go', true);
+    expect(load).toHaveBeenLastCalledWith('r', 1, 20, 'go', true, '');
     expect(latest.items.map((d) => d.id)).toEqual(['new']);
   });
 
@@ -184,8 +198,30 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
     await render({ slug: 'a' });
     load.mockResolvedValueOnce(page([doc('new')], 1, false));
     await render({ slug: 'b' });
-    expect(load).toHaveBeenLastCalledWith('b', 1, 20, '', true);
+    expect(load).toHaveBeenLastCalledWith('b', 1, 20, '', true, '');
     expect(latest.items.map((d) => d.id)).toEqual(['new']);
+  });
+
+  it('検索語と、子孫を含めない指定を、取得の関数へ渡す。続きの取得にも引き継ぐ。', async () => {
+    load.mockResolvedValueOnce(page([doc('d1')], 1, true));
+    await render({ query: '設計', descendants: false });
+    expect(load).toHaveBeenLastCalledWith('r', 1, 20, '', false, '設計');
+    load.mockResolvedValueOnce(page([doc('d2')], 2, false));
+    await act(async () => latest.loadMore());
+    expect(load).toHaveBeenLastCalledWith('r', 2, 20, '', false, '設計');
+  });
+
+  it('検索語か子孫の指定が変わったら、読み込み済みの結果を捨てて取り直す。', async () => {
+    load.mockResolvedValueOnce(page([doc('old')], 1, false));
+    await render({ query: 'a' });
+    load.mockResolvedValueOnce(page([doc('byQuery')], 1, false));
+    await render({ query: 'b' });
+    expect(load).toHaveBeenLastCalledWith('r', 1, 20, '', true, 'b');
+    expect(latest.items.map((d) => d.id)).toEqual(['byQuery']);
+    load.mockResolvedValueOnce(page([doc('byScope')], 1, false));
+    await render({ query: 'b', descendants: false });
+    expect(load).toHaveBeenLastCalledWith('r', 1, 20, '', false, 'b');
+    expect(latest.items.map((d) => d.id)).toEqual(['byScope']);
   });
 
   it('対象が変わる前の応答は、成功も失敗も、あとから届いても捨てる。', async () => {
@@ -229,6 +265,25 @@ describe('子孫をまとめた文書の取得(`useFolderDocuments`)', () => {
     expect(snapshots.length).toBeGreaterThan(0);
     for (const snapshot of snapshots) {
       expect(snapshot.items.map((d) => d.id)).not.toContain('old');
+    }
+  });
+
+  it('検索語や子孫の指定が変わった直後の描画でも、前の対象の文書を見せない。', async () => {
+    load.mockResolvedValueOnce(page([doc('old')], 1, false));
+    await render({ query: 'a', descendants: true });
+    for (const change of [
+      { query: 'b', descendants: true },
+      { query: 'b', descendants: false },
+    ]) {
+      snapshots.length = 0;
+      load.mockResolvedValueOnce(page([doc('new')], 1, false));
+      await render(change);
+      expect(snapshots.length).toBeGreaterThan(0);
+      for (const snapshot of snapshots) {
+        expect(snapshot.items.map((d) => d.id)).not.toContain('old');
+      }
+      load.mockResolvedValueOnce(page([doc('old')], 1, false));
+      await render({ query: 'a', descendants: true });
     }
   });
 

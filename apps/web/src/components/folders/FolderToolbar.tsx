@@ -1,10 +1,11 @@
-import type { FC } from 'react';
+import { useEffect, useState, type FC, type FormEvent } from 'react';
+import { MAX_DOCUMENT_TITLE_QUERY_LENGTH } from '@patto-md/shared';
 import {
   isTagFilterActive,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
 import { TagFilterChips } from '../documents/TagFilterChips';
-import { FilterIcon } from '../svg/ActionIcons';
+import { FilterIcon, SearchIcon } from '../svg/ActionIcons';
 
 /** フォルダの表のツールバーの `props` 定義。 */
 export interface FolderToolbarProps {
@@ -14,6 +15,10 @@ export interface FolderToolbarProps {
   onOpenTagFilter: () => void;
   /** チップを外す、または解除したときに、新しい絞り込みを渡す。 */
   onChangeTagFilter: (next: TagFilterState) => void;
+  /** 実行中の題名の検索語。検索していないときは空文字。 */
+  searchQuery: string;
+  /** 検索の実行(Enter か検索ボタン)と解除のときに、前後の空白を除いた検索語を渡す。空文字なら解除。 */
+  onSubmitSearch: (query: string) => void;
   /** 子孫のフォルダの文書もまとめて出すか。 */
   includeDescendants: boolean;
   /** 「このフォルダ」と「子孫をまとめて」を切り替えたときに呼ぶ。 */
@@ -29,18 +34,33 @@ const SCOPE_OPTIONS = [
 /**
  * フォルダの表の上のツールバー。
  *
- * タグの絞り込みのボタン(アイコンのみ。絞り込み中は選んだ数を添える)と、
- * 表に出す範囲の切り替えを 1 行に置き、選んだタグのチップは、その下の別の行に出す。
+ * タグの絞り込みのボタン(アイコンのみ。絞り込み中は選んだ数を添える)、題名の検索欄、
+ * 表に出す範囲の切り替えを 1 行に置き、選んだタグと検索語のチップは、その下の別の行に出す。
+ * 検索は、Enter か検索ボタンを押したときに実行する(入力のたびには実行しない)。
  */
 export const FolderToolbar: FC<FolderToolbarProps> = ({
   tagFilter,
   onOpenTagFilter,
   onChangeTagFilter,
+  searchQuery,
+  onSubmitSearch,
   includeDescendants,
   onChangeIncludeDescendants,
 }) => {
   const isActive = isTagFilterActive(tagFilter);
   const count = tagFilter.expression.trim() ? 1 : tagFilter.chips.length;
+  /** 入力中の検索語。実行するまでは、表に反映しない。 */
+  const [draft, setDraft] = useState(searchQuery);
+
+  // 実行中の検索語が外から変わったとき(チップでの解除など)は、入力欄も合わせる。
+  useEffect(() => {
+    setDraft(searchQuery);
+  }, [searchQuery]);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    onSubmitSearch(draft.trim());
+  };
 
   return (
     <div className="space-y-2">
@@ -61,6 +81,29 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
           <FilterIcon className="size-4" />
           {isActive && <span>{count}</span>}
         </button>
+        <form
+          role="search"
+          onSubmit={handleSubmit}
+          className="flex min-w-48 flex-1 items-center gap-1"
+        >
+          <input
+            type="search"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            maxLength={MAX_DOCUMENT_TITLE_QUERY_LENGTH}
+            aria-label="題名で検索"
+            placeholder="題名で検索"
+            className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500/60 focus:outline-none"
+          />
+          <button
+            type="submit"
+            aria-label="検索"
+            title="検索"
+            className="inline-flex shrink-0 items-center rounded-lg border border-neutral-800 bg-neutral-900/60 px-2 py-1.5 text-neutral-400 transition-colors hover:text-neutral-200"
+          >
+            <SearchIcon className="size-4" />
+          </button>
+        </form>
         <div
           role="group"
           aria-label="表に出す範囲"
@@ -84,6 +127,18 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
         </div>
       </div>
       <TagFilterChips filter={tagFilter} onChange={onChangeTagFilter} />
+      {searchQuery && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSubmitSearch('')}
+            aria-label={`題名「${searchQuery}」の検索を解除`}
+            className="max-w-full truncate rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+          >
+            題名: {searchQuery} ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 };

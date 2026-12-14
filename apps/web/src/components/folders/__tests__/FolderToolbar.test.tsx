@@ -23,6 +23,8 @@ describe('フォルダの表のツールバー(`FolderToolbar`)', () => {
       tagFilter: EMPTY_TAG_FILTER,
       onOpenTagFilter: vi.fn(),
       onChangeTagFilter: vi.fn(),
+      searchQuery: '',
+      onSubmitSearch: vi.fn(),
       includeDescendants: false,
       onChangeIncludeDescendants: vi.fn(),
     };
@@ -103,5 +105,86 @@ describe('フォルダの表のツールバー(`FolderToolbar`)', () => {
     expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe('true');
     act(() => button('このフォルダ').click());
     expect(props.onChangeIncludeDescendants).toHaveBeenLastCalledWith(false);
+  });
+
+  describe('題名の検索', () => {
+    /** 検索欄へ文字を入力する。 */
+    function type(value: string) {
+      const input = container.querySelector<HTMLInputElement>(
+        'input[aria-label="題名で検索"]',
+      );
+      if (!input) throw new Error('検索欄が見つかりません。');
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      act(() => {
+        setter?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    /** 検索欄のフォームを送信する(Enter と検索ボタンの押下は、どちらもこの送信になる)。 */
+    function submit() {
+      const form = container.querySelector('form[role="search"]');
+      if (!form) throw new Error('検索のフォームが見つかりません。');
+      act(() => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+    }
+
+    it('入力しただけでは検索を実行せず、送信すると前後の空白を除いて渡す。', () => {
+      render();
+      type('  設計 ');
+      expect(props.onSubmitSearch).not.toHaveBeenCalled();
+      submit();
+      expect(props.onSubmitSearch).toHaveBeenCalledTimes(1);
+      expect(props.onSubmitSearch).toHaveBeenCalledWith('設計');
+    });
+
+    it('検索ボタンは、送信のボタンである。', () => {
+      render();
+      expect(button('検索').type).toBe('submit');
+    });
+
+    it('空のまま送信すると、解除として空文字を渡す。', () => {
+      render({ searchQuery: '設計' });
+      type('');
+      submit();
+      expect(props.onSubmitSearch).toHaveBeenCalledWith('');
+    });
+
+    it('入力欄に、文字数の上限を付ける。', () => {
+      render();
+      const input = container.querySelector<HTMLInputElement>(
+        'input[aria-label="題名で検索"]',
+      );
+      expect(input?.maxLength).toBe(100);
+    });
+
+    it('検索中は、検索語のチップを出し、押すと解除として空文字を渡す。', () => {
+      render({ searchQuery: '設計' });
+      expect(container.textContent).toContain('題名: 設計');
+      act(() => button('題名「設計」の検索を解除').click());
+      expect(props.onSubmitSearch).toHaveBeenLastCalledWith('');
+    });
+
+    it('検索していないときは、検索語のチップを出さない。', () => {
+      render();
+      expect(container.textContent).not.toContain('題名:');
+    });
+
+    it('実行中の検索語が外から変わったら、入力欄も合わせる。', () => {
+      render({ searchQuery: '設計' });
+      const input = () =>
+        container.querySelector<HTMLInputElement>(
+          'input[aria-label="題名で検索"]',
+        );
+      expect(input()?.value).toBe('設計');
+      render({ searchQuery: '' });
+      expect(input()?.value).toBe('');
+    });
   });
 });

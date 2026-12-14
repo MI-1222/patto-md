@@ -1143,6 +1143,55 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       expect(requestedUrl.searchParams.has('descendants')).toBe(false);
     });
 
+    describe('題名の検索語 q', () => {
+      const okResponse = () =>
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+        } as unknown as Response);
+
+      it('folder と一緒なら、前後の空白を除いてクエリへ付ける。', async () => {
+        globalThis.fetch = okResponse();
+        await fetchDocuments({
+          folder: 'study-memo',
+          q: '  設計 メモ ',
+          baseUrl: 'http://localhost:8787',
+        });
+        const requestedUrl = new URL(
+          vi.mocked(globalThis.fetch).mock.calls[0][0] as string,
+        );
+        expect(requestedUrl.searchParams.get('q')).toBe('設計 メモ');
+      });
+
+      it('mine と一緒でも付ける。', async () => {
+        globalThis.fetch = okResponse();
+        await fetchDocuments({
+          mine: true,
+          q: 'rust',
+          baseUrl: 'http://localhost:8787',
+        });
+        const requestedUrl = new URL(
+          vi.mocked(globalThis.fetch).mock.calls[0][0] as string,
+        );
+        expect(requestedUrl.searchParams.get('q')).toBe('rust');
+      });
+
+      it('folder も mine も無いときと、空白だけのときは、付けない。', async () => {
+        globalThis.fetch = okResponse();
+        await fetchDocuments({ q: 'rust', baseUrl: 'http://localhost:8787' });
+        await fetchDocuments({
+          folder: 'study-memo',
+          q: '   ',
+          baseUrl: 'http://localhost:8787',
+        });
+        for (const call of vi.mocked(globalThis.fetch).mock.calls) {
+          expect(new URL(call[0] as string).searchParams.has('q')).toBe(false);
+        }
+      });
+    });
+
     it('APIエラー時に適切な `ApiError` を送出する。', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: false,
