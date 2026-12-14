@@ -13,6 +13,7 @@ import {
   generatePat,
   hashPat,
   hashToken,
+  MAX_TAGS_PER_DOCUMENT,
   MCP_LIST_DEFAULT_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
@@ -42,15 +43,62 @@ interface ToolResult {
   text: string;
 }
 
+/** テスト用の R2 の代用品。保存と削除の記録を持つ。 */
+function createMockBucket() {
+  const store = new Map<string, string>();
+  /** `put` を受けたキー。保存の有無を、最終状態ではなく呼び出しで検査するために使う。 */
+  const putKeys: string[] = [];
+  return {
+    store,
+    putKeys,
+    async head(key: string) {
+      return store.has(key) ? { key } : null;
+    },
+    async get(key: string) {
+      const body = store.get(key);
+      return body === undefined ? null : { key, text: async () => body };
+    },
+    async put(key: string, value: string | ArrayBuffer | ArrayBufferView) {
+      putKeys.push(key);
+      store.set(
+        key,
+        typeof value === 'string' ? value : new TextDecoder().decode(value),
+      );
+      return { key };
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+  };
+}
+
 /** 全マイグレーションを適用した SQLite と、MCP を呼び出す手段を返す。 */
-function createMcpApi() {
+function createMcpApi(envOverrides: Record<string, unknown> = {}) {
   const { db, sqlite } = createSqliteD1();
+  const bucket = createMockBucket();
   const app = new Hono<AppEnv>();
   app.route('/api/mcp', mcpRouter);
+  /** `batch` の直前に 1 度だけ実行する処理。確認の後に起きる別の操作を再現する。 */
+  const hooks: { beforeBatch: (() => void) | null } = { beforeBatch: null };
+  const racingDb = new Proxy(db, {
+    get(target, property, receiver) {
+      if (property === 'batch') {
+        return (...args: Parameters<typeof db.batch>) => {
+          const hook = hooks.beforeBatch;
+          hooks.beforeBatch = null;
+          hook?.();
+          return target.batch(...args);
+        };
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
   const env = {
-    DB: db,
-    BUCKET: {},
+    DB: racingDb,
+    BUCKET: bucket,
     FRONTEND_ORIGIN: 'https://test.patto-md.com',
+    JWT_SECRET: 'test-jwt-secret-for-mcp-curation',
+    ...envOverrides,
   };
 
   /** 指定の PAT で、ツールを呼び出す。 */
@@ -217,7 +265,7 @@ function createMcpApi() {
     }
   };
 
-  return { call, issuePat, seedFolder, seedDocument, sqlite };
+  return { call, issuePat, seedFolder, seedDocument, sqlite, bucket, hooks };
 }
 
 /** 一覧の応答から、指定の ID の項目の文面を取り出す。 */
@@ -908,5 +956,266 @@ describe('MCP list_folders ツール', () => {
     const result = await api.call(pat, 'list_folders', { limit: 51 });
     assert.strictEqual(result.isError, true);
     assert.match(result.text, /件数は最大50件までです。/);
+  });
+});
+
+/** 添付する画像。中身は検査されないため、短い文字列でよい。 */
+const IMAGE = {
+  path: './a.png',
+  base64Data: Buffer.from('FakeImageDataPNG').toString('base64'),
+  mimeType: 'image/png',
+};
+
+describe('MCP publish_document のフォルダとタグ', () => {
+  /** 文書の件数。 */
+  const countDocuments = (api: ReturnType<typeof createMcpApi>) =>
+    (
+      api.sqlite.prepare('SELECT COUNT(*) AS n FROM documents').get() as {
+        n: number;
+      }
+    ).n;
+  /** 登録された文書の行。 */
+  const publishedRow = (api: ReturnType<typeof createMcpApi>) =>
+    api.sqlite
+      .prepare('SELECT id, folder_id, owner_user_id FROM documents')
+      .get() as { id: string; folder_id: string | null; owner_user_id: string };
+  const tagsOf = (api: ReturnType<typeof createMcpApi>, id: string) =>
+    api.sqlite
+      .prepare(
+        'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+      )
+      .all(id)
+      .map((row) => String(row.tag));
+  const publish = (
+    api: ReturnType<typeof createMcpApi>,
+    pat: string,
+    extra: Record<string, unknown> = {},
+  ) =>
+    api.call(pat, 'publish_document', {
+      title: '登録する文書',
+      content: '# 本文',
+      expiration: '7days',
+      ...extra,
+    });
+
+  test('自分のフォルダに、タグ付きで登録できる。タグは正規化して重複を除く。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+
+    const result = await publish(api, pat, {
+      folderId: 'folder-1',
+      tags: ['Memo', 'memo', '設計'],
+    });
+
+    assert.strictEqual(result.isError, false);
+    const row = publishedRow(api);
+    assert.strictEqual(row.folder_id, 'folder-1');
+    assert.deepStrictEqual(tagsOf(api, row.id), ['memo', '設計']);
+    assert.match(result.text, /フォルダ: フォルダ folder-1 \(ID: folder-1\)/);
+    assert.match(result.text, /タグ: memo, 設計/);
+  });
+
+  test('フォルダを省くと、フォルダに所属せずに登録する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+
+    const result = await publish(api, pat, { tags: ['memo'] });
+
+    assert.strictEqual(result.isError, false);
+    const row = publishedRow(api);
+    assert.strictEqual(row.folder_id, null);
+    assert.deepStrictEqual(tagsOf(api, row.id), ['memo']);
+    assert.doesNotMatch(result.text, /フォルダ:/);
+  });
+
+  test('他の利用者の、投稿を受け付けているフォルダに登録できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', {
+      ownerUserId: 'user-b',
+      acceptSubmissions: true,
+    });
+
+    const result = await publish(api, pat, { folderId: 'folder-b' });
+
+    assert.strictEqual(result.isError, false);
+    const row = publishedRow(api);
+    assert.strictEqual(row.folder_id, 'folder-b');
+    assert.strictEqual(row.owner_user_id, 'user-a');
+  });
+
+  test('他の利用者の、投稿を受け付けていないフォルダには、何も保存せずに拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', { ownerUserId: 'user-b' });
+
+    const result = await publish(api, pat, { folderId: 'folder-b' });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /投稿を受け付けていません/);
+    assert.strictEqual(countDocuments(api), 0);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('他の利用者のパスコード保護のフォルダには、パスコードを照合できない旨を示して拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', {
+      ownerUserId: 'user-b',
+      visibility: 'protected',
+      acceptSubmissions: true,
+    });
+
+    const result = await publish(api, pat, { folderId: 'folder-b' });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /パスコードの照合が必要です/);
+    assert.match(result.text, /MCP からはパスコードを照合できない/);
+    assert.strictEqual(countDocuments(api), 0);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('自分のパスコード保護のフォルダには、登録できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1', { visibility: 'protected' });
+
+    const result = await publish(api, pat, { folderId: 'folder-1' });
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(publishedRow(api).folder_id, 'folder-1');
+  });
+
+  test('存在しないフォルダには、何も保存せずに拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+
+    const result = await publish(api, pat, { folderId: 'no-such-folder' });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /フォルダが見つかりません/);
+    assert.strictEqual(countDocuments(api), 0);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('確認の後にフォルダが削除された場合は、フォルダが見つからないと示し、保存した本文を消す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    api.hooks.beforeBatch = () => {
+      api.sqlite.prepare('DELETE FROM folders WHERE id = ?').run('folder-1');
+    };
+
+    const result = await publish(api, pat, {
+      folderId: 'folder-1',
+      content: '![図](./a.png)',
+      images: [IMAGE],
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /フォルダが見つかりません/);
+    assert.strictEqual(countDocuments(api), 0);
+    // 本文と画像を保存した後に、すべて消している。
+    assert.strictEqual(api.bucket.putKeys.length, 2);
+    assert.strictEqual(api.bucket.store.size, 0);
+  });
+
+  test('拒否する要求は、画像も保存しない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', { ownerUserId: 'user-b' });
+
+    const result = await publish(api, pat, {
+      folderId: 'folder-b',
+      content: '![図](./a.png)',
+      images: [IMAGE],
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.strictEqual(countDocuments(api), 0);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('フォルダの投稿権限を確認できない場合は、何も保存せずに失敗を示す。', async () => {
+    const api = createMcpApi({ JWT_SECRET: undefined });
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', {
+      ownerUserId: 'user-b',
+      visibility: 'protected',
+      acceptSubmissions: true,
+    });
+
+    const result = await publish(api, pat, { folderId: 'folder-b' });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /フォルダの投稿権限の確認に失敗しました。/);
+    assert.strictEqual(countDocuments(api), 0);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('応答のフォルダ名の改行は、空白に置き換える。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    api.sqlite
+      .prepare('UPDATE folders SET title = ? WHERE id = ?')
+      .run('名前\n- 偽の行', 'folder-1');
+
+    const result = await publish(api, pat, { folderId: 'folder-1' });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /^- フォルダ: 名前 - 偽の行 \(ID: folder-1\)$/m);
+  });
+
+  test('タグは、上限の件数まで付けられ、空の配列も受け付ける。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    const limit = Array.from(
+      { length: MAX_TAGS_PER_DOCUMENT },
+      (_, index) => `tag${index}`,
+    );
+
+    const atLimit = await publish(api, pat, { tags: limit });
+    const empty = await publish(api, pat, { tags: [] });
+
+    assert.strictEqual(atLimit.isError, false);
+    assert.strictEqual(empty.isError, false);
+    assert.strictEqual(countDocuments(api), 2);
+  });
+
+  test('不正なタグと上限を超える件数は、理由を示し、何も保存せずに拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+
+    const invalid = await publish(api, pat, { tags: ['a b'] });
+    const tooMany = await publish(api, pat, {
+      tags: Array.from(
+        { length: MAX_TAGS_PER_DOCUMENT + 1 },
+        (_, index) => `tag${index}`,
+      ),
+    });
+
+    assert.strictEqual(invalid.isError, true);
+    assert.match(invalid.text, /タグには、空白、カンマ/);
+    assert.strictEqual(tooMany.isError, true);
+    assert.match(
+      tooMany.text,
+      new RegExp(`タグは ${MAX_TAGS_PER_DOCUMENT} 件までです`),
+    );
+    assert.strictEqual(countDocuments(api), 0);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('フォルダの指定で、スコープ documents:write の検査は省かれない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a', ['documents:read']);
+    await api.seedFolder('folder-1');
+
+    const result = await publish(api, pat, { folderId: 'folder-1' });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /documents:write/);
+    assert.strictEqual(countDocuments(api), 0);
   });
 });

@@ -17,6 +17,7 @@
 import { Buffer } from 'node:buffer';
 import {
   calculateGraceEndsAt,
+  type FolderRecord,
   resolveExpiryState,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_MCP_CONTENT_BYTES,
@@ -66,10 +67,16 @@ import {
 import {
   findFolderById,
   findFolderBySlug,
+  isForeignKeyError,
   listFolders,
 } from '../lib/folder-store.ts';
 import { listManagedDocuments } from '../lib/managed-documents.ts';
-import { formatFolder, formatManagedDocument } from '../lib/mcp-format.ts';
+import {
+  formatFolder,
+  formatManagedDocument,
+  toSingleLine,
+} from '../lib/mcp-format.ts';
+import { authorizeFolderPost } from '../lib/folder-access.ts';
 import { resolveFrontendOrigin } from '../lib/origin.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
@@ -136,6 +143,38 @@ async function confirmContentKey(
 
 /** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
 const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / (1024 * 1024)}MiBまでです。`;
+
+/**
+ * フォルダへの投稿の可否を確かめ、拒否する場合はツールのエラーの文言を返す。
+ *
+ * REST と同じ判定 (`authorizeFolderPost`) を使う。拒否の応答の本文から、文言を取り出す。
+ * パスコード保護のフォルダへ、所有者以外が投稿する場合は、MCP ではパスコードを照合できない。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param folder - 投稿先のフォルダ。
+ * @returns 投稿できる場合は `null`。できない場合は、エラーの文言。
+ */
+async function findFolderPostError(
+  c: Context<AppEnv>,
+  folder: FolderRecord,
+): Promise<string | null> {
+  const check = await authorizeFolderPost(c, folder);
+  if (check.ok) {
+    return null;
+  }
+  let message = 'このフォルダへ投稿する権限がありません。';
+  try {
+    const body = (await check.response.json()) as {
+      error?: { message?: string };
+    };
+    message = body.error?.message ?? message;
+  } catch {
+    // 本文を読めない場合は、既定の文言を使う。
+  }
+  return check.response.status === 401
+    ? `${message} MCP からはパスコードを照合できないため、ブラウザから投稿するか、フォルダの所有者に依頼してください。`
+    : message;
+}
 
 mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
 
@@ -333,11 +372,56 @@ mcpRouter.post('/', async (c) => {
         visibility,
         passcode,
         images = [],
+        folderId: requestedFolderId,
+        tags,
       } = parseResult.data;
 
       const parsedUser = parseUserId(patUser.userId);
       const ownerUserId = parsedUser?.providerUserId ?? null;
       const ownerProvider = parsedUser?.provider ?? null;
+
+      // 投稿先のフォルダは、R2 への保存より前に確かめる。投稿できない要求で、画像を保存しない。
+      let folder: FolderRecord | null = null;
+      if (requestedFolderId) {
+        try {
+          folder = await findFolderById(c.env.DB, requestedFolderId);
+        } catch (error) {
+          console.error('MCP フォルダ参照エラー:', error);
+          return {
+            isError: true,
+            content: [
+              { type: 'text', text: 'フォルダ情報の参照に失敗しました。' },
+            ],
+          };
+        }
+        if (!folder) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+        let postError: string | null;
+        try {
+          postError = await findFolderPostError(c, folder);
+        } catch (error) {
+          console.error('MCP フォルダの投稿権限の確認エラー:', error);
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'フォルダの投稿権限の確認に失敗しました。',
+              },
+            ],
+          };
+        }
+        if (postError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: postError }],
+          };
+        }
+      }
 
       // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる場合に限る。
       if (expiration === 'never' && !ownerUserId) {
@@ -448,6 +532,8 @@ mcpRouter.post('/', async (c) => {
           ownerUserId,
           ownerProvider,
           attachments: attachmentRecords,
+          folderId: folder?.id,
+          tags,
           createdAt,
         });
       } catch (error) {
@@ -465,6 +551,14 @@ mcpRouter.post('/', async (c) => {
                 text: 'ドキュメントIDの採番に失敗しました。時間をおいて再試行してください。',
               },
             ],
+          };
+        }
+
+        // 確認の後にフォルダが削除された場合は、外部キーの違反になる。
+        if (folder && isForeignKeyError(error)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
           };
         }
 
@@ -498,6 +592,10 @@ mcpRouter.post('/', async (c) => {
               `- ドキュメントID: ${createResult.slug}`,
               `- 公開範囲: ${visibility}`,
               `- 有効期限: ${createResult.expiresAt ?? '無期限'}`,
+              folder
+                ? `- フォルダ: ${toSingleLine(folder.title)} (ID: ${folder.id})`
+                : null,
+              tags && tags.length > 0 ? `- タグ: ${tags.join(', ')}` : null,
               images.length > 0 ? `- 添付画像数: ${images.length}件` : null,
               '',
               'このパーマリンクを共有することでWebブラウザから閲覧可能です。',
