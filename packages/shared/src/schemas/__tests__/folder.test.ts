@@ -714,3 +714,38 @@ describe('tagCountResponseSchema', () => {
     expect(tagCountResponseSchema.safeParse(input).success).toBe(false);
   });
 });
+
+describe('folderCreateRequestSchema の親のフォルダ', () => {
+  it('親のフォルダの ID を任意で受け付ける。', () => {
+    expect(
+      parsed(
+        folderCreateRequestSchema.safeParse({ title: '子', parentId: 'abc' }),
+      ).parentId,
+    ).toBe('abc');
+    expect(
+      parsed(folderCreateRequestSchema.safeParse({ title: '子' })).parentId,
+    ).toBeUndefined();
+  });
+
+  it('64 文字の親の ID の検証に成功。', () => {
+    expect(
+      folderCreateRequestSchema.safeParse({
+        title: '子',
+        parentId: 'a'.repeat(64),
+      }).success,
+    ).toBe(true);
+  });
+
+  it('空の親の ID と、長すぎる親の ID の検証に失敗。', () => {
+    expect(
+      folderCreateRequestSchema.safeParse({ title: '子', parentId: '' })
+        .success,
+    ).toBe(false);
+    expect(
+      folderCreateRequestSchema.safeParse({
+        title: '子',
+        parentId: 'a'.repeat(65),
+      }).success,
+    ).toBe(false);
+  });
+});

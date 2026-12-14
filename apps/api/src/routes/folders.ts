@@ -35,12 +35,15 @@ import {
   addFolderAlias,
   createFolder,
   deleteFolder,
+  findFolderById,
   findFolderBySlug,
   FolderAliasLimitError,
+  FolderDepthError,
   FolderHasChildrenError,
   FolderLimitError,
   FolderNotEmptyError,
   FolderNotFoundError,
+  FolderParentInvalidError,
   FolderPasscodeRequiredError,
   FolderSlugTakenError,
   FolderStaleError,
@@ -100,6 +103,12 @@ function respondToStoreError(c: Context<AppEnv>, error: unknown): Response {
   if (error instanceof FolderPasscodeRequiredError) {
     return c.json(errorBody(error.message), 400);
   }
+  if (error instanceof FolderDepthError) {
+    return c.json(errorBody(error.message), 400);
+  }
+  if (error instanceof FolderParentInvalidError) {
+    return c.json(errorBody(error.message), 403);
+  }
   if (error instanceof FolderNotFoundError) {
     return c.json(errorBody(error.message), 404);
   }
@@ -124,6 +133,8 @@ function respondFolderNotFound(c: Context<AppEnv>): Response {
  *
  * ログイン中の利用者 (セッションまたは PAT) は、カスタム URL と所有者を持つフォルダを作れる。
  * 匿名の要求は、ランダムな URL のフォルダだけを作れる。カスタム URL の指定は 403 を返す。
+ * `parentId` を指定すると、自分が所有するフォルダの下に子フォルダを作る (ログインが必要)。
+ * 子の所有者は親の所有者になり、公開範囲は親から継承した結果が実効になる。
  * 応答には、管理用トークンが含まれる。この応答でだけ得られる。
  * 1 分あたり 3 回のレートリミットを、IP と PAT の利用者の単位で適用する。
  */
@@ -174,6 +185,33 @@ foldersRouter.post(
       );
     }
 
+    let parent: FolderRecord | undefined;
+    if (input.parentId) {
+      if (requester.kind !== 'user') {
+        return c.json(
+          errorBody('子フォルダを作るには、ログインが必要です。'),
+          403,
+        );
+      }
+      try {
+        parent = (await findFolderById(c.env.DB, input.parentId)) ?? undefined;
+      } catch (error) {
+        return respondToStoreError(c, error);
+      }
+      if (!parent) {
+        return c.json(errorBody('親のフォルダが見つかりません。'), 404);
+      }
+      if (
+        parent.owner_user_id !== requester.owner.ownerUserId ||
+        parent.owner_provider !== requester.owner.ownerProvider
+      ) {
+        return c.json(
+          errorBody('自分が所有するフォルダの下にだけ、子フォルダを作れます。'),
+          403,
+        );
+      }
+    }
+
     try {
       const { folder, editToken } = await createFolder(c.env.DB, {
         title: input.title,
@@ -183,6 +221,7 @@ foldersRouter.post(
         passcode: input.passcode,
         acceptSubmissions: input.acceptSubmissions,
         owner: requester.kind === 'user' ? requester.owner : null,
+        parent,
       });
       const payload: FolderCreateResponse = {
         ...toFolderResponse(folder, []),

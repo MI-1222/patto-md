@@ -21,7 +21,7 @@ import {
   normalizeTag,
   validateFolderSlug,
 } from '../utils/folder.ts';
-import { passcodeInputSchema } from './document.ts';
+import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
 import { tagFilterSchema } from './tag.ts';
 
 /** slug の検証で拒否された理由ごとの文言。 */
@@ -147,6 +147,9 @@ export const folderCreateRequestSchema = z
 
     /** 他のユーザーからの投稿を受け付けるか。 */
     acceptSubmissions: z.boolean().default(false),
+
+    /** 親のフォルダの ID (任意)。指定すると子フォルダを作る。自分が所有するフォルダに限る。 */
+    parentId: documentFolderIdSchema.optional(),
   })
   .refine((data) => (data.visibility === 'protected') === !!data.passcode, {
     message: `パスコード保護の場合だけ、${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH} 文字のパスコードが必要です。`,

@@ -17,6 +17,7 @@ import {
   generateCapabilityToken,
   generatePat,
   hashPat,
+  MAX_FOLDER_DEPTH,
   RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
   RATE_LIMIT_FOLDER_CREATE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
@@ -201,6 +202,155 @@ describe('POST /api/folders', () => {
     const body = folderCreateResponseSchema.parse(await response.json());
     assert.equal(body.slug.length, 12);
     assert.equal(body.ownerUserId, 'owner-a');
+  });
+
+  test('自分が所有するフォルダの下への子フォルダの作成に成功。所有者と経路が決まる。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, { slug: 'parent' });
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', slug: 'child', parentId: parent.id },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 201);
+    const body = folderCreateResponseSchema.parse(await response.json());
+    assert.equal(body.parentId, parent.id);
+    assert.equal(body.depth, 1);
+    assert.equal(body.ownerUserId, 'owner-a');
+    assert.equal(body.effectiveVisibility, 'public');
+    const stored = api.sqlite
+      .prepare('SELECT path FROM folders WHERE id = ?')
+      .get(body.id);
+    assert.equal(stored?.path, `/${parent.id}/${body.id}/`);
+  });
+
+  test('保護のフォルダの下の子フォルダは、公開を指定しても実効が保護になる。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, {
+      slug: 'locked',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', parentId: parent.id },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 201);
+    const body = folderCreateResponseSchema.parse(await response.json());
+    assert.equal(body.visibility, 'public');
+    assert.equal(body.effectiveVisibility, 'protected');
+    assert.equal(body.isProtected, true);
+  });
+
+  test('documents:write を持つ PAT でも、子フォルダを作成できる。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, { slug: 'parent' });
+    const token = await api.issuePat('github:owner-a', ['documents:write']);
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', parentId: parent.id },
+      { headers: bearer(token) },
+    );
+    assert.equal(response.status, 201);
+  });
+
+  test('他の利用者のフォルダの下への子フォルダの作成に失敗。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, { slug: 'parent' });
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', parentId: parent.id },
+      { headers: await sessionHeaders(STRANGER) },
+    );
+    assert.equal(response.status, 403);
+    const count = api.sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
+    assert.equal(count?.n, 1);
+  });
+
+  test('利用者 ID が同じでも、プロバイダが違う利用者は、子フォルダを作れない。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, { slug: 'parent' });
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', parentId: parent.id },
+      {
+        headers: await sessionHeaders({
+          provider: 'discord',
+          providerUserId: OWNER.providerUserId,
+        } as typeof STRANGER),
+      },
+    );
+    assert.equal(response.status, 403);
+  });
+
+  test('所有者のいない匿名のフォルダは、親にできない。', async () => {
+    const api = createApi();
+    const anonymous = await createOwnedAnonymousFolder(api);
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', parentId: anonymous.id },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 403);
+  });
+
+  test('匿名の要求による子フォルダの作成に失敗。親の管理用トークンがあっても作れない。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, { slug: 'parent' });
+    const anonymous = await api.send('POST', '/api/folders', {
+      title: '子',
+      parentId: parent.id,
+    });
+    assert.equal(anonymous.status, 403);
+    const withToken = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', parentId: parent.id },
+      { headers: bearer(parent.editToken) },
+    );
+    assert.equal(withToken.status, 401);
+    const count = api.sqlite.prepare('SELECT COUNT(*) AS n FROM folders').get();
+    assert.equal(count?.n, 1);
+  });
+
+  test('存在しない親の指定に失敗。', async () => {
+    const api = createApi();
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', parentId: 'missing' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 404);
+  });
+
+  test('深さの上限を超える子フォルダの作成に失敗。', async () => {
+    const api = createApi();
+    let parent = await createOwnedFolder(api, { slug: 'depth-0' });
+    for (let depth = 1; depth < MAX_FOLDER_DEPTH; depth += 1) {
+      const response = await api.send(
+        'POST',
+        '/api/folders',
+        { title: `d${depth}`, parentId: parent.id },
+        { headers: await sessionHeaders(OWNER) },
+      );
+      assert.equal(response.status, 201);
+      parent = folderCreateResponseSchema.parse(await response.json());
+    }
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '深すぎる', parentId: parent.id },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 400);
   });
 
   test('documents:write を持つ PAT でのフォルダの作成に成功。所有者は PAT の利用者になる。', async () => {
