@@ -9,12 +9,14 @@ import {
   type FolderAliasRecord,
   type FolderRecord,
   type FolderResponse,
+  FOLDER_VISIBILITIES,
   type FolderVisibility,
   type OwnerProvider,
   computeFolderPlacement,
   type FolderPlacement,
   generateCapabilityToken,
   generateRandomFolderSlug,
+  getSubtreePathRange,
   hashToken,
   MAX_FOLDER_ALIASES,
   MAX_FOLDER_DEPTH,
@@ -78,6 +80,16 @@ export class FolderParentInvalidError extends Error {
   ) {
     super(message);
     this.name = 'FolderParentInvalidError';
+  }
+}
+
+/** 子フォルダが残るフォルダを削除しようとした場合のエラー。 */
+export class FolderHasChildrenError extends Error {
+  constructor(
+    message = 'フォルダ内に子フォルダが残っています。子フォルダを移動または削除してから、フォルダを削除してください。',
+  ) {
+    super(message);
+    this.name = 'FolderHasChildrenError';
   }
 }
 
@@ -486,6 +498,90 @@ export interface UpdateFolderInput {
 }
 
 /**
+ * 公開範囲の厳しさを数値にする SQL の式を返す (`public` が 0、`unlisted` が 1、`protected` が 2)。
+ *
+ * @param expression - 公開範囲を表す SQL の式。
+ * @returns 厳しさの SQL の式。
+ */
+export function visibilityRankSql(expression: string): string {
+  return `(CASE ${expression} WHEN 'protected' THEN 2 WHEN 'unlisted' THEN 1 ELSE 0 END)`;
+}
+
+/**
+ * 2 つの公開範囲のうち、厳しいほうを選ぶ SQL の式を返す。
+ *
+ * @param first - 公開範囲を表す SQL の式。
+ * @param second - もう 1 つの公開範囲を表す SQL の式。
+ * @returns 厳しいほうを選ぶ SQL の式。
+ */
+export function stricterVisibilitySql(first: string, second: string): string {
+  return `(CASE WHEN ${visibilityRankSql(first)} >= ${visibilityRankSql(second)} THEN ${first} ELSE ${second} END)`;
+}
+
+/**
+ * 公開範囲の値を、SQL の文字列リテラルにする。
+ * 列挙された 3 つの値以外は拒否し、SQL に任意の文字列を埋め込まないようにする。
+ *
+ * @param visibility - 公開範囲。
+ * @returns 引用符で囲んだ SQL のリテラル。
+ * @throws {Error} 3 つの値以外の場合。
+ */
+function visibilityLiteral(visibility: FolderVisibility): string {
+  if (!FOLDER_VISIBILITIES.includes(visibility)) {
+    throw new Error(`不正な公開範囲です: ${String(visibility)}`);
+  }
+  return `'${visibility}'`;
+}
+
+/**
+ * 部分木 (自分と子孫) の経路、深さ、実効の公開範囲、パスコードの境界を、現在の行から計算し直す文を返す。
+ *
+ * 根の親の配置と、各フォルダの `visibility` から、根を起点に子へたどって再帰的に計算する。
+ * 計算は SQL の 1 文の中で行い、その時点の行を読むため、別の要求の変更と食い違わない。
+ * `rootUpdatedAt` が根の `updated_at` と一致する場合にだけ動く。これにより、根の更新に成功した場合に限り、
+ * 同じ `batch` の中で子孫を書き換える。
+ *
+ * @param db - D1 データベース。
+ * @param rootId - 部分木の根のフォルダの ID。
+ * @param rootUpdatedAt - 根の更新後の `updated_at`。
+ * @param rootPath - 書き換え前の根の経路。更新の対象を、根の部分木の範囲検索に絞る。
+ * @returns 準備済みの文。
+ */
+export function prepareSubtreeRecompute(
+  db: D1Database,
+  rootId: string,
+  rootUpdatedAt: string,
+  rootPath: string,
+): D1PreparedStatement {
+  const range = getSubtreePathRange(rootPath);
+  const parentEffective = "COALESCE(p.effective_visibility, 'public')";
+  return db
+    .prepare(
+      `UPDATE folders
+      SET path = sub.path, depth = sub.depth,
+          effective_visibility = sub.effective_visibility,
+          access_root_id = sub.access_root_id
+      FROM (
+        WITH RECURSIVE sub(id, path, depth, effective_visibility, access_root_id) AS (
+          SELECT f.id, COALESCE(p.path, '/') || f.id || '/', COALESCE(p.depth + 1, 0),
+            ${stricterVisibilitySql(parentEffective, 'f.visibility')},
+            CASE WHEN f.visibility = 'protected' THEN f.id ELSE p.access_root_id END
+          FROM folders f LEFT JOIN folders p ON p.id = f.parent_id
+          WHERE f.id = ?1 AND f.updated_at = ?2
+          UNION ALL
+          SELECT c.id, sub.path || c.id || '/', sub.depth + 1,
+            ${stricterVisibilitySql('sub.effective_visibility', 'c.visibility')},
+            CASE WHEN c.visibility = 'protected' THEN c.id ELSE sub.access_root_id END
+          FROM folders c JOIN sub ON c.parent_id = sub.id
+        )
+        SELECT * FROM sub
+      ) AS sub
+      WHERE folders.id = sub.id AND folders.path >= ?3 AND folders.path < ?4`,
+    )
+    .bind(rootId, rootUpdatedAt, range.lower, range.upper);
+}
+
+/**
  * 更新の条件に合わなかったフォルダについて、削除されたか、別の要求が変更したかを区別して失敗させる。
  *
  * @param db - D1 データベース。
@@ -527,8 +623,9 @@ function nextUpdatedAt(previous: string): string {
  * 設定済みのパスコードが要る。保護以外の公開範囲のまま、パスコードだけを指定することはできない。
  * slug を変える場合は、古い slug を別名として残す。新しい slug が自分の別名ならその別名を消し、
  * 別名の数が上限に達している場合は何も変更しない。
- * 更新は、読み取った時点の `updated_at` を条件に含める。読み取りの後に別の要求が変更していた場合は、
- * 古い値で上書きせず失敗させる。
+ * 更新は、読み取った時点の `updated_at` と `path` を条件に含める。読み取りの後に別の要求が変更していた場合や、
+ * 祖先の移動で経路が変わっていた場合は、古い値で上書きせず失敗させる。
+ * 公開範囲を変えた場合は、同じ batch で子孫の実効の公開範囲と保護の境界を書き換える。
  *
  * @param db - D1 データベース。
  * @param folder - 更新前のフォルダ。
@@ -561,14 +658,9 @@ export async function updateFolder(
     throw new FolderPasscodeRequiredError();
   }
 
-  if (folder.parent_id !== null) {
-    throw new Error('階層の下にあるフォルダの更新には、まだ対応していません。');
-  }
-  const placement = placeFolder(folder.id, visibility, null);
+  const visibilityChanged = visibility !== folder.visibility;
   const next: FolderRecord = {
     ...folder,
-    effective_visibility: placement.effectiveVisibility,
-    access_root_id: placement.accessRootId,
     title: input.title ?? folder.title,
     description:
       input.description === undefined ? folder.description : input.description,
@@ -585,40 +677,62 @@ export async function updateFolder(
   };
 
   const renamed = next.slug !== folder.slug;
+  // 実効の公開範囲とパスコードの境界は、親のその時点の値から SQL の中で求める。
+  // 公開範囲が変わらない更新では、これらを変えない。
+  const visibilityLiteralSql = visibilityLiteral(visibility);
+  const inheritanceSql = visibilityChanged
+    ? `effective_visibility = ${stricterVisibilitySql(
+        "COALESCE((SELECT p.effective_visibility FROM folders p WHERE p.id = folders.parent_id), 'public')",
+        visibilityLiteralSql,
+      )},
+        access_root_id = CASE WHEN ${visibilityLiteralSql} = 'protected' THEN folders.id
+          ELSE (SELECT p.access_root_id FROM folders p WHERE p.id = folders.parent_id) END,`
+    : '';
   const updateSql = `UPDATE folders
-    SET slug = ?, title = ?, description = ?, visibility = ?, effective_visibility = ?,
-        access_root_id = ?, passcode_hash = ?, accept_submissions = ?, updated_at = ?
-    WHERE id = ? AND slug = ? AND updated_at = ?`;
+    SET slug = ?, title = ?, description = ?, visibility = ?, ${inheritanceSql}
+        passcode_hash = ?, accept_submissions = ?, updated_at = ?
+    WHERE id = ? AND slug = ? AND updated_at = ? AND path = ?`;
   const updateParams = [
     next.slug,
     next.title,
     next.description,
     next.visibility,
-    next.effective_visibility,
-    next.access_root_id,
     next.passcode_hash,
     next.accept_submissions,
     next.updated_at,
     folder.id,
     folder.slug,
     folder.updated_at,
+    folder.path,
   ];
+
+  /**
+   * 書き換え後の行を返す。公開範囲が変わった場合と、親を持つ場合は、継承の結果が親の変更で
+   * 古くなりうるため、読み直す。それ以外は `next` を返す。
+   */
+  const settle = async (): Promise<FolderRecord> =>
+    visibilityChanged || folder.parent_id !== null
+      ? { ...((await findFolderById(db, folder.id)) ?? next) }
+      : next;
 
   try {
     if (!renamed) {
-      const result = await db
-        .prepare(updateSql)
-        .bind(...updateParams)
-        .run();
+      const statements = [db.prepare(updateSql).bind(...updateParams)];
+      if (visibilityChanged) {
+        statements.push(
+          prepareSubtreeRecompute(db, folder.id, next.updated_at, folder.path),
+        );
+      }
+      const [result] = await db.batch(statements);
       if (result.meta.changes === 0) {
         await throwFolderChangedError(db, folder.id);
       }
-      return next;
+      return await settle();
     }
 
     // 新しい slug が自分の別名なら先に消し、フォルダの slug を更新してから、古い slug を別名にする。
     // 別名の数の上限は更新の条件に含め、満たさない場合は 3 つの文がどれも行を変えないようにする。
-    const [, updateResult] = await db.batch([
+    const batchStatements = [
       db
         .prepare(
           `DELETE FROM folder_aliases
@@ -652,20 +766,27 @@ export async function updateFolder(
           next.updated_at,
           folder.slug,
         ),
-    ]);
+    ];
+    if (visibilityChanged) {
+      batchStatements.push(
+        prepareSubtreeRecompute(db, folder.id, next.updated_at, folder.path),
+      );
+    }
+    const [, updateResult] = await db.batch(batchStatements);
 
     if (updateResult.meta.changes === 0) {
       const current = await findFolderById(db, folder.id);
       if (
         current &&
         current.slug === folder.slug &&
-        current.updated_at === folder.updated_at
+        current.updated_at === folder.updated_at &&
+        current.path === folder.path
       ) {
         throw new FolderAliasLimitError();
       }
       await throwFolderChangedError(db, folder.id);
     }
-    return next;
+    return await settle();
   } catch (error) {
     if (isSlugConflictError(error)) {
       throw new FolderSlugTakenError();
@@ -748,6 +869,7 @@ export async function removeFolderAlias(
  *
  * @param db - D1 データベース。
  * @param folder - 削除するフォルダ。
+ * @throws {FolderHasChildrenError} 子フォルダが残っている場合。
  * @throws {FolderNotEmptyError} 削除済みでない文書が残っている場合。
  */
 export async function deleteFolder(
@@ -762,26 +884,47 @@ export async function deleteFolder(
           WHERE folder_id = ? AND status = 'deleted'
             AND NOT EXISTS (
               SELECT 1 FROM documents WHERE folder_id = ? AND status <> 'deleted'
-            )`,
+            )
+            AND NOT EXISTS (SELECT 1 FROM folders WHERE parent_id = ?)`,
         )
-        .bind(folder.id, folder.id),
+        .bind(folder.id, folder.id, folder.id),
       db
         .prepare(
           `DELETE FROM folders
           WHERE id = ?
-            AND NOT EXISTS (SELECT 1 FROM documents WHERE folder_id = ?)`,
+            AND NOT EXISTS (SELECT 1 FROM documents WHERE folder_id = ?)
+            AND NOT EXISTS (SELECT 1 FROM folders WHERE parent_id = ?)`,
         )
-        .bind(folder.id, folder.id),
+        .bind(folder.id, folder.id, folder.id),
     ]);
     if (deleteResult.meta.changes === 0) {
-      throw new FolderNotEmptyError();
+      await throwFolderNotDeletableError(db, folder);
     }
   } catch (error) {
     if (isForeignKeyError(error)) {
-      throw new FolderNotEmptyError();
+      await throwFolderNotDeletableError(db, folder);
     }
     throw error;
   }
+}
+
+/**
+ * 削除できなかった理由を調べて、失敗させる。子フォルダが残る場合と、文書が残る場合を区別する。
+ *
+ * @param db - D1 データベース。
+ * @param folder - 削除しようとしたフォルダ。
+ * @throws {FolderHasChildrenError} 子フォルダが残っている場合。
+ * @throws {FolderNotEmptyError} それ以外の場合。
+ */
+async function throwFolderNotDeletableError(
+  db: D1Database,
+  folder: FolderRecord,
+): Promise<never> {
+  const child = await db
+    .prepare('SELECT 1 AS found FROM folders WHERE parent_id = ? LIMIT 1')
+    .bind(folder.id)
+    .first();
+  throw child ? new FolderHasChildrenError() : new FolderNotEmptyError();
 }
 
 /** フォルダ一覧の条件。 */

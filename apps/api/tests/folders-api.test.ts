@@ -897,6 +897,31 @@ describe('DELETE /api/folders/:slug', () => {
     assert.equal((await api.send('GET', '/api/folders/old-name')).status, 404);
   });
 
+  test('子フォルダが残るフォルダの削除は、409 で失敗し、子フォルダが理由と分かる。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api);
+    api.sqlite
+      .prepare(
+        `INSERT INTO folders
+           (id, slug, title, parent_id, path, depth, effective_visibility, owner_user_id, owner_provider)
+         VALUES ('child-1', 'child-one', '子', ?, ?, 1, 'public', 'owner-a', 'github')`,
+      )
+      .run(parent.id, `/${parent.id}/child-1/`);
+    const response = await api.send(
+      'DELETE',
+      '/api/folders/team-notes',
+      undefined,
+      { headers: bearer(parent.editToken) },
+    );
+    assert.equal(response.status, 409);
+    const body = (await response.json()) as { error: { message: string } };
+    assert.match(body.error.message, /子フォルダ/);
+    assert.equal(
+      (await api.send('GET', '/api/folders/team-notes')).status,
+      200,
+    );
+  });
+
   test('権限のない要求の削除に失敗。', async () => {
     const api = createApi();
     await createOwnedFolder(api);

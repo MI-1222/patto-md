@@ -37,6 +37,7 @@ import {
   deleteFolder,
   findFolderBySlug,
   FolderAliasLimitError,
+  FolderHasChildrenError,
   FolderLimitError,
   FolderNotEmptyError,
   FolderNotFoundError,
@@ -84,6 +85,9 @@ function respondToStoreError(c: Context<AppEnv>, error: unknown): Response {
     return c.json(errorBody(error.message), 409);
   }
   if (error instanceof FolderNotEmptyError) {
+    return c.json(errorBody(error.message), 409);
+  }
+  if (error instanceof FolderHasChildrenError) {
     return c.json(errorBody(error.message), 409);
   }
   if (error instanceof FolderStaleError) {
@@ -626,7 +630,7 @@ foldersRouter.put(
 /**
  * フォルダの削除 (`DELETE /api/folders/:slug`)。
  *
- * フォルダの管理者だけが実行できる。削除済みでない文書が残る場合は、削除せずに 409 を返す。
+ * フォルダの管理者だけが実行できる。削除済みでない文書か、子フォルダが残る場合は、削除せずに 409 を返す。
  * 別名も一緒に消える。
  */
 foldersRouter.delete(
