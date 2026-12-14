@@ -82,12 +82,14 @@ import {
   createFolder,
   findFolderById,
   findFolderBySlug,
+  FOLDER_TAG_LIMIT_MESSAGE,
   FolderDepthError,
   FolderLimitError,
   FolderNotFoundError,
   FolderParentInvalidError,
   FolderSlugTakenError,
   FolderStaleError,
+  isFolderTagLimitError,
   isForeignKeyError,
   listFolders,
   resolveAccessRoot,
@@ -597,6 +599,13 @@ mcpRouter.post('/', async (c) => {
           };
         }
 
+        if (isFolderTagLimitError(error)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: FOLDER_TAG_LIMIT_MESSAGE }],
+          };
+        }
+
         console.error('MCP D1 書き込みエラー:', error);
         return {
           isError: true,
@@ -971,7 +980,8 @@ mcpRouter.post('/', async (c) => {
 
       // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
       // 有効期限の延長などが付け替えた本文のキーを、古い読み取りで上書きしないためである。
-      // 文書の更新は `updated_at` を変えるため、batch の最後に置く。
+      // 文書の更新は `updated_at` を変えるため、この条件を使う文は文書の更新より前に置く。
+      // 文書の更新より後に置く文 (追加するタグの挿入) は、別の条件を使う。
       const unchanged = {
         sql: `EXISTS (
           SELECT 1 FROM documents
@@ -1034,31 +1044,62 @@ mcpRouter.post('/', async (c) => {
         );
       });
 
-      // タグは、指定した内容で全体を置き換える。文書の更新を最後に置き、読み取った時点の条件で評価する。
-      const tagStatements =
+      // タグは、指定した内容で全体を置き換える。順序は、外すタグの削除、文書の更新、追加するタグの挿入とする。
+      // 上限の検査は DB のトリガーが行い、文書の所属が変わった後の状態で新しい種類を数える。
+      // 外すタグを先に消すため、移動と同時に付け替える場合に、外すタグが移動先の種類に数えられない。
+      // 指定に残るタグは消さず、すでに付いているタグは追加しない。上限を下げた後も、今のタグを保てるようにするためである。
+      // 追加の条件は、この要求が付け替えた本文のキーが文書に入っていること (この更新が済んでいること) とする。
+      const tagDeleteStatements =
         tags === undefined
           ? []
           : [
               c.env.DB.prepare(
-                `DELETE FROM document_tags WHERE document_id = ? AND ${unchanged.sql}`,
-              ).bind(id, ...unchanged.params),
-              ...tags.map((tag) =>
-                c.env.DB.prepare(
-                  `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
-                  SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
-                  WHERE ${unchanged.sql}`,
-                ).bind(id, tag, id, updatedAt, ...unchanged.params),
-              ),
+                `DELETE FROM document_tags WHERE document_id = ?${
+                  tags.length > 0
+                    ? ` AND tag NOT IN (${tags.map(() => '?').join(', ')})`
+                    : ''
+                } AND ${unchanged.sql}`,
+              ).bind(id, ...tags, ...unchanged.params),
             ];
+      const tagInsertStatements =
+        tags === undefined
+          ? []
+          : tags.map((tag) =>
+              c.env.DB.prepare(
+                `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+                SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
+                WHERE EXISTS (
+                  SELECT 1 FROM documents WHERE id = ? AND content_r2_key = ? AND status = ?
+                ) AND NOT EXISTS (
+                  SELECT 1 FROM document_tags WHERE document_id = ? AND tag = ?
+                )`,
+              ).bind(
+                id,
+                tag,
+                id,
+                updatedAt,
+                id,
+                newContentKey,
+                doc.status,
+                id,
+                tag,
+              ),
+            );
 
       try {
-        const batchResults = await c.env.DB.batch([
+        const statements = [
           ...deleteUnusedStatements,
           ...attachmentStatements,
-          ...tagStatements,
+          ...tagDeleteStatements,
           updateDocStatement,
-        ]);
-        if (batchResults.at(-1)?.meta.changes === 0) {
+          ...tagInsertStatements,
+        ];
+        const updateIndex =
+          deleteUnusedStatements.length +
+          attachmentStatements.length +
+          tagDeleteStatements.length;
+        const batchResults = await c.env.DB.batch(statements);
+        if (batchResults[updateIndex]?.meta.changes === 0) {
           await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
           return {
             isError: true,
@@ -1095,6 +1136,12 @@ mcpRouter.post('/', async (c) => {
             return {
               isError: true,
               content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+            };
+          }
+          if (isFolderTagLimitError(error)) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: FOLDER_TAG_LIMIT_MESSAGE }],
             };
           }
           return {

@@ -76,6 +76,32 @@ export class FolderDepthError extends Error {
   }
 }
 
+/** 文書へのタグの付与や文書の移動が、フォルダごとのタグの種類の上限を超える場合に、利用者へ返す文言。 */
+export const FOLDER_TAG_LIMIT_MESSAGE =
+  'フォルダのタグの種類の上限を超えるため、新しい種類のタグを付けられません。付けるタグを減らすか、すでに使われているタグを選んでください。';
+
+/** タグの種類の上限を超える操作の場合のエラー。 */
+export class FolderTagLimitError extends Error {
+  constructor(
+    message = 'フォルダのタグの種類の上限を超えるため、操作できません。',
+  ) {
+    super(message);
+    this.name = 'FolderTagLimitError';
+  }
+}
+
+/**
+ * D1 のエラーが、フォルダごとのタグの種類の上限を超える書き込みを拒否したものかを判定する。
+ * 上限は DB のトリガーが検査するため、書き込みの失敗のメッセージから見分ける。
+ *
+ * @param error - 捕捉したエラー。
+ * @returns タグの種類の上限による拒否の場合は `true`。
+ */
+export function isFolderTagLimitError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('folder tag limit exceeded');
+}
+
 /** 親にできないフォルダ (所有者のいないフォルダ、別の所有者のフォルダ) を指定した場合のエラー。 */
 export class FolderParentInvalidError extends Error {
   constructor(
@@ -887,6 +913,7 @@ export interface MoveFolderInput {
  * @throws {FolderCycleError} 自分の部分木の下へ移そうとした場合。
  * @throws {FolderDepthError} 移動後に、部分木が深さの上限を超える場合。
  * @throws {FolderConfirmRequiredError} 公開範囲が緩むのに、確認が無い場合。
+ * @throws {FolderTagLimitError} 移動先の祖先のタグの種類の上限を超える場合。
  * @throws {FolderNotFoundError} 移動の間に、フォルダが削除された場合。
  * @throws {FolderStaleError} 移動の間に、別の要求がフォルダや新しい親を変更した場合。
  */
@@ -950,10 +977,12 @@ export async function moveFolder(
 
   const rootPlacement = plan.placements[0];
   const updatedAt = nextUpdatedAt(folder.updated_at);
-  const [result] = await db.batch([
-    db
-      .prepare(
-        `UPDATE folders
+  let result;
+  try {
+    [result] = await db.batch([
+      db
+        .prepare(
+          `UPDATE folders
         SET parent_id = ?, path = ?, depth = ?, effective_visibility = ?,
             access_root_id = ?, updated_at = ?
         WHERE id = ? AND updated_at = ? AND path = ? AND parent_id IS ?
@@ -967,36 +996,44 @@ export async function moveFolder(
             SELECT COALESCE(MAX(s.depth), ?) FROM folders s
             WHERE s.path >= ? AND s.path < ?
           ) - ? + ? < ?`,
-      )
-      .bind(
-        parent?.id ?? null,
-        rootPlacement.path,
-        rootPlacement.depth,
-        rootPlacement.effectiveVisibility,
-        rootPlacement.accessRootId,
-        updatedAt,
-        folder.id,
-        folder.updated_at,
-        folder.path,
-        folder.parent_id,
-        folder.effective_visibility,
-        folder.access_root_id,
-        parent?.id ?? null,
-        parent?.id ?? null,
-        parent?.path ?? null,
-        parent?.effective_visibility ?? null,
-        parent?.access_root_id ?? null,
-        folder.owner_user_id,
-        folder.owner_provider,
-        folder.depth,
-        range.lower,
-        range.upper,
-        folder.depth,
-        rootPlacement.depth,
-        MAX_FOLDER_DEPTH,
-      ),
-    prepareSubtreeRecompute(db, folder.id, updatedAt, folder.path),
-  ]);
+        )
+        .bind(
+          parent?.id ?? null,
+          rootPlacement.path,
+          rootPlacement.depth,
+          rootPlacement.effectiveVisibility,
+          rootPlacement.accessRootId,
+          updatedAt,
+          folder.id,
+          folder.updated_at,
+          folder.path,
+          folder.parent_id,
+          folder.effective_visibility,
+          folder.access_root_id,
+          parent?.id ?? null,
+          parent?.id ?? null,
+          parent?.path ?? null,
+          parent?.effective_visibility ?? null,
+          parent?.access_root_id ?? null,
+          folder.owner_user_id,
+          folder.owner_provider,
+          folder.depth,
+          range.lower,
+          range.upper,
+          folder.depth,
+          rootPlacement.depth,
+          MAX_FOLDER_DEPTH,
+        ),
+      prepareSubtreeRecompute(db, folder.id, updatedAt, folder.path),
+    ]);
+  } catch (error) {
+    if (isFolderTagLimitError(error)) {
+      throw new FolderTagLimitError(
+        '移動先のフォルダのタグの種類の上限を超えるため、移動できません。',
+      );
+    }
+    throw error;
+  }
   if (result.meta.changes === 0) {
     await throwFolderMoveRefusedError(db, folder, parent);
   }

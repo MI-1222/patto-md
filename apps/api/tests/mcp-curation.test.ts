@@ -1253,6 +1253,29 @@ describe('MCP publish_document のフォルダとタグ', () => {
     assert.match(result.text, /タグ: memo, 設計/);
   });
 
+  test('フォルダのタグの種類の上限を超える登録に失敗し、文書も本文も残さない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    api.sqlite
+      .prepare('UPDATE folders SET tag_limit = 1 WHERE id = ?')
+      .run('folder-1');
+    await api.seedDocument('docresident01', {
+      folderId: 'folder-1',
+      tags: ['alpha'],
+    });
+
+    const result = await publish(api, pat, {
+      folderId: 'folder-1',
+      tags: ['alpha', 'beta'],
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /タグの種類の上限/);
+    assert.strictEqual(countDocuments(api), 1);
+    assert.strictEqual(api.bucket.store.size, 0);
+  });
+
   test('フォルダを省くと、フォルダに所属せずに登録する。', async () => {
     const api = createMcpApi();
     const pat = await api.issuePat('github:user-a');
@@ -1499,6 +1522,98 @@ describe('MCP update_document のフォルダとタグ', () => {
     assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['keep', 'new']);
     assert.match(result.text, /フォルダ: フォルダ folder-1 \(ID: folder-1\)/);
     assert.match(result.text, /タグ: new, keep/);
+  });
+
+  test('フォルダのタグの種類の上限を超える更新に失敗し、本文もタグも変えない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    api.sqlite
+      .prepare('UPDATE folders SET tag_limit = 1 WHERE id = ?')
+      .run('folder-1');
+    await api.seedDocument('docupdate001', {
+      folderId: 'folder-1',
+      tags: ['alpha'],
+    });
+    const before = rowOf(api, 'docupdate001');
+
+    const result = await update(api, pat, 'docupdate001', {
+      tags: ['alpha', 'beta'],
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /タグの種類の上限/);
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['alpha']);
+    assert.deepStrictEqual(rowOf(api, 'docupdate001'), before);
+    // 保存した新しい本文は、巻き戻して残さない。
+    assert.strictEqual(api.bucket.putKeys.length, 1);
+    assert.strictEqual(api.bucket.store.has(api.bucket.putKeys[0]), false);
+  });
+
+  test('上限を下げた後も、今のタグと同じ指定の更新に成功し、外すタグと同時の付け替えにも成功。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docupdate001', {
+      folderId: 'folder-1',
+      tags: ['alpha', 'beta'],
+    });
+    api.sqlite
+      .prepare('UPDATE folders SET tag_limit = 1 WHERE id = ?')
+      .run('folder-1');
+
+    const resaved = await update(api, pat, 'docupdate001', {
+      tags: ['alpha', 'beta'],
+    });
+    assert.strictEqual(resaved.isError, false);
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['alpha', 'beta']);
+
+    const reduced = await update(api, pat, 'docupdate001', {
+      tags: ['alpha'],
+    });
+    assert.strictEqual(reduced.isError, false);
+    const replaced = await update(api, pat, 'docupdate001', {
+      tags: ['gamma'],
+    });
+    assert.strictEqual(replaced.isError, false);
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['gamma']);
+  });
+
+  test('上限に達したフォルダから移しながらの付け替えに成功。移動先の上限を超える移動に失敗。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedFolder('folder-2');
+    api.sqlite
+      .prepare('UPDATE folders SET tag_limit = 1 WHERE id IN (?, ?)')
+      .run('folder-1', 'folder-2');
+    await api.seedDocument('docupdate001', {
+      folderId: 'folder-1',
+      tags: ['alpha'],
+    });
+    // 移動元に同じ種類のタグを持つ別の文書があるため、移動元の種類は、移す文書の外すタグでは減らない。
+    await api.seedDocument('docsibling01', {
+      folderId: 'folder-1',
+      tags: ['alpha'],
+    });
+    await api.seedDocument('docresident01', {
+      folderId: 'folder-2',
+      tags: ['other'],
+    });
+
+    const rejected = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-2',
+    });
+    assert.strictEqual(rejected.isError, true);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-1');
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['alpha']);
+
+    const moved = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-2',
+      tags: ['other'],
+    });
+    assert.strictEqual(moved.isError, false);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-2');
   });
 
   test('どのフォルダにも属さない文書に null を指定しても、変更なしと示す。', async () => {

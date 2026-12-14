@@ -52,6 +52,7 @@ import {
   FolderPasscodeRequiredError,
   FolderSlugTakenError,
   FolderStaleError,
+  FolderTagLimitError,
   listAncestorFolders,
   listChildFolders,
   listFolderAliases,
@@ -104,6 +105,9 @@ function respondToStoreError(c: Context<AppEnv>, error: unknown): Response {
     return c.json(errorBody(error.message), 409);
   }
   if (error instanceof FolderStaleError) {
+    return c.json(errorBody(error.message), 409);
+  }
+  if (error instanceof FolderTagLimitError) {
     return c.json(errorBody(error.message), 409);
   }
   if (error instanceof FolderLimitError) {

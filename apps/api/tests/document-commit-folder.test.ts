@@ -139,6 +139,11 @@ function createApi() {
         .get(id) as { expires_at: string | null }
     ).expires_at;
 
+  const setTagLimit = (folderId: string, tagLimit: number | null) =>
+    sqlite
+      .prepare('UPDATE folders SET tag_limit = ? WHERE id = ?')
+      .run(tagLimit, folderId);
+
   const documentCount = () =>
     Number(sqlite.prepare('SELECT COUNT(*) AS n FROM documents').get()?.n);
 
@@ -173,6 +178,7 @@ function createApi() {
     documentCount,
     state,
     issuePat,
+    setTagLimit,
   };
 }
 
@@ -356,6 +362,30 @@ describe('登録のフォルダ', () => {
     const body = (await res.json()) as DocumentCommitResponse;
     assert.equal(api.folderOf(body.id), 'pub');
     assert.deepEqual(api.tagsOf(body.id), ['a', 'b']);
+  });
+
+  test('フォルダのタグの種類の上限を超える登録に失敗し、文書を残さない。使われている種類のタグの登録に成功。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public', true);
+    api.setTagLimit('pub', 2);
+    assert.equal(
+      (await api.commit({ folderId: 'pub', tags: ['a', 'b'] })).status,
+      201,
+    );
+
+    const rejected = await api.commit({ folderId: 'pub', tags: ['a', 'c'] });
+    assert.equal(rejected.status, 409);
+    assert.equal(api.documentCount(), 1);
+
+    const accepted = await api.commit({ folderId: 'pub', tags: ['b', 'a'] });
+    assert.equal(accepted.status, 201);
+  });
+
+  test('フォルダに属さない登録は、タグの種類の上限の対象外。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public', true);
+    api.setTagLimit('pub', 0);
+    assert.equal((await api.commit({ tags: ['a', 'b', 'c'] })).status, 201);
   });
 
   test('フォルダ所有者の PAT は、投稿を受け付けないフォルダへも登録に成功。他の利用者の PAT は失敗。', async () => {

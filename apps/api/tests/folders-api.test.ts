@@ -1768,6 +1768,44 @@ describe('POST /api/folders/:slug/move', () => {
     assert.equal(stored?.access_root_id, a.id);
   });
 
+  test('移動先の祖先のタグの種類の上限を超える移動に 409 を返し、何も変えない。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    const r2 = await createOwnedFolder(api, { slug: 'root-two' });
+    const a = await createChildOf(api, r1.id, { slug: 'child-a' });
+    api.sqlite
+      .prepare('UPDATE folders SET tag_limit = 1 WHERE id = ?')
+      .run(r2.id);
+    for (const [documentId, folderId, tag] of [
+      ['doc-resident', r2.id, 'alpha'],
+      ['doc-moving', a.id, 'beta'],
+    ]) {
+      api.sqlite
+        .prepare(
+          'INSERT INTO documents (id, title, content_r2_key, folder_id) VALUES (?, ?, ?, ?)',
+        )
+        .run(documentId, '題名', `key-${documentId}`, folderId);
+      api.sqlite
+        .prepare(
+          `INSERT INTO document_tags (document_id, tag, doc_created_at)
+           SELECT ?, ?, created_at FROM documents WHERE id = ?`,
+        )
+        .run(documentId, tag, documentId);
+    }
+
+    const rejected = await move(api, 'child-a', { parentId: r2.id });
+    assert.equal(rejected.status, 409);
+    const stored = api.sqlite
+      .prepare('SELECT parent_id FROM folders WHERE id = ?')
+      .get(a.id);
+    assert.equal(stored?.parent_id, r1.id);
+
+    api.sqlite
+      .prepare('UPDATE folders SET tag_limit = 2 WHERE id = ?')
+      .run(r2.id);
+    assert.equal((await move(api, 'child-a', { parentId: r2.id })).status, 200);
+  });
+
   test('別の親の下への移動に成功。親、深さ、子孫の経路が変わる。', async () => {
     const api = createApi();
     const r1 = await createOwnedFolder(api, { slug: 'root-one' });

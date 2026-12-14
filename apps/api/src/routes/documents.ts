@@ -13,6 +13,7 @@ import {
   documentVerifyPasscodeRequestSchema,
   MAX_DOCUMENT_LIST_IDS,
   MAX_SINGLE_FILE_SIZE,
+  MAX_TAGS_PER_DOCUMENT,
   RATE_LIMIT_DOCUMENT_CLAIM_LIMIT,
   RATE_LIMIT_DOCUMENT_CLAIM_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
@@ -72,7 +73,12 @@ import {
   authorizeFolderPost,
   hasFolderViewAccess,
 } from '../lib/folder-access.ts';
-import { findFolderById, isForeignKeyError } from '../lib/folder-store.ts';
+import {
+  FOLDER_TAG_LIMIT_MESSAGE,
+  findFolderById,
+  isFolderTagLimitError,
+  isForeignKeyError,
+} from '../lib/folder-store.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -498,6 +504,9 @@ documentsRouter.post(
           { error: { message: 'フォルダが見つかりません。' } },
           404,
         );
+      }
+      if (isFolderTagLimitError(error)) {
+        return c.json({ error: { message: FOLDER_TAG_LIMIT_MESSAGE } }, 409);
       }
       if (
         error instanceof DuplicateAttachmentIdError ||
@@ -1869,8 +1878,9 @@ documentsRouter.put(
  * 文書が所属するフォルダの管理者 (オーナーのセッション、フォルダの `edit` トークン、オーナーの PAT) も実行できる。
  * 移動先のフォルダには、登録と同じく、投稿できる権限 (管理者、または投稿を受け付けるフォルダの閲覧認証) が要る。
  * 現在と同じフォルダを指定した場合は、投稿の権限を確かめない。
- * 認可の後に文書の所属が変わった場合は、何も書き込まずに 409 を返す。文書が削除された場合や、
- * 移動先のフォルダが無い場合は 404 を返す。
+ * 認可の後に文書の所属が変わった場合は、何も書き込まずに 409 を返す。移動先のフォルダの祖先のタグの種類の上限
+ * (`tag_limit`) を超える移動や、新しい種類のタグの付与も、何も書き込まずに 409 を返す。
+ * 文書が削除された場合や、移動先のフォルダが無い場合は 404 を返す。
  * 回数は、IP と PAT の利用者の単位で制限する。
  */
 documentsRouter.patch(
@@ -1950,20 +1960,24 @@ documentsRouter.patch(
     const guardBinds = [currentFolderId];
     const existsGuard = `EXISTS (SELECT 1 FROM documents WHERE id = ? AND status != 'deleted'${guardSql})`;
 
-    // 文書の更新を最後に置き、タグの更新が変更前の所属で条件を評価できるようにする。
+    // 順序は、タグの削除、文書の更新、タグの追加とする。
+    // 上限の検査は DB のトリガーが行い、文書の所属が変わった後の状態で新しい種類を数える。
+    // 先に外すタグを消しておくことで、移動と同時に付け替える場合に、外すタグが移動先の種類に数えられない。
+    // 指定に残るタグは消さず、すでに付いているタグは追加しない。上限を下げた後も、今のタグを保てるようにするためである。
+    // 追加の条件は、文書が削除されておらず、更新後の所属と、この要求の更新日時になっていることとする。
+    // 文書の更新が認可後の変更で失敗した場合は、この条件も満たさず、タグだけが書き換わらない。
+    // 別の要求が同じミリ秒に同じ移動先へ移した場合は、更新日時で見分けられない。
+    // その場合に備え、1 文書のタグの上限も条件に含める。
     const statements = [];
     if (tags !== undefined) {
+      const keepSql =
+        tags.length > 0
+          ? ` AND tag NOT IN (${tags.map(() => '?').join(', ')})`
+          : '';
       statements.push(
         c.env.DB.prepare(
-          `DELETE FROM document_tags WHERE document_id = ? AND ${existsGuard}`,
-        ).bind(id, id, ...guardBinds),
-        ...tags.map((tag) =>
-          c.env.DB.prepare(
-            `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
-            SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
-            WHERE ${existsGuard}`,
-          ).bind(id, tag, id, updatedAt, id, ...guardBinds),
-        ),
+          `DELETE FROM document_tags WHERE document_id = ?${keepSql} AND ${existsGuard}`,
+        ).bind(id, ...tags, id, ...guardBinds),
       );
     }
     statements.push(
@@ -1977,10 +1991,41 @@ documentsRouter.patch(
             WHERE id = ? AND status != 'deleted'${guardSql}`,
           ).bind(updatedAt, id, ...guardBinds),
     );
+    const updateIndex = statements.length - 1;
+    if (tags !== undefined) {
+      statements.push(
+        ...tags.map((tag) =>
+          c.env.DB.prepare(
+            `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+            SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
+            WHERE EXISTS (
+              SELECT 1 FROM documents
+              WHERE id = ? AND status != 'deleted' AND folder_id IS ? AND updated_at = ?
+            ) AND NOT EXISTS (
+              SELECT 1 FROM document_tags WHERE document_id = ? AND tag = ?
+            ) AND (
+              SELECT COUNT(*) FROM document_tags WHERE document_id = ?
+            ) < ?`,
+          ).bind(
+            id,
+            tag,
+            id,
+            updatedAt,
+            id,
+            nextFolderId,
+            updatedAt,
+            id,
+            tag,
+            id,
+            MAX_TAGS_PER_DOCUMENT,
+          ),
+        ),
+      );
+    }
 
     try {
       const results = await c.env.DB.batch(statements);
-      if (results[results.length - 1]?.meta.changes === 0) {
+      if (results[updateIndex]?.meta.changes === 0) {
         // 削除済みか、認可の後に所属が変わったかを見分ける。
         const current = await c.env.DB.prepare(
           `SELECT 1 AS found FROM documents WHERE id = ? AND status != 'deleted'`,
@@ -2009,6 +2054,9 @@ documentsRouter.patch(
           { error: { message: 'フォルダが見つかりません。' } },
           404,
         );
+      }
+      if (isFolderTagLimitError(error)) {
+        return c.json({ error: { message: FOLDER_TAG_LIMIT_MESSAGE } }, 409);
       }
       console.error('D1ドキュメント整理エラー:', error);
       return c.json(

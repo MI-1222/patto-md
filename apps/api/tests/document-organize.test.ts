@@ -200,6 +200,10 @@ function createApi() {
            SELECT ?, ?, created_at FROM documents WHERE id = ?`,
       )
       .run(id, tag, id);
+  const setTagLimit = (folderId: string, tagLimit: number | null) =>
+    sqlite
+      .prepare('UPDATE folders SET tag_limit = ? WHERE id = ?')
+      .run(tagLimit, folderId);
   const setStatus = (id: string, status: string) =>
     sqlite
       .prepare('UPDATE documents SET status = ? WHERE id = ?')
@@ -238,6 +242,7 @@ function createApi() {
     hooks,
     folderViewCookie,
     seedTag,
+    setTagLimit,
     deleteFolder,
     setStatus,
     moveDirectly,
@@ -725,6 +730,23 @@ describe('フォルダの管理者による整理と削除', () => {
     assert.deepEqual(api.tagsOf('docAaaaaaa01'), ['old']);
   });
 
+  test('認可の後に別の要求が同じ移動先へ移していた場合、整理は 409 で、タグを追加しない。', async () => {
+    const api = createApi();
+    const folder = await api.seedFolder('f1', 'public', true);
+    await api.seedFolder('f2', 'public', true);
+    await api.seedDocument('docAaaaaaa01', 'f1');
+    api.seedTag('docAaaaaaa01', 'old');
+    api.hooks.beforeBatch = () => api.moveDirectly('docAaaaaaa01', 'f2');
+    const res = await api.organize(
+      'docAaaaaaa01',
+      { folderId: 'f2', tags: ['x'] },
+      { Authorization: `Bearer ${folder.editToken}` },
+    );
+    assert.equal(res.status, 409);
+    assert.equal(api.folderOf('docAaaaaaa01'), 'f2');
+    assert.deepEqual(api.tagsOf('docAaaaaaa01'), ['old']);
+  });
+
   test('認可の後に文書が削除されていた場合、整理は 404。', async () => {
     const api = createApi();
     const doc = await api.seedDocument('docAaaaaaa01');
@@ -783,5 +805,158 @@ describe('フォルダの管理者による整理と削除', () => {
       },
     );
     assert.equal(res.status, 403);
+  });
+});
+
+describe('フォルダごとのタグの種類の上限', () => {
+  /** 公開で投稿を受け付けるフォルダと、その中の文書を用意する。 */
+  async function setup(tagLimit: number | null) {
+    const api = createApi();
+    await api.seedFolder('open', 'public', true);
+    api.setTagLimit('open', tagLimit);
+    const first = await api.seedDocument('docAaaaaaa01', 'open');
+    const second = await api.seedDocument('docBbbbbbb02', 'open');
+    return {
+      api,
+      firstHeaders: { Authorization: `Bearer ${first.editToken}` },
+      secondHeaders: { Authorization: `Bearer ${second.editToken}` },
+    };
+  }
+
+  test('上限に達したフォルダで、新しい種類のタグの付与に失敗。使われている種類のタグの付与に成功。', async () => {
+    const { api, firstHeaders, secondHeaders } = await setup(1);
+    await readOrganized(
+      await api.organize('docAaaaaaa01', { tags: ['alpha'] }, firstHeaders),
+    );
+
+    const rejected = await api.organize(
+      'docBbbbbbb02',
+      { tags: ['beta'] },
+      secondHeaders,
+    );
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(api.tagsOf('docBbbbbbb02'), []);
+
+    const accepted = await readOrganized(
+      await api.organize('docBbbbbbb02', { tags: ['alpha'] }, secondHeaders),
+    );
+    assert.deepEqual(accepted.tags, ['alpha']);
+  });
+
+  test('上限を今の種類の数より下げた後も、今のタグと同じ指定の整理に成功。', async () => {
+    const { api, firstHeaders } = await setup(null);
+    await readOrganized(
+      await api.organize(
+        'docAaaaaaa01',
+        { tags: ['alpha', 'beta'] },
+        firstHeaders,
+      ),
+    );
+    api.setTagLimit('open', 1);
+
+    const resaved = await readOrganized(
+      await api.organize(
+        'docAaaaaaa01',
+        { tags: ['alpha', 'beta'] },
+        firstHeaders,
+      ),
+    );
+    assert.deepEqual(resaved.tags, ['alpha', 'beta']);
+
+    const reduced = await readOrganized(
+      await api.organize('docAaaaaaa01', { tags: ['alpha'] }, firstHeaders),
+    );
+    assert.deepEqual(reduced.tags, ['alpha']);
+    const added = await api.organize(
+      'docAaaaaaa01',
+      { tags: ['alpha', 'gamma'] },
+      firstHeaders,
+    );
+    assert.equal(added.status, 409);
+    assert.deepEqual(api.tagsOf('docAaaaaaa01'), ['alpha']);
+  });
+
+  test('外すタグと同時の付け替えでは、外すタグを種類に数えない。', async () => {
+    const { api, firstHeaders } = await setup(1);
+    await readOrganized(
+      await api.organize('docAaaaaaa01', { tags: ['alpha'] }, firstHeaders),
+    );
+    const replaced = await readOrganized(
+      await api.organize('docAaaaaaa01', { tags: ['beta'] }, firstHeaders),
+    );
+    assert.deepEqual(replaced.tags, ['beta']);
+  });
+
+  test('上限に達したフォルダから移すときの付け替えは、移動元の上限で断られない。', async () => {
+    const { api, firstHeaders, secondHeaders } = await setup(1);
+    await api.seedFolder('dest', 'public', true);
+    await readOrganized(
+      await api.organize('docAaaaaaa01', { tags: ['alpha'] }, firstHeaders),
+    );
+    // 移動元に同じ種類のタグを持つ別の文書があるため、移動元の種類は、移す文書の外すタグでは減らない。
+    await readOrganized(
+      await api.organize('docBbbbbbb02', { tags: ['alpha'] }, secondHeaders),
+    );
+    const moved = await readOrganized(
+      await api.organize(
+        'docAaaaaaa01',
+        { folderId: 'dest', tags: ['beta'] },
+        firstHeaders,
+      ),
+    );
+    assert.equal(moved.folderId, 'dest');
+    assert.deepEqual(moved.tags, ['beta']);
+  });
+
+  test('移動先の上限を超える種類が増える移動に失敗し、所属とタグを変えない。', async () => {
+    const { api, firstHeaders, secondHeaders } = await setup(null);
+    await api.seedFolder('full', 'public', true);
+    api.setTagLimit('full', 1);
+    const resident = await api.seedDocument('docCcccccc03', 'full');
+    await readOrganized(
+      await api.organize(
+        'docCcccccc03',
+        { tags: ['alpha'] },
+        { Authorization: `Bearer ${resident.editToken}` },
+      ),
+    );
+    await readOrganized(
+      await api.organize('docAaaaaaa01', { tags: ['beta'] }, firstHeaders),
+    );
+
+    const rejected = await api.organize(
+      'docAaaaaaa01',
+      { folderId: 'full' },
+      firstHeaders,
+    );
+    assert.equal(rejected.status, 409);
+    assert.equal(api.folderOf('docAaaaaaa01'), 'open');
+    assert.deepEqual(api.tagsOf('docAaaaaaa01'), ['beta']);
+
+    const accepted = await readOrganized(
+      await api.organize(
+        'docBbbbbbb02',
+        { folderId: 'full', tags: ['alpha'] },
+        secondHeaders,
+      ),
+    );
+    assert.equal(accepted.folderId, 'full');
+  });
+
+  test('タグの付与の失敗は、同じ要求の他の書き込みを残さない。', async () => {
+    const { api, firstHeaders, secondHeaders } = await setup(1);
+    await readOrganized(
+      await api.organize('docAaaaaaa01', { tags: ['alpha'] }, firstHeaders),
+    );
+    await readOrganized(
+      await api.organize('docBbbbbbb02', { tags: ['alpha'] }, secondHeaders),
+    );
+    const rejected = await api.organize(
+      'docBbbbbbb02',
+      { tags: ['beta', 'gamma'] },
+      secondHeaders,
+    );
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(api.tagsOf('docBbbbbbb02'), ['alpha']);
   });
 });
