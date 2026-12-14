@@ -130,6 +130,8 @@ import {
   buildTagFilterCondition,
   splitTagFilterDriver,
 } from '../lib/tag-filter-sql.ts';
+import { buildDocumentScope } from '../lib/document-scope.ts';
+import { resolveListReader } from '../lib/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
@@ -698,61 +700,11 @@ documentsRouter.get('/', async (c) => {
 
   let currentUser = null;
   if (isMine) {
-    currentUser = await resolveSessionUser(c);
-    if (!currentUser) {
-      const authHeader = c.req.header('Authorization');
-      const bearer = extractBearerToken(authHeader);
-      if (bearer && isPat(bearer)) {
-        const patUser = await resolvePatAuth(c);
-
-        if (!patUser) {
-          c.header('Cache-Control', 'no-store');
-          return c.json(
-            {
-              error: {
-                message: '無効または有効期限切れのPATトークンです。',
-              },
-            },
-            401,
-          );
-        }
-
-        if (!patUser.scopes.includes('documents:read')) {
-          c.header('Cache-Control', 'no-store');
-          return c.json(
-            {
-              error: {
-                message:
-                  '操作に必要な権限(スコープ: documents:read)がありません。',
-              },
-            },
-            403,
-          );
-        }
-
-        const parsed = parseUserId(patUser.userId);
-        if (parsed) {
-          currentUser = {
-            provider: parsed.provider,
-            providerUserId: parsed.providerUserId,
-            username: patUser.name,
-            avatarUrl: null,
-          };
-        }
-      }
+    const reader = await resolveListReader(c);
+    if (!reader.ok) {
+      return reader.response;
     }
-
-    if (!currentUser) {
-      c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'ログインが必要です。',
-          },
-        },
-        401,
-      );
-    }
+    currentUser = reader.user;
   }
 
   const rawIds = c.req.query('ids');
@@ -837,43 +789,15 @@ documentsRouter.get('/', async (c) => {
       }
     }
 
-    let whereClause: string;
-    const queryParams: unknown[] = [];
-
-    if (isMine && currentUser) {
-      whereClause =
-        "d.owner_user_id = ? AND d.owner_provider = ? AND d.status != 'deleted'";
-      queryParams.push(currentUser.providerUserId, currentUser.provider);
-    } else {
-      whereClause =
-        "d.status = 'published' AND (d.expires_at IS NULL OR d.expires_at > ?)";
-      queryParams.push(nowIso);
-
-      if (targetIds.length > 0) {
-        // D1 は 1 クエリの bind 変数を 100 個までに制限するため、ID 群は JSON 配列の 1 個にまとめる。
-        whereClause += ' AND d.id IN (SELECT value FROM json_each(?))';
-        queryParams.push(JSON.stringify(targetIds));
-        if (!filterFolder) {
-          // パスコード保護のフォルダの文書は、ID を指定しても一覧に出さない。
-          whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
-          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility = 'protected'))`;
-        }
-      } else {
-        if (!isFolderAdmin) {
-          whereClause += " AND d.visibility = 'public'";
-        }
-        if (!filterFolder) {
-          // 公開でないフォルダ (限定公開、パスコード保護) の文書は、全体の一覧に出さない。
-          whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
-          SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility != 'public'))`;
-        }
-      }
-    }
-
-    if (filterFolder) {
-      whereClause += ' AND d.folder_id = ?';
-      queryParams.push(filterFolder.id);
-    }
+    const scope = buildDocumentScope({
+      mineUser: isMine ? currentUser : null,
+      targetIds,
+      folder: filterFolder,
+      isFolderAdmin,
+      nowIso,
+    });
+    let whereClause = scope.where;
+    const queryParams: unknown[] = [...scope.params];
 
     // タグの条件を除いた条件と束縛値。ページの問い合わせは、駆動タグを使う場合にこれへ別の条件を足す。
     const baseWhere = whereClause;

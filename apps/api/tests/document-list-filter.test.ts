@@ -396,6 +396,41 @@ describe('mine との組み合わせ', () => {
     assert.equal((await api.list('mine=true')).status, 401);
   });
 
+  test('mine とフォルダの指定は、フォルダの外の自分の文書を含めない。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    api.seedDocument('docInFolder01', { folderId: 'pub', ownerUserId: 'me' });
+    api.seedDocument('docOutside001', { ownerUserId: 'me' });
+    const res = await api.list(
+      'mine=true&folder=slug-pub',
+      await sessionCookie('me'),
+    );
+    assert.deepEqual(await listIds(res), ['docInFolder01']);
+  });
+
+  test('mine の認証に失敗した応答は、共有キャッシュに保存させない。', async () => {
+    const api = createApi();
+    const noScopePat = await api.issuePat('github:me', ['documents:write']);
+    const cases = [
+      { name: '未ログイン', headers: {}, status: 401 },
+      {
+        name: '無効な PAT',
+        headers: { Authorization: `Bearer ${generatePat()}` },
+        status: 401,
+      },
+      {
+        name: 'スコープの無い PAT',
+        headers: { Authorization: `Bearer ${noScopePat}` },
+        status: 403,
+      },
+    ];
+    for (const { name, headers, status } of cases) {
+      const res = await api.list('mine=true', headers);
+      assert.equal(res.status, status, name);
+      assert.equal(res.headers.get('Cache-Control'), 'no-store', name);
+    }
+  });
+
   test('mine とフォルダの指定は、パスコード保護のフォルダでも、自分の文書だけを返す。', async () => {
     const api = createApi();
     await api.seedFolder('prt', 'protected');
