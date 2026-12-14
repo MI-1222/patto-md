@@ -507,8 +507,9 @@ describe('応答のスキーマ', () => {
 });
 
 describe('documentListFilterInputSchema', () => {
-  it('MCP の入力に使う shape が、3 つの絞り込みの項目を持つ。', () => {
+  it('MCP の入力に使う shape が、4 つの絞り込みの項目を持つ。', () => {
     expect(Object.keys(documentListFilterInputSchema.shape).sort()).toEqual([
+      'descendants',
       'folder',
       'mine',
       'tag',
@@ -833,5 +834,31 @@ describe('フォルダの取得の応答のスキーマ', () => {
     expect(
       folderChildSchema.safeParse({ ...child, childCount: -1 }).success,
     ).toBe(false);
+  });
+});
+
+describe('子孫のフォルダを含める指定', () => {
+  it('文書一覧の絞り込みは、子孫を含める指定を受け付ける。', () => {
+    expect(
+      documentListFilterSchema.parse({ folder: 'team', descendants: '1' }),
+    ).toEqual({ folder: 'team', descendants: true });
+    expect(
+      documentListFilterSchema.parse({ folder: 'team', descendants: 'false' }),
+    ).toEqual({ folder: 'team', descendants: false });
+  });
+
+  it('子孫を含める指定が真偽値でない場合の検証に失敗。', () => {
+    expect(
+      documentListFilterSchema.safeParse({ folder: 'team', descendants: 'x' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('タグの件数の入力は、子孫を含める指定を受け付ける。', () => {
+    const query = tagCountQuerySchema.parse({
+      folder: 'team',
+      descendants: 'true',
+    });
+    expect(query.descendants).toBe(true);
   });
 });

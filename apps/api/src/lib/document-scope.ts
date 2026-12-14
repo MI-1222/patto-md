@@ -4,7 +4,7 @@
  * 同じ範囲の文書を数える処理でも使えるよう、一覧のルートから取り出した。
  */
 
-import type { FolderRecord } from '@patto-md/shared';
+import { type FolderRecord, getSubtreePathRange } from '@patto-md/shared';
 
 /** 所有者の文書に絞るときの、ログイン中の利用者の識別。 */
 export interface ScopeOwner {
@@ -22,6 +22,14 @@ export interface DocumentScopeOptions {
   folder: FolderRecord | null;
   /** 呼び出し元が `folder` の管理者か。管理者には、公開範囲によらず文書を含める。 */
   isFolderAdmin: boolean;
+  /**
+   * `folder` の子孫のフォルダの文書も含める場合の指定。含めない場合は省くか `null`。
+   * `showAll` は、子孫のフォルダをすべて対象にするか (フォルダの所有者と、自分の文書の一覧)。
+   * `includeBoundary` は、`folder` と同じパスコードの境界を持つ保護のフォルダも対象にするか (パスコードを通した閲覧者)。
+   * どちらでもなければ、実効の公開範囲が公開のフォルダだけを対象にする。
+   * `showAll` でなければ、子孫のフォルダの文書は、管理者にも公開の文書だけを含める。
+   */
+  descendants?: { showAll: boolean; includeBoundary: boolean } | null;
   /** 期限の判定に使う現在の日時 (ISO 8601 文字列)。 */
   nowIso: string;
 }
@@ -39,7 +47,7 @@ export interface DocumentScope {
  * - ID の指定あり: 公開中で期限内の、指定した ID の文書。フォルダを指定しなければ、パスコード保護のフォルダの文書を除く
  * - それ以外: 公開中で期限内の文書。フォルダ管理者でなければ、公開範囲が `public` のものだけ。
  *   フォルダを指定しなければ、公開でないフォルダの文書を除く
- * - `folder` あり: そのフォルダの文書に絞る (上の条件と AND)
+ * - `folder` あり: そのフォルダの文書に絞る (上の条件と AND)。`descendants` があれば、見せてよい子孫のフォルダの文書も含める
  *
  * パスコード保護のフォルダの閲覧認証と、管理者の判定は、呼び出し側が済ませてから渡す。
  * パスコード保護の文書のタグを伏せる条件は含まない。タグを照合や集計に使う呼び出し側が、`mineUser` なしのときに足す。
@@ -75,6 +83,15 @@ export function buildDocumentScope(
     } else {
       if (!isFolderAdmin) {
         where += " AND d.visibility = 'public'";
+      } else if (
+        folder &&
+        options.descendants &&
+        !options.descendants.showAll
+      ) {
+        // 管理者の権限が及ぶのは、指定したフォルダだけである (管理用トークンはフォルダごとに照合する)。
+        // 子孫のフォルダの文書は、公開のものだけを含める。
+        where += " AND (d.folder_id = ? OR d.visibility = 'public')";
+        params.push(folder.id);
       }
       if (!folder) {
         // 実効の公開範囲が公開でないフォルダ (限定公開、パスコード保護、それらの子孫) の文書は、全体の一覧に出さない。
@@ -84,7 +101,27 @@ export function buildDocumentScope(
     }
   }
 
-  if (folder) {
+  if (folder && options.descendants) {
+    // 経路の範囲検索で、自分と子孫のフォルダを引く。見せてよいフォルダに絞る。
+    const range = getSubtreePathRange(folder.path);
+    const restrictions: string[] = [];
+    const restrictionParams: unknown[] = [];
+    if (!options.descendants.showAll) {
+      restrictions.push('f.id = ?', "f.effective_visibility = 'public'");
+      restrictionParams.push(folder.id);
+      if (options.descendants.includeBoundary && folder.access_root_id) {
+        restrictions.push(
+          "(f.effective_visibility = 'protected' AND f.access_root_id = ?)",
+        );
+        restrictionParams.push(folder.access_root_id);
+      }
+    }
+    where += ` AND d.folder_id IN (
+      SELECT f.id FROM folders f WHERE f.path >= ? AND f.path < ?${
+        restrictions.length > 0 ? ` AND (${restrictions.join(' OR ')})` : ''
+      })`;
+    params.push(range.lower, range.upper, ...restrictionParams);
+  } else if (folder) {
     where += ' AND d.folder_id = ?';
     params.push(folder.id);
   }

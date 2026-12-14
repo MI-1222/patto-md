@@ -94,6 +94,10 @@ export type ListFolderResult =
       folder: FolderRecord | null;
       /** 要求がフォルダの管理者によるものか。`mine` を指定した要求では確かめず、常に `false`。 */
       isFolderAdmin: boolean;
+      /** 要求がフォルダの所有者 (セッションまたは PAT) によるものか。管理用トークンだけの要求は `false`。 */
+      isFolderOwner: boolean;
+      /** 要求が、フォルダを保護する境界のパスコードの閲覧認証を持つか。 */
+      hasViewAccess: boolean;
     }
   | { ok: false; response: Response };
 
@@ -108,7 +112,7 @@ export type ListFolderResult =
  * @param c - Hono のコンテキスト。
  * @param slug - フォルダの slug または別名。
  * @param isMine - `mine` を指定した要求か。
- * @returns 解決したフォルダと管理者かの判定、または返す応答。
+ * @returns 解決したフォルダと、管理者、所有者、閲覧認証の判定、または返す応答。
  */
 export async function resolveListFolder(
   c: Context<AppEnv>,
@@ -118,13 +122,19 @@ export async function resolveListFolder(
   const lookup = await findFolderBySlug(c.env.DB, slug);
   const folder = lookup?.folder ?? null;
   let isFolderAdmin = false;
+  let isFolderOwner = false;
+  let hasViewAccess = false;
   if (folder && !isMine) {
-    isFolderAdmin = (await authorizeFolderAdmin(c, folder, 'documents:read'))
-      .ok;
+    const admin = await authorizeFolderAdmin(c, folder, 'documents:read');
+    isFolderAdmin = admin.ok;
+    isFolderOwner = admin.ok && admin.via === 'owner';
+    hasViewAccess =
+      folder.effective_visibility === 'protected' &&
+      (await hasFolderViewAccess(c, folder));
     if (
       folder.effective_visibility === 'protected' &&
       !isFolderAdmin &&
-      !(await hasFolderViewAccess(c, folder))
+      !hasViewAccess
     ) {
       c.header('Cache-Control', 'private, no-cache, no-store');
       return {
@@ -142,5 +152,5 @@ export async function resolveListFolder(
       };
     }
   }
-  return { ok: true, folder, isFolderAdmin };
+  return { ok: true, folder, isFolderAdmin, isFolderOwner, hasViewAccess };
 }

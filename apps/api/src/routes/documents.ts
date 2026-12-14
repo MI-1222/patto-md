@@ -648,7 +648,7 @@ documentsRouter.get(
  * 総件数は数えず、次のページがあるかを `hasNext` で返す (件数に比例する読み取りを避けるため)。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
- * 絞り込みは `mine`、`tag`、`folder` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
+ * 絞り込みは `mine`、`tag`、`folder` (と、子孫を含める `descendants`) を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
  * - `mine=true` (旧来の `owner=me` も同じ): ログイン中ユーザーが所有する全ドキュメントを抽出する
  * - `tag`: タグの式で絞る。タグ 1 件のほか、空白区切りの AND、縦棒の OR、括弧、タグの直前のハイフンの除外を使える
  *   (`parseTagFilter`)。パスコード保護の文書は、除外の式でも、`mine` を除いて照合させない。
@@ -679,6 +679,7 @@ documentsRouter.get('/', async (c) => {
     mine: c.req.query('owner') === 'me' ? 'true' : c.req.query('mine'),
     tag: c.req.query('tag'),
     folder: c.req.query('folder'),
+    descendants: c.req.query('descendants'),
   });
   if (!filterResult.success) {
     return c.json(
@@ -743,6 +744,8 @@ documentsRouter.get('/', async (c) => {
     // フォルダの指定を、フォルダの記録に解決する。
     let filterFolder: FolderRecord | null = null;
     let isFolderAdmin = false;
+    let descendants: { showAll: boolean; includeBoundary: boolean } | null =
+      null;
     if (filter.folder) {
       const resolved = await resolveListFolder(c, filter.folder, isMine);
       if (!resolved.ok) {
@@ -750,6 +753,13 @@ documentsRouter.get('/', async (c) => {
       }
       filterFolder = resolved.folder;
       isFolderAdmin = resolved.isFolderAdmin;
+      if (filter.descendants) {
+        // 自分の文書の一覧は、自分の文書だけを読むため、子孫のフォルダを絞らない。
+        descendants = {
+          showAll: isMine || resolved.isFolderOwner,
+          includeBoundary: resolved.hasViewAccess,
+        };
+      }
       if (!filterFolder) {
         // 存在しないフォルダは、エラーにせず空の一覧を返す。
         c.header('Cache-Control', 'private, no-cache, no-store');
@@ -768,6 +778,7 @@ documentsRouter.get('/', async (c) => {
       targetIds,
       folder: filterFolder,
       isFolderAdmin,
+      descendants,
       nowIso,
     });
     let whereClause = scope.where;

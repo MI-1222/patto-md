@@ -484,6 +484,18 @@ export const documentListFilterInputSchema = z.object({
       .optional()
       .describe('このフォルダ (slug または別名) の文書だけに絞る。'),
   ),
+
+  /**
+   * `folder` の子孫のフォルダの文書も含める。`folder` を指定しない場合は無視する。
+   * 見せてよい子孫のフォルダだけを対象にする。フォルダの所有者と `mine` には、すべての子孫を対象にする。
+   * それ以外には、公開のフォルダと、パスコードを通した同じ境界の保護のフォルダを対象にする。
+   */
+  descendants: z.preprocess(
+    emptyToUndefined,
+    booleanQuerySchema
+      .optional()
+      .describe('`folder` の子孫のフォルダの文書も含める。'),
+  ),
 });
 
 /** 文書一覧の絞り込みの型 (検証と正規化の後)。指定のない項目は、キーを持たない。 */
@@ -519,11 +531,11 @@ const Q_TOO_LONG_MESSAGE = `タグの先頭の文字列は ${MAX_TAG_LENGTH} 文
 /**
  * タグの件数の一覧の入力のスキーマ (整形前)。MCP の入力には、この `shape` を使う。
  *
- * `mine` と `folder` は、文書一覧の絞り込みと同じ形で、同じ意味である (指定した項目は AND)。
+ * `mine`、`folder`、`descendants` は、文書一覧の絞り込みと同じ形で、同じ意味である (指定した項目は AND)。
  * 件数は、この範囲の文書全体で数える。タグの絞り込みの式では絞らない。
  */
 export const tagCountQueryInputSchema = documentListFilterInputSchema
-  .pick({ mine: true, folder: true })
+  .pick({ mine: true, folder: true, descendants: true })
   .extend({
     /** 前方一致で絞るタグの先頭の文字列。タグと同じ表記に正規化する。 */
     q: z.preprocess(

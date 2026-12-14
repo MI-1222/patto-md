@@ -36,13 +36,13 @@ tagsRouter.get(
 /**
  * タグの件数の一覧を返す。件数の多い順で、同数ならタグの順である。
  *
- * 範囲は、文書の一覧と同じ `mine` と `folder` で指定する (AND)。件数は範囲の文書全体で数え、
+ * 範囲は、文書の一覧と同じ `mine`、`folder`、`descendants` で指定する (AND)。件数は範囲の文書全体で数え、
  * タグの絞り込みの式では絞らない。タグを確定して絞り込みを実行するときに、画面が取得する想定である。
  * - 範囲の指定なし (全体の公開一覧): 最近の公開文書 (`PUBLIC_TAG_COUNT_RECENT_DOCUMENTS` 件) だけで数え
  *   (`basis: 'recent'`)、共有キャッシュに保存させる。全体を数えると、タグの行の総数に比例して読み取りが増えるためである
  * - `mine=true`: 自分の文書 (削除済みを除く) の全体
  * - `folder`: そのフォルダの文書の全体。パスコード保護のフォルダは、フォルダの管理者か閲覧認証が要る。
- *   存在しないフォルダは空の一覧を返す
+ *   存在しないフォルダは空の一覧を返す。`descendants` を指定すると、見せてよい子孫のフォルダの文書も数える
  *
  * パスコード保護の文書は、一覧がタグを伏せるため、`mine` を除いて数えない。
  * 前方一致 (`q`) と件数の上限 (`limit`) を指定できる。
@@ -52,6 +52,7 @@ tagsRouter.get('/', async (c) => {
     // 旧来の `owner=me` は、文書の一覧と同じく `mine` として扱わない。新しい API は `mine` だけを受け付ける。
     mine: c.req.query('mine'),
     folder: c.req.query('folder'),
+    descendants: c.req.query('descendants'),
     q: c.req.query('q'),
     limit: c.req.query('limit'),
   });
@@ -81,6 +82,8 @@ tagsRouter.get('/', async (c) => {
   try {
     let folder = null;
     let isFolderAdmin = false;
+    let descendants: { showAll: boolean; includeBoundary: boolean } | null =
+      null;
     if (query.folder) {
       const resolved = await resolveListFolder(c, query.folder, isMine);
       if (!resolved.ok) {
@@ -88,6 +91,12 @@ tagsRouter.get('/', async (c) => {
       }
       folder = resolved.folder;
       isFolderAdmin = resolved.isFolderAdmin;
+      if (query.descendants) {
+        descendants = {
+          showAll: isMine || resolved.isFolderOwner,
+          includeBoundary: resolved.hasViewAccess,
+        };
+      }
       if (!folder) {
         c.header('Cache-Control', 'private, no-cache, no-store');
         const emptyResponse: TagCountResponse = { items: [], basis: 'all' };
@@ -100,6 +109,7 @@ tagsRouter.get('/', async (c) => {
       targetIds: [],
       folder,
       isFolderAdmin,
+      descendants,
       nowIso: new Date().toISOString(),
     });
     const isPublicFeed = !isMine && !folder;

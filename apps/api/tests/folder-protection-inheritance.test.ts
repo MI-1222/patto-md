@@ -659,3 +659,157 @@ describe('階層のフォルダでの継承 (一覧と限定公開)', () => {
     assert.equal(byIds.items[0].folder, undefined);
   });
 });
+
+describe('子孫のフォルダを含める一覧 (GET /api/documents)', () => {
+  /** 親のフォルダの下に、子フォルダを作る。 */
+  async function seedChild(
+    api: ReturnType<typeof createApi>,
+    parentId: string,
+    options: { slug: string; visibility?: FolderVisibility },
+  ) {
+    const parent = await findFolderById(api.db, parentId);
+    assert.ok(parent, '親のフォルダが見つかりません。');
+    const visibility = options.visibility ?? 'public';
+    const { folder } = await createFolder(api.db, {
+      title: `子 ${options.slug}`,
+      slug: options.slug,
+      visibility,
+      passcode: visibility === 'protected' ? 'child-pass-1234' : undefined,
+      acceptSubmissions: false,
+      parent,
+    });
+    return folder;
+  }
+
+  const idsOf = async (res: Response) =>
+    ((await res.json()) as DocumentListResponse).items
+      .map((item) => item.id)
+      .sort();
+
+  /** 公開の親の下に、公開、限定公開、保護の子と、孫を作って文書を登録する。 */
+  async function setup() {
+    const api = createApi();
+    await api.seedFolder('f1', 'public');
+    const open = await seedChild(api, 'f1', { slug: 'child-open' });
+    const hidden = await seedChild(api, 'f1', {
+      slug: 'child-hidden',
+      visibility: 'unlisted',
+    });
+    const locked = await seedChild(api, 'f1', {
+      slug: 'child-locked',
+      visibility: 'protected',
+    });
+    const grand = await seedChild(api, open.id, { slug: 'grand-open' });
+    // 公開と指定した孫でも、限定公開と保護の子の下にあれば、実効の公開範囲は公開でない。
+    const grandUnderHidden = await seedChild(api, hidden.id, {
+      slug: 'grand-hidden',
+    });
+    const grandUnderLocked = await seedChild(api, locked.id, {
+      slug: 'grand-locked',
+    });
+    api.seedDocument({ id: 'docUnderHid01', folderId: grandUnderHidden.id });
+    api.seedDocument({ id: 'docUnderLck01', folderId: grandUnderLocked.id });
+    api.seedDocument({ id: 'docInParent01', folderId: 'f1' });
+    api.seedDocument({ id: 'docInOpen0001', folderId: open.id });
+    api.seedDocument({ id: 'docInHidden01', folderId: hidden.id });
+    api.seedDocument({ id: 'docInLocked01', folderId: locked.id });
+    api.seedDocument({ id: 'docInGrand001', folderId: grand.id });
+    return api;
+  }
+
+  test('指定が無ければ、直下の文書だけを返す。', async () => {
+    const api = await setup();
+    assert.deepEqual(await idsOf(await api.list('folder=slug-f1')), [
+      'docInParent01',
+    ]);
+  });
+
+  test('descendants を指定すると、公開の子孫の文書も返し、限定公開と保護の子孫は除く。', async () => {
+    const api = await setup();
+    assert.deepEqual(
+      await idsOf(await api.list('folder=slug-f1&descendants=1')),
+      ['docInGrand001', 'docInOpen0001', 'docInParent01'],
+    );
+  });
+
+  test('フォルダの所有者には、すべての子孫の文書を返す。', async () => {
+    const api = await setup();
+    const res = await api.list('folder=slug-f1&descendants=true', {
+      Cookie: await sessionCookie('folder-owner'),
+    });
+    assert.deepEqual(await idsOf(res), [
+      'docInGrand001',
+      'docInHidden01',
+      'docInLocked01',
+      'docInOpen0001',
+      'docInParent01',
+      'docUnderHid01',
+      'docUnderLck01',
+    ]);
+  });
+
+  test('管理用トークンだけの要求には、限定公開と保護の子孫の文書を返さない。', async () => {
+    const api = createApi();
+    const folder = await api.seedFolder('f1', 'public');
+    const hidden = await seedChild(api, 'f1', {
+      slug: 'child-hidden',
+      visibility: 'unlisted',
+    });
+    const open = await seedChild(api, 'f1', { slug: 'child-open' });
+    api.seedDocument({ id: 'docInParent01', folderId: 'f1' });
+    api.seedDocument({
+      id: 'docUnlistedP1',
+      folderId: 'f1',
+      visibility: 'unlisted',
+    });
+    api.seedDocument({ id: 'docInHidden01', folderId: hidden.id });
+    api.seedDocument({ id: 'docInOpen0001', folderId: open.id });
+    api.seedDocument({
+      id: 'docUnlistedC1',
+      folderId: open.id,
+      visibility: 'unlisted',
+    });
+    const res = await api.list('folder=slug-f1&descendants=1', {
+      Authorization: `Bearer ${folder.editToken}`,
+    });
+    // 管理者の権限が及ぶのは、指定したフォルダだけである。子孫には、公開の文書だけを含める。
+    assert.deepEqual(await idsOf(res), [
+      'docInOpen0001',
+      'docInParent01',
+      'docUnlistedP1',
+    ]);
+  });
+
+  test('保護の親のパスコードを通した閲覧者には、同じ境界の子孫の文書を返し、別のパスコードの子孫は除く。', async () => {
+    const api = createApi();
+    const parent = await api.seedFolder('f1', 'protected');
+    const inherited = await seedChild(api, 'f1', { slug: 'child-inherited' });
+    const own = await seedChild(api, 'f1', {
+      slug: 'child-own',
+      visibility: 'protected',
+    });
+    api.seedDocument({ id: 'docInParent01', folderId: 'f1' });
+    api.seedDocument({ id: 'docInInherit1', folderId: inherited.id });
+    api.seedDocument({ id: 'docInOwn00001', folderId: own.id });
+    const token = await viewToken(
+      getFolderViewSubject('f1'),
+      parent.passcodeHash,
+    );
+    const cookie = buildFolderPasscodeSetCookieHeader('f1', token).split(
+      ';',
+    )[0];
+    const res = await api.list('folder=slug-f1&descendants=1', {
+      Cookie: cookie,
+    });
+    assert.deepEqual(await idsOf(res), ['docInInherit1', 'docInParent01']);
+  });
+
+  test('フォルダを指定しない一覧では、descendants を無視する。', async () => {
+    const api = await setup();
+    assert.deepEqual(await idsOf(await api.list('descendants=1')), [
+      'docInGrand001',
+      'docInOpen0001',
+      'docInParent01',
+    ]);
+  });
+});

@@ -458,6 +458,50 @@ describe('フォルダのタグの件数', () => {
     );
   });
 
+  test('descendants を指定すると、見せてよい子孫のフォルダの文書も数える。', async () => {
+    const api = createApi();
+    await api.seedFolder('pub', 'public');
+    const insertChild = (id: string, visibility: FolderVisibility) =>
+      api.sqlite
+        .prepare(
+          `INSERT INTO folders
+             (id, slug, title, parent_id, path, depth, visibility, effective_visibility,
+              access_root_id, passcode_hash, owner_user_id, owner_provider)
+           SELECT ?, ?, '子', id, path || ? || '/', 1, ?, ?, ?, ?, owner_user_id, owner_provider
+           FROM folders WHERE id = 'pub'`,
+        )
+        .run(
+          id,
+          `slug-${id}`,
+          id,
+          visibility,
+          visibility,
+          visibility === 'protected' ? id : null,
+          visibility === 'protected' ? 'hash' : null,
+        );
+    insertChild('open-child', 'public');
+    insertChild('hidden-child', 'unlisted');
+    insertChild('locked-child', 'protected');
+    api.seedDocument('docInPub00001', { folderId: 'pub', tags: ['a'] });
+    api.seedDocument('docInOpen0001', {
+      folderId: 'open-child',
+      tags: ['a', 'b'],
+    });
+    api.seedDocument('docInHidden01', {
+      folderId: 'hidden-child',
+      tags: ['x'],
+    });
+    api.seedDocument('docInLocked01', {
+      folderId: 'locked-child',
+      tags: ['y'],
+    });
+    assert.deepEqual(await counts(await api.get('folder=slug-pub')), { a: 1 });
+    assert.deepEqual(
+      await counts(await api.get('folder=slug-pub&descendants=1')),
+      { a: 2, b: 1 },
+    );
+  });
+
   test('別名で指定しても、同じフォルダを数える。', async () => {
     const api = createApi();
     await api.seedFolder('pub', 'public');

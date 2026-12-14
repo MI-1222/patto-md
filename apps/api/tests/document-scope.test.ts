@@ -92,4 +92,77 @@ describe('buildDocumentScope', () => {
     });
     assert.deepEqual(scope.params, ['42', 'github']);
   });
+
+  describe('子孫のフォルダを含める指定', () => {
+    const parent = {
+      id: 'folder-1',
+      path: '/folder-1/',
+      access_root_id: 'folder-1',
+    } as FolderRecord;
+
+    test('既定では、経路の範囲検索で、公開のフォルダと自分のフォルダだけを対象にする。', () => {
+      const scope = buildDocumentScope({
+        ...base,
+        folder: { ...parent, access_root_id: null } as FolderRecord,
+        descendants: { showAll: false, includeBoundary: false },
+      });
+      assert.deepEqual(scope.params, [
+        NOW,
+        '/folder-1/',
+        '/folder-10',
+        'folder-1',
+      ]);
+      assert.match(scope.where, /f\.path >= \? AND f\.path < \?/);
+      assert.match(scope.where, /f\.effective_visibility = 'public'/);
+      assert.doesNotMatch(scope.where, /access_root_id/);
+    });
+
+    test('パスコードの閲覧認証がある場合は、同じ境界の保護のフォルダも対象にする。', () => {
+      const scope = buildDocumentScope({
+        ...base,
+        folder: parent,
+        descendants: { showAll: false, includeBoundary: true },
+      });
+      assert.deepEqual(scope.params, [
+        NOW,
+        '/folder-1/',
+        '/folder-10',
+        'folder-1',
+        'folder-1',
+      ]);
+      assert.match(scope.where, /f\.access_root_id = \?/);
+    });
+
+    test('すべてを対象にする指定では、フォルダの公開範囲で絞らない。', () => {
+      const scope = buildDocumentScope({
+        ...base,
+        folder: parent,
+        descendants: { showAll: true, includeBoundary: false },
+      });
+      assert.deepEqual(scope.params, [NOW, '/folder-1/', '/folder-10']);
+      assert.doesNotMatch(scope.where, /f\.effective_visibility/);
+    });
+
+    test('管理者でも、すべてを対象にしない場合は、子孫のフォルダの文書を公開のものに絞る。', () => {
+      const scope = buildDocumentScope({
+        ...base,
+        folder: parent,
+        isFolderAdmin: true,
+        descendants: { showAll: false, includeBoundary: false },
+      });
+      assert.match(
+        scope.where,
+        /d\.folder_id = \? OR d\.visibility = 'public'/,
+      );
+      assert.deepEqual(scope.params.slice(0, 2), [NOW, 'folder-1']);
+    });
+
+    test('フォルダを指定しなければ、子孫の指定は無視する。', () => {
+      const scope = buildDocumentScope({
+        ...base,
+        descendants: { showAll: true, includeBoundary: true },
+      });
+      assert.deepEqual(scope.params, [NOW]);
+    });
+  });
 });
