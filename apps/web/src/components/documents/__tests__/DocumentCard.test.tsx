@@ -1,10 +1,23 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentListItem } from '@patto-md/shared';
+import { strFromU8, unzipSync } from 'fflate';
 import { DocumentCard } from '../DocumentCard';
-import { fetchDocument, ProtectedDocumentError } from '../../../lib/api';
+import {
+  fetchDocument,
+  getApiBaseUrl,
+  ProtectedDocumentError,
+} from '../../../lib/api';
 import {
   saveDocumentTokens,
   savePasscodeViewToken,
@@ -38,6 +51,11 @@ const sampleDocument: DocumentListItem = {
 describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
   let container: HTMLDivElement;
   let root: Root;
+
+  beforeAll(async () => {
+    // ダウンロードで遅延して読み込むモジュールを先に読み込み、テストの時間を読み込みに使わない。
+    await import('../../../lib/download/archive');
+  });
 
   beforeEach(() => {
     container = document.createElement('div');
@@ -406,5 +424,192 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
     });
 
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  describe('ダウンロード', () => {
+    const attachedDocument: DocumentListItem = {
+      ...VALID_ID_DOCUMENT,
+      attachmentCount: 2,
+    };
+    const attachmentsForDownload = [
+      { fileName: 'a.png', r2Key: 'exp-7d/u1/a.png', mimeType: 'image/png' },
+      { fileName: 'b.png', r2Key: 'exp-7d/u2/b.png', mimeType: 'image/png' },
+    ];
+    const bodyWithImages =
+      '![a](/api/assets/exp-7d/u1/a.png)\n\n![b](/api/assets/exp-7d/u2/b.png)\n';
+
+    /** 文書の取得の応答を、添付つきにする。 */
+    const mockDocumentWithImages = () =>
+      vi.mocked(fetchDocument).mockResolvedValue({
+        document: {
+          content: bodyWithImages,
+          attachments: attachmentsForDownload,
+        },
+      } as never);
+
+    beforeEach(() => {
+      vi.mocked(HTMLAnchorElement.prototype.click).mockClear();
+    });
+
+    /** 押したダウンロードのリンクの `download` 属性を返す。 */
+    const downloadedFileName = () =>
+      (
+        vi
+          .mocked(HTMLAnchorElement.prototype.click)
+          .mock.contexts.at(-1) as HTMLAnchorElement
+      ).download;
+
+    /** ダウンロードのリンクが押されるまで待つ。zip の作成は、画像の取得と圧縮のため非同期に続く。 */
+    const waitForSave = () =>
+      act(async () => {
+        await vi.waitFor(() =>
+          expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled(),
+        );
+      });
+
+    it('本文が参照する添付がある文書は、画像を同梱した zip を保存する。', async () => {
+      mockDocumentWithImages();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))),
+      );
+
+      await act(async () => {
+        root.render(<DocumentCard document={attachedDocument} isMine />);
+      });
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Markdownをダウンロード"]',
+          )!
+          .click();
+      });
+      await waitForSave();
+
+      expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
+      expect(downloadedFileName()).toBe('サンプル.zip');
+      const blob = vi.mocked(URL.createObjectURL).mock.calls.at(-1)![0] as Blob;
+      expect(blob.type).toBe('application/zip');
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('添付の無い文書は、画像の参照を絶対 URL にした Markdown を保存する。', async () => {
+      vi.mocked(fetchDocument).mockResolvedValue({
+        document: { content: bodyWithImages, attachments: [] },
+      } as never);
+
+      await renderAndClick('Markdownをダウンロード');
+      await waitForSave();
+
+      expect(downloadedFileName()).toBe('サンプル.md');
+      const blob = vi.mocked(URL.createObjectURL).mock.calls.at(-1)![0] as Blob;
+      expect(blob.type).toBe('text/markdown;charset=utf-8');
+      expect(await blob.text()).toContain(
+        `![a](${getApiBaseUrl()}/api/assets/exp-7d/u1/a.png)`,
+      );
+    });
+
+    it('一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、件数を知らせる。', async () => {
+      mockDocumentWithImages();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) =>
+          url.endsWith('/b.png')
+            ? new Response('', { status: 404 })
+            : new Response(new Uint8Array([1])),
+        ),
+      );
+      await act(async () => {
+        root.render(<DocumentCard document={attachedDocument} isMine />);
+      });
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Markdownをダウンロード"]',
+          )!
+          .click();
+      });
+      await waitForSave();
+
+      expect(downloadedFileName()).toBe('サンプル.zip');
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain('画像 1 件を取得できませんでした');
+      expect(alert?.textContent).toContain('元のまま残しています');
+      // zip には、取得できた画像だけが入り、取得できなかった画像の参照は元のまま残る。
+      const blob = vi.mocked(URL.createObjectURL).mock.calls.at(-1)![0] as Blob;
+      const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+      expect(Object.keys(files).sort()).toEqual([
+        'images/a.png',
+        'サンプル.md',
+      ]);
+      expect(strFromU8(files['サンプル.md'])).toBe(
+        '![a](images/a.png)\n\n![b](/api/assets/exp-7d/u2/b.png)\n',
+      );
+      // 一部だけでも保存できたため、ボタンは完了の表示にする。
+      expect(findButtonTitle('Markdownをダウンロード')).toContain('完了');
+    });
+
+    it('画像をすべて取得できなかった場合は、Markdown だけを保存したことを知らせる。', async () => {
+      mockDocumentWithImages();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('', { status: 404 })),
+      );
+      await act(async () => {
+        root.render(<DocumentCard document={attachedDocument} isMine />);
+      });
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Markdownをダウンロード"]',
+          )!
+          .click();
+      });
+      await waitForSave();
+
+      expect(downloadedFileName()).toBe('サンプル.md');
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain('Markdown だけを保存しました');
+      expect(alert?.textContent).not.toContain('元のまま残しています');
+    });
+
+    it.each([
+      {
+        name: '添付がある',
+        attachmentCount: 2,
+        expected: '画像を参照する場合はzip',
+      },
+      { name: '添付が無い', attachmentCount: 0, expected: '' },
+    ])(
+      '$name文書のダウンロードのボタンの説明は、zip に触れるかを切り替える。',
+      async ({ attachmentCount, expected }) => {
+        await act(async () => {
+          root.render(
+            <DocumentCard
+              document={{ ...VALID_ID_DOCUMENT, attachmentCount }}
+              isMine
+            />,
+          );
+        });
+
+        const title = findButtonTitle('Markdownをダウンロード');
+
+        expect(title.includes('zip')).toBe(expected !== '');
+        expect(title).toContain(expected);
+      },
+    );
+
+    it('取得に失敗した場合は、失敗を知らせ、完了にしない。', async () => {
+      vi.mocked(fetchDocument).mockRejectedValue(new Error('failed'));
+
+      await renderAndClick('Markdownをダウンロード');
+
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain('ダウンロードに失敗しました');
+      expect(findButtonTitle('Markdownをダウンロード')).not.toContain('完了');
+      expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    });
   });
 });

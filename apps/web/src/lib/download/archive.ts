@@ -85,6 +85,27 @@ export async function createMarkdownDownload(
   };
 }
 
+/**
+ * 画像の取得に失敗したことを、利用者へ知らせる文言にする。
+ *
+ * 取得できた画像がある場合は、失敗した画像の参照を本文に元のまま残している。
+ * 取得できた画像が 1 つも無い場合は、zip にせず、画像の参照を API の URL にした Markdown だけを保存している。
+ *
+ * @param download - `createDocumentArchive` が返したファイル。
+ * @returns 失敗が無い場合は `null`。
+ */
+export function describeAssetFailure(
+  download: DocumentDownload,
+): string | null {
+  if (download.failedAssetCount === 0) {
+    return null;
+  }
+  if (download.includedAssetCount === 0) {
+    return `画像 ${download.failedAssetCount} 件を取得できなかったため、Markdown だけを保存しました。画像の参照は、API の URL にしています。`;
+  }
+  return `画像 ${download.failedAssetCount} 件を取得できませんでした。取得できなかった画像の参照は、本文に元のまま残しています。`;
+}
+
 /** `createDocumentArchive` の引数。 */
 export interface CreateDocumentArchiveParams {
   /** 文書のタイトル。 */

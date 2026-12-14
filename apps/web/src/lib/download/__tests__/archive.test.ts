@@ -5,6 +5,7 @@ import type { VirtualFile } from '../../../components/dropzone/types';
 import {
   createDocumentArchive,
   createMarkdownDownload,
+  describeAssetFailure,
   fetchAssetBytes,
   hasArchivableAssets,
   type AssetFetcher,
@@ -300,6 +301,32 @@ describe('createMarkdownDownload Markdown だけのダウンロード', () => {
     expect(result.blob.type).toBe('text/markdown;charset=utf-8');
     expect(await result.blob.text()).toBe(
       `# 題\n\n![a](${API}/api/assets/exp-7d/u1/a.png)\n\n![b](${API}/api/assets/exp-7d/u2/b.png)\n`,
+    );
+  });
+});
+
+describe('describeAssetFailure 取得の失敗の案内', () => {
+  /** ダウンロードするファイルの例。実体は検査しない。 */
+  const download = (includedAssetCount: number, failedAssetCount: number) => ({
+    blob: new Blob([]),
+    fileName: 'a.zip',
+    includedAssetCount,
+    failedAssetCount,
+  });
+
+  it('失敗が無い場合は、案内しない。', () => {
+    expect(describeAssetFailure(download(2, 0))).toBeNull();
+  });
+
+  it('一部の画像を取得できた場合は、失敗した画像の参照を元のまま残したことを伝える。', () => {
+    expect(describeAssetFailure(download(1, 2))).toBe(
+      '画像 2 件を取得できませんでした。取得できなかった画像の参照は、本文に元のまま残しています。',
+    );
+  });
+
+  it('画像を 1 つも取得できなかった場合は、Markdown だけを保存したことと、参照を API の URL にしたことを伝える。', () => {
+    expect(describeAssetFailure(download(0, 2))).toBe(
+      '画像 2 件を取得できなかったため、Markdown だけを保存しました。画像の参照は、API の URL にしています。',
     );
   });
 });
