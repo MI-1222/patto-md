@@ -198,6 +198,32 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       assert.strictEqual(body.attachments[0]?.fileName, 'image.png');
     });
 
+    for (const [expiration, prefix] of [
+      ['1day', 'exp-1d/'],
+      ['7days', 'exp-7d/'],
+      ['30days', 'exp-30d/'],
+      ['never', 'permanent/'],
+    ] as const) {
+      test(`本文のキーが ${expiration} のプレフィックスなら、作成日時と有効期限の差によらず、その種類を返すこと。`, async () => {
+        // 作成の 6 日後の期限は、日時だけでは `7days` と推定される延長後の文書を表す。
+        const contentKey = `${prefix}uploads/valid-uuid/content.md`;
+        const { doc } = await createFixtureDoc({
+          content_r2_key: contentKey,
+          expires_at:
+            expiration === 'never' ? null : '2026-11-05T00:00:00.000Z',
+        });
+        const { app } = buildTestApp(doc, [contentKey]);
+
+        const res = await app.request(
+          `http://localhost/api/documents/${dummySlug}`,
+        );
+
+        assert.strictEqual(res.status, 200);
+        const body = await parseResponseBody(documentResponseSchema, res);
+        assert.strictEqual(body.expiration, expiration);
+      });
+    }
+
     test('パスコード保護の未認証の 401 に含まれる文書の形が、応答のスキーマと一致すること。', async () => {
       const { doc } = await createFixtureDoc({ visibility: 'protected' });
       const { app } = buildTestApp(doc);

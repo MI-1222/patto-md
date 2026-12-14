@@ -224,6 +224,15 @@ export const documentResponseSchema = z.object({
   /** 有効期限日時(ISO 8601文字列、無期限時は `null`)。 */
   expiresAt: z.iso.datetime().nullable(),
 
+  /**
+   * 文書の有効期限の種類。
+   *
+   * 更新の検証が本文のキーのプレフィックスで期待する種類と同じ値である。
+   * 有効期限を延長した文書は作成日時が変わらないため、日時の差からは求められない。
+   * 保護文書の伏せた応答には含まれない。
+   */
+  expiration: z.enum(EXPIRATION_PRESETS).optional(),
+
   /** 作成日時(ISO 8601文字列)。 */
   createdAt: z.iso.datetime(),
 

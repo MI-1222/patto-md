@@ -4,6 +4,7 @@ import {
   getExpirationPrefix,
   inferExpirationPresetFromDates,
   MAX_SINGLE_FILE_SIZE,
+  type ExpirationPreset,
   PRESIGNED_PUT_CONDITION_HEADER,
   PRESIGNED_PUT_CONDITION_VALUE,
   PRESIGNED_URL_EXPIRATION_SECONDS,
@@ -23,10 +24,29 @@ export {
 export const DEFAULT_R2_BUCKET_NAME = 'patto-md-r2';
 
 /**
- * ドキュメント情報から期待されるR2オブジェクトキーの失効プレフィックスを解決する。
+ * ドキュメント情報から、有効期限の種類を解決する。
  * 本文キーにプレフィックスが含まれる場合はそれを優先し、
  * 移行前のキー(temp/uploads/)等の場合は有効期限日時(expires_at)から算出する。
- * 日時から求められない場合 (作成日時が無い、日時が不正、有効期限が作成日時以前) は `exp-7d/` とする。
+ * 日時から求められない場合 (作成日時が無い、日時が不正、有効期限が作成日時以前) は `7days` とする。
+ *
+ * @param doc - ドキュメントレコード情報。
+ * @returns 有効期限の種類。
+ */
+export function resolveDocumentExpiration(doc: {
+  content_r2_key: string;
+  expires_at: string | null;
+  created_at?: string;
+}): ExpirationPreset {
+  return (
+    resolveExpirationPresetFromKey(doc.content_r2_key) ??
+    inferExpirationPresetFromDates(doc.expires_at, doc.created_at) ??
+    '7days'
+  );
+}
+
+/**
+ * ドキュメント情報から期待されるR2オブジェクトキーの失効プレフィックスを解決する。
+ * 判定の規則は `resolveDocumentExpiration` と同じである。
  *
  * @param doc - ドキュメントレコード情報。
  * @returns 期待される失効プレフィックス文字列。
@@ -36,10 +56,7 @@ export function resolveDocumentExpectedPrefix(doc: {
   expires_at: string | null;
   created_at?: string;
 }): string {
-  const preset =
-    resolveExpirationPresetFromKey(doc.content_r2_key) ??
-    inferExpirationPresetFromDates(doc.expires_at, doc.created_at);
-  return getExpirationPrefix(preset ?? '7days');
+  return getExpirationPrefix(resolveDocumentExpiration(doc));
 }
 
 /**

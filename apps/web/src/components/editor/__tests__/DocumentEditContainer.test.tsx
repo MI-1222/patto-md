@@ -1160,6 +1160,22 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
     });
   });
 
+  it('保存では、API が返した文書の有効期限の種類を、作成日時と有効期限からの推定より優先して渡す。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    await renderContainer({
+      ...publicDocument,
+      // 作成の 6 日後の期限は、日時だけでは `7days` と推定される延長後の文書を表す。
+      expiresAt: '2026-01-07T00:00:00.000Z',
+      expiration: '1day',
+      attachments: [],
+    });
+
+    await clickButton('更新を保存');
+
+    const params = vi.mocked(executeUpdatePipeline).mock.calls.at(-1)![0];
+    expect(params.expiration).toBe('1day');
+  });
+
   it('保存済みの両方のトークンは、手動入力した1つのトークンだけに置き換える。', async () => {
     await renderContainer(publicDocument);
     saveDocumentTokens(DOCUMENT_ID, {

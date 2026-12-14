@@ -74,6 +74,7 @@ import {
   readR2ObjectText,
   relocateR2Key,
   resolveDocumentExpectedPrefix,
+  resolveDocumentExpiration,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
 import {
@@ -999,6 +1000,7 @@ documentsRouter.get('/:id', async (c) => {
     ownerUserId: doc.owner_user_id,
     ownerProvider: doc.owner_provider,
     expiresAt: doc.expires_at,
+    expiration: resolveDocumentExpiration(doc),
     createdAt: doc.created_at,
     updatedAt: doc.updated_at,
     attachments: attachments.map((attachment) => ({

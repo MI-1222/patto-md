@@ -86,11 +86,14 @@ export interface ExecuteUpdatePipelineParams {
   existingAttachments: ExistingAttachmentItem[];
   /** 新規に追加された画像ファイル群。 */
   newFiles?: File[];
-  /** 有効期限プリセット(任意)。未指定時は既存アセットまたはドキュメント日時から逆引き判定される。 */
+  /**
+   * 文書の有効期限プリセット(任意)。API の応答に含まれる値を渡す。
+   * 未指定時は、既存アセットのキーまたはドキュメント日時から逆引き判定される。
+   */
   expiration?: ExpirationPreset;
-  /** 有効期限日時(任意、既存添付ファイル無しの際の判定フォールバック用)。 */
+  /** 有効期限日時(任意、`expiration` と既存添付ファイルから判定できない際のフォールバック用)。 */
   expiresAt?: string | null;
-  /** 作成日時(任意、既存添付ファイル無しの際の判定フォールバック用)。 */
+  /** 作成日時(任意、`expiration` と既存添付ファイルから判定できない際のフォールバック用)。 */
   createdAt?: string;
   /** 未解決画像のリンク切れ更新を容認するかどうかの真偽値。真の場合は、どの画像が未解決でも保存する。 */
   allowIncompletePublish?: boolean;

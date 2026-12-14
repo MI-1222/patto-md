@@ -484,6 +484,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         existingAttachments,
         newFiles,
         allowedMissingPaths: allowedMissingPaths ?? undefined,
+        expiration: baseDocument.expiration,
         expiresAt: initialDocument.expiresAt,
         createdAt: initialDocument.createdAt,
         turnstileToken: turnstileToken || undefined,
@@ -526,6 +527,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     }
   }, [
     allowedMissingPaths,
+    baseDocument.expiration,
     title,
     markdownContent,
     initialDocument.id,
