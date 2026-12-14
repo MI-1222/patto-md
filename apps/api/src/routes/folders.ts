@@ -1,7 +1,6 @@
 /** フォルダの作成、取得、更新、削除、別名の管理 API。 */
 
 import {
-  CAPABILITY_TOKEN_PATTERN,
   type DocumentVerifyPasscodeResponse,
   type FolderCreateResponse,
   type FolderDeleteResponse,
@@ -23,11 +22,15 @@ import {
   folderCreateRequestSchema,
   folderUpdateRequestSchema,
   validateFolderSlug,
-  verifyTokenHash,
   z,
 } from '@patto-md/shared';
 import { Hono, type Context } from 'hono';
-import { extractBearerToken } from '../lib/auth.ts';
+import {
+  authorizeFolderAdmin,
+  errorBody,
+  hasFolderViewAccess,
+  resolveRequester,
+} from '../lib/folder-access.ts';
 import {
   addFolderAlias,
   createFolder,
@@ -48,183 +51,23 @@ import {
   type FolderOwner,
 } from '../lib/folder-store.ts';
 import { verifyPasscode } from '../lib/passcode.ts';
-import { isPat, parseUserId } from '../lib/pat.ts';
 import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
-import {
-  createPatUserRateLimitMiddleware,
-  resolvePatAuth,
-} from '../middlewares/pat-auth.ts';
+import { createPatUserRateLimitMiddleware } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
 import {
   buildFolderPasscodeSetCookieHeader,
   createViewToken,
-  extractFolderViewTokenFromCookie,
   getFolderViewSubject,
   resolveViewTokenSecret,
-  verifyViewToken,
 } from '../lib/view-token.ts';
 import type { AppEnv } from '../types.ts';
 
 /** フォルダ関連のサブルーター。 */
 export const foldersRouter = new Hono<AppEnv>();
 
-/** JSON のエラー応答の本文を組み立てる。 */
-function errorBody(message: string) {
-  return { error: { message } };
-}
-
 /** 一覧の 1 ページあたりの既定の件数と上限。 */
 const DEFAULT_LIST_LIMIT = 12;
 const MAX_LIST_LIMIT = 50;
-
-/** 要求の送り主を特定した結果。 */
-type Requester =
-  | { kind: 'anonymous' }
-  | { kind: 'user'; owner: FolderOwner }
-  | { kind: 'rejected'; response: Response };
-
-/**
- * 要求の送り主を、PAT またはセッションから特定する。
- *
- * PAT があれば PAT の利用者、無ければセッションの利用者とする。どちらも無ければ匿名とする。
- * 形式の壊れた PAT、無効な PAT、必要なスコープの無い PAT は拒否する。匿名として扱わない。
- * フォルダの管理用トークンは、ここでは扱わない (`authorizeFolderAdmin` が照合する)。
- *
- * @param c - 要求のコンテキスト。
- * @param scope - PAT に要求するスコープ。
- * @returns 送り主。
- */
-async function resolveRequester(
-  c: Context<AppEnv>,
-  scope: 'documents:read' | 'documents:write' | 'documents:delete',
-): Promise<Requester> {
-  const bearer = extractBearerToken(c.req.header('Authorization'));
-  if (bearer && !isPat(bearer)) {
-    return {
-      kind: 'rejected',
-      response: c.json(errorBody('無効なPATトークン形式です。'), 401),
-    };
-  }
-  if (bearer) {
-    const patUser = await resolvePatAuth(c);
-    if (!patUser) {
-      return {
-        kind: 'rejected',
-        response: c.json(
-          errorBody('無効または有効期限切れのPATトークンです。'),
-          401,
-        ),
-      };
-    }
-    if (!patUser.scopes.includes(scope)) {
-      return {
-        kind: 'rejected',
-        response: c.json(
-          errorBody(`操作に必要な権限(スコープ: ${scope})がありません。`),
-          403,
-        ),
-      };
-    }
-    const parsed = parseUserId(patUser.userId);
-    return parsed
-      ? {
-          kind: 'user',
-          owner: {
-            ownerProvider: parsed.provider,
-            ownerUserId: parsed.providerUserId,
-          },
-        }
-      : { kind: 'anonymous' };
-  }
-
-  const sessionUser = await resolveSessionUser(c);
-  return sessionUser
-    ? {
-        kind: 'user',
-        owner: {
-          ownerProvider: sessionUser.provider,
-          ownerUserId: sessionUser.providerUserId,
-        },
-      }
-    : { kind: 'anonymous' };
-}
-
-/** フォルダの管理の権限を確かめた結果。 */
-type AdminCheck = { ok: true } | { ok: false; response: Response };
-
-/**
- * 要求が、フォルダの管理者 (所有者のセッション、管理用トークン、所有者の PAT) によるものかを確かめる。
- *
- * 管理用トークンは `edit` だけを受け付け、本文更新用 (`modify`) のトークンは受け付けない。
- * 管理用トークンが一致しない場合は、所有者のセッションがあれば認可する。
- * PAT は、所有者と同じ利用者で、操作に必要なスコープを持つ場合に限る。
- *
- * @param c - 要求のコンテキスト。
- * @param folder - 対象のフォルダ。
- * @param scope - PAT に要求するスコープ。
- * @returns 権限があれば `ok`。無ければ、返すべき応答。
- */
-async function authorizeFolderAdmin(
-  c: Context<AppEnv>,
-  folder: FolderRecord,
-  scope: 'documents:read' | 'documents:write' | 'documents:delete',
-): Promise<AdminCheck> {
-  const bearer = extractBearerToken(c.req.header('Authorization'));
-  const isOwner = (owner: FolderOwner) =>
-    folder.owner_user_id === owner.ownerUserId &&
-    folder.owner_provider === owner.ownerProvider;
-
-  if (bearer) {
-    if (isPat(bearer)) {
-      const requester = await resolveRequester(c, scope);
-      if (requester.kind === 'rejected') {
-        return { ok: false, response: requester.response };
-      }
-      return requester.kind === 'user' && isOwner(requester.owner)
-        ? { ok: true }
-        : {
-            ok: false,
-            response: c.json(errorBody('操作を行う権限がありません。'), 403),
-          };
-    }
-    if (!CAPABILITY_TOKEN_PATTERN.test(bearer)) {
-      return {
-        ok: false,
-        response: c.json(errorBody('無効な認証トークン形式です。'), 401),
-      };
-    }
-    if (await verifyTokenHash(bearer, folder.edit_token_hash)) {
-      return { ok: true };
-    }
-    // 管理用トークンが一致しない場合も、所有者のセッションがあれば認可する (文書の編集と同じ扱い)。
-  }
-
-  const sessionUser = await resolveSessionUser(c);
-  if (!sessionUser) {
-    return bearer
-      ? {
-          ok: false,
-          response: c.json(errorBody('操作を行う権限がありません。'), 403),
-        }
-      : {
-          ok: false,
-          response: c.json(
-            errorBody('認証トークンが指定されていません。'),
-            401,
-          ),
-        };
-  }
-  return isOwner({
-    ownerProvider: sessionUser.provider,
-    ownerUserId: sessionUser.providerUserId,
-  })
-    ? { ok: true }
-    : {
-        ok: false,
-        response: c.json(errorBody('操作を行う権限がありません。'), 403),
-      };
-}
 
 /**
  * 保存層のエラーを、HTTP の応答へ変換する。想定しないエラーは記録して 500 を返す。
@@ -482,36 +325,6 @@ foldersRouter.get('/:slug/resolve', async (c) => {
     return c.json(errorBody('データベースの参照に失敗しました。'), 500);
   }
 });
-
-/**
- * 要求が、保護のフォルダの閲覧認証 (パスコード照合で発行した閲覧トークン) を持つかを確かめる。
- *
- * トークンは、フォルダ専用の Cookie か、`Authorization` の Bearer で受け取る。
- * 署名の鍵に現在のパスコードのハッシュを含むため、パスコードを変えると発行済みのトークンは無効になる。
- *
- * @param c - 要求のコンテキスト。
- * @param folder - 対象のフォルダ。
- * @returns 有効な閲覧認証があれば `true`。
- */
-async function hasFolderViewAccess(
-  c: Context<AppEnv>,
-  folder: FolderRecord,
-): Promise<boolean> {
-  if (!folder.passcode_hash) {
-    return false;
-  }
-  const secret = resolveViewTokenSecret(c.env, folder.passcode_hash);
-  const subject = getFolderViewSubject(folder.id);
-  const cookieToken = extractFolderViewTokenFromCookie(
-    c.req.header('Cookie'),
-    folder.id,
-  );
-  if (cookieToken && (await verifyViewToken(cookieToken, subject, secret))) {
-    return true;
-  }
-  const bearer = extractBearerToken(c.req.header('Authorization'));
-  return Boolean(bearer && (await verifyViewToken(bearer, subject, secret)));
-}
 
 /**
  * フォルダの取得 (`GET /api/folders/:slug`)。
