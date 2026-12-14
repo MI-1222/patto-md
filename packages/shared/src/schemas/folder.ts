@@ -231,10 +231,19 @@ export const folderResponseSchema = z.object({
   /** フォルダの説明 (未設定の場合は `null`)。 */
   description: z.string().nullable(),
 
-  /** 公開範囲。 */
+  /** 親のフォルダの ID (最上位は `null`)。 */
+  parentId: z.string().nullable(),
+
+  /** 最上位を 0 とする深さ。 */
+  depth: z.number().int().nonnegative(),
+
+  /** 自分に設定した公開範囲。 */
   visibility: z.enum(FOLDER_VISIBILITIES),
 
-  /** パスコードで保護されているか。 */
+  /** 祖先と自分の公開範囲のうち、最も厳しいもの。 */
+  effectiveVisibility: z.enum(FOLDER_VISIBILITIES),
+
+  /** パスコードで保護されているか。祖先の保護を引き継ぐ場合も `true`。 */
   isProtected: z.boolean(),
 
   /** 他のユーザーからの投稿を受け付けているか。 */
@@ -299,13 +308,22 @@ export const folderListItemSchema = z.object({
   /** フォルダの説明 (未設定の場合は `null`)。 */
   description: z.string().nullable(),
 
-  /** 公開範囲。 */
+  /** 親のフォルダの ID (最上位は `null`)。 */
+  parentId: z.string().nullable(),
+
+  /** 最上位を 0 とする深さ。 */
+  depth: z.number().int().nonnegative(),
+
+  /** 自分に設定した公開範囲。 */
   visibility: z.enum(FOLDER_VISIBILITIES),
+
+  /** 祖先と自分の公開範囲のうち、最も厳しいもの。 */
+  effectiveVisibility: z.enum(FOLDER_VISIBILITIES),
 
   /** 他のユーザーからの投稿を受け付けているか。 */
   acceptSubmissions: z.boolean(),
 
-  /** フォルダ内の文書の件数。 */
+  /** フォルダ内の文書の件数 (子フォルダの文書は含めない)。 */
   documentCount: z.number().int().nonnegative(),
 
   /** 作成日時 (ISO 8601 文字列)。 */

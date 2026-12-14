@@ -340,6 +340,9 @@ describe('GET /api/folders', () => {
     );
     assert.equal(body.total, 1);
     assert.equal(body.items[0].documentCount, 0);
+    assert.equal(body.items[0].parentId, null);
+    assert.equal(body.items[0].depth, 0);
+    assert.equal(body.items[0].effectiveVisibility, 'public');
   });
 
   test('ページ番号と件数を指定できる。件数は上限を超えない。', async () => {
@@ -735,6 +738,9 @@ describe('PUT /api/folders/:slug', () => {
     const body = folderResponseSchema.parse(await response.json());
     assert.equal(body.acceptSubmissions, true);
     assert.equal(body.isProtected, true);
+    assert.equal(body.effectiveVisibility, 'protected');
+    assert.equal(body.parentId, null);
+    assert.equal(body.depth, 0);
     const stored = api.sqlite
       .prepare('SELECT passcode_hash FROM folders WHERE slug = ?')
       .get('team-notes');

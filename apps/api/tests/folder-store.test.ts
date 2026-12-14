@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test, { describe, mock } from 'node:test';
 import {
   EDIT_TOKEN_PATTERN,
+  type FolderRecord,
   MAX_FOLDER_ALIASES,
   MAX_FOLDERS_PER_OWNER,
   validateFolderSlug,
@@ -866,5 +867,34 @@ describe('toFolderResponse', () => {
     assert.ok(!serialized.includes('hash'));
     assert.ok(!('passcode_hash' in response));
     assert.ok(!('edit_token_hash' in response));
+  });
+
+  test('親、深さ、実効の公開範囲を返し、保護の継承を保護の状態に含める。', () => {
+    // 保護の親から継承した、公開の子の行。
+    const child: FolderRecord = {
+      id: 'child-id',
+      slug: 'child',
+      title: '子',
+      description: null,
+      owner_user_id: 'owner-a',
+      owner_provider: 'github',
+      parent_id: 'parent-id',
+      path: '/parent-id/child-id/',
+      depth: 1,
+      visibility: 'public',
+      effective_visibility: 'protected',
+      access_root_id: 'parent-id',
+      passcode_hash: null,
+      accept_submissions: 0,
+      edit_token_hash: null,
+      created_at: '2026-12-14T00:00:00.000Z',
+      updated_at: '2026-12-14T00:00:00.000Z',
+    };
+    const response = toFolderResponse(child, []);
+    assert.equal(response.parentId, 'parent-id');
+    assert.equal(response.depth, 1);
+    assert.equal(response.visibility, 'public');
+    assert.equal(response.effectiveVisibility, 'protected');
+    assert.equal(response.isProtected, true);
   });
 });
