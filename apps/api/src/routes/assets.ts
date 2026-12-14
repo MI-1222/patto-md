@@ -1,5 +1,11 @@
 import { Hono } from 'hono';
 import { findServableAsset } from '../lib/asset-access.ts';
+import {
+  authorizeFolderAdmin,
+  errorBody,
+  hasFolderViewAccess,
+} from '../lib/folder-access.ts';
+import { findFolderById } from '../lib/folder-store.ts';
 import { calculateAssetCacheControl } from '../lib/cache.ts';
 import {
   getR2AssetResponse,
@@ -7,6 +13,30 @@ import {
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
 import type { AppEnv } from '../types.ts';
+
+/** 保護のフォルダの添付をブラウザに保存させる最大の秒数。 */
+const PROTECTED_ASSET_MAX_AGE_SECONDS = 60;
+
+/**
+ * 保護のフォルダの添付の `Cache-Control` を算出する。
+ *
+ * 共有キャッシュには保存させず (`private`)、保存時間は短くする。
+ * 文書の有効期限が近い場合は、通常の添付と同じく残りの秒数に切り詰め、しきい値以下ならキャッシュを使わせない。
+ *
+ * @param expiresAt - 添付を参照する文書の有効期限 (ISO 8601形式)。無期限の場合は `null`。
+ * @param now - 算出の起点とする現在日時。
+ * @returns `Cache-Control` ヘッダーの値。
+ */
+function calculatePrivateAssetCacheControl(
+  expiresAt: string | null,
+  now: Date,
+): string {
+  const shared = calculateAssetCacheControl(expiresAt, now);
+  const maxAge = /max-age=(\d+)/.exec(shared);
+  return maxAge
+    ? `private, max-age=${Math.min(PROTECTED_ASSET_MAX_AGE_SECONDS, Number(maxAge[1]))}`
+    : 'private, no-cache';
+}
 
 /** アセット配信用のサブルーター。 */
 export const assetsRouter = new Hono<AppEnv>();
@@ -26,6 +56,10 @@ export const assetsRouter = new Hono<AppEnv>();
  * ケイパビリティ URL モデルとして配信する。パスコードは照会せず、閲覧者ごとの認可を挟まないため、
  * ブラウザと CDN のキャッシュが使える。Markdown 本文は厳格に認可保護するが、
  * 画像 URL を直接知るクライアントには配信されるトレードオフを前提とする。
+ *
+ * ただし、パスコード保護のフォルダに所属する文書の添付は、この例外とする。
+ * フォルダの閲覧トークン (Cookie または Bearer) か、フォルダの管理者の認証を要求し、
+ * 無い場合は 401 を返す。応答は共有キャッシュに保存させない (`private`)。
  */
 assetsRouter.get('/:key{.+}', async (c) => {
   /** リクエストパスから抽出したR2オブジェクトキー。 */
@@ -72,6 +106,33 @@ assetsRouter.get('/:key{.+}', async (c) => {
     );
   }
 
+  /** 保護のフォルダの添付の場合に `true`。キャッシュ指定を `private` にする。 */
+  let isFolderProtected = false;
+  if (asset.folderId) {
+    try {
+      const folder = await findFolderById(c.env.DB, asset.folderId);
+      if (!folder) {
+        return c.json(errorBody('アセットが見つかりません。'), 404);
+      }
+      if (folder.visibility === 'protected') {
+        const permitted =
+          (await hasFolderViewAccess(c, folder)) ||
+          (await authorizeFolderAdmin(c, folder, 'documents:read')).ok;
+        if (!permitted) {
+          c.header('Cache-Control', 'private, no-store');
+          return c.json(
+            errorBody('このアセットはパスコードで保護されています。'),
+            401,
+          );
+        }
+        isFolderProtected = true;
+      }
+    } catch (error) {
+      console.error('D1フォルダ参照エラー:', error);
+      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+    }
+  }
+
   const r2Creds = resolveR2FallbackCredentials(c.env);
 
   try {
@@ -79,7 +140,9 @@ assetsRouter.get('/:key{.+}', async (c) => {
       c.env.BUCKET,
       key,
       r2Creds,
-      calculateAssetCacheControl(asset.expiresAt, now),
+      isFolderProtected
+        ? calculatePrivateAssetCacheControl(asset.expiresAt, now)
+        : calculateAssetCacheControl(asset.expiresAt, now),
     );
 
     if (!response) {
