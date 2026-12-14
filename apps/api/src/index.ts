@@ -4,6 +4,7 @@ import { cors } from 'hono/cors';
 import { documentsRouter } from './routes/documents.ts';
 import { uploadRouter } from './routes/upload.ts';
 import { foldersRouter } from './routes/folders.ts';
+import { tagsRouter } from './routes/tags.ts';
 import { assetsRouter } from './routes/assets.ts';
 import { authRouter } from './routes/auth.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
@@ -101,6 +102,9 @@ app.route('/api/documents', documentsRouter);
 
 /** フォルダ関連APIサブルーターのマウント。 */
 app.route('/api/folders', foldersRouter);
+
+/** タグの件数のAPIサブルーターのマウント。 */
+app.route('/api/tags', tagsRouter);
 
 /** アセット配信関連APIサブルーターのマウント。 */
 app.route('/api/assets', assetsRouter);

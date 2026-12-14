@@ -435,6 +435,18 @@ export const MAX_FOLDER_TITLE_LENGTH = MAX_TITLE_LENGTH;
  */
 export const MAX_TAGS_PER_DOCUMENT = 30;
 
+/** タグの件数の一覧で、件数の上限を指定しなかったときの件数。 */
+export const TAG_COUNT_DEFAULT_LIMIT = 50;
+
+/** タグの件数の一覧で、一度に返せるタグの最大件数。 */
+export const MAX_TAG_COUNT_LIMIT = 100;
+
+/**
+ * 全体の公開一覧のタグの件数を数える、新しい公開文書の件数。
+ * 全体の文書を数えると、タグの行の総数に比例して D1 の読み取りが増えるため、最近の文書に限る。
+ */
+export const PUBLIC_TAG_COUNT_RECENT_DOCUMENTS = 500;
+
 /** タグの絞り込みの式の最大文字数 (UTF-16 のコード単位)。 */
 export const MAX_TAG_FILTER_LENGTH = 500;
 

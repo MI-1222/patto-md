@@ -72,11 +72,7 @@ import {
   authorizeFolderPost,
   hasFolderViewAccess,
 } from '../lib/folder-access.ts';
-import {
-  findFolderById,
-  findFolderBySlug,
-  isForeignKeyError,
-} from '../lib/folder-store.ts';
+import { findFolderById, isForeignKeyError } from '../lib/folder-store.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -131,7 +127,7 @@ import {
   splitTagFilterDriver,
 } from '../lib/tag-filter-sql.ts';
 import { buildDocumentScope } from '../lib/document-scope.ts';
-import { resolveListReader } from '../lib/list-reader.ts';
+import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
@@ -748,34 +744,12 @@ documentsRouter.get('/', async (c) => {
     let filterFolder: FolderRecord | null = null;
     let isFolderAdmin = false;
     if (filter.folder) {
-      const lookup = await findFolderBySlug(c.env.DB, filter.folder);
-      filterFolder = lookup?.folder ?? null;
-      if (filterFolder && !isMine) {
-        isFolderAdmin = (
-          await authorizeFolderAdmin(c, filterFolder, 'documents:read')
-        ).ok;
-        if (
-          filterFolder.visibility === 'protected' &&
-          !isFolderAdmin &&
-          !(await hasFolderViewAccess(c, filterFolder))
-        ) {
-          c.header('Cache-Control', 'private, no-cache, no-store');
-          return c.json(
-            {
-              error: {
-                message:
-                  'このフォルダはパスコードで保護されています。パスコードの照合が必要です。',
-              },
-              folder: {
-                id: filterFolder.id,
-                slug: filterFolder.slug,
-                title: filterFolder.title,
-              },
-            },
-            401,
-          );
-        }
+      const resolved = await resolveListFolder(c, filter.folder, isMine);
+      if (!resolved.ok) {
+        return resolved.response;
       }
+      filterFolder = resolved.folder;
+      isFolderAdmin = resolved.isFolderAdmin;
       if (!filterFolder) {
         // 存在しないフォルダは、エラーにせず空の一覧を返す。
         c.header('Cache-Control', 'private, no-cache, no-store');
