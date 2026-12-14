@@ -7,7 +7,7 @@
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
- * 取得(`get_document`)、文書の一覧(`list_documents`)、フォルダの一覧(`list_folders`)、および認証情報確認(`whoami`)のツールを公開する。
+ * 取得(`get_document`)、文書の一覧(`list_documents`)、フォルダの一覧(`list_folders`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
  *
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
@@ -22,6 +22,7 @@ import {
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_MCP_CONTENT_BYTES,
   MAX_TOTAL_FILE_SIZE,
+  mcpDeleteDocumentSchema,
   mcpGetDocumentSchema,
   mcpListDocumentsSchema,
   mcpListFoldersSchema,
@@ -32,6 +33,8 @@ import {
   mcpUpdateDocumentSchema,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
   RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
+  RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_EXCEEDED_MESSAGE,
@@ -1635,6 +1638,157 @@ mcpRouter.post('/', async (c) => {
           isError: true,
           content: [
             { type: 'text', text: 'フォルダ一覧の取得に失敗しました。' },
+          ],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'delete_document',
+    {
+      description:
+        '文書を削除します(論理削除。公開URLでは閲覧できなくなり、元に戻せません)。削除できるのは、自分が所有する文書と、自分が所有するフォルダに所属する文書です。冗長な文書の統合や整理の後で、元の文書を削除するときに使います。人間の利用者が削除を明示的に承認した場合に限り、confirm に true を指定してください。',
+      inputSchema: mcpDeleteDocumentSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:delete')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:delete)がありません。',
+            },
+          ],
+        };
+      }
+
+      const { allowed } = await checkRateLimit({
+        action: 'mcp-delete-document',
+        key: patUser.userId,
+        limit: RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
+        windowSeconds: RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+        };
+      }
+
+      const parseResult = mcpDeleteDocumentSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { id } = parseResult.data;
+
+      try {
+        const doc = await c.env.DB.prepare(
+          'SELECT id, title, owner_user_id, owner_provider, folder_id, status FROM documents WHERE id = ?',
+        )
+          .bind(id)
+          .first<{
+            id: string;
+            title: string;
+            owner_user_id: string | null;
+            owner_provider: string | null;
+            folder_id: string | null;
+            status: string;
+          }>();
+        if (!doc || doc.status === 'deleted') {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'ドキュメントが見つかりません。' }],
+          };
+        }
+
+        // 文書の所有者か、文書が所属するフォルダの所有者だけが削除できる。
+        const requester = parseUserId(patUser.userId);
+        let isAuthorized =
+          requester !== null &&
+          doc.owner_user_id === requester.providerUserId &&
+          doc.owner_provider === requester.provider;
+        if (!isAuthorized && requester !== null && doc.folder_id) {
+          const folder = await findFolderById(c.env.DB, doc.folder_id);
+          isAuthorized =
+            folder !== null &&
+            folder.owner_user_id === requester.providerUserId &&
+            folder.owner_provider === requester.provider;
+        }
+        if (!isAuthorized) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'このドキュメントの削除権限がありません(文書の所有者でもフォルダの所有者でもありません)。',
+              },
+            ],
+          };
+        }
+
+        // 認可の根拠にした所属が、書き込みの時点でも変わっていないことを条件にする。
+        // 認可の後に別の要求が文書を移した場合に、元のフォルダの所有者が削除しないためである。
+        const result = await c.env.DB.prepare(
+          `UPDATE documents
+          SET status = 'deleted', updated_at = ?
+          WHERE id = ? AND status != 'deleted' AND folder_id IS ?`,
+        )
+          .bind(new Date().toISOString(), id, doc.folder_id)
+          .run();
+        if (result.meta.changes === 0) {
+          // 削除済みか、認可の後に所属が変わったかを見分ける。
+          const current = await c.env.DB.prepare(
+            "SELECT 1 AS found FROM documents WHERE id = ? AND status != 'deleted'",
+          )
+            .bind(id)
+            .first<{ found: number }>();
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: current
+                  ? '他の操作と競合したため、削除を中止しました。内容を確認して、再度お試しください。'
+                  : 'ドキュメントが見つかりません。',
+              },
+            ],
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                'ドキュメントを削除しました。',
+                '',
+                `- タイトル: ${toSingleLine(doc.title)}`,
+                `- ドキュメントID: ${doc.id}`,
+                '',
+                '公開URLでは閲覧できなくなりました。この操作は元に戻せません。',
+              ].join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP 文書の削除エラー:', error);
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: 'ドキュメントの削除に失敗しました。' },
           ],
         };
       }

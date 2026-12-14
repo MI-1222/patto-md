@@ -15,6 +15,7 @@ import {
   hashToken,
   MAX_TAGS_PER_DOCUMENT,
   MCP_LIST_DEFAULT_LIMIT,
+  RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/passcode.ts';
@@ -83,7 +84,9 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
     beforeBatch: (() => void) | null;
     /** 真を返す SQL の `prepare` を、送出させる。 */
     failPrepare: ((query: string) => boolean) | null;
-  } = { beforeBatch: null, failPrepare: null };
+    /** `prepare` の直前に呼ぶ。認可の後に起きる別の操作を再現する。 */
+    onPrepare: ((query: string) => void) | null;
+  } = { beforeBatch: null, failPrepare: null, onPrepare: null };
   const racingDb = new Proxy(db, {
     get(target, property, receiver) {
       if (property === 'prepare') {
@@ -91,6 +94,7 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
           if (hooks.failPrepare?.(query)) {
             throw new Error('D1 の準備に失敗: テストで注入');
           }
+          hooks.onPrepare?.(query);
           return target.prepare(query);
         };
       }
@@ -1736,5 +1740,352 @@ describe('MCP get_document のタグとフォルダ', () => {
 
     assert.match(result.text, /^# 題名 - 公開範囲: public$/m);
     assert.match(result.text, /^- 概要: 概要 - 有効期限: 無期限$/m);
+  });
+});
+
+describe('MCP delete_document ツール', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  const remove = (api: Api, pat: string, id: string, confirm: unknown = true) =>
+    api.call(pat, 'delete_document', { id, confirm });
+  const statusOf = (api: Api, id: string) =>
+    (
+      api.sqlite
+        .prepare('SELECT status FROM documents WHERE id = ?')
+        .get(id) as {
+        status: string;
+      }
+    ).status;
+
+  test('所有者は、自分の文書を削除できる。削除後は、一覧にも取得にも現れない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001');
+    api.bucket.store.set('exp-7d/uploads/docdelete001/content.md', '# 本文');
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /ドキュメントを削除しました。/);
+    assert.match(result.text, /ドキュメントID: docdelete001/);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'deleted');
+    const listed = await api.call(pat, 'list_documents');
+    assert.strictEqual(listed.isError, false);
+    assert.doesNotMatch(listed.text, /docdelete001/);
+    const fetched = await api.call(pat, 'get_document', { id: 'docdelete001' });
+    assert.strictEqual(fetched.isError, true);
+    assert.match(fetched.text, /見つかりません/);
+    // 論理削除であり、R2 の本文には触れない。
+    assert.strictEqual(api.bucket.store.size, 1);
+  });
+
+  for (const [name, confirm] of [
+    ['confirm の省略', undefined],
+    ['confirm の false', false],
+    ['confirm の文字列', 'true'],
+  ] as const) {
+    test(`${name} は、削除せずに拒否する。`, async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedDocument('docdelete001');
+
+      // 省略は、既定値 (true) に置き換わらないよう、引数を直接渡す。
+      const result = await api.call(
+        pat,
+        'delete_document',
+        confirm === undefined
+          ? { id: 'docdelete001' }
+          : { id: 'docdelete001', confirm },
+      );
+
+      assert.strictEqual(result.isError, true);
+      assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+    });
+  }
+
+  test('フォルダの所有者は、フォルダ内の他の利用者の文書を削除できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docdelete001', {
+      owner: 'user-b',
+      folderId: 'folder-1',
+    });
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'deleted');
+  });
+
+  test('猶予の期間内の文書も、所有者は削除できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001', { expiresAt: daysFromNow(-1) });
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'deleted');
+  });
+
+  test('猶予の期間も過ぎた文書も、所有者は削除できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001', {
+      expiresAt: daysFromNow(-EXPIRATION_GRACE_PERIOD_DAYS - 1),
+    });
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'deleted');
+  });
+
+  test('フォルダの所有者は、フォルダ内の凍結中の文書と所有者のいない文書も削除できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docdelete001', {
+      owner: 'user-b',
+      folderId: 'folder-1',
+      status: 'suspended',
+    });
+    await api.seedDocument('docdelete002', {
+      owner: null,
+      folderId: 'folder-1',
+    });
+
+    const frozen = await remove(api, pat, 'docdelete001');
+    const ownerless = await remove(api, pat, 'docdelete002');
+
+    assert.strictEqual(frozen.isError, false);
+    assert.strictEqual(ownerless.isError, false);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'deleted');
+    assert.strictEqual(statusOf(api, 'docdelete002'), 'deleted');
+  });
+
+  test('凍結中の文書も、所有者は取り下げのために削除できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001', { status: 'suspended' });
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'deleted');
+  });
+
+  describe('削除する権限の無い要求は、削除しない', () => {
+    test('文書の所有者でもフォルダの所有者でもない利用者。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-c');
+      await api.seedFolder('folder-1');
+      await api.seedDocument('docdelete001', {
+        owner: 'user-b',
+        folderId: 'folder-1',
+      });
+
+      const result = await remove(api, pat, 'docdelete001');
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /削除権限がありません/);
+      assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+    });
+
+    test('同じ ID で別のプロバイダの、所有者とフォルダの所有者。', async () => {
+      const api = createMcpApi();
+      const asDocumentOwner = await api.issuePat('discord:user-b');
+      const asFolderOwner = await api.issuePat('discord:user-a');
+      await api.seedFolder('folder-1');
+      await api.seedDocument('docdelete001', {
+        owner: 'user-b',
+        folderId: 'folder-1',
+      });
+
+      const first = await remove(api, asDocumentOwner, 'docdelete001');
+      const second = await remove(api, asFolderOwner, 'docdelete001');
+
+      assert.strictEqual(first.isError, true);
+      assert.strictEqual(second.isError, true);
+      assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+    });
+
+    test('自分のフォルダの外にある他人の文書。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      await api.seedFolder('folder-b', { ownerUserId: 'user-b' });
+      await api.seedDocument('docdelete001', {
+        owner: 'user-b',
+        folderId: 'folder-b',
+      });
+      await api.seedDocument('docdelete002', { owner: 'user-b' });
+
+      const inOtherFolder = await remove(api, pat, 'docdelete001');
+      const outsideFolder = await remove(api, pat, 'docdelete002');
+
+      assert.strictEqual(inOtherFolder.isError, true);
+      assert.match(inOtherFolder.text, /削除権限がありません/);
+      assert.strictEqual(outsideFolder.isError, true);
+      assert.match(outsideFolder.text, /削除権限がありません/);
+      assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+      assert.strictEqual(statusOf(api, 'docdelete002'), 'published');
+    });
+
+    test('所有者のいない文書。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedDocument('docdelete001', { owner: null });
+
+      const result = await remove(api, pat, 'docdelete001');
+
+      assert.strictEqual(result.isError, true);
+      assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+    });
+
+    test('スコープ documents:delete の無い PAT。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a', [
+        'documents:read',
+        'documents:write',
+      ]);
+      await api.seedDocument('docdelete001');
+
+      const result = await remove(api, pat, 'docdelete001');
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /documents:delete/);
+      assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+    });
+  });
+
+  test('存在しない文書と、削除済みの文書は、見つからないと示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001', { status: 'deleted' });
+
+    const missing = await remove(api, pat, 'docdelete999');
+    const deleted = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(missing.isError, true);
+    assert.match(missing.text, /見つかりません/);
+    assert.strictEqual(deleted.isError, true);
+    assert.match(deleted.text, /見つかりません/);
+  });
+
+  test('認可の後に文書が別のフォルダへ移された場合は、元のフォルダの所有者でも削除せず、競合と示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docdelete001', {
+      owner: 'user-b',
+      folderId: 'folder-1',
+    });
+    api.hooks.onPrepare = (query) => {
+      if (query.includes("SET status = 'deleted'")) {
+        api.hooks.onPrepare = null;
+        api.sqlite
+          .prepare('UPDATE documents SET folder_id = NULL WHERE id = ?')
+          .run('docdelete001');
+      }
+    };
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /競合したため、削除を中止しました/);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+  });
+
+  test('認可の後に同じ文書が削除された場合は、競合ではなく見つからないと示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001');
+    api.hooks.onPrepare = (query) => {
+      if (query.includes("SET status = 'deleted'")) {
+        api.hooks.onPrepare = null;
+        api.sqlite
+          .prepare("UPDATE documents SET status = 'deleted' WHERE id = ?")
+          .run('docdelete001');
+      }
+    };
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /ドキュメントが見つかりません。/);
+    assert.doesNotMatch(result.text, /競合/);
+  });
+
+  test('データベースの更新が失敗した場合は、削除に失敗したと示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001');
+    api.hooks.failPrepare = (query) => query.includes("SET status = 'deleted'");
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /ドキュメントの削除に失敗しました。/);
+    assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
+  });
+
+  test('応答のタイトルの改行は、空白に置き換える。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docdelete001', {
+      title: '題名\n- 偽の行',
+    });
+
+    const result = await remove(api, pat, 'docdelete001');
+
+    assert.match(result.text, /^- タイトル: 題名 - 偽の行$/m);
+  });
+
+  test('削除の回数は利用者ごとに数え、他の利用者の削除を妨げない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    const other = await api.issuePat('github:user-b');
+    await api.seedDocument('docdeleteoth', { owner: 'user-b' });
+    for (let index = 0; index <= RATE_LIMIT_DOCUMENT_DELETE_LIMIT; index++) {
+      await api.seedDocument(`docdelete${String(index).padStart(3, '0')}`);
+    }
+    for (let index = 0; index <= RATE_LIMIT_DOCUMENT_DELETE_LIMIT; index++) {
+      await remove(api, pat, `docdelete${String(index).padStart(3, '0')}`);
+    }
+
+    const result = await remove(api, other, 'docdeleteoth');
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(statusOf(api, 'docdeleteoth'), 'deleted');
+  });
+
+  test('削除の回数を、利用者ごとに制限する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    for (let index = 0; index <= RATE_LIMIT_DOCUMENT_DELETE_LIMIT; index++) {
+      await api.seedDocument(`docdelete${String(index).padStart(3, '0')}`);
+    }
+    const results: ToolResult[] = [];
+    for (let index = 0; index <= RATE_LIMIT_DOCUMENT_DELETE_LIMIT; index++) {
+      results.push(
+        await remove(api, pat, `docdelete${String(index).padStart(3, '0')}`),
+      );
+    }
+
+    assert.ok(
+      results
+        .slice(0, RATE_LIMIT_DOCUMENT_DELETE_LIMIT)
+        .every((result) => !result.isError),
+    );
+    assert.strictEqual(results[RATE_LIMIT_DOCUMENT_DELETE_LIMIT].isError, true);
+    assert.match(results[RATE_LIMIT_DOCUMENT_DELETE_LIMIT].text, /上限|回数/);
+    assert.strictEqual(
+      statusOf(
+        api,
+        `docdelete${String(RATE_LIMIT_DOCUMENT_DELETE_LIMIT).padStart(3, '0')}`,
+      ),
+      'published',
+    );
   });
 });
