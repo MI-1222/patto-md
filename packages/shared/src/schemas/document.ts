@@ -21,6 +21,7 @@ import {
   MODIFY_TOKEN_PATTERN,
 } from '../constants/tokens.ts';
 import { isAllowedImageMimeType } from '../utils/mime.ts';
+import { documentTagsSchema } from './tag.ts';
 
 /**
  * パスコードの入力。前後の空白を除いた値を、設定と照合に使う。
@@ -98,6 +99,12 @@ const documentAttachmentListSchema = z
   )
   .default([]);
 
+/** 文書の所属先のフォルダの ID のスキーマ。 */
+export const documentFolderIdSchema = z
+  .string()
+  .min(1, 'フォルダの ID は必須である。')
+  .max(64, 'フォルダの ID が長すぎる。');
+
 /** ドキュメント確定コミット要求(`POST /api/documents`)のバリデーションスキーマ。 */
 export const documentCommitRequestSchema = z
   .object({
@@ -141,6 +148,12 @@ export const documentCommitRequestSchema = z
         `パスコードは${MAX_PASSCODE_LENGTH}文字以下である必要がある。`,
       )
       .optional(),
+
+    /** 公開先のフォルダの ID(任意)。省くとフォルダに所属しない。 */
+    folderId: documentFolderIdSchema.optional(),
+
+    /** 文書に付けるタグ(任意)。 */
+    tags: documentTagsSchema.optional(),
   })
   .refine(
     (data) => {
@@ -241,6 +254,19 @@ export const documentResponseSchema = z.object({
 
   /** 添付ファイル一覧。 */
   attachments: z.array(documentAttachmentSchema),
+
+  /** 所属するフォルダ(所属しない場合は `null`)。 */
+  folder: z
+    .object({
+      id: z.string(),
+      slug: z.string(),
+      title: z.string(),
+    })
+    .nullable()
+    .optional(),
+
+  /** 文書に付けられたタグ。 */
+  tags: z.array(z.string()).optional(),
 });
 
 /** ドキュメント詳細閲覧レスポンスの型。 */
@@ -379,6 +405,49 @@ export const documentUpdateResponseSchema = z.object({
 /** ドキュメント更新レスポンスの型。 */
 export type DocumentUpdateResponse = z.infer<
   typeof documentUpdateResponseSchema
+>;
+
+/**
+ * 文書の整理要求(`PATCH /api/documents/:id/organize`)のスキーマ。
+ *
+ * フォルダへの移動とタグの付け替えを、本文を送らずに行う。
+ * `folderId` に `null` を指定するとフォルダから外し、`tags` は指定した内容で置き換える。
+ */
+export const documentOrganizeRequestSchema = z
+  .object({
+    /** 移動先のフォルダの ID。`null` でフォルダから外す。 */
+    folderId: documentFolderIdSchema.nullable().optional(),
+
+    /** 付け替え後のタグの全体。空の配列ですべて外す。 */
+    tags: documentTagsSchema.optional(),
+  })
+  .refine((data) => data.folderId !== undefined || data.tags !== undefined, {
+    message: 'folderId または tags のどちらかを指定する必要がある。',
+  });
+
+/** 文書の整理要求の型。 */
+export type DocumentOrganizeRequest = z.infer<
+  typeof documentOrganizeRequestSchema
+>;
+
+/** 文書の整理レスポンス(`PATCH /api/documents/:id/organize`)のスキーマ。 */
+export const documentOrganizeResponseSchema = z.object({
+  /** ドキュメントID(`Slug`)。 */
+  id: z.string(),
+
+  /** 所属するフォルダの ID(所属しない場合は `null`)。 */
+  folderId: z.string().nullable(),
+
+  /** 整理後のタグ。 */
+  tags: z.array(z.string()),
+
+  /** 最終更新日時(ISO 8601文字列)。 */
+  updatedAt: z.iso.datetime(),
+});
+
+/** 文書の整理レスポンスの型。 */
+export type DocumentOrganizeResponse = z.infer<
+  typeof documentOrganizeResponseSchema
 >;
 
 /** ドキュメント再公開・有効期限延長要求(`POST /api/documents/:id/renew`)のスキーマ。 */

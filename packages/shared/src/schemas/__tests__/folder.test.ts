@@ -8,7 +8,6 @@ import {
 import {
   documentListFilterInputSchema,
   documentListFilterSchema,
-  documentTagsSchema,
   folderAliasCreateRequestSchema,
   folderCreateRequestSchema,
   folderCreateResponseSchema,
@@ -19,8 +18,8 @@ import {
   folderSlugSchema,
   folderSubmissionSettingsSchema,
   folderUpdateRequestSchema,
-  tagSchema,
 } from '../folder.ts';
+import { documentTagsSchema, tagSchema } from '../tag.ts';
 
 /** 検証に成功した場合の値を返す。失敗した場合はテストを失敗させる。 */
 function parsed<T>(result: {

@@ -7,3 +7,4 @@ export * from './abuse.ts';
 export * from './pat.ts';
 export * from './mcp.ts';
 export * from './folder.ts';
+export * from './tag.ts';
