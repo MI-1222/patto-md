@@ -14,6 +14,7 @@ import {
   generatePat,
   hashPat,
   hashToken,
+  MAX_TAGS_PER_DOCUMENT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../src/lib/expiration-policy.ts';
@@ -203,10 +204,28 @@ describe('登録のタグ', () => {
     assert.equal(api.folderOf(body.id), null);
   });
 
+  test('上限の件数のタグを付けた文書の登録に成功。', async () => {
+    const api = createApi();
+    const tags = Array.from(
+      { length: MAX_TAGS_PER_DOCUMENT },
+      (_, i) => `tag${i}`,
+    );
+    const res = await api.commit({ tags });
+    assert.equal(res.status, 201);
+    const body = (await res.json()) as DocumentCommitResponse;
+    assert.equal(api.tagsOf(body.id).length, MAX_TAGS_PER_DOCUMENT);
+  });
+
   test('不正なタグと、件数を超えるタグの登録に失敗。', async () => {
     const api = createApi();
     assert.equal((await api.commit({ tags: ['a b'] })).status, 400);
-    const many = Array.from({ length: 11 }, (_, i) => `tag${i}`);
+    assert.equal((await api.commit({ tags: ['(draft)'] })).status, 400);
+    assert.equal((await api.commit({ tags: ['a|b'] })).status, 400);
+    assert.equal((await api.commit({ tags: ['-draft'] })).status, 400);
+    const many = Array.from(
+      { length: MAX_TAGS_PER_DOCUMENT + 1 },
+      (_, i) => `tag${i}`,
+    );
     assert.equal((await api.commit({ tags: many })).status, 400);
     assert.equal(api.documentCount(), 0);
   });

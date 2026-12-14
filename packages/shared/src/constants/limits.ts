@@ -429,8 +429,11 @@ export const MIN_FOLDER_TITLE_LENGTH = MIN_TITLE_LENGTH;
 /** フォルダの名前の最大文字数。文書のタイトルと同じ値を使う。 */
 export const MAX_FOLDER_TITLE_LENGTH = MAX_TITLE_LENGTH;
 
-/** 1 つの文書に付けられるタグの最大件数。 */
-export const MAX_TAGS_PER_DOCUMENT = 10;
+/**
+ * 1 つの文書に付けられるタグの最大件数。
+ * 利用者全体や、システム全体で作れるタグの種類の数には、上限を設けない。
+ */
+export const MAX_TAGS_PER_DOCUMENT = 30;
 
 /** フォルダ作成 API のレートリミット上限 (1 分あたりの最大リクエスト数)。 */
 export const RATE_LIMIT_FOLDER_CREATE_LIMIT = 3;

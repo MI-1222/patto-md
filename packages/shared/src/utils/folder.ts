@@ -144,13 +144,21 @@ export function normalizeTag(input: string): string {
  *
  * - 空白、制御文字、単独のサロゲート、区切りのカンマと読点
  * - 見えない文字と表示方向を変える文字 (ゼロ幅空白、方向の上書きなどの書式文字、ハングルの塡字、点字の空白、結合書記素接合子)
+ * - タグの絞り込みの式で、グループと OR を表す括弧 `(` `)` と縦棒 `|`
  *
  * 絵文字の列や一部の言語の表記に必要な、ゼロ幅接合子 (U+200D) と非接合子 (U+200C) は拒否しない。
  * 異体字セレクタも、絵文字の表示に必要なため拒否しない。見た目が同じ別のタグを完全には防げないが、
  * 影響はタグを付けた本人の一覧に限られる。
+ * 全角の括弧と縦棒は、正規化 (NFKC) で半角になるため、この検査で拒否される。
  */
 const TAG_FORBIDDEN_PATTERN =
-  /[\s\p{Cc}\p{Cs},、\u034F\u115F\u1160\u2800\u3164\uFFA0]|(?![\u200C\u200D])\p{Cf}/u;
+  /[\s\p{Cc}\p{Cs},、()|\u034F\u115F\u1160\u2800\u3164\uFFA0]|(?![\u200C\u200D])\p{Cf}/u;
+
+/**
+ * タグの先頭に置けない文字。絞り込みの式で、除外を表す接頭辞 `-` と区別するためである。
+ * タグの途中のハイフンは使える。
+ */
+const TAG_FORBIDDEN_LEADING_PATTERN = /^-/;
 
 /** タグに 1 文字以上含める、見える文字 (文字、数字、記号、句読点)。 */
 const TAG_VISIBLE_PATTERN = /[\p{L}\p{N}\p{S}\p{P}]/u;
@@ -158,8 +166,8 @@ const TAG_VISIBLE_PATTERN = /[\p{L}\p{N}\p{S}\p{P}]/u;
 /**
  * タグの入力を、正規化して検証する。
  *
- * 長さは正規化の後のコードポイント数で数える。空白、制御文字、見えない文字、カンマを含むタグと、
- * 見える文字を 1 つも含まないタグは拒否する。
+ * 長さは正規化の後のコードポイント数で数える。空白、制御文字、見えない文字、カンマ、括弧、縦棒を含むタグと、
+ * 先頭がハイフンのタグ、見える文字を 1 つも含まないタグは拒否する。
  *
  * @param input - 利用者が入力したタグ。
  * @returns 正規化したタグ、または拒否の理由。
@@ -170,7 +178,11 @@ export function validateTag(input: string): TagValidation {
   if (length < 1 || length > MAX_TAG_LENGTH) {
     return { ok: false, reason: 'length' };
   }
-  if (TAG_FORBIDDEN_PATTERN.test(tag) || !TAG_VISIBLE_PATTERN.test(tag)) {
+  if (
+    TAG_FORBIDDEN_PATTERN.test(tag) ||
+    TAG_FORBIDDEN_LEADING_PATTERN.test(tag) ||
+    !TAG_VISIBLE_PATTERN.test(tag)
+  ) {
     return { ok: false, reason: 'format' };
   }
   return { ok: true, tag };
