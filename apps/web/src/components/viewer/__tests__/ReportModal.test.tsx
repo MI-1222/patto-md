@@ -4,6 +4,20 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ReportModal } from '../ReportModal';
 import { renderMarkdown } from '../../../lib/markdown';
+import { reportDocument } from '../../../lib/api/client';
+
+// 通報の送信を成功させるため、Turnstile の検証済みトークンと API の応答を差し替える。
+vi.mock('../../turnstile/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onSuccess }: { onSuccess: (token: string) => void }) => {
+    React.useEffect(() => {
+      onSuccess('test-token');
+    }, [onSuccess]);
+    return null;
+  },
+}));
+vi.mock('../../../lib/api/client', () => ({
+  reportDocument: vi.fn(async () => ({ message: '通報を受け付けました。' })),
+}));
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -12,6 +26,9 @@ import { renderMarkdown } from '../../../lib/markdown';
 
 /** テスト用のドキュメントID。 */
 const DOCUMENT_ID = 'AbCdEf123456';
+
+/** 通報モーダルを開くボタンの表示文言。 */
+const OPEN_BUTTON_TEXT = '規約違反を通報';
 
 describe('ReportModal 通報モーダル', () => {
   let article: HTMLElement;
@@ -57,7 +74,7 @@ describe('ReportModal 通報モーダル', () => {
       openButton?.click();
     });
 
-    const dialog = container.querySelector('[role="dialog"]');
+    const dialog = container.querySelector('dialog');
     expect(dialog).not.toBeNull();
 
     const labelledById = dialog?.getAttribute('aria-labelledby') ?? '';
@@ -84,8 +101,168 @@ describe('ReportModal 通報モーダル', () => {
       openButton?.click();
     });
 
-    const overlay = container.querySelector('[role="dialog"]');
+    const overlay = container.querySelector('dialog');
     expect(overlay).not.toBeNull();
     expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+  });
+
+  /** 通報モーダルを描画して開く。 */
+  const openModal = async () => {
+    await act(async () => {
+      root.render(<ReportModal documentId={DOCUMENT_ID} />);
+    });
+    const openButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes(OPEN_BUTTON_TEXT),
+    );
+    await act(async () => {
+      openButton?.click();
+    });
+    return openButton;
+  };
+
+  describe('モーダルの役割とフォーカス', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('dialog 要素を showModal で開き、閉じた状態で表示させないクラスを使う。', async () => {
+      const showModalSpy = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+
+      await openModal();
+
+      const modal = container.querySelector('dialog');
+      expect(modal).toBeInstanceOf(HTMLDialogElement);
+      expect(showModalSpy).toHaveBeenCalledTimes(1);
+      expect(modal?.open).toBe(true);
+      expect(modal?.classList.contains('open:flex')).toBe(true);
+      expect(modal?.classList.contains('flex')).toBe(false);
+      expect(modal?.classList.contains('backdrop:bg-transparent')).toBe(true);
+    });
+
+    it('キャンセルで閉じると、モーダルを描画から外し、開いたボタンへフォーカスを戻す。', async () => {
+      const openButton = await openModal();
+      const cancelButton = Array.from(
+        container.querySelectorAll('dialog button'),
+      ).find((button) => button.textContent === 'キャンセル');
+
+      await act(async () => {
+        (cancelButton as HTMLButtonElement).click();
+      });
+
+      expect(container.querySelector('dialog')).toBeNull();
+      expect(document.activeElement).toBe(openButton);
+    });
+
+    it('送信中は、ブラウザの操作でモーダルが閉じられても、開いたままに戻す。', async () => {
+      vi.mocked(reportDocument).mockReturnValueOnce(new Promise(() => {}));
+      await openModal();
+      const form = container.querySelector('dialog form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+
+      const modal = container.querySelector('dialog') as HTMLDialogElement;
+      await act(async () => {
+        modal.close();
+      });
+
+      expect(container.querySelector('dialog')).not.toBeNull();
+      expect(container.querySelector('dialog')?.open).toBe(true);
+    });
+
+    it('背景のクリックで閉じ、カード内のクリックでは閉じない。', async () => {
+      await openModal();
+      const modal = container.querySelector('dialog') as HTMLDialogElement;
+
+      await act(async () => {
+        modal.querySelector('h2')?.click();
+      });
+      expect(container.querySelector('dialog')).not.toBeNull();
+
+      await act(async () => {
+        modal.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        modal.click();
+      });
+      expect(container.querySelector('dialog')).toBeNull();
+    });
+
+    it('カード内で押下を始めた操作が背景の上で終わっても、閉じない。', async () => {
+      await openModal();
+      const modal = container.querySelector('dialog') as HTMLDialogElement;
+      const textarea = modal.querySelector('textarea') as HTMLTextAreaElement;
+
+      await act(async () => {
+        textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        modal.click();
+      });
+
+      expect(container.querySelector('dialog')).not.toBeNull();
+    });
+
+    it('通報の送信後にモーダルが閉じたとき、受付済みの表示へフォーカスを移す。', async () => {
+      await openModal();
+      const form = container.querySelector('dialog form') as HTMLFormElement;
+
+      await act(async () => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+
+      expect(container.querySelector('dialog')).toBeNull();
+      const status = Array.from(container.querySelectorAll('span')).find(
+        (span) => span.textContent?.includes('通報を受け付けました'),
+      );
+      expect(status).toBeDefined();
+      expect(document.activeElement).toBe(status);
+    });
+
+    it('理由の選択肢を fieldset と legend でまとめ、各選択肢を label に結び付ける。', async () => {
+      await openModal();
+
+      const fieldset = container.querySelector('dialog fieldset');
+      expect(fieldset).not.toBeNull();
+      expect(fieldset?.querySelector('legend')?.textContent).toContain(
+        '通報の理由',
+      );
+      const radios = Array.from(
+        fieldset?.querySelectorAll('input[type="radio"]') ?? [],
+      );
+      expect(radios.length).toBeGreaterThan(1);
+      for (const radio of radios) {
+        expect(radio.closest('label')).not.toBeNull();
+      }
+      // どの入力にも結び付かない孤立した label を残さない。
+      const orphanLabels = Array.from(
+        container.querySelectorAll<HTMLLabelElement>('dialog label'),
+      ).filter(
+        (label) =>
+          label.htmlFor === '' && label.querySelector('input') === null,
+      );
+      expect(orphanLabels).toHaveLength(0);
+    });
+
+    it('送信に失敗した旨のエラーを role="alert" で知らせる。', async () => {
+      vi.mocked(reportDocument).mockRejectedValueOnce(
+        new Error('通報の送信に失敗しました。'),
+      );
+      await openModal();
+      const form = container.querySelector('dialog form') as HTMLFormElement;
+      expect(container.querySelector('dialog [role="alert"]')).toBeNull();
+
+      await act(async () => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+
+      const alert = container.querySelector('dialog [role="alert"]');
+      expect(alert?.textContent).toBe('通報の送信に失敗しました。');
+    });
   });
 });
