@@ -740,3 +740,173 @@ describe('MCP list_documents ツール', () => {
     });
   });
 });
+
+describe('MCP list_folders ツール', () => {
+  test('自分が所有するフォルダだけを、公開範囲を問わず返す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-pub', { visibility: 'public' });
+    await api.seedFolder('folder-unl', { visibility: 'unlisted' });
+    await api.seedFolder('folder-pro', {
+      visibility: 'protected',
+      acceptSubmissions: true,
+    });
+    await api.seedFolder('folder-oth', { ownerUserId: 'user-b' });
+
+    const result = await api.call(pat, 'list_folders');
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /該当: 3件/);
+    assert.match(result.text, /- ID: folder-pub\n/);
+    assert.match(result.text, /- ID: folder-unl\n/);
+    assert.match(result.text, /- ID: folder-pro\n/);
+    assert.doesNotMatch(result.text, /folder-oth/);
+  });
+
+  test('同じ ID の別のプロバイダの利用者のフォルダは、含めない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-own');
+    await api.seedFolder('folder-dis');
+    api.sqlite
+      .prepare("UPDATE folders SET owner_provider = 'discord' WHERE id = ?")
+      .run('folder-dis');
+
+    const result = await api.call(pat, 'list_folders');
+
+    assert.match(result.text, /該当: 1件/);
+    assert.doesNotMatch(result.text, /folder-dis/);
+  });
+
+  test('項目に、URL、slug、公開範囲、投稿の受け付け、公開中の文書数を含める。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1', { acceptSubmissions: true });
+    await api.seedDocument('doc-active-01', { folderId: 'folder-1' });
+    await api.seedDocument('doc-active-02', {
+      folderId: 'folder-1',
+      expiresAt: null,
+    });
+    // 期限切れ、削除済みの文書は、公開中の数に含めない。
+    await api.seedDocument('doc-grace-001', {
+      folderId: 'folder-1',
+      expiresAt: daysFromNow(-1),
+    });
+    await api.seedDocument('doc-deleted-1', {
+      folderId: 'folder-1',
+      status: 'deleted',
+    });
+    await api.seedFolder('folder-2');
+
+    const result = await api.call(pat, 'list_folders');
+
+    const block = result.text
+      .split(/\n(?=- ID: )/)
+      .find((item) => item.startsWith('- ID: folder-1\n'));
+    assert.ok(block);
+    assert.match(block, /名前: フォルダ folder-1/);
+    assert.match(
+      block,
+      /フォルダURL: https:\/\/test\.patto-md\.com\/f\/slug-folder-1/,
+    );
+    assert.match(block, /slug: slug-folder-1/);
+    assert.match(block, /公開範囲: public/);
+    assert.match(block, /投稿の受け付け: 受け付けている\n/);
+    assert.match(block, /公開中の文書: 2件/);
+    assert.match(result.text, /投稿の受け付け: 受け付けていない/);
+  });
+
+  test('フォルダ名と説明の改行では、偽の項目を作れない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    api.sqlite
+      .prepare('UPDATE folders SET title = ?, description = ? WHERE id = ?')
+      .run('名前\n- ID: folder-fake', '説明\n  - 公開範囲: public', 'folder-1');
+
+    const result = await api.call(pat, 'list_folders');
+
+    assert.doesNotMatch(result.text, /^- ID: folder-fake/m);
+    assert.match(result.text, /名前: 名前 - ID: folder-fake/);
+    assert.match(result.text, /説明: 説明 - 公開範囲: public/);
+  });
+
+  test('ページと件数を指定でき、フォルダが無ければ 0 件と示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    const empty = await api.call(pat, 'list_folders');
+    for (let index = 0; index < 3; index++) {
+      await api.seedFolder(`folder-p${index}`);
+    }
+    const paged = await api.call(pat, 'list_folders', { limit: 2, page: 2 });
+
+    assert.match(empty.text, /該当: 0件 \(ページ 1 \/ 1、/);
+    assert.doesNotMatch(empty.text, /範囲外/);
+    assert.match(paged.text, /該当: 3件 \(ページ 2 \/ 2、1 ページ 2件\)/);
+    assert.strictEqual((paged.text.match(/^- ID: /gm) ?? []).length, 1);
+  });
+
+  test('範囲外のページは、範囲外と示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+
+    const result = await api.call(pat, 'list_folders', { page: 5 });
+
+    assert.match(result.text, /該当: 1件 \(ページ 5 \/ 1、/);
+    assert.match(result.text, /指定のページは範囲外です。/);
+    assert.doesNotMatch(result.text, /folder-1/);
+  });
+
+  test('件数を省くと、既定の件数で区切る。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    for (let index = 0; index < MCP_LIST_DEFAULT_LIMIT + 1; index++) {
+      await api.seedFolder(`folder-${String(index).padStart(2, '0')}`);
+    }
+
+    const result = await api.call(pat, 'list_folders');
+
+    assert.match(
+      result.text,
+      new RegExp(
+        `該当: ${MCP_LIST_DEFAULT_LIMIT + 1}件 \\(ページ 1 / 2、1 ページ ${MCP_LIST_DEFAULT_LIMIT}件\\)`,
+      ),
+    );
+    assert.strictEqual(
+      (result.text.match(/^- ID: /gm) ?? []).length,
+      MCP_LIST_DEFAULT_LIMIT,
+    );
+  });
+
+  test('OAuth のアカウントに紐づかない PAT は拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('anonymous-user');
+    const folders = await api.call(pat, 'list_folders');
+    const documents = await api.call(pat, 'list_documents');
+    assert.strictEqual(folders.isError, true);
+    assert.match(folders.text, /OAuth のアカウントに紐づく PAT/);
+    assert.strictEqual(documents.isError, true);
+    assert.match(documents.text, /OAuth のアカウントに紐づく PAT/);
+  });
+
+  test('スコープ documents:read が無い PAT は拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a', ['documents:write']);
+    await api.seedFolder('folder-1');
+
+    const result = await api.call(pat, 'list_folders');
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /documents:read/);
+    assert.doesNotMatch(result.text, /folder-1/);
+  });
+
+  test('上限を超える件数は拒否する。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    const result = await api.call(pat, 'list_folders', { limit: 51 });
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /件数は最大50件までです。/);
+  });
+});

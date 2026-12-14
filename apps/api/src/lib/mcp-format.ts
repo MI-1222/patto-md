@@ -7,6 +7,7 @@ import {
   calculateGraceEndsAt,
   resolveExpiryState,
 } from '@patto-md/shared';
+import type { FolderListRow } from './folder-store.ts';
 import type { ManagedDocumentRow } from './managed-documents.ts';
 
 /**
@@ -93,6 +94,28 @@ export function formatManagedDocument(
     showsDescription
       ? `  - 概要: ${toSingleLine(row.description ?? '')}`
       : null,
+  ]
+    .filter((line) => line !== null)
+    .join('\n');
+}
+
+/**
+ * フォルダ 1 件を、一覧の項目の文面にする。
+ *
+ * @param row - フォルダの行 (公開中の文書数を含む)。
+ * @param origin - フロントエンドのオリジン。フォルダの URL に使う。
+ * @returns 複数行の文面。
+ */
+export function formatFolder(row: FolderListRow, origin: string): string {
+  return [
+    `- ID: ${row.id}`,
+    `  - 名前: ${toSingleLine(row.title)}`,
+    `  - フォルダURL: ${origin}/f/${row.slug}`,
+    `  - slug: ${row.slug}`,
+    `  - 公開範囲: ${row.visibility}`,
+    `  - 投稿の受け付け: ${row.accept_submissions === 1 ? '受け付けている' : '受け付けていない'}`,
+    `  - 公開中の文書: ${row.document_count}件`,
+    row.description ? `  - 説明: ${toSingleLine(row.description)}` : null,
   ]
     .filter((line) => line !== null)
     .join('\n');

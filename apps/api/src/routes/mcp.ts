@@ -7,7 +7,7 @@
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
- * 取得(`get_document`)、一覧(`list_documents`)、および認証情報確認(`whoami`)のツールを公開する。
+ * 取得(`get_document`)、文書の一覧(`list_documents`)、フォルダの一覧(`list_folders`)、および認証情報確認(`whoami`)のツールを公開する。
  *
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
@@ -23,6 +23,7 @@ import {
   MAX_TOTAL_FILE_SIZE,
   mcpGetDocumentSchema,
   mcpListDocumentsSchema,
+  mcpListFoldersSchema,
   MCP_LIST_DEFAULT_LIMIT,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
@@ -62,9 +63,14 @@ import {
   type DocumentOwner,
   type StorageAddition,
 } from '../lib/storage-quota.ts';
-import { findFolderById, findFolderBySlug } from '../lib/folder-store.ts';
+import {
+  findFolderById,
+  findFolderBySlug,
+  listFolders,
+} from '../lib/folder-store.ts';
 import { listManagedDocuments } from '../lib/managed-documents.ts';
-import { formatManagedDocument } from '../lib/mcp-format.ts';
+import { formatFolder, formatManagedDocument } from '../lib/mcp-format.ts';
+import { resolveFrontendOrigin } from '../lib/origin.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -1329,6 +1335,97 @@ mcpRouter.post('/', async (c) => {
         return {
           isError: true,
           content: [{ type: 'text', text: '文書一覧の取得に失敗しました。' }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_folders',
+    {
+      description:
+        '自分が所有するフォルダの一覧を取得します。公開範囲、投稿の受け付け、公開中の文書数を含みます。publish_document と update_document の folderId には、ここで確かめたフォルダの ID を指定します。',
+      inputSchema: mcpListFoldersSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:read')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:read)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = mcpListFoldersSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { page = 1, limit = MCP_LIST_DEFAULT_LIMIT } = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'フォルダの一覧には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+
+      try {
+        const { rows, total } = await listFolders(
+          c.env.DB,
+          {
+            owner: {
+              ownerProvider: requester.provider,
+              ownerUserId: requester.providerUserId,
+            },
+            page,
+            limit,
+          },
+          new Date(),
+        );
+        const origin = resolveFrontendOrigin(c.req.url, c.env.FRONTEND_ORIGIN);
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `該当: ${total}件 (ページ ${page} / ${totalPages}、1 ページ ${limit}件)`,
+                page > totalPages ? '指定のページは範囲外です。' : '',
+                ...rows.map((row) => formatFolder(row, origin)),
+              ]
+                .filter((line) => line !== '')
+                .join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP フォルダ一覧の取得エラー:', error);
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: 'フォルダ一覧の取得に失敗しました。' },
+          ],
         };
       }
     },
