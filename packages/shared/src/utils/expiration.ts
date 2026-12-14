@@ -5,6 +5,7 @@
  */
 
 import {
+  EXPIRATION_GRACE_PERIOD_MS,
   EXPIRATION_PRESETS,
   EXPIRATION_R2_PREFIX_MAP,
   type ExpirationPreset,
@@ -76,4 +77,67 @@ export function inferExpirationPresetFromDates(
     return '7days';
   }
   return '30days';
+}
+
+/**
+ * 文書の有効期限の状態。
+ *
+ * - `permanent`: 無期限
+ * - `active`: 有効期限内で、一般に公開している
+ * - `grace`: 有効期限を過ぎ、猶予の期間内にある。所有者とフォルダ管理者だけが扱える
+ * - `purged`: 猶予の期間も過ぎた。R2 の実体は、ライフサイクルルールが削除する
+ */
+export type ExpiryState = 'permanent' | 'active' | 'grace' | 'purged';
+
+/**
+ * 有効期限から、猶予の期間が終わる日時を求める。
+ *
+ * @param expiresAt - 有効期限の ISO 8601 文字列。
+ * @returns 猶予の終わりの ISO 8601 文字列。日時が不正な場合は `null`。
+ */
+export function calculateGraceEndsAt(expiresAt: string): string | null {
+  const expiresMs = new Date(expiresAt).getTime();
+  if (Number.isNaN(expiresMs)) {
+    return null;
+  }
+  return new Date(expiresMs + EXPIRATION_GRACE_PERIOD_MS).toISOString();
+}
+
+/**
+ * 文書の有効期限の状態を求める。
+ *
+ * 有効期限ちょうどの時刻は、期限切れ (`grace`) とみなす。猶予の終わりちょうどの時刻は、`purged` とみなす。
+ *
+ * @param expiresAt - 有効期限の ISO 8601 文字列。無期限は `null`。
+ * @param now - 判定に使う現在日時。
+ * @returns 有効期限の状態。有効期限の日時が不正な場合は、安全側の `purged`。
+ */
+export function resolveExpiryState(
+  expiresAt: string | null,
+  now: Date,
+): ExpiryState {
+  if (expiresAt === null) {
+    return 'permanent';
+  }
+  const expiresMs = new Date(expiresAt).getTime();
+  if (Number.isNaN(expiresMs)) {
+    return 'purged';
+  }
+  const nowMs = now.getTime();
+  if (nowMs < expiresMs) {
+    return 'active';
+  }
+  return nowMs < expiresMs + EXPIRATION_GRACE_PERIOD_MS ? 'grace' : 'purged';
+}
+
+/**
+ * 猶予の期間内の文書を引くための、有効期限の下限を求める。
+ *
+ * `expires_at > 下限` を満たす文書は、有効期限内か猶予の期間内にある。
+ *
+ * @param now - 判定に使う現在日時。
+ * @returns 下限の ISO 8601 文字列。
+ */
+export function calculateGraceCutoff(now: Date): string {
+  return new Date(now.getTime() - EXPIRATION_GRACE_PERIOD_MS).toISOString();
 }

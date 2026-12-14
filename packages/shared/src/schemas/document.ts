@@ -261,6 +261,12 @@ export const documentResponseSchema = z.object({
    */
   expiration: z.enum(EXPIRATION_PRESETS).optional(),
 
+  /**
+   * 猶予の期間が終わる日時(ISO 8601文字列)。
+   * 有効期限を過ぎ、猶予の期間内にある文書を、所有者かフォルダ管理者が取得した場合だけ含める。
+   */
+  graceEndsAt: z.iso.datetime().optional(),
+
   /** 作成日時(ISO 8601文字列)。 */
   createdAt: z.iso.datetime(),
 

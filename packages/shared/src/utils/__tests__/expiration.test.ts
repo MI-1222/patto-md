@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EXPIRATION_GRACE_PERIOD_DAYS,
   EXPIRATION_PRESETS,
   EXPIRATION_R2_PREFIX_MAP,
+  EXPIRATION_SECONDS_MAP,
+  R2_LIFECYCLE_DELETE_DAYS_MAP,
 } from '../../constants/limits.ts';
 import {
+  calculateGraceCutoff,
+  calculateGraceEndsAt,
   extractExpirationPrefix,
   inferExpirationPresetFromDates,
   resolveExpirationPresetFromKey,
+  resolveExpiryState,
 } from '../expiration.ts';
 
 describe('extractExpirationPrefix', () => {
@@ -84,5 +90,68 @@ describe('inferExpirationPresetFromDates', () => {
     ['有効期限が作成日時より前', after(-1), createdAt],
   ])('%s場合は undefined。', (_name, expiresAt, created) => {
     expect(inferExpirationPresetFromDates(expiresAt, created)).toBe(undefined);
+  });
+});
+
+describe('猶予の期間', () => {
+  const EXPIRES_AT = '2026-12-14T00:00:00.000Z';
+  const expiresMs = new Date(EXPIRES_AT).getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  it('猶予は 7 日で、R2 のライフサイクルの日数は 8、14、37 日、無期限は削除しない。', () => {
+    expect(EXPIRATION_GRACE_PERIOD_DAYS).toBe(7);
+    expect(R2_LIFECYCLE_DELETE_DAYS_MAP).toEqual({
+      '1day': 8,
+      '7days': 14,
+      '30days': 37,
+      never: null,
+    });
+  });
+
+  it('無期限の文書は permanent。', () => {
+    expect(resolveExpiryState(null, new Date(expiresMs))).toBe('permanent');
+  });
+
+  it('有効期限の直前は active、ちょうどは grace。', () => {
+    expect(resolveExpiryState(EXPIRES_AT, new Date(expiresMs - 1))).toBe(
+      'active',
+    );
+    expect(resolveExpiryState(EXPIRES_AT, new Date(expiresMs))).toBe('grace');
+  });
+
+  it('猶予の終わりの直前は grace、ちょうどは purged。', () => {
+    const graceMs = EXPIRATION_GRACE_PERIOD_DAYS * dayMs;
+    expect(
+      resolveExpiryState(EXPIRES_AT, new Date(expiresMs + graceMs - 1)),
+    ).toBe('grace');
+    expect(resolveExpiryState(EXPIRES_AT, new Date(expiresMs + graceMs))).toBe(
+      'purged',
+    );
+  });
+
+  it('不正な有効期限は、安全側の purged。', () => {
+    expect(resolveExpiryState('不正', new Date())).toBe('purged');
+    expect(calculateGraceEndsAt('不正')).toBeNull();
+  });
+
+  it('猶予の終わりと、猶予内の文書を引く下限を求める。', () => {
+    const graceMs = EXPIRATION_GRACE_PERIOD_DAYS * dayMs;
+    expect(calculateGraceEndsAt(EXPIRES_AT)).toBe(
+      new Date(expiresMs + graceMs).toISOString(),
+    );
+    expect(calculateGraceCutoff(new Date(expiresMs + graceMs))).toBe(
+      EXPIRES_AT,
+    );
+  });
+
+  it('R2 のライフサイクルの日数は、有効期限の日数に猶予の日数を足した値で、無期限は削除しない。', () => {
+    for (const preset of EXPIRATION_PRESETS) {
+      const seconds = EXPIRATION_SECONDS_MAP[preset];
+      expect(R2_LIFECYCLE_DELETE_DAYS_MAP[preset]).toBe(
+        seconds === null
+          ? null
+          : seconds / 86400 + EXPIRATION_GRACE_PERIOD_DAYS,
+      );
+    }
   });
 });

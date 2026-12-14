@@ -87,6 +87,21 @@ describe('文書のレスポンスのスキーマ', () => {
     ).toBe(true);
   });
 
+  it('猶予の終わりの日時を持つ詳細のレスポンスの検証に成功。', () => {
+    const parsed = documentResponseSchema.parse({
+      id: 'abc',
+      title: '資料',
+      content: '本文',
+      status: 'published',
+      expiresAt: '2026-12-14T00:00:00.000Z',
+      graceEndsAt: '2026-12-21T00:00:00.000Z',
+      createdAt: '2026-12-13T00:00:00.000Z',
+      updatedAt: '2026-12-13T00:00:00.000Z',
+      attachments: [],
+    });
+    expect(parsed.graceEndsAt).toBe('2026-12-21T00:00:00.000Z');
+  });
+
   it('フォルダとタグを含む詳細のレスポンスの検証に成功。含まない場合も成功。', () => {
     const base = {
       id: 'abc',
