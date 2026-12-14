@@ -16,6 +16,7 @@ import {
   hashToken,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../src/lib/expiration-policy.ts';
 import { hashPasscode } from '../src/lib/passcode.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import {
@@ -125,6 +126,22 @@ function createApi() {
       .all(id)
       .map((row) => String(row.tag));
 
+  /** 登録した文書の所有者のユーザー識別子を返す。 */
+  const ownerOf = (id: string) =>
+    (
+      sqlite
+        .prepare('SELECT owner_user_id FROM documents WHERE id = ?')
+        .get(id) as { owner_user_id: string | null }
+    ).owner_user_id;
+
+  /** 登録した文書の有効期限を返す。 */
+  const expiresAtOf = (id: string) =>
+    (
+      sqlite
+        .prepare('SELECT expires_at FROM documents WHERE id = ?')
+        .get(id) as { expires_at: string | null }
+    ).expires_at;
+
   const documentCount = () =>
     Number(sqlite.prepare('SELECT COUNT(*) AS n FROM documents').get()?.n);
 
@@ -154,6 +171,8 @@ function createApi() {
     seedFolder,
     folderOf,
     tagsOf,
+    ownerOf,
+    expiresAtOf,
     documentCount,
     state,
     issuePat,
@@ -234,6 +253,48 @@ describe('登録のフォルダ', () => {
       assert.equal(res.status, 201);
     }
     assert.equal(api.documentCount(), 2);
+  });
+
+  test('投稿を受け付けないフォルダへ、ログイン済みの管理者が無期限で登録に成功。所有者は管理者になる。', async () => {
+    const api = createApi();
+    await api.seedFolder('closed', 'public', false);
+    const pat = await api.issuePat('github:folder-owner', ['documents:write']);
+    for (const headers of [
+      await sessionCookie('folder-owner'),
+      { Authorization: `Bearer ${pat}` },
+    ]) {
+      const res = await api.commit(
+        {
+          folderId: 'closed',
+          expiration: 'never',
+          contentR2Key: `permanent/uploads/${crypto.randomUUID()}/content.md`,
+        },
+        headers,
+      );
+      assert.equal(res.status, 201);
+      const body = (await res.json()) as { id: string };
+      assert.equal(api.ownerOf(body.id), 'folder-owner');
+      assert.equal(api.expiresAtOf(body.id), null);
+      assert.equal(api.folderOf(body.id), 'closed');
+    }
+  });
+
+  test('管理用トークンだけの匿名の要求は、無期限での登録に失敗。R2 を確認しない。', async () => {
+    const api = createApi();
+    const folder = await api.seedFolder('closed', 'public', false);
+    const never = {
+      folderId: 'closed',
+      expiration: 'never',
+      contentR2Key: `permanent/uploads/${crypto.randomUUID()}/content.md`,
+    };
+    const res = await api.commit(never, {
+      Authorization: `Bearer ${folder.editToken}`,
+    });
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { error: { message: string } };
+    assert.equal(body.error.message, NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE);
+    assert.equal(api.state.headCount, 0);
+    assert.equal(api.documentCount(), 0);
   });
 
   test('パスコード保護のフォルダへは、閲覧認証が無いと登録に失敗。', async () => {
