@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMarkdown } from '../parser.ts';
+import { normalizeMatchKey } from '../path.ts';
 import { replaceMarkdownImageUrls } from '../replace.ts';
 import { scanImageReferences } from '../scan.ts';
 import {
@@ -213,6 +214,143 @@ describe('scanImageReferences 軽い走査', () => {
       describeRefs(parsed.imageRefs),
     );
     expect(scanned.hostedAssetUrls).toEqual(parsed.hostedAssetUrls);
+    expect(describeRefs(scanned.hostedAssetRefs)).toEqual(
+      describeRefs(parsed.hostedAssetRefs),
+    );
+  });
+
+  /** 公開済みの画像の配信パスの置換先。 */
+  const HOSTED_PREFIX = 'https://api.example.test';
+
+  it.each([
+    {
+      name: 'インラインの画像',
+      source: '![a](/api/assets/k/a.png)\n',
+      replaced: `![a](${HOSTED_PREFIX}/api/assets/k/a.png)\n`,
+    },
+    {
+      name: '山括弧と title を含む画像',
+      source: '![a](</api/assets/k/a.png> "t")\n',
+      replaced: `![a](${HOSTED_PREFIX}/api/assets/k/a.png "t")\n`,
+    },
+    {
+      name: 'エスケープを含むパス',
+      source: '![a](/api/assets/k/a\\_b.png)\n',
+      replaced: `![a](${HOSTED_PREFIX}/api/assets/k/a_b.png)\n`,
+    },
+    {
+      name: 'パーセントエンコードを含むパス',
+      source: '![a](/api/assets/k/%E3%81%82.png)\n',
+      replaced: `![a](${HOSTED_PREFIX}/api/assets/k/%E3%81%82.png)\n`,
+    },
+    {
+      name: 'クエリとハッシュを含むパス',
+      source: '![a](/api/assets/k/a.png?v=1) ![b](/api/assets/k/a.png#x)\n',
+      replaced: `![a](${HOSTED_PREFIX}/api/assets/k/a.png?v=1) ![b](${HOSTED_PREFIX}/api/assets/k/a.png#x)\n`,
+    },
+    {
+      name: '同じ定義を参照する複数の参照形式の画像',
+      source: '![a][r] ![b][r]\n\n[r]: /api/assets/k/a.png "t"\n',
+      replaced: `![a][r] ![b][r]\n\n[r]: ${HOSTED_PREFIX}/api/assets/k/a.png "t"\n`,
+    },
+    {
+      name: '省略形とショートカットの参照形式の画像',
+      source:
+        '![r][] ![s]\n\n[r]: /api/assets/k/a.png\n[s]: </api/assets/k/b.png>\n',
+      replaced: `![r][] ![s]\n\n[r]: ${HOSTED_PREFIX}/api/assets/k/a.png\n[s]: ${HOSTED_PREFIX}/api/assets/k/b.png\n`,
+    },
+    {
+      name: '先に書いた定義を使う、同じラベルの重複した定義',
+      source: '![a][r]\n\n[r]: /api/assets/k/a.png\n[r]: /api/assets/k/b.png\n',
+      replaced: `![a][r]\n\n[r]: ${HOSTED_PREFIX}/api/assets/k/a.png\n[r]: /api/assets/k/b.png\n`,
+    },
+    {
+      name: 'インラインと参照形式の混在 (定義が後ろ)',
+      source: '![a][r] ![b](/api/assets/k/b.png)\n\n[r]: /api/assets/k/a.png\n',
+      replaced: `![a][r] ![b](${HOSTED_PREFIX}/api/assets/k/b.png)\n\n[r]: ${HOSTED_PREFIX}/api/assets/k/a.png\n`,
+    },
+    {
+      name: 'CRLF の改行',
+      source:
+        '![a](/api/assets/k/a.png)\r\n\r\n![b][r]\r\n\r\n[r]: /api/assets/k/b.png\r\n',
+      replaced: `![a](${HOSTED_PREFIX}/api/assets/k/a.png)\r\n\r\n![b][r]\r\n\r\n[r]: ${HOSTED_PREFIX}/api/assets/k/b.png\r\n`,
+    },
+    {
+      name: '先頭の BOM',
+      source: '﻿![a](/api/assets/k/a.png)\n',
+      replaced: `﻿![a](${HOSTED_PREFIX}/api/assets/k/a.png)\n`,
+    },
+    {
+      name: '表のセルの中の画像',
+      source: '| 列 |\n| :-- |\n| ![a](/api/assets/k/a.png) |\n',
+      replaced: `| 列 |\n| :-- |\n| ![a](${HOSTED_PREFIX}/api/assets/k/a.png) |\n`,
+    },
+    {
+      name: '引用とリストの中の画像',
+      source:
+        '> ![a](/api/assets/k/a.png)\n\n- ![b](/api/assets/k/b.png)\n  - ![c](/api/assets/k/c.png)\n',
+      replaced: `> ![a](${HOSTED_PREFIX}/api/assets/k/a.png)\n\n- ![b](${HOSTED_PREFIX}/api/assets/k/b.png)\n  - ![c](${HOSTED_PREFIX}/api/assets/k/c.png)\n`,
+    },
+    {
+      name: '同じ画像の複数の参照',
+      source: '![a](/api/assets/k/a.png)\n\n![b](/api/assets/k/a.png)\n',
+      replaced: `![a](${HOSTED_PREFIX}/api/assets/k/a.png)\n\n![b](${HOSTED_PREFIX}/api/assets/k/a.png)\n`,
+    },
+    {
+      name: 'フェンスのコード、HTML のコメント、インラインコード、画像でないリンク、外部の画像',
+      source: [
+        '```',
+        '![a](/api/assets/k/a.png)',
+        '```',
+        '',
+        '<!-- ![b](/api/assets/k/b.png) -->',
+        '',
+        '`![c](/api/assets/k/c.png)` [d](/api/assets/k/d.png) ![e](https://e.test/api/assets/k/e.png)',
+        '',
+      ].join('\n'),
+      replaced: [
+        '```',
+        '![a](/api/assets/k/a.png)',
+        '```',
+        '',
+        '<!-- ![b](/api/assets/k/b.png) -->',
+        '',
+        '`![c](/api/assets/k/c.png)` [d](/api/assets/k/d.png) ![e](https://e.test/api/assets/k/e.png)',
+        '',
+      ].join('\n'),
+    },
+  ])(
+    '$name の公開済みの画像の参照を、parseMarkdown と走査のどちらの範囲からも同じ本文へ置換できる。',
+    async ({ source, replaced }) => {
+      const parsed = await parseMarkdown(source);
+      const scanned = scanImageReferences(source);
+
+      expect(describeRefs(scanned.hostedAssetRefs)).toEqual(
+        describeRefs(parsed.hostedAssetRefs),
+      );
+      expect([...scanned.hostedAssetUrls].sort()).toEqual(
+        [...parsed.hostedAssetUrls].sort(),
+      );
+
+      for (const refs of [parsed.hostedAssetRefs, scanned.hostedAssetRefs]) {
+        const urlMap = new Map(
+          refs.map((ref) => [
+            normalizeMatchKey(ref.cleanPath),
+            `${HOSTED_PREFIX}${ref.cleanPath}`,
+          ]),
+        );
+        expect(replaceMarkdownImageUrls(source, refs, urlMap)).toBe(replaced);
+      }
+    },
+  );
+
+  it('公開済みの画像の参照は、前後の空白を除いた配信パスを照合のパスとして返し、照合の対象にはしない。', () => {
+    const scanned = scanImageReferences('![a](< /api/assets/k/a.png >)\n');
+
+    expect(scanned.imageRefs).toEqual([]);
+    expect(scanned.hostedAssetRefs).toHaveLength(1);
+    expect(scanned.hostedAssetRefs[0]?.cleanPath).toBe('/api/assets/k/a.png');
+    expect(scanned.hostedAssetRefs[0]?.queryParams).toBe('');
   });
 
   it('公開済みの画像の配信パスは、照合の対象にせず別に返す。', () => {

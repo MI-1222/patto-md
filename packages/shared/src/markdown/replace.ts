@@ -38,7 +38,8 @@ export function serializeMarkdownDestination(url: string): string {
  *
  * @param content - 原本Markdown生テキスト (`imageRefs` を抽出したときと同じ文字列)。
  * @param imageRefs - 抽出された画像参照情報一覧。
- * @param urlMap - 置換先URLマップ(キー: `cleanPath`)。元の URL のクエリとハッシュは置換先の末尾に付け直す。
+ * @param urlMap - 置換先URLマップ(キー: `normalizeMatchKey(cleanPath)`)。元の URL のクエリとハッシュは置換先の末尾に付け直す。
+ *   公開済みの画像の配信パスの参照 (`hostedAssetRefs`) は、`cleanPath` がクエリとハッシュを含み、`queryParams` が空である。
  * @returns 画像URLが置換されたMarkdownテキスト。
  */
 export function replaceMarkdownImageUrls(

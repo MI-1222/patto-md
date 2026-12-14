@@ -1,6 +1,12 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
-import { fetchDocument, ProtectedDocumentError } from '../../lib/api';
+import {
+  fetchDocument,
+  getApiBaseUrl,
+  ProtectedDocumentError,
+} from '../../lib/api';
+import type { DownloadAttachment } from '../../lib/download/archivePlan';
+import { saveBlob } from '../../lib/download/saveBlob';
 import { getDocumentTokens } from '../../lib/storage';
 import {
   LinkIcon,
@@ -140,10 +146,15 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   const [isCopyingMarkdown, setIsCopyingMarkdown] = useState<boolean>(false);
   const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
-  /** 本文を取得できなかった旨の案内。次の操作を始めると消す。 */
+  /** 本文の取得、画像の取得、ダウンロードの失敗の案内。次の操作を始めると消す。 */
   const [fetchNotice, setFetchNotice] = useState<string | null>(null);
 
   const documentUrl = `/p/${doc.id}`;
+  /** ダウンロードのボタンの説明。添付がある文書は、本文が参照する画像を zip に同梱することを示す。 */
+  const downloadTitle =
+    doc.attachmentCount > 0
+      ? 'Markdownをダウンロード (画像を参照する場合はzip)'
+      : 'Markdownをダウンロード';
 
   /**
    * ドキュメントの共有URLをクリップボードにコピーする。
@@ -175,9 +186,12 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
    * パスコード保護の文書で、どれでも認可されず本文が伏せられたままの場合は、空の本文を返さず、
    * パスコードが必要な旨を案内して `null` を返す。
    *
-   * @returns Markdown 本文。取得できなかった場合は `null`。
+   * @returns Markdown 本文と添付。取得できなかった場合は `null`。
    */
-  const fetchMarkdownContent = useCallback(async (): Promise<string | null> => {
+  const fetchMarkdownDocument = useCallback(async (): Promise<{
+    content: string;
+    attachments: readonly DownloadAttachment[];
+  } | null> => {
     const tokens = getDocumentTokens(doc.id);
     const storedTokens = [
       tokens?.editToken,
@@ -194,7 +208,10 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
           token,
           includeCredentials: true,
         });
-        return result.document.content;
+        return {
+          content: result.document.content,
+          attachments: result.document.attachments ?? [],
+        };
       } catch (error) {
         if (!(error instanceof ProtectedDocumentError)) {
           throw error;
@@ -222,11 +239,11 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
       setFetchNotice(null);
 
       try {
-        const content = await fetchMarkdownContent();
-        if (content === null) {
+        const fetched = await fetchMarkdownDocument();
+        if (fetched === null) {
           return;
         }
-        await navigator.clipboard.writeText(content);
+        await navigator.clipboard.writeText(fetched.content);
         setMarkdownCopied(true);
         setTimeout(() => setMarkdownCopied(false), 2000);
       } catch (error) {
@@ -235,11 +252,15 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         setIsCopyingMarkdown(false);
       }
     },
-    [fetchMarkdownContent, isCopyingMarkdown],
+    [fetchMarkdownDocument, isCopyingMarkdown],
   );
 
   /**
-   * ドキュメントのMarkdown本文を取得し、ローカルファイルとしてダウンロードする。
+   * ドキュメントを取得し、ローカルファイルとしてダウンロードする。
+   *
+   * 本文が参照する添付がある場合は、画像を同梱した zip を保存する。
+   * 参照する添付が無い場合は、画像の参照を API の絶対 URL にした Markdown だけを保存する。
+   * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった件数を案内する。
    *
    * @param event - クリックイベントオブジェクト。
    */
@@ -253,32 +274,37 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
       setFetchNotice(null);
 
       try {
-        const content = await fetchMarkdownContent();
-        if (content === null) {
+        const fetched = await fetchMarkdownDocument();
+        if (fetched === null) {
           return;
         }
-        const blob = new Blob([content], {
-          type: 'text/markdown;charset=utf-8',
+        // 本文の解析と圧縮のライブラリは、ダウンロードするときに読み込む。
+        const { createDocumentArchive, describeAssetFailure } =
+          await import('../../lib/download/archive');
+        const download = await createDocumentArchive({
+          title: doc.title,
+          content: fetched.content,
+          attachments: fetched.attachments,
+          apiBaseUrl: getApiBaseUrl(),
         });
-        const blobUrl = URL.createObjectURL(blob);
-        const link = window.document.createElement('a');
-        link.href = blobUrl;
-        const sanitizedTitle = doc.title.replace(/[\\/:*?"<>|]/g, '_');
-        link.download = sanitizedTitle.endsWith('.md')
-          ? sanitizedTitle
-          : `${sanitizedTitle}.md`;
-        link.click();
-        URL.revokeObjectURL(blobUrl);
+        saveBlob(download.blob, download.fileName);
 
+        const failureNotice = describeAssetFailure(download);
+        if (failureNotice) {
+          setFetchNotice(failureNotice);
+        }
         setIsDownloaded(true);
         setTimeout(() => setIsDownloaded(false), 2000);
       } catch (error) {
         console.error('Markdownダウンロードに失敗。', error);
+        setFetchNotice(
+          'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
+        );
       } finally {
         setIsDownloading(false);
       }
     },
-    [doc.title, fetchMarkdownContent, isDownloading],
+    [doc.title, fetchMarkdownDocument, isDownloading],
   );
 
   const remaining = useMemo(
@@ -403,7 +429,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
             onClick={handleDownloadMarkdown}
             disabled={isDownloading}
             className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-400 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-blue-400 disabled:opacity-50"
-            title={isDownloaded ? 'ダウンロード完了' : 'Markdownをダウンロード'}
+            title={isDownloaded ? 'ダウンロード完了' : downloadTitle}
             aria-label="Markdownをダウンロード"
           >
             <CompletionIcon

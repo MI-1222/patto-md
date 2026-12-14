@@ -16,6 +16,7 @@ import {
 } from './path.ts';
 import type {
   ExtractedImageRef,
+  ImageDestinationRef,
   NonImageNotation,
   NonImageNotationKind,
   SourceRange,
@@ -44,12 +45,12 @@ export function collectDefinitions(ast: Root): Map<string, Definition> {
 /**
  * MDASTから画像参照ノードを走査・抽出し、正規化された参照情報一覧を生成する。
  * 同じラベルの参照の定義が複数ある場合は、CommonMark と同じく先の定義を使う。
- * 公開済みの画像の配信パス (`/api/assets/...`) は照合の対象にせず、`hostedAssetUrls` に分ける。
+ * 公開済みの画像の配信パス (`/api/assets/...`) は照合の対象にせず、`hostedAssetUrls` と、範囲つきの `hostedAssetRefs` に分ける。
  *
  * @param ast - MDAST構文木のルートノード。
  * @param baseFilePath - Markdownファイル自体の相対パス(基準ディレクトリ解決用)。
  * @param destinationRanges - ノードからリンク先の原文での範囲を引く表 (`remarkDestinationRanges` が作る)。省略時は範囲を記録しない。
- * @returns 抽出された画像参照リスト、外部URL参照の件数、公開済みの画像の配信パス (重複を除く)。
+ * @returns 抽出された画像参照リスト、外部URL参照の件数、公開済みの画像の配信パス (重複を除く)、範囲つきの配信パスの参照 (重複を除かない)。
  */
 export function extractImageReferences(
   ast: Root,
@@ -59,10 +60,12 @@ export function extractImageReferences(
   imageRefs: ExtractedImageRef[];
   externalImageCount: number;
   hostedAssetUrls: string[];
+  hostedAssetRefs: ImageDestinationRef[];
 } {
   const imageRefs: ExtractedImageRef[] = [];
   let externalImageCount = 0;
   const hostedAssetUrls = new Set<string>();
+  const hostedAssetRefs: ImageDestinationRef[] = [];
 
   // 参照形式リンク([ref]: url)の定義ノードを収集する。先の定義を優先する。
   const definitionMap = collectDefinitions(ast);
@@ -80,6 +83,12 @@ export function extractImageReferences(
 
     if (isHostedAssetUrl(node.url)) {
       hostedAssetUrls.add(node.url.trim());
+      hostedAssetRefs.push({
+        rawUrl: node.url,
+        cleanPath: node.url.trim(),
+        queryParams: '',
+        destinationRange: destinationRanges?.get(node),
+      });
       return;
     }
 
@@ -124,6 +133,12 @@ export function extractImageReferences(
 
     if (isHostedAssetUrl(defNode.url)) {
       hostedAssetUrls.add(defNode.url.trim());
+      hostedAssetRefs.push({
+        rawUrl: defNode.url,
+        cleanPath: defNode.url.trim(),
+        queryParams: '',
+        destinationRange: destinationRanges?.get(defNode),
+      });
       return;
     }
 
@@ -150,6 +165,7 @@ export function extractImageReferences(
     imageRefs,
     externalImageCount,
     hostedAssetUrls: Array.from(hostedAssetUrls),
+    hostedAssetRefs,
   };
 }
 

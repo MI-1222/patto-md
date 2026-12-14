@@ -43,6 +43,11 @@ export interface ImageScanResult {
   imageRefs: ImageDestinationRef[];
   /** 公開済みの画像の配信パス (`/api/assets/...`) の参照。前後の空白を除き、重複を除く。 */
   hostedAssetUrls: string[];
+  /**
+   * 公開済みの画像の配信パスの参照 (リンク先の範囲つき。重複を除かない)。
+   * `cleanPath` は前後の空白を除いた配信パスで、`parseMarkdown` の `hostedAssetRefs` と同じ値になる。
+   */
+  hostedAssetRefs: ImageDestinationRef[];
 }
 
 /** 原文の 1 行のうち、本文として読む範囲。 */
@@ -145,13 +150,14 @@ const MAX_LABEL_LENGTH = 999;
  * Markdown の本文から画像の参照を探す。
  *
  * @param content - Markdown の本文。
- * @returns 照合の対象になる画像の参照と、公開済みの画像の配信パス。
+ * @returns 照合の対象になる画像の参照と、公開済みの画像の配信パス (重複を除く)、範囲つきの配信パスの参照 (重複を除かない)。
  */
 export function scanImageReferences(content: string): ImageScanResult {
   const { segments, definitions } = scanBlocks(content);
 
   const imageRefs: ImageDestinationRef[] = [];
   const hostedAssetUrls = new Set<string>();
+  const hostedAssetRefs: ImageDestinationRef[] = [];
 
   /** 画像のリンク先を、照合の対象か配信パスとして記録する。 */
   const addImage = (url: string, range: SourceRange): void => {
@@ -160,6 +166,12 @@ export function scanImageReferences(content: string): ImageScanResult {
     }
     if (isHostedAssetUrl(url)) {
       hostedAssetUrls.add(url.trim());
+      hostedAssetRefs.push({
+        rawUrl: url,
+        cleanPath: url.trim(),
+        queryParams: '',
+        destinationRange: range,
+      });
       return;
     }
     const { cleanPath, queryParams } = normalizeRelativePath(url);
@@ -177,7 +189,11 @@ export function scanImageReferences(content: string): ImageScanResult {
     scanInline(content, segment, definitions, addImage);
   }
 
-  return { imageRefs, hostedAssetUrls: Array.from(hostedAssetUrls) };
+  return {
+    imageRefs,
+    hostedAssetUrls: Array.from(hostedAssetUrls),
+    hostedAssetRefs,
+  };
 }
 
 /**
