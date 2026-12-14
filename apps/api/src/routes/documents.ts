@@ -2,6 +2,8 @@ import { Buffer } from 'node:buffer';
 import {
   documentClaimRequestSchema,
   documentCommitRequestSchema,
+  documentFolderSummarySchema,
+  documentListFilterSchema,
   documentOrganizeRequestSchema,
   documentRenewRequestSchema,
   documentReportRequestSchema,
@@ -37,6 +39,7 @@ import {
   type DocumentCommitResponse,
   type DocumentOrganizeResponse,
   type DocumentDeleteResponse,
+  type DocumentFolderSummary,
   type DocumentListItem,
   type DocumentListResponse,
   type DocumentOwnershipResponse,
@@ -66,7 +69,11 @@ import {
   authorizeFolderPost,
   hasFolderViewAccess,
 } from '../lib/folder-access.ts';
-import { findFolderById, isForeignKeyError } from '../lib/folder-store.ts';
+import {
+  findFolderById,
+  findFolderBySlug,
+  isForeignKeyError,
+} from '../lib/folder-store.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -537,6 +544,54 @@ documentsRouter.post(
   },
 );
 
+/** 詳細の取得の問い合わせが、文書の列に加えて返す JSON 文字列の列。 */
+interface DocumentDetailExtras {
+  /** タグの JSON 配列 (タグ順)。 */
+  tags_json: string | null;
+  /** 公開のフォルダの要約の JSON。所属しない場合と、公開でないフォルダの場合は `null`。 */
+  folder_json: string | null;
+}
+
+/**
+ * タグの JSON 配列を、文字列の配列に直す。
+ *
+ * @param value - `json_group_array` が返した JSON 文字列。
+ * @returns タグの配列。読めない場合は空配列。
+ */
+function parseTagsJson(value: string | null | undefined): string[] {
+  if (!value) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((tag): tag is string => typeof tag === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * フォルダの要約の JSON を、オブジェクトに直す。
+ *
+ * @param value - `json_object` が返した JSON 文字列。
+ * @returns フォルダの要約。読めない場合は `null`。
+ */
+function parseFolderJson(
+  value: string | null | undefined,
+): DocumentFolderSummary | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const parsed = documentFolderSummarySchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /** D1のドキュメント一覧クエリが返却するレコード型。 */
 interface DocumentListRow {
   /** ドキュメントID(`slug`)。 */
@@ -553,6 +608,14 @@ interface DocumentListRow {
   created_at: string;
   /** 添付ファイル数。 */
   attachment_count: number;
+  /** 所属するフォルダの ID (所属しない場合は `null`)。 */
+  folder_id: string | null;
+  /** 所属するフォルダの正規の slug。 */
+  folder_slug: string | null;
+  /** 所属するフォルダの名前。 */
+  folder_title: string | null;
+  /** 所属するフォルダの公開範囲。 */
+  folder_visibility: string | null;
 }
 
 /**
@@ -579,7 +642,14 @@ documentsRouter.get(
  * 公開中で有効期限内のドキュメント一覧を新着順でページネーション返却する。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
- * クエリパラメーター `mine=true` または `owner=me` が指定された場合は、ログイン中ユーザーが所有する全ドキュメントを抽出する。
+ * 絞り込みは `mine`、`tag`、`folder` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
+ * - `mine=true` (旧来の `owner=me` も同じ): ログイン中ユーザーが所有する全ドキュメントを抽出する
+ * - `tag`: そのタグを持つ文書に絞る
+ * - `folder`: そのフォルダ (slug または別名) の文書に絞る。存在しないフォルダは空の一覧を返す。
+ *   パスコード保護のフォルダは、フォルダ管理者かフォルダの閲覧認証が無いと 401 を返す (`mine` との併用を除く)。
+ *   フォルダ管理者には、そのフォルダの文書を公開範囲によらず返す
+ * 各項目には、タグと所属するフォルダを含める。限定公開とパスコード保護のフォルダは、`mine` とフォルダの指定の
+ * 一覧のほかでは、フォルダの slug が手がかりになるため含めない。
  * 概要(`description`)は本文の冒頭を含むため、所有者向けの一覧を除き、パスコード保護ドキュメントの分は `null` にする。
  * 保護ドキュメントを含む応答は、共有キャッシュに保存させない。
  */
@@ -595,8 +665,25 @@ documentsRouter.get('/', async (c) => {
 
   const offset = (page - 1) * limit;
 
-  const isMine =
-    c.req.query('mine') === 'true' || c.req.query('owner') === 'me';
+  const filterResult = documentListFilterSchema.safeParse({
+    // 旧来の `owner=me` は、`mine` と同じ絞り込みとして扱う。
+    mine: c.req.query('owner') === 'me' ? 'true' : c.req.query('mine'),
+    tag: c.req.query('tag'),
+    folder: c.req.query('folder'),
+  });
+  if (!filterResult.success) {
+    return c.json(
+      {
+        error: {
+          message: '絞り込みの指定の検証に失敗しました。',
+          details: z.flattenError(filterResult.error),
+        },
+      },
+      400,
+    );
+  }
+  const filter = filterResult.data;
+  const isMine = filter.mine === true;
 
   let currentUser = null;
   if (isMine) {
@@ -695,6 +782,52 @@ documentsRouter.get('/', async (c) => {
   const nowIso = new Date().toISOString();
 
   try {
+    // フォルダの指定を、フォルダの記録に解決する。
+    let filterFolder: FolderRecord | null = null;
+    let isFolderAdmin = false;
+    if (filter.folder) {
+      const lookup = await findFolderBySlug(c.env.DB, filter.folder);
+      filterFolder = lookup?.folder ?? null;
+      if (filterFolder && !isMine) {
+        isFolderAdmin = (
+          await authorizeFolderAdmin(c, filterFolder, 'documents:read')
+        ).ok;
+        if (
+          filterFolder.visibility === 'protected' &&
+          !isFolderAdmin &&
+          !(await hasFolderViewAccess(c, filterFolder))
+        ) {
+          c.header('Cache-Control', 'private, no-cache, no-store');
+          return c.json(
+            {
+              error: {
+                message:
+                  'このフォルダはパスコードで保護されています。パスコードの照合が必要です。',
+              },
+              folder: {
+                id: filterFolder.id,
+                slug: filterFolder.slug,
+                title: filterFolder.title,
+              },
+            },
+            401,
+          );
+        }
+      }
+      if (!filterFolder) {
+        // 存在しないフォルダは、エラーにせず空の一覧を返す。
+        c.header('Cache-Control', 'private, no-cache, no-store');
+        const emptyResponse: DocumentListResponse = {
+          items: [],
+          total: 0,
+          page,
+          limit,
+          totalPages: 0,
+        };
+        return c.json(emptyResponse, 200);
+      }
+    }
+
     let whereClause: string;
     const queryParams: unknown[] = [];
 
@@ -711,14 +844,34 @@ documentsRouter.get('/', async (c) => {
         // D1 は 1 クエリの bind 変数を 100 個までに制限するため、ID 群は JSON 配列の 1 個にまとめる。
         whereClause += ' AND d.id IN (SELECT value FROM json_each(?))';
         queryParams.push(JSON.stringify(targetIds));
-        // パスコード保護のフォルダの文書は、ID を指定しても一覧に出さない。
-        whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
+        if (!filterFolder) {
+          // パスコード保護のフォルダの文書は、ID を指定しても一覧に出さない。
+          whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
           SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility = 'protected'))`;
+        }
       } else {
-        whereClause += " AND d.visibility = 'public'";
-        // 公開でないフォルダ (限定公開、パスコード保護) の文書は、全体の一覧に出さない。
-        whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
+        if (!isFolderAdmin) {
+          whereClause += " AND d.visibility = 'public'";
+        }
+        if (!filterFolder) {
+          // 公開でないフォルダ (限定公開、パスコード保護) の文書は、全体の一覧に出さない。
+          whereClause += ` AND (d.folder_id IS NULL OR NOT EXISTS (
           SELECT 1 FROM folders f WHERE f.id = d.folder_id AND f.visibility != 'public'))`;
+        }
+      }
+    }
+
+    if (filterFolder) {
+      whereClause += ' AND d.folder_id = ?';
+      queryParams.push(filterFolder.id);
+    }
+    if (filter.tag) {
+      whereClause += ` AND EXISTS (
+        SELECT 1 FROM document_tags t WHERE t.document_id = d.id AND t.tag = ?)`;
+      queryParams.push(filter.tag);
+      if (!isMine) {
+        // パスコード保護の文書は一覧でタグを伏せるため、タグの絞り込みでも照合させない。
+        whereClause += " AND d.visibility != 'protected'";
       }
     }
 
@@ -735,9 +888,14 @@ documentsRouter.get('/', async (c) => {
         d.expires_at,
         d.visibility,
         d.created_at,
+        d.folder_id,
+        fo.slug AS folder_slug,
+        fo.title AS folder_title,
+        fo.visibility AS folder_visibility,
         COUNT(a.id) AS attachment_count
       FROM documents d
       LEFT JOIN attachments a ON d.id = a.document_id
+      LEFT JOIN folders fo ON fo.id = d.folder_id
       WHERE ${whereClause}
       GROUP BY d.id
       ORDER BY d.created_at DESC
@@ -752,22 +910,63 @@ documentsRouter.get('/', async (c) => {
     const listResult = await listStatement.all<DocumentListRow>();
     const rows = listResult.results ?? [];
 
-    const items: DocumentListItem[] = rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      description:
-        !isMine && row.visibility === 'protected'
-          ? null
-          : (row.description ?? null),
-      expiresAt: row.expires_at,
-      visibility: row.visibility ?? 'public',
-      createdAt: row.created_at,
-      attachmentCount: Number(row.attachment_count || 0),
-    }));
+    // このページの文書のタグを、1 回の問い合わせでまとめて引く。
+    const tagsByDocument = new Map<string, string[]>();
+    if (rows.length > 0) {
+      const tagResult = await c.env.DB.prepare(
+        `SELECT document_id, tag FROM document_tags
+        WHERE document_id IN (SELECT value FROM json_each(?))
+        ORDER BY tag`,
+      )
+        .bind(JSON.stringify(rows.map((row) => row.id)))
+        .all<{ document_id: string; tag: string }>();
+      for (const tagRow of tagResult.results ?? []) {
+        const tags = tagsByDocument.get(tagRow.document_id) ?? [];
+        tags.push(tagRow.tag);
+        tagsByDocument.set(tagRow.document_id, tags);
+      }
+    }
+
+    // 所有者向けの一覧とフォルダを指定した一覧は、フォルダの URL をすでに知る要求に限られる。
+    // それ以外の一覧は、公開のフォルダだけを含める。
+    const revealsFolders = isMine || filterFolder !== null;
+    const items: DocumentListItem[] = rows.map((row) => {
+      const isMaskedProtected = !isMine && row.visibility === 'protected';
+      const item: DocumentListItem = {
+        id: row.id,
+        title: row.title,
+        description: isMaskedProtected ? null : (row.description ?? null),
+        expiresAt: row.expires_at,
+        visibility: row.visibility ?? 'public',
+        createdAt: row.created_at,
+        attachmentCount: Number(row.attachment_count || 0),
+      };
+      if (!isMaskedProtected) {
+        item.tags = tagsByDocument.get(row.id) ?? [];
+      }
+      if (!row.folder_id) {
+        item.folder = null;
+      } else if (
+        row.folder_slug &&
+        row.folder_title &&
+        (revealsFolders || row.folder_visibility === 'public')
+      ) {
+        item.folder = {
+          id: row.folder_id,
+          slug: row.folder_slug,
+          title: row.folder_title,
+        };
+      }
+      return item;
+    });
 
     const totalPages = Math.ceil(total / limit);
 
-    if (isMine || items.some((item) => item.visibility === 'protected')) {
+    if (
+      isMine ||
+      filterFolder !== null ||
+      items.some((item) => item.visibility === 'protected')
+    ) {
       c.header('Cache-Control', 'private, no-cache, no-store');
     } else {
       c.header('Cache-Control', 'public, max-age=10, s-maxage=30');
@@ -921,8 +1120,9 @@ documentsRouter.get('/:id', async (c) => {
   const nowIso = now.toISOString();
 
   // D1からのメタデータ取得およびオンデマンド有効期限判定(遅延評価)。
-  let doc: DocumentRecord | null = null;
+  let doc: (DocumentRecord & DocumentDetailExtras) | null = null;
   try {
+    // タグと公開のフォルダの要約は、部分問い合わせで同じ 1 回の問い合わせに含める。
     doc = await c.env.DB.prepare(
       `SELECT
         id,
@@ -938,7 +1138,13 @@ documentsRouter.get('/:id', async (c) => {
         passcode_hash,
         folder_id,
         created_at,
-        updated_at
+        updated_at,
+        (SELECT json_group_array(tag) FROM (
+          SELECT tag FROM document_tags WHERE document_id = documents.id ORDER BY tag
+        )) AS tags_json,
+        (SELECT json_object('id', f.id, 'slug', f.slug, 'title', f.title)
+          FROM folders f
+          WHERE f.id = documents.folder_id AND f.visibility = 'public') AS folder_json
       FROM documents
       WHERE id = ?
         AND status = 'published'
@@ -946,7 +1152,7 @@ documentsRouter.get('/:id', async (c) => {
       LIMIT 1`,
     )
       .bind(id, nowIso)
-      .first<DocumentRecord>();
+      .first<DocumentRecord & DocumentDetailExtras>();
   } catch (error) {
     console.error('D1ドキュメントメタデータ取得エラー:', error);
     return c.json(
@@ -1245,7 +1451,17 @@ documentsRouter.get('/:id', async (c) => {
       mimeType: attachment.mime_type,
       r2Key: attachment.r2_key,
     })),
+    tags: parseTagsJson(doc.tags_json),
   };
+  // 限定公開とパスコード保護のフォルダの slug は、フォルダへ入る手がかりになるため、応答に含めない。
+  if (!doc.folder_id) {
+    responsePayload.folder = null;
+  } else {
+    const folderSummary = parseFolderJson(doc.folder_json);
+    if (folderSummary) {
+      responsePayload.folder = folderSummary;
+    }
+  }
 
   return c.json(responsePayload, 200);
 });
