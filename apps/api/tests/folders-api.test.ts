@@ -1683,3 +1683,228 @@ describe('階層のフォルダでの保護の継承', () => {
     assert.equal(blocked.status, 429);
   });
 });
+
+describe('POST /api/folders/:slug/move', () => {
+  /** 親の下に子フォルダを作って、応答の本文を返す。 */
+  const createChildOf = async (
+    api: ReturnType<typeof createApi>,
+    parentId: string,
+    body: Record<string, unknown>,
+  ) => {
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', ...body, parentId },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(response.status, 201);
+    return folderCreateResponseSchema.parse(await response.json());
+  };
+
+  /** 所有者のセッションで、フォルダを移動する。 */
+  const move = async (
+    api: ReturnType<typeof createApi>,
+    slug: string,
+    body: unknown,
+    headers?: Record<string, string>,
+  ) =>
+    api.send('POST', `/api/folders/${slug}/move`, body, {
+      headers: headers ?? (await sessionHeaders(OWNER)),
+    });
+
+  test('子フォルダへの更新に成功。公開範囲を変えると、子孫の継承の結果が変わる。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, { slug: 'root-one' });
+    const a = await createChildOf(api, root.id, { slug: 'child-a' });
+    const b = await createChildOf(api, a.id, { slug: 'child-b' });
+    const renamed = await api.send(
+      'PUT',
+      '/api/folders/child-a',
+      { title: '名前の変更' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(renamed.status, 200);
+    const locked = await api.send(
+      'PUT',
+      '/api/folders/child-a',
+      { visibility: 'protected', passcode: 'abcd1234' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(locked.status, 200);
+    const stored = api.sqlite
+      .prepare(
+        'SELECT effective_visibility, access_root_id FROM folders WHERE id = ?',
+      )
+      .get(b.id);
+    assert.equal(stored?.effective_visibility, 'protected');
+    assert.equal(stored?.access_root_id, a.id);
+  });
+
+  test('別の親の下への移動に成功。親、深さ、子孫の経路が変わる。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    const r2 = await createOwnedFolder(api, { slug: 'root-two' });
+    const a = await createChildOf(api, r1.id, { slug: 'child-a' });
+    const b = await createChildOf(api, a.id, { slug: 'child-b' });
+    const response = await move(api, 'child-a', { parentId: r2.id });
+    assert.equal(response.status, 200);
+    const body = folderResponseSchema.parse(await response.json());
+    assert.equal(body.parentId, r2.id);
+    assert.equal(body.depth, 1);
+    const stored = api.sqlite
+      .prepare('SELECT path, depth FROM folders WHERE id = ?')
+      .get(b.id);
+    assert.equal(stored?.path, `/${r2.id}/${a.id}/${b.id}/`);
+    assert.equal(stored?.depth, 2);
+  });
+
+  test('parentId に null を指定すると、最上位へ移る。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    await createChildOf(api, r1.id, { slug: 'child-a' });
+    const response = await move(api, 'child-a', { parentId: null });
+    assert.equal(response.status, 200);
+    const body = folderResponseSchema.parse(await response.json());
+    assert.equal(body.parentId, null);
+    assert.equal(body.depth, 0);
+  });
+
+  test('所有者の PAT で、移動に成功。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    await createChildOf(api, r1.id, { slug: 'child-a' });
+    const token = await api.issuePat('github:owner-a', ['documents:write']);
+    const response = await move(
+      api,
+      'child-a',
+      { parentId: null },
+      bearer(token),
+    );
+    assert.equal(response.status, 200);
+  });
+
+  test('認証が無い要求は 401、管理用トークンだけの要求は 401、他の利用者は 403。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    const a = await createChildOf(api, r1.id, { slug: 'child-a' });
+    const anonymous = await api.send('POST', '/api/folders/child-a/move', {
+      parentId: null,
+    });
+    assert.equal(anonymous.status, 401);
+    const withEditToken = await move(
+      api,
+      'child-a',
+      { parentId: null },
+      bearer(a.editToken),
+    );
+    assert.equal(withEditToken.status, 401);
+    const stranger = await move(
+      api,
+      'child-a',
+      { parentId: null },
+      await sessionHeaders(STRANGER),
+    );
+    assert.equal(stranger.status, 403);
+    const row = api.sqlite
+      .prepare('SELECT parent_id FROM folders WHERE id = ?')
+      .get(a.id);
+    assert.equal(row?.parent_id, r1.id);
+  });
+
+  test('documents:write を持たない PAT では、移動に失敗。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    await createChildOf(api, r1.id, { slug: 'child-a' });
+    const token = await api.issuePat('github:owner-a', ['documents:read']);
+    const response = await move(
+      api,
+      'child-a',
+      { parentId: null },
+      bearer(token),
+    );
+    assert.equal(response.status, 403);
+  });
+
+  test('自分の子孫の下への移動は 400。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    const a = await createChildOf(api, r1.id, { slug: 'child-a' });
+    const response = await move(api, 'root-one', { parentId: a.id });
+    assert.equal(response.status, 400);
+  });
+
+  test('実効の公開範囲が緩む移動は、確認が無ければ 409。確認があれば成功。', async () => {
+    const api = createApi();
+    const locked = await createOwnedFolder(api, {
+      slug: 'locked-one',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const a = await createChildOf(api, locked.id, { slug: 'child-a' });
+    await createChildOf(api, a.id, { slug: 'child-b' });
+    const refused = await move(api, 'child-a', { parentId: null });
+    assert.equal(refused.status, 409);
+    const refusedBody = (await refused.json()) as {
+      requiresConfirm: boolean;
+      loosenedCount: number;
+    };
+    assert.equal(refusedBody.requiresConfirm, true);
+    assert.equal(refusedBody.loosenedCount, 2);
+    const stillChild = api.sqlite
+      .prepare('SELECT parent_id FROM folders WHERE id = ?')
+      .get(a.id);
+    assert.equal(stillChild?.parent_id, locked.id);
+
+    const accepted = await move(api, 'child-a', {
+      parentId: null,
+      confirm: true,
+    });
+    assert.equal(accepted.status, 200);
+    const body = folderResponseSchema.parse(await accepted.json());
+    assert.equal(body.effectiveVisibility, 'public');
+  });
+
+  test('存在しないフォルダと親は 404、他の利用者のフォルダの下は 403、形式の誤りは 400。', async () => {
+    const api = createApi();
+    const r1 = await createOwnedFolder(api, { slug: 'root-one' });
+    await createChildOf(api, r1.id, { slug: 'child-a' });
+    const other = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '他人', slug: 'others-root' },
+      { headers: await sessionHeaders(STRANGER) },
+    );
+    const otherFolder = folderCreateResponseSchema.parse(await other.json());
+    assert.equal(
+      (await move(api, 'missing-folder', { parentId: null })).status,
+      404,
+    );
+    assert.equal(
+      (await move(api, 'child-a', { parentId: 'missing-parent' })).status,
+      404,
+    );
+    assert.equal(
+      (await move(api, 'child-a', { parentId: otherFolder.id })).status,
+      403,
+    );
+    assert.equal((await move(api, 'child-a', {})).status, 400);
+    const broken = await api.send(
+      'POST',
+      '/api/folders/child-a/move',
+      undefined,
+      {
+        headers: await sessionHeaders(OWNER),
+        rawBody: '{',
+      },
+    );
+    assert.equal(broken.status, 400);
+  });
+
+  test('匿名で作ったフォルダは、移動できない。', async () => {
+    const api = createApi();
+    const anonymous = await createOwnedAnonymousFolder(api);
+    await createOwnedFolder(api, { slug: 'root-one' });
+    const response = await move(api, anonymous.slug, { parentId: null });
+    assert.equal(response.status, 403);
+  });
+});

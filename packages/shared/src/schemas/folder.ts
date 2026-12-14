@@ -209,6 +209,22 @@ export const folderUpdateRequestSchema = z
 /** フォルダ更新要求の型。 */
 export type FolderUpdateRequest = z.infer<typeof folderUpdateRequestSchema>;
 
+/**
+ * フォルダの移動要求 (`POST /api/folders/:slug/move`) のスキーマ。
+ * `parentId` に新しい親のフォルダの ID を指定する。`null` で最上位へ移す。
+ * 部分木の実効の公開範囲が緩む移動 (保護の親から外すなど) は、`confirm: true` を要する。
+ */
+export const folderMoveRequestSchema = z.object({
+  /** 新しい親のフォルダの ID。`null` で最上位。 */
+  parentId: documentFolderIdSchema.nullable(),
+
+  /** 実効の公開範囲が緩むことを承知しているか。 */
+  confirm: z.boolean().default(false),
+});
+
+/** フォルダの移動要求の型 (入力側)。 */
+export type FolderMoveRequest = z.input<typeof folderMoveRequestSchema>;
+
 /** 別名の追加要求 (`POST /api/folders/:slug/aliases`) のスキーマ。 */
 export const folderAliasCreateRequestSchema = z.object({
   /** 追加する別名の slug。カスタム URL と同じ規則で検査する。 */

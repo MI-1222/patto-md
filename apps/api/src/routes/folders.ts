@@ -20,6 +20,7 @@ import {
   documentVerifyPasscodeRequestSchema,
   folderAliasCreateRequestSchema,
   folderCreateRequestSchema,
+  folderMoveRequestSchema,
   folderUpdateRequestSchema,
   validateFolderSlug,
   z,
@@ -38,6 +39,8 @@ import {
   findFolderById,
   findFolderBySlug,
   FolderAliasLimitError,
+  FolderConfirmRequiredError,
+  FolderCycleError,
   FolderDepthError,
   FolderHasChildrenError,
   FolderLimitError,
@@ -49,6 +52,7 @@ import {
   FolderStaleError,
   listFolderAliases,
   listFolders,
+  moveFolder,
   removeFolderAlias,
   toFolderResponse,
   updateFolder,
@@ -103,8 +107,18 @@ function respondToStoreError(c: Context<AppEnv>, error: unknown): Response {
   if (error instanceof FolderPasscodeRequiredError) {
     return c.json(errorBody(error.message), 400);
   }
-  if (error instanceof FolderDepthError) {
+  if (error instanceof FolderDepthError || error instanceof FolderCycleError) {
     return c.json(errorBody(error.message), 400);
+  }
+  if (error instanceof FolderConfirmRequiredError) {
+    return c.json(
+      {
+        ...errorBody(error.message),
+        requiresConfirm: true,
+        loosenedCount: error.loosenedCount,
+      },
+      409,
+    );
   }
   if (error instanceof FolderParentInvalidError) {
     return c.json(errorBody(error.message), 403);
@@ -541,7 +555,7 @@ foldersRouter.post(
 
 /**
  * 更新系の操作に、IP と PAT の利用者の単位のレートリミットを適用する。
- * 数える枠は、更新、削除、別名の追加と削除で共有する。
+ * 数える枠は、更新、削除、移動、別名の追加と削除で共有する。
  */
 const folderWriteIpRateLimit = createRateLimitMiddleware<AppEnv>({
   action: 'folder-update',
@@ -694,6 +708,89 @@ foldersRouter.delete(
         id: loaded.folder.id,
       };
       return c.json(payload, 200);
+    } catch (error) {
+      return respondToStoreError(c, error);
+    }
+  },
+);
+
+/**
+ * フォルダの移動 (`POST /api/folders/:slug/move`)。
+ *
+ * フォルダを、部分木ごと別の親の下 (または最上位) へ移す。所有者のセッションか、所有者の PAT でだけ実行できる。
+ * 管理用トークンでは実行できない (親を付け替えると、見える範囲と管理の範囲が変わるため)。
+ * 親にできるのは、自分が所有するフォルダだけである。自分の部分木の下への移動は 400、
+ * 深さの上限を超える移動は 400 で断る。実効の公開範囲が緩む移動は、`confirm: true` が無ければ 409 を返す。
+ * 409 の本文には、緩むフォルダの数 (`loosenedCount`) を含める。
+ */
+foldersRouter.post(
+  '/:slug/move',
+  folderWriteIpRateLimit,
+  folderWritePatRateLimit,
+  async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const requester = await resolveRequester(c, 'documents:write');
+    if (requester.kind === 'rejected') {
+      return requester.response;
+    }
+    if (requester.kind !== 'user') {
+      return c.json(
+        errorBody('フォルダを移動するには、ログインが必要です。'),
+        401,
+      );
+    }
+
+    const slug = parseSlugParam(c.req.param('slug'));
+    if (!slug) {
+      return respondFolderNotFound(c);
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
+    }
+    const parsed = folderMoveRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: {
+            message: 'フォルダ情報の検証に失敗しました。',
+            details: z.flattenError(parsed.error),
+          },
+        },
+        400,
+      );
+    }
+
+    try {
+      const found = await findFolderBySlug(c.env.DB, slug);
+      if (!found) {
+        return respondFolderNotFound(c);
+      }
+      const { folder } = found;
+      if (
+        folder.owner_user_id !== requester.owner.ownerUserId ||
+        folder.owner_provider !== requester.owner.ownerProvider
+      ) {
+        return c.json(errorBody('操作を行う権限がありません。'), 403);
+      }
+
+      let parent: FolderRecord | null = null;
+      if (parsed.data.parentId !== null) {
+        parent = await findFolderById(c.env.DB, parsed.data.parentId);
+        if (!parent) {
+          return c.json(errorBody('親のフォルダが見つかりません。'), 404);
+        }
+      }
+
+      const moved = await moveFolder(c.env.DB, folder, {
+        parent,
+        confirm: parsed.data.confirm,
+      });
+      const aliases = await listFolderAliases(c.env.DB, moved.id);
+      return c.json(toFolderResponse(moved, aliases), 200);
     } catch (error) {
       return respondToStoreError(c, error);
     }

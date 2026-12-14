@@ -15,6 +15,7 @@ import {
   folderCreateRequestSchema,
   folderCreateResponseSchema,
   folderListResponseSchema,
+  folderMoveRequestSchema,
   folderResponseSchema,
   folderResolveResponseSchema,
   folderSlugReferenceSchema,
@@ -747,5 +748,25 @@ describe('folderCreateRequestSchema の親のフォルダ', () => {
         parentId: 'a'.repeat(65),
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('folderMoveRequestSchema', () => {
+  it('移動の要求は、親の ID か null (最上位) を受け付け、確認の指定は既定で偽。', () => {
+    expect(
+      parsed(folderMoveRequestSchema.safeParse({ parentId: 'abc' })),
+    ).toEqual({ parentId: 'abc', confirm: false });
+    expect(
+      parsed(
+        folderMoveRequestSchema.safeParse({ parentId: null, confirm: true }),
+      ),
+    ).toEqual({ parentId: null, confirm: true });
+  });
+
+  it('移動の要求の、親の ID が無い場合と、空の ID の場合の検証に失敗。', () => {
+    expect(folderMoveRequestSchema.safeParse({}).success).toBe(false);
+    expect(folderMoveRequestSchema.safeParse({ parentId: '' }).success).toBe(
+      false,
+    );
   });
 });
