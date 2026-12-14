@@ -97,11 +97,10 @@ describe('件数の文言(`describeFolderCounts`)', () => {
     );
   });
 
-  it('文書の件数が不明なら省き、何も無ければ null を返す。', () => {
-    expect(
-      describeFolderCounts(folder({ documentCount: null, childCount: 1 })),
-    ).toBe('子フォルダ 1 件');
-    expect(describeFolderCounts(folder({ documentCount: null }))).toBeNull();
+  it('子フォルダが無ければ、文書の件数だけを返す。', () => {
+    expect(describeFolderCounts(folder({ documentCount: 5 }))).toBe(
+      '文書 5 件',
+    );
   });
 });
 

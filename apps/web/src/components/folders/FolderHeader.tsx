@@ -84,8 +84,6 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
     );
   };
 
-  const counts = describeFolderCounts(selected);
-
   return (
     <header className="space-y-2">
       <div className="flex items-center gap-2">
@@ -153,7 +151,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
             投稿受付中
           </li>
         )}
-        {counts && <li className="text-neutral-500">{counts}</li>}
+        <li className="text-neutral-500">{describeFolderCounts(selected)}</li>
       </ul>
     </header>
   );

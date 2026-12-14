@@ -58,10 +58,7 @@ export function describeFolderHover(folder: TreeFolder): string {
   if (folder.description) {
     lines.push(folder.description);
   }
-  const counts = describeFolderCounts(folder);
-  if (counts) {
-    lines.push(counts);
-  }
+  lines.push(describeFolderCounts(folder));
   if (folder.acceptSubmissions) {
     lines.push('投稿受付中');
   }

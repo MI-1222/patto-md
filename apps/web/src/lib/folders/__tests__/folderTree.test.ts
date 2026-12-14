@@ -65,6 +65,7 @@ const detail = (children: FolderChild[]): FolderDetailResponse =>
     effectiveVisibility: 'public',
     isProtected: false,
     acceptSubmissions: true,
+    documentCount: 5,
     tagLimit: null,
     ownerUserId: null,
     ownerProvider: null,
@@ -106,9 +107,9 @@ describe('フォルダの階層ツリー(src/lib/folders/folderTree.ts)', () => 
       expect(depths).toEqual([0, 1, 1, 1, 1]);
     });
 
-    it('根の文書の件数は不明で、子フォルダの数は応答から数える。', () => {
+    it('根の文書の件数は応答の値で、子フォルダの数は応答から数える。', () => {
       const root = createFolderTree(detail([child('a')])).entries.root.folder;
-      expect(root.documentCount).toBeNull();
+      expect(root.documentCount).toBe(5);
       expect(root.childCount).toBe(1);
     });
 

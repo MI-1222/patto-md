@@ -44,20 +44,15 @@ export function findFolderPath(
 /**
  * 文書と子フォルダの件数を、1 行の文字列にする。
  *
- * 文書の件数が不明(`null`)なときは、文書を省く。件数がどちらも無ければ `null` を返す。
- *
  * @param folder - フォルダの情報。
- * @returns 例: `文書 3 件 ・ 子フォルダ 2 件`。出すものが無ければ `null`。
+ * @returns 例: `文書 3 件 ・ 子フォルダ 2 件`。子フォルダが無ければ `文書 3 件` だけを返す。
  */
-export function describeFolderCounts(folder: TreeFolder): string | null {
-  const counts: string[] = [];
-  if (folder.documentCount !== null) {
-    counts.push(`文書 ${folder.documentCount} 件`);
-  }
+export function describeFolderCounts(folder: TreeFolder): string {
+  const counts = [`文書 ${folder.documentCount} 件`];
   if (folder.childCount > 0) {
     counts.push(`子フォルダ ${folder.childCount} 件`);
   }
-  return counts.length > 0 ? counts.join(' ・ ') : null;
+  return counts.join(' ・ ');
 }
 
 /**

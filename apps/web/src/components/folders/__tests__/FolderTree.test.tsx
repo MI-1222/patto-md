@@ -477,18 +477,8 @@ describe('フォルダの階層ツリー(`FolderTree`)', () => {
   });
 
   describe('フォルダの説明(`describeFolderHover`)', () => {
-    it('根のように文書数が不明なフォルダは、文書の件数を出さない。', () => {
-      expect(
-        describeFolderHover(
-          folder('r', { documentCount: null, childCount: 1 }),
-        ),
-      ).toBe('フォルダ r\n子フォルダ 1 件');
-    });
-
-    it('補足がないフォルダは、名前だけを返す。', () => {
-      expect(describeFolderHover(folder('r', { documentCount: null }))).toBe(
-        'フォルダ r',
-      );
+    it('文書が 0 件で子フォルダも無いフォルダは、名前と文書の件数だけを返す。', () => {
+      expect(describeFolderHover(folder('r'))).toBe('フォルダ r\n文書 0 件');
     });
   });
 });

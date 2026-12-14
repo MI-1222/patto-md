@@ -19,7 +19,7 @@ function folder(id: string, overrides: Partial<TreeFolder> = {}): TreeFolder {
     description: '説明文',
     effectiveVisibility: 'public',
     acceptSubmissions: false,
-    documentCount: null,
+    documentCount: 0,
     childCount: 0,
     ...overrides,
   };
@@ -199,11 +199,11 @@ describe('フォルダの見出し(`FolderHeader`)', () => {
     expect(container.textContent).not.toContain('説明文');
   });
 
-  it('投稿を受け付けず、件数も不明なら、公開範囲のチップだけを出す。', () => {
+  it('投稿を受け付けず、子フォルダも無ければ、公開範囲と文書の件数のチップだけを出す。', () => {
     render({ path: [folder('r')] });
     expect(
       [...container.querySelectorAll('ul li')].map((li) => li.textContent),
-    ).toEqual(['全体公開']);
+    ).toEqual(['全体公開', '文書 0 件']);
   });
 
   it('経路が空なら、何も描画しない。', () => {

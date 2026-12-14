@@ -31,8 +31,8 @@ export interface TreeFolder {
   effectiveVisibility: FolderChild['effectiveVisibility'];
   /** 他のユーザーからの投稿を受け付けているか。 */
   acceptSubmissions: boolean;
-  /** フォルダ自身の文書の件数(子フォルダの文書は含めない)。応答に含まれない根のフォルダは `null`。 */
-  documentCount: number | null;
+  /** フォルダ自身の文書の件数(子フォルダの文書は含めない)。 */
+  documentCount: number;
   /** 閲覧者に見せてよい、直下の子フォルダの数。 */
   childCount: number;
 }
@@ -169,7 +169,7 @@ export function createFolderTree(
     description: detail.description,
     effectiveVisibility: detail.effectiveVisibility,
     acceptSubmissions: detail.acceptSubmissions,
-    documentCount: null,
+    documentCount: detail.documentCount,
     childCount: detail.children.length,
   };
   return applyChildren(
