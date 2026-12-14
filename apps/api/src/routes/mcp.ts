@@ -172,7 +172,7 @@ async function findFolderPostError(
     // 本文を読めない場合は、既定の文言を使う。
   }
   return check.response.status === 401
-    ? `${message} MCP からはパスコードを照合できないため、ブラウザから投稿するか、フォルダの所有者に依頼してください。`
+    ? `${message} MCP からはパスコードを照合できないため、ブラウザから操作するか、フォルダの所有者に依頼してください。`
     : message;
 }
 
@@ -667,6 +667,8 @@ mcpRouter.post('/', async (c) => {
         visibility,
         passcode,
         images = [],
+        folderId: requestedFolderId,
+        tags,
       } = parseResult.data;
 
       const doc = await c.env.DB.prepare('SELECT * FROM documents WHERE id = ?')
@@ -716,6 +718,46 @@ mcpRouter.post('/', async (c) => {
             },
           ],
         };
+      }
+
+      // 移動先のフォルダは、R2 への保存より前に確かめる。現在と同じフォルダへは、投稿の権限を確かめない。
+      const currentFolderId = doc.folder_id ?? null;
+      let nextFolderId = currentFolderId;
+      let targetFolder: FolderRecord | null = null;
+      if (requestedFolderId !== undefined) {
+        nextFolderId = requestedFolderId;
+        if (
+          requestedFolderId !== null &&
+          requestedFolderId !== currentFolderId
+        ) {
+          try {
+            targetFolder = await findFolderById(c.env.DB, requestedFolderId);
+            if (!targetFolder) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+              };
+            }
+            const postError = await findFolderPostError(c, targetFolder);
+            if (postError) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: postError }],
+              };
+            }
+          } catch (error) {
+            console.error('MCP フォルダの移動先の確認エラー:', error);
+            return {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'フォルダの移動先の確認に失敗しました。',
+                },
+              ],
+            };
+          }
+        }
       }
 
       const nextTitle = title !== undefined ? title : doc.title;
@@ -894,6 +936,7 @@ mcpRouter.post('/', async (c) => {
           content_size = ?,
           visibility = ?,
           passcode_hash = ?,
+          folder_id = ?,
           updated_at = ?
         WHERE id = ? AND ${unchanged.sql}`,
       ).bind(
@@ -903,6 +946,7 @@ mcpRouter.post('/', async (c) => {
         contentSize,
         nextVisibility,
         nextPasscodeHash,
+        nextFolderId,
         updatedAt,
         id,
         ...unchanged.params,
@@ -938,10 +982,28 @@ mcpRouter.post('/', async (c) => {
         );
       });
 
+      // タグは、指定した内容で全体を置き換える。文書の更新を最後に置き、読み取った時点の条件で評価する。
+      const tagStatements =
+        tags === undefined
+          ? []
+          : [
+              c.env.DB.prepare(
+                `DELETE FROM document_tags WHERE document_id = ? AND ${unchanged.sql}`,
+              ).bind(id, ...unchanged.params),
+              ...tags.map((tag) =>
+                c.env.DB.prepare(
+                  `INSERT INTO document_tags (document_id, tag, created_at)
+                  SELECT ?, ?, ?
+                  WHERE ${unchanged.sql}`,
+                ).bind(id, tag, updatedAt, ...unchanged.params),
+              ),
+            ];
+
       try {
         const batchResults = await c.env.DB.batch([
           ...deleteUnusedStatements,
           ...attachmentStatements,
+          ...tagStatements,
           updateDocStatement,
         ]);
         if (batchResults.at(-1)?.meta.changes === 0) {
@@ -976,6 +1038,13 @@ mcpRouter.post('/', async (c) => {
           }
         }
         if (committed !== true) {
+          // 確認の後に移動先のフォルダが削除された場合は、外部キーの違反になる。
+          if (targetFolder && isForeignKeyError(error)) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+            };
+          }
           return {
             isError: true,
             content: [
@@ -1010,8 +1079,22 @@ mcpRouter.post('/', async (c) => {
               `- タイトル: ${nextTitle}`,
               `- 公開URL: ${publicUrl}`,
               `- 更新日時: ${updatedAt}`,
+              requestedFolderId === undefined
+                ? null
+                : requestedFolderId === null
+                  ? currentFolderId === null
+                    ? '- フォルダ: なし (変更なし)'
+                    : '- フォルダ: なし (フォルダから外しました)'
+                  : targetFolder
+                    ? `- フォルダ: ${toSingleLine(targetFolder.title)} (ID: ${targetFolder.id})`
+                    : `- フォルダ: ID ${requestedFolderId} (変更なし)`,
+              tags === undefined
+                ? null
+                : `- タグ: ${tags.length > 0 ? tags.join(', ') : 'なし'}`,
               ...formatImageWarnings(replacement),
-            ].join('\n'),
+            ]
+              .filter((line) => line !== null)
+              .join('\n'),
           },
         ],
       };

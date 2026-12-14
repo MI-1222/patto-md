@@ -1219,3 +1219,332 @@ describe('MCP publish_document のフォルダとタグ', () => {
     assert.strictEqual(countDocuments(api), 0);
   });
 });
+
+describe('MCP update_document のフォルダとタグ', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  const update = (
+    api: Api,
+    pat: string,
+    id: string,
+    extra: Record<string, unknown> = {},
+  ) => api.call(pat, 'update_document', { id, content: '# 更新後', ...extra });
+  const rowOf = (api: Api, id: string) =>
+    api.sqlite
+      .prepare(
+        'SELECT folder_id, content_r2_key, updated_at FROM documents WHERE id = ?',
+      )
+      .get(id) as {
+      folder_id: string | null;
+      content_r2_key: string;
+      updated_at: string;
+    };
+  const tagsOf = (api: Api, id: string) =>
+    api.sqlite
+      .prepare(
+        'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+      )
+      .all(id)
+      .map((row) => String(row.tag));
+
+  test('自分のフォルダへ移動し、タグを置き換える。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docupdate001', { tags: ['old', 'keep'] });
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-1',
+      tags: ['New', 'keep'],
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-1');
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['keep', 'new']);
+    assert.match(result.text, /フォルダ: フォルダ folder-1 \(ID: folder-1\)/);
+    assert.match(result.text, /タグ: new, keep/);
+  });
+
+  test('どのフォルダにも属さない文書に null を指定しても、変更なしと示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docupdate001');
+
+    const result = await update(api, pat, 'docupdate001', { folderId: null });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /フォルダ: なし \(変更なし\)/);
+    assert.doesNotMatch(result.text, /外しました/);
+  });
+
+  test('応答のフォルダ名の改行は、空白に置き換える。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    api.sqlite
+      .prepare('UPDATE folders SET title = ? WHERE id = ?')
+      .run('名前\n- 偽の行', 'folder-1');
+    await api.seedDocument('docupdate001');
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-1',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.match(result.text, /^- フォルダ: 名前 - 偽の行 \(ID: folder-1\)$/m);
+  });
+
+  test('自分のパスコード保護のフォルダへ移動できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1', { visibility: 'protected' });
+    await api.seedDocument('docupdate001');
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-1',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-1');
+  });
+
+  test('移動先の権限を確認できない場合は、何も変えずに失敗を示す。', async () => {
+    const api = createMcpApi({ JWT_SECRET: undefined });
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', {
+      ownerUserId: 'user-b',
+      visibility: 'protected',
+      acceptSubmissions: true,
+    });
+    await api.seedDocument('docupdate001', { tags: ['old'] });
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-b',
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /フォルダの移動先の確認に失敗しました。/);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, null);
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['old']);
+    assert.deepStrictEqual(api.bucket.putKeys, []);
+  });
+
+  test('フォルダとタグを省くと、現在の所属とタグを保つ。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docupdate001', {
+      folderId: 'folder-1',
+      tags: ['keep'],
+    });
+
+    const result = await update(api, pat, 'docupdate001');
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-1');
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['keep']);
+    assert.doesNotMatch(result.text, /フォルダ:|タグ:/);
+  });
+
+  test('folderId に null を指定するとフォルダから外し、空のタグですべて外す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docupdate001', {
+      folderId: 'folder-1',
+      tags: ['a', 'b'],
+    });
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: null,
+      tags: [],
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, null);
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), []);
+    assert.match(result.text, /フォルダ: なし/);
+    assert.match(result.text, /タグ: なし/);
+  });
+
+  test('投稿を受け付けていない他人のフォルダの文書も、同じフォルダを指定して更新できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', { ownerUserId: 'user-b' });
+    await api.seedDocument('docupdate001', { folderId: 'folder-b' });
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-b',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-b');
+    assert.match(result.text, /ID folder-b \(変更なし\)/);
+  });
+
+  test('投稿を受け付けている他人のフォルダへ移動できる。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-b', {
+      ownerUserId: 'user-b',
+      acceptSubmissions: true,
+    });
+    await api.seedDocument('docupdate001');
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-b',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-b');
+  });
+
+  describe('拒否する要求は、本文も所属もタグも変えず、何も保存しない', () => {
+    const expectUntouched = (api: Api, originalKey: string) => {
+      const row = rowOf(api, 'docupdate001');
+      assert.strictEqual(row.folder_id, null);
+      assert.strictEqual(row.content_r2_key, originalKey);
+      assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['old']);
+      assert.deepStrictEqual(api.bucket.putKeys, []);
+    };
+    const originalKey = 'exp-7d/uploads/docupdate001/content.md';
+
+    test('投稿を受け付けていない他人のフォルダへの移動。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-b', { ownerUserId: 'user-b' });
+      await api.seedDocument('docupdate001', { tags: ['old'] });
+
+      const result = await update(api, pat, 'docupdate001', {
+        folderId: 'folder-b',
+        tags: ['new'],
+        images: [IMAGE],
+        content: '![図](./a.png)',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /投稿を受け付けていません/);
+      expectUntouched(api, originalKey);
+    });
+
+    test('他人のパスコード保護のフォルダへの移動。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-b', {
+        ownerUserId: 'user-b',
+        visibility: 'protected',
+        acceptSubmissions: true,
+      });
+      await api.seedDocument('docupdate001', { tags: ['old'] });
+
+      const result = await update(api, pat, 'docupdate001', {
+        folderId: 'folder-b',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /MCP からはパスコードを照合できない/);
+      expectUntouched(api, originalKey);
+    });
+
+    test('存在しないフォルダへの移動。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedDocument('docupdate001', { tags: ['old'] });
+
+      const result = await update(api, pat, 'docupdate001', {
+        folderId: 'no-such-folder',
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /フォルダが見つかりません/);
+      expectUntouched(api, originalKey);
+    });
+
+    test('不正なタグ。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedDocument('docupdate001', { tags: ['old'] });
+
+      const result = await update(api, pat, 'docupdate001', {
+        tags: ['a b'],
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /タグには、空白、カンマ/);
+      expectUntouched(api, originalKey);
+    });
+
+    test('フォルダの所有者でも、他の利用者の文書は更新できない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedFolder('folder-1');
+      await api.seedDocument('docupdate001', {
+        owner: 'user-b',
+        folderId: 'folder-1',
+        tags: ['old'],
+      });
+
+      const result = await update(api, pat, 'docupdate001', {
+        folderId: null,
+        tags: [],
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(result.text, /更新権限がありません/);
+      assert.strictEqual(rowOf(api, 'docupdate001').folder_id, 'folder-1');
+      assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['old']);
+    });
+  });
+
+  test('確認の後に移動先のフォルダが削除された場合は、何も変えず、保存したものを消す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docupdate001', { tags: ['old'] });
+    api.hooks.beforeBatch = () => {
+      api.sqlite.prepare('DELETE FROM folders WHERE id = ?').run('folder-1');
+    };
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-1',
+      tags: ['new'],
+      images: [IMAGE],
+      content: '![図](./a.png)',
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /フォルダが見つかりません/);
+    const row = rowOf(api, 'docupdate001');
+    assert.strictEqual(row.folder_id, null);
+    assert.strictEqual(
+      row.content_r2_key,
+      'exp-7d/uploads/docupdate001/content.md',
+    );
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['old']);
+    // 本文と画像を保存した後に、すべて消している。
+    assert.strictEqual(api.bucket.putKeys.length, 2);
+    assert.strictEqual(api.bucket.store.size, 0);
+  });
+
+  test('読み取りの後に文書が更新された場合は、競合として中止し、タグも変えない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await api.seedFolder('folder-1');
+    await api.seedDocument('docupdate001', { tags: ['old'] });
+    api.hooks.beforeBatch = () => {
+      api.sqlite
+        .prepare('UPDATE documents SET updated_at = ? WHERE id = ?')
+        .run('2099-01-01T00:00:00.000Z', 'docupdate001');
+    };
+
+    const result = await update(api, pat, 'docupdate001', {
+      folderId: 'folder-1',
+      tags: ['new'],
+    });
+
+    assert.strictEqual(result.isError, true);
+    assert.match(result.text, /競合したため、更新を中止しました/);
+    assert.strictEqual(rowOf(api, 'docupdate001').folder_id, null);
+    assert.deepStrictEqual(tagsOf(api, 'docupdate001'), ['old']);
+    assert.strictEqual(api.bucket.store.size, 0);
+  });
+});
