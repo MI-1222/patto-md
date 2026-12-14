@@ -4,6 +4,8 @@ import {
   documentCommitRequestSchema,
   documentFolderSummarySchema,
   documentListFilterSchema,
+  calculateGraceCutoff,
+  calculateGraceEndsAt,
   documentOrganizeRequestSchema,
   documentRenewRequestSchema,
   documentReportRequestSchema,
@@ -59,6 +61,7 @@ import {
 import { Hono, type Context } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import { calculateDocumentCacheControl } from '../lib/cache.ts';
+import { canAccessExpiredDocument } from '../lib/grace-access.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
 import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
@@ -1094,6 +1097,10 @@ documentsRouter.get(
  * ドキュメント詳細取得およびコンテンツ配信エンドポイント。
  *
  * 指定された `Slug` に基づき、D1 からメタデータを取得してオンデマンドで有効期限を判定する。
+ * 有効期限を過ぎた文書は、猶予の期間内に限り、所有者 (セッション、`documents:read` の PAT) と
+ * フォルダ管理者にだけ返し、`graceEndsAt` を含める。それ以外には、存在しない文書と同じ 404 を返す。
+ * 猶予の期間内でも、文書自身がパスコード保護の場合は、有効期限内と同じく、文書の認可 (特権トークン、
+ * 閲覧認証、所有者) を要し、フォルダ管理者でも文書のパスコードが要る。
  * パスコード保護のフォルダに所属する文書は、フォルダの保護を継承し、フォルダの閲覧認証、フォルダ管理者、
  * 文書の所有者、文書の特権トークンのいずれかを要求する。
  * パスコード保護ドキュメントの場合は特権トークンまたは閲覧認証トークンを検証し、未認可時は
@@ -1151,7 +1158,7 @@ documentsRouter.get('/:id', async (c) => {
         AND (expires_at IS NULL OR expires_at > ?)
       LIMIT 1`,
     )
-      .bind(id, nowIso)
+      .bind(id, calculateGraceCutoff(now))
       .first<DocumentRecord & DocumentDetailExtras>();
   } catch (error) {
     console.error('D1ドキュメントメタデータ取得エラー:', error);
@@ -1185,6 +1192,37 @@ documentsRouter.get('/:id', async (c) => {
   // スコープの足りない PAT の利用者がログイン中の所有者として扱われる。
   let sessionUserPromise: ReturnType<typeof resolveSessionUser> | undefined;
   const getSessionUser = () => (sessionUserPromise ??= resolveSessionUser(c));
+
+  // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ返す。
+  // 存在を知らせないよう、ほかの要求には、期限切れや存在しない文書と同じ 404 を返す。
+  const isExpired = doc.expires_at !== null && doc.expires_at <= nowIso;
+  if (isExpired) {
+    let permitted = false;
+    try {
+      permitted = await canAccessExpiredDocument(
+        c,
+        {
+          ownerUserId: doc.owner_user_id,
+          ownerProvider: doc.owner_provider,
+          folderId: doc.folder_id ?? null,
+        },
+        getSessionUser,
+      );
+    } catch (error) {
+      console.error('D1ドキュメント権限確認エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      );
+    }
+    if (!permitted) {
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        { error: { message: 'ドキュメントが見つかりません。' } },
+        404,
+      );
+    }
+  }
 
   // パスコード保護のフォルダに所属する文書は、フォルダの保護を継承する。
   // 文書自身の保護とは別に、フォルダの閲覧認証かフォルダ管理者の認証も要る。
@@ -1422,7 +1460,12 @@ documentsRouter.get('/:id', async (c) => {
   // 残存有効期間に基づくCache-Controlヘッダーの付与。
   // パスコード保護ドキュメント、または認証ヘッダー(PAT / ケイパビリティトークン)が付与されているリクエストは、
   // エッジキャッシュの混入・汚染を防止するため、常に private, no-cache, no-store を強制し、Vary ヘッダーを設定する。
-  if (doc.visibility === 'protected' || protectedFolder || bearerToken) {
+  if (
+    doc.visibility === 'protected' ||
+    protectedFolder ||
+    bearerToken ||
+    isExpired
+  ) {
     c.header('Cache-Control', 'private, no-cache, no-store');
     c.header('Vary', 'Accept-Encoding, Authorization');
   } else {
@@ -1453,6 +1496,10 @@ documentsRouter.get('/:id', async (c) => {
     })),
     tags: parseTagsJson(doc.tags_json),
   };
+  if (isExpired && doc.expires_at) {
+    responsePayload.graceEndsAt =
+      calculateGraceEndsAt(doc.expires_at) ?? undefined;
+  }
   // 限定公開とパスコード保護のフォルダの slug は、フォルダへ入る手がかりになるため、応答に含めない。
   if (!doc.folder_id) {
     responsePayload.folder = null;
@@ -2576,24 +2623,28 @@ documentsRouter.post(
     const { passcode } = parseResult.data;
     const nowIso = new Date().toISOString();
 
-    let doc: Pick<
+    type VerifyTarget = Pick<
       DocumentRecord,
-      'id' | 'status' | 'expires_at' | 'visibility' | 'passcode_hash'
-    > | null = null;
+      | 'id'
+      | 'status'
+      | 'expires_at'
+      | 'visibility'
+      | 'passcode_hash'
+      | 'owner_user_id'
+      | 'owner_provider'
+      | 'folder_id'
+    >;
+    let doc: VerifyTarget | null = null;
     try {
       doc = await c.env.DB.prepare(
-        `SELECT id, status, expires_at, visibility, passcode_hash
+        `SELECT id, status, expires_at, visibility, passcode_hash,
+                owner_user_id, owner_provider, folder_id
          FROM documents
          WHERE id = ?
          LIMIT 1`,
       )
         .bind(id)
-        .first<
-          Pick<
-            DocumentRecord,
-            'id' | 'status' | 'expires_at' | 'visibility' | 'passcode_hash'
-          >
-        >();
+        .first<VerifyTarget>();
     } catch (error) {
       console.error('D1パスコード照合クエリエラー:', error);
       return c.json(
@@ -2628,15 +2679,35 @@ documentsRouter.post(
       );
     }
 
+    // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ照合を許す。
+    // 取得 (`GET /:id`) と同じく、ほかの要求には、存在しない文書と同じ 404 を返す。
     if (doc.expires_at && doc.expires_at <= nowIso) {
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメントが見つかりません。',
+      let isPermitted = false;
+      if (doc.expires_at > calculateGraceCutoff(new Date(nowIso))) {
+        try {
+          isPermitted = await canAccessExpiredDocument(c, {
+            ownerUserId: doc.owner_user_id,
+            ownerProvider: doc.owner_provider,
+            folderId: doc.folder_id ?? null,
+          });
+        } catch (error) {
+          console.error('D1ドキュメント権限確認エラー:', error);
+          return c.json(
+            { error: { message: 'データベースの参照に失敗しました。' } },
+            500,
+          );
+        }
+      }
+      if (!isPermitted) {
+        return c.json(
+          {
+            error: {
+              message: 'ドキュメントが見つかりません。',
+            },
           },
-        },
-        404,
-      );
+          404,
+        );
+      }
     }
 
     if (doc.visibility !== 'protected' || !doc.passcode_hash) {

@@ -1,5 +1,4 @@
-import { Hono, type Context } from 'hono';
-import { extractBearerToken } from '../lib/auth.ts';
+import { Hono } from 'hono';
 import { findServableAsset } from '../lib/asset-access.ts';
 import {
   authorizeFolderAdmin,
@@ -13,8 +12,10 @@ import {
   isValidR2Key,
   resolveR2FallbackCredentials,
 } from '../lib/r2.ts';
-import { isPat } from '../lib/pat.ts';
-import { resolvePatAuth } from '../middlewares/pat-auth.ts';
+import {
+  canAccessExpiredDocument,
+  isDocumentOwnerPat,
+} from '../lib/grace-access.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
 
@@ -42,29 +43,6 @@ function calculatePrivateAssetCacheControl(
     : 'private, no-cache';
 }
 
-/**
- * 要求が、文書の所有者の PAT (`documents:read` を持つもの) によるものかを確かめる。
- *
- * @param c - 要求のコンテキスト。
- * @param asset - 配信しようとするアセットの情報。
- * @returns 所有者の PAT なら `true`。
- */
-async function isDocumentOwnerPat(
-  c: Context<AppEnv>,
-  asset: { ownerUserId: string | null; ownerProvider: string | null },
-): Promise<boolean> {
-  const bearer = extractBearerToken(c.req.header('Authorization'));
-  if (!bearer || !isPat(bearer) || !asset.ownerUserId || !asset.ownerProvider) {
-    return false;
-  }
-  const patUser = await resolvePatAuth(c);
-  return Boolean(
-    patUser &&
-    patUser.scopes.includes('documents:read') &&
-    patUser.userId === `${asset.ownerProvider}:${asset.ownerUserId}`,
-  );
-}
-
 /** アセット配信用のサブルーター。 */
 export const assetsRouter = new Hono<AppEnv>();
 
@@ -73,8 +51,9 @@ export const assetsRouter = new Hono<AppEnv>();
  *
  * Markdown本文に埋め込まれた画像などのアセットをストリーミング配信する。
  *
- * 配信できるのは、公開中で期限内の文書に添付として登録されたキーだけである。
- * 未登録のオブジェクト、削除・凍結・期限切れの文書の添付、文書の本文のキーは 404 を返す。
+ * 配信できるのは、公開中で期限内の文書に添付として登録されたキーである。
+ * 有効期限を過ぎた文書の添付は、猶予の期間内に限り、文書の所有者とフォルダ管理者にだけ配信する。
+ * 未登録のオブジェクト、削除・凍結の文書の添付、猶予も過ぎた文書の添付、文書の本文のキーは 404 を返す。
  * 可否は配信のたびに D1 で確かめる (`findServableAsset`)。
  * 削除や凍結が配信に反映されるまでの時間を数分に抑えるため、`Cache-Control` は短くする。
  *
@@ -133,6 +112,25 @@ assetsRouter.get('/:key{.+}', async (c) => {
     );
   }
 
+  // セッションの利用者は、PAT の解決より前に 1 回だけ引く (PAT の解決が同じ場所に結果を保存するため)。
+  let sessionUserPromise: ReturnType<typeof resolveSessionUser> | undefined;
+  const getSessionUser = () => (sessionUserPromise ??= resolveSessionUser(c));
+
+  // 有効期限を過ぎた文書の添付は、猶予の期間内に限り、所有者とフォルダ管理者にだけ配信する。
+  const isExpired =
+    asset.expiresAt !== null &&
+    new Date(asset.expiresAt).getTime() <= now.getTime();
+  if (isExpired) {
+    try {
+      if (!(await canAccessExpiredDocument(c, asset, getSessionUser))) {
+        return c.json(errorBody('アセットが見つかりません。'), 404);
+      }
+    } catch (error) {
+      console.error('D1アセット参照エラー:', error);
+      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+    }
+  }
+
   /** 保護のフォルダの添付の場合に `true`。キャッシュ指定を `private` にする。 */
   let isFolderProtected = false;
   if (asset.folderId) {
@@ -142,8 +140,7 @@ assetsRouter.get('/:key{.+}', async (c) => {
         return c.json(errorBody('アセットが見つかりません。'), 404);
       }
       if (folder.visibility === 'protected') {
-        // セッションの利用者は、PAT の解決より前に引く (PAT の解決が同じ場所に結果を保存するため)。
-        const sessionUser = await resolveSessionUser(c);
+        const sessionUser = await getSessionUser();
         const isDocumentOwner =
           (sessionUser !== null &&
             asset.ownerUserId === sessionUser.providerUserId &&
@@ -175,9 +172,11 @@ assetsRouter.get('/:key{.+}', async (c) => {
       c.env.BUCKET,
       key,
       r2Creds,
-      isFolderProtected
-        ? calculatePrivateAssetCacheControl(asset.expiresAt, now)
-        : calculateAssetCacheControl(asset.expiresAt, now),
+      isExpired
+        ? 'private, no-store'
+        : isFolderProtected
+          ? calculatePrivateAssetCacheControl(asset.expiresAt, now)
+          : calculateAssetCacheControl(asset.expiresAt, now),
     );
 
     if (!response) {

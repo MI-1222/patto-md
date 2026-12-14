@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { describe } from 'node:test';
+import test, { afterEach, beforeEach, describe, mock } from 'node:test';
 import { Hono } from 'hono';
 import {
   documentRenewResponseSchema,
@@ -171,6 +171,18 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
   }
 
   describe('GET /api/documents/:id (閲覧)', () => {
+    // 固定データの有効期限 (2026-11-05) の手前に時刻を固定し、期限切れの判定が実行日に依存しないようにする。
+    beforeEach(() => {
+      mock.timers.enable({
+        apis: ['Date'],
+        now: new Date('2026-11-01T00:00:00.000Z'),
+      });
+    });
+
+    afterEach(() => {
+      mock.timers.reset();
+    });
+
     /** 閲覧する添付のレコード。 */
     const attachmentRecord: AttachmentRecord = {
       id: '550e8400-e29b-41d4-a716-446655440000',

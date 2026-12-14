@@ -1131,6 +1131,143 @@ describe('MCP get_document ツール', () => {
     );
   });
 
+  describe('有効期限を過ぎた文書の猶予の期間', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const DOC_GRACE_ID = 'slugGrace001';
+    const DOC_PURGED_ID = 'slugPurged01';
+
+    /** 指定の PAT で get_document を呼び、結果を返す。 */
+    const callGetDocument = async (pat: string, id: string) => {
+      const res = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${pat}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 50,
+          method: 'tools/call',
+          params: { name: 'get_document', arguments: { id } },
+        }),
+      });
+      assert.strictEqual(res.status, 200);
+      return (await res.json()) as {
+        result: {
+          content: Array<{ type: string; text: string }>;
+          isError?: boolean;
+        };
+      };
+    };
+
+    test('セットアップ。', async () => {
+      for (const [id, expiredDaysAgo] of [
+        [DOC_GRACE_ID, 1],
+        [DOC_PURGED_ID, 30],
+      ] as const) {
+        mockDb._docStore.push({
+          id,
+          title: '期限切れの文書',
+          description: null,
+          content_r2_key: `exp-7d/uploads/uuid-${id}/content.md`,
+          status: 'published',
+          expires_at: new Date(
+            Date.now() - expiredDaysAgo * DAY_MS,
+          ).toISOString(),
+          edit_token_hash: null,
+          modify_token_hash: null,
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '123456',
+          owner_provider: 'github',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        await mockR2.put(
+          `exp-7d/uploads/uuid-${id}/content.md`,
+          '# 期限切れの本文',
+        );
+      }
+    });
+
+    test('猶予の期間内の文書は、所有者の PAT で取得でき、猶予の案内を含む。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, DOC_GRACE_ID);
+      assert.notStrictEqual(json.result.isError, true);
+      const text = json.result.content[0].text;
+      assert.strictEqual(text.includes('期限切れの本文'), true);
+      assert.strictEqual(text.includes('猶予期間'), true);
+    });
+
+    test('有効期限内の文書の応答は、猶予の案内を含まない。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, DOC_PUBLIC_ID);
+      assert.notStrictEqual(json.result.isError, true);
+      assert.strictEqual(
+        json.result.content[0].text.includes('猶予期間'),
+        false,
+      );
+    });
+
+    test('フォルダのオーナーの PAT は、所属する猶予内の文書を取得でき、他人がオーナーのフォルダでは取得できない。', async () => {
+      mockDb._folderStore.push(
+        {
+          id: 'folder-grace',
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '999999',
+          owner_provider: 'github',
+        },
+        {
+          id: 'folder-grace-other',
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '777777',
+          owner_provider: 'github',
+        },
+      );
+      const docInFolder = mockDb._docStore.find((d) => d.id === DOC_GRACE_ID);
+      assert.ok(docInFolder);
+      try {
+        docInFolder.folder_id = 'folder-grace';
+        const owned = await callGetDocument(
+          TEST_VALID_PAT_USER_B,
+          DOC_GRACE_ID,
+        );
+        assert.notStrictEqual(owned.result.isError, true);
+        assert.strictEqual(
+          owned.result.content[0].text.includes('猶予期間'),
+          true,
+        );
+
+        docInFolder.folder_id = 'folder-grace-other';
+        const foreign = await callGetDocument(
+          TEST_VALID_PAT_USER_B,
+          DOC_GRACE_ID,
+        );
+        assert.strictEqual(foreign.result.isError, true);
+      } finally {
+        docInFolder.folder_id = null;
+      }
+    });
+
+    test('猶予の期間内の文書は、所有者でない PAT では有効期限切れの扱い。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, DOC_GRACE_ID);
+      assert.strictEqual(json.result.isError, true);
+      assert.strictEqual(
+        json.result.content[0].text.includes('有効期限切れ'),
+        true,
+      );
+    });
+
+    test('猶予の期間も過ぎた文書は、所有者の PAT でも有効期限切れの扱い。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, DOC_PURGED_ID);
+      assert.strictEqual(json.result.isError, true);
+      assert.strictEqual(
+        json.result.content[0].text.includes('有効期限切れ'),
+        true,
+      );
+    });
+  });
+
   describe('パスコード保護のフォルダの文書', () => {
     const DOC_IN_FOLDER_ID = 'slugInFldr01';
     const DOC_IN_PUBLIC_FOLDER_ID = 'slugInPubF01';

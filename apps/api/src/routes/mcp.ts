@@ -16,6 +16,8 @@
 
 import { Buffer } from 'node:buffer';
 import {
+  calculateGraceEndsAt,
+  resolveExpiryState,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_MCP_CONTENT_BYTES,
   MAX_TOTAL_FILE_SIZE,
@@ -953,13 +955,38 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
-      if (doc.expires_at && new Date(doc.expires_at).getTime() < Date.now()) {
+      // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダのオーナーだけが取得できる。
+      const expiryState = resolveExpiryState(doc.expires_at, new Date());
+      if (expiryState === 'purged') {
         return {
           isError: true,
           content: [
             { type: 'text', text: 'このドキュメントは有効期限切れです。' },
           ],
         };
+      }
+      if (expiryState === 'grace') {
+        const graceUser = parseUserId(patUser.userId);
+        const isGraceOwner =
+          graceUser !== null &&
+          doc.owner_user_id === graceUser.providerUserId &&
+          doc.owner_provider === graceUser.provider;
+        let isGraceFolderOwner = false;
+        if (!isGraceOwner && graceUser !== null && doc.folder_id) {
+          const graceFolder = await findFolderById(c.env.DB, doc.folder_id);
+          isGraceFolderOwner =
+            graceFolder !== null &&
+            graceFolder.owner_user_id === graceUser.providerUserId &&
+            graceFolder.owner_provider === graceUser.provider;
+        }
+        if (!isGraceOwner && !isGraceFolderOwner) {
+          return {
+            isError: true,
+            content: [
+              { type: 'text', text: 'このドキュメントは有効期限切れです。' },
+            ],
+          };
+        }
       }
 
       // パスコード保護のフォルダの文書は、フォルダの保護を継承する。
@@ -1148,6 +1175,9 @@ mcpRouter.post('/', async (c) => {
               doc.expires_at
                 ? `- 有効期限: ${doc.expires_at}`
                 : '- 有効期限: 無期限',
+              expiryState === 'grace' && doc.expires_at
+                ? `- 猶予期間: 有効期限切れのため一般には公開されていません。${calculateGraceEndsAt(doc.expires_at)} までに再公開しないと、実体が削除されます`
+                : null,
               doc.description ? `- 概要: ${doc.description}` : null,
               attachmentList.length > 0
                 ? `- 添付ファイル数: ${attachmentList.length}件`
