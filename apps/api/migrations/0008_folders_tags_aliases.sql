@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS folders (
     access_root_id TEXT REFERENCES folders(id),
     passcode_hash TEXT,
 
+    -- 部分木の文書で使えるタグの種類の上限。NULL は既定の 200 件。管理者は、これより下げられるが上げられない。
+    tag_limit INTEGER CHECK (tag_limit IS NULL OR (tag_limit >= 0 AND tag_limit <= 200)),
+
     accept_submissions INTEGER NOT NULL DEFAULT 0
         CHECK (accept_submissions IN (0, 1)),
     edit_token_hash TEXT,
@@ -209,3 +212,150 @@ CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder_id, created_
 CREATE INDEX IF NOT EXISTS idx_documents_public_feed
     ON documents(created_at DESC, id)
     WHERE status = 'published' AND visibility = 'public';
+
+-- 祖先をたどる表。folder_id のフォルダと、その祖先 (自分を含む) の組を返す。
+-- 経路の列は接頭辞の検索に索引を使えないため、親をたどって主キーで引く。階層は 10 段までなので、結合の段数は固定である。
+-- トリガーの中では再帰の問い合わせを使えないため、ビューにして共有する。
+CREATE VIEW IF NOT EXISTS folder_ancestors (folder_id, ancestor_id) AS
+SELECT f0.id, x.id
+FROM folders f0
+LEFT JOIN folders f1 ON f1.id = f0.parent_id
+LEFT JOIN folders f2 ON f2.id = f1.parent_id
+LEFT JOIN folders f3 ON f3.id = f2.parent_id
+LEFT JOIN folders f4 ON f4.id = f3.parent_id
+LEFT JOIN folders f5 ON f5.id = f4.parent_id
+LEFT JOIN folders f6 ON f6.id = f5.parent_id
+LEFT JOIN folders f7 ON f7.id = f6.parent_id
+LEFT JOIN folders f8 ON f8.id = f7.parent_id
+LEFT JOIN folders f9 ON f9.id = f8.parent_id
+JOIN folders x ON x.id IN (f0.id, f1.id, f2.id, f3.id, f4.id, f5.id, f6.id, f7.id, f8.id, f9.id);
+
+-- フォルダごとのタグの種類の上限。部分木 (子孫のフォルダを含む) の文書で使われるタグの種類を数える。
+-- 削除済みの文書は数えない。期限切れで猶予期間内の文書は、削除されるまで数える。
+-- 文書のフォルダの祖先 (自分を含む) のどれかで上限を超えるときだけ断る。すでに使われているタグは種類を増やさないため断らない。
+-- 上限を今の種類の数より下げても、今のタグは残る。新しい種類のタグだけを断る。
+-- 検査は DB 側で行うため、同時の要求でも上限を超えない。
+-- 部分木の文書は、フォルダの経路の範囲検索から、フォルダ、文書、タグの順にたどる。全体のタグの行を走査しないよう、結合の順を固定している。
+
+-- 文書へタグを付けるとき、祖先のどれかの部分木で、新しい種類になり、かつ上限に達している場合は断る。
+CREATE TRIGGER IF NOT EXISTS trg_document_tags_folder_limit
+BEFORE INSERT ON document_tags
+WHEN EXISTS (
+    SELECT 1
+    FROM documents d
+    JOIN folder_ancestors fa ON fa.folder_id = d.folder_id
+    JOIN folders a ON a.id = fa.ancestor_id
+    WHERE d.id = NEW.document_id AND d.status != 'deleted'
+      AND NOT EXISTS (
+                SELECT 1
+                FROM folders sf1 CROSS JOIN documents d1 CROSS JOIN document_tags t1
+                WHERE sf1.path >= a.path AND sf1.path < substr(a.path, 1, length(a.path) - 1) || '0'
+                  AND d1.folder_id = sf1.id AND d1.status != 'deleted'
+                  AND t1.document_id = d1.id AND t1.tag = NEW.tag
+              )
+      AND (
+            SELECT COUNT(DISTINCT t2.tag)
+            FROM folders sf2 CROSS JOIN documents d2 CROSS JOIN document_tags t2
+            WHERE sf2.path >= a.path AND sf2.path < substr(a.path, 1, length(a.path) - 1) || '0'
+              AND d2.folder_id = sf2.id AND d2.status != 'deleted'
+              AND t2.document_id = d2.id
+          ) >= COALESCE(a.tag_limit, 200)
+)
+BEGIN
+    SELECT RAISE(ABORT, 'folder tag limit exceeded');
+END;
+
+-- 文書を別のフォルダへ移すとき、新しく部分木に入る祖先ごとに、文書のタグが増やす種類の数を含めて上限を検査する。
+-- 移す前から同じ祖先の部分木にある場合は、種類が増えないため検査しない。
+CREATE TRIGGER IF NOT EXISTS trg_documents_folder_tag_limit
+BEFORE UPDATE OF folder_id ON documents
+WHEN NEW.folder_id IS NOT NULL AND NEW.folder_id IS NOT OLD.folder_id AND NEW.status != 'deleted'
+    AND EXISTS (
+        SELECT 1
+        FROM folder_ancestors fa
+        JOIN folders a ON a.id = fa.ancestor_id
+        WHERE fa.folder_id = NEW.folder_id
+          AND (OLD.folder_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM folder_ancestors o
+            WHERE o.folder_id = OLD.folder_id AND o.ancestor_id = a.id
+          ))
+          AND (
+            SELECT COUNT(DISTINCT dt.tag) FROM document_tags dt
+            WHERE dt.document_id = NEW.id AND NOT EXISTS (
+                SELECT 1
+                FROM folders sf5 CROSS JOIN documents d5 CROSS JOIN document_tags t5
+                WHERE sf5.path >= a.path AND sf5.path < substr(a.path, 1, length(a.path) - 1) || '0'
+                  AND d5.folder_id = sf5.id AND d5.status != 'deleted'
+                  AND t5.document_id = d5.id AND t5.tag = dt.tag
+              )
+          ) > 0
+          AND (
+            SELECT COUNT(DISTINCT t2.tag)
+            FROM folders sf2 CROSS JOIN documents d2 CROSS JOIN document_tags t2
+            WHERE sf2.path >= a.path AND sf2.path < substr(a.path, 1, length(a.path) - 1) || '0'
+              AND d2.folder_id = sf2.id AND d2.status != 'deleted'
+              AND t2.document_id = d2.id
+          ) + (
+            SELECT COUNT(DISTINCT dt.tag) FROM document_tags dt
+            WHERE dt.document_id = NEW.id AND NOT EXISTS (
+                SELECT 1
+                FROM folders sf5 CROSS JOIN documents d5 CROSS JOIN document_tags t5
+                WHERE sf5.path >= a.path AND sf5.path < substr(a.path, 1, length(a.path) - 1) || '0'
+                  AND d5.folder_id = sf5.id AND d5.status != 'deleted'
+                  AND t5.document_id = d5.id AND t5.tag = dt.tag
+              )
+          ) > COALESCE(a.tag_limit, 200)
+    )
+BEGIN
+    SELECT RAISE(ABORT, 'folder tag limit exceeded');
+END;
+
+-- フォルダを別の親の下へ移すとき、新しく祖先になるフォルダごとに、移す部分木の文書のタグが増やす種類の数を含めて
+-- 上限を検査する。部分木の経路や文書は、この時点ではまだ移す前の状態である。
+CREATE TRIGGER IF NOT EXISTS trg_folders_move_tag_limit
+BEFORE UPDATE OF parent_id ON folders
+WHEN NEW.parent_id IS NOT NULL AND NEW.parent_id IS NOT OLD.parent_id
+    AND EXISTS (
+        SELECT 1
+        FROM folder_ancestors fa
+        JOIN folders a ON a.id = fa.ancestor_id
+        WHERE fa.folder_id = NEW.parent_id
+          AND substr(OLD.path, 1, length(a.path)) != a.path
+          AND (
+            SELECT COUNT(DISTINCT mt.tag)
+            FROM folders mf CROSS JOIN documents md CROSS JOIN document_tags mt
+            WHERE mf.path >= OLD.path AND mf.path < substr(OLD.path, 1, length(OLD.path) - 1) || '0'
+              AND md.folder_id = mf.id AND md.status != 'deleted'
+              AND mt.document_id = md.id
+              AND NOT EXISTS (
+                SELECT 1
+                FROM folders sf5 CROSS JOIN documents d5 CROSS JOIN document_tags t5
+                WHERE sf5.path >= a.path AND sf5.path < substr(a.path, 1, length(a.path) - 1) || '0'
+                  AND d5.folder_id = sf5.id AND d5.status != 'deleted'
+                  AND t5.document_id = d5.id AND t5.tag = mt.tag
+              )
+          ) > 0
+          AND (
+            SELECT COUNT(DISTINCT t2.tag)
+            FROM folders sf2 CROSS JOIN documents d2 CROSS JOIN document_tags t2
+            WHERE sf2.path >= a.path AND sf2.path < substr(a.path, 1, length(a.path) - 1) || '0'
+              AND d2.folder_id = sf2.id AND d2.status != 'deleted'
+              AND t2.document_id = d2.id
+          ) + (
+            SELECT COUNT(DISTINCT mt.tag)
+            FROM folders mf CROSS JOIN documents md CROSS JOIN document_tags mt
+            WHERE mf.path >= OLD.path AND mf.path < substr(OLD.path, 1, length(OLD.path) - 1) || '0'
+              AND md.folder_id = mf.id AND md.status != 'deleted'
+              AND mt.document_id = md.id
+              AND NOT EXISTS (
+                SELECT 1
+                FROM folders sf5 CROSS JOIN documents d5 CROSS JOIN document_tags t5
+                WHERE sf5.path >= a.path AND sf5.path < substr(a.path, 1, length(a.path) - 1) || '0'
+                  AND d5.folder_id = sf5.id AND d5.status != 'deleted'
+                  AND t5.document_id = d5.id AND t5.tag = mt.tag
+              )
+          ) > COALESCE(a.tag_limit, 200)
+    )
+BEGIN
+    SELECT RAISE(ABORT, 'folder tag limit exceeded');
+END;

@@ -47,6 +47,9 @@ export interface FolderRecord {
   /** パスコード保護時の照合用ハッシュ値。 */
   passcode_hash: string | null;
 
+  /** 部分木の文書で使えるタグの種類の上限 (`null` の場合は既定の上限)。 */
+  tag_limit: number | null;
+
   /** 他のユーザーからの投稿を受け付けるか (`1`: 受け付ける、`0`: 受け付けない)。 */
   accept_submissions: 0 | 1;
 

@@ -415,6 +415,7 @@ export async function createFolder(
           effective_visibility: placement.effectiveVisibility,
           access_root_id: placement.accessRootId,
           passcode_hash: passcodeHash,
+          tag_limit: null,
           accept_submissions: input.acceptSubmissions ? 1 : 0,
           edit_token_hash: editTokenHash,
           created_at: now,
@@ -545,6 +546,8 @@ export interface UpdateFolderInput {
   passcode?: string;
   /** 他のユーザーからの投稿を受け付けるか。 */
   acceptSubmissions?: boolean;
+  /** 部分木の文書で使えるタグの種類の上限 (`null` で既定に戻す)。既定の上限を超える値は、DB が拒否する。 */
+  tagLimit?: number | null;
 }
 
 /**
@@ -717,6 +720,7 @@ export async function updateFolder(
     slug: input.slug ?? folder.slug,
     visibility,
     passcode_hash: passcodeHash,
+    tag_limit: input.tagLimit === undefined ? folder.tag_limit : input.tagLimit,
     accept_submissions:
       input.acceptSubmissions === undefined
         ? folder.accept_submissions
@@ -740,7 +744,7 @@ export async function updateFolder(
     : '';
   const updateSql = `UPDATE folders
     SET slug = ?, title = ?, description = ?, visibility = ?, ${inheritanceSql}
-        passcode_hash = ?, accept_submissions = ?, updated_at = ?
+        passcode_hash = ?, tag_limit = ?, accept_submissions = ?, updated_at = ?
     WHERE id = ? AND slug = ? AND updated_at = ? AND path = ?`;
   const updateParams = [
     next.slug,
@@ -748,6 +752,7 @@ export async function updateFolder(
     next.description,
     next.visibility,
     next.passcode_hash,
+    next.tag_limit,
     next.accept_submissions,
     next.updated_at,
     folder.id,
@@ -1381,6 +1386,7 @@ export function toFolderResponse(
     effectiveVisibility: folder.effective_visibility,
     isProtected: folder.effective_visibility === 'protected',
     acceptSubmissions: folder.accept_submissions === 1,
+    tagLimit: folder.tag_limit,
     ownerUserId: folder.owner_user_id,
     ownerProvider: folder.owner_provider,
     aliases,

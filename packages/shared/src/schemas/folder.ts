@@ -8,6 +8,7 @@ import {
   MAX_FOLDER_TITLE_LENGTH,
   MAX_PASSCODE_LENGTH,
   MAX_TAG_COUNT_LIMIT,
+  MAX_TAGS_PER_FOLDER,
   MAX_TAG_LENGTH,
   MIN_FOLDER_SLUG_LENGTH,
   MIN_FOLDER_TITLE_LENGTH,
@@ -124,6 +125,16 @@ export type FolderSubmissionSettings = z.infer<
   typeof folderSubmissionSettingsSchema
 >;
 
+/** フォルダごとのタグの種類の上限のスキーマ。0 以上、既定の上限以下の整数。 */
+export const folderTagLimitSchema = z
+  .number()
+  .int('タグの上限は整数で指定してください。')
+  .min(0, 'タグの上限は 0 以上で指定してください。')
+  .max(
+    MAX_TAGS_PER_FOLDER,
+    `タグの上限は ${MAX_TAGS_PER_FOLDER} 件以下で指定してください。`,
+  );
+
 /**
  * フォルダ作成要求 (`POST /api/folders`) のスキーマ。
  * `slug` を省くと、API がランダムな slug を発行する。保護の公開範囲にはパスコードが要る。
@@ -184,6 +195,12 @@ export const folderUpdateRequestSchema = z
 
     /** 他のユーザーからの投稿を受け付けるか。 */
     acceptSubmissions: z.boolean().optional(),
+
+    /**
+     * 部分木の文書で使えるタグの種類の上限。`null` で既定の上限 (`MAX_TAGS_PER_FOLDER`) に戻す。
+     * 既定の上限より上げることはできない。
+     */
+    tagLimit: folderTagLimitSchema.nullable().optional(),
   })
   .refine(
     (data) =>
@@ -192,7 +209,8 @@ export const folderUpdateRequestSchema = z
       data.slug !== undefined ||
       data.visibility !== undefined ||
       data.passcode !== undefined ||
-      data.acceptSubmissions !== undefined,
+      data.acceptSubmissions !== undefined ||
+      data.tagLimit !== undefined,
     { message: '更新する項目を 1 つ以上指定してください。' },
   )
   .refine(
@@ -267,6 +285,9 @@ export const folderResponseSchema = z.object({
 
   /** 他のユーザーからの投稿を受け付けているか。 */
   acceptSubmissions: z.boolean(),
+
+  /** 部分木の文書で使えるタグの種類の上限 (`null` は既定の上限)。 */
+  tagLimit: folderTagLimitSchema.nullable(),
 
   /** 所有者のユーザー ID (匿名で作られたフォルダは `null`)。 */
   ownerUserId: z.string().nullable(),

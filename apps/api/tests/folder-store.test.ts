@@ -319,6 +319,22 @@ describe('updateFolder', () => {
     assert.ok(updated.updated_at >= folder.updated_at);
   });
 
+  test('タグの上限を設定し、省いた更新では保ち、null で既定に戻す。', async () => {
+    const { db } = createSqliteD1();
+    const { folder } = await createFolder(db, { ...BASE_INPUT, slug: 'notes' });
+    assert.equal(folder.tag_limit, null);
+
+    const limited = await updateFolder(db, folder, { tagLimit: 10 });
+    assert.equal(limited.tag_limit, 10);
+    assert.equal((await findFolderById(db, folder.id))?.tag_limit, 10);
+
+    const renamed = await updateFolder(db, limited, { title: '別の名前' });
+    assert.equal(renamed.tag_limit, 10);
+
+    const reset = await updateFolder(db, renamed, { tagLimit: null });
+    assert.equal(reset.tag_limit, null);
+  });
+
   test('公開範囲の変更に合わせて、継承の結果も更新する。', async () => {
     const { db } = createSqliteD1();
     const { folder } = await createFolder(db, { ...BASE_INPUT, slug: 'notes' });

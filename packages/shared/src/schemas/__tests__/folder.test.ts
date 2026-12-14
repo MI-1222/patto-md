@@ -5,6 +5,7 @@ import {
   MAX_TAG_COUNT_LIMIT,
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_DOCUMENT,
+  MAX_TAGS_PER_FOLDER,
   TAG_COUNT_DEFAULT_LIMIT,
   MIN_PASSCODE_LENGTH,
 } from '../../constants/limits.ts';
@@ -254,6 +255,10 @@ describe('folderUpdateRequestSchema', () => {
     ['公開範囲 (保護以外)', { visibility: 'unlisted' }],
     ['公開範囲とパスコード', { visibility: 'protected', passcode: 'abcd' }],
     ['保護に変えず、パスコードだけ', { passcode: 'abcd' }],
+    ['タグの上限', { tagLimit: 50 }],
+    ['タグの上限 0 件', { tagLimit: 0 }],
+    ['タグの上限の既定値', { tagLimit: MAX_TAGS_PER_FOLDER }],
+    ['タグの上限の解除', { tagLimit: null }],
   ])('%s だけの更新の検証に成功。', (_name, body) => {
     expect(folderUpdateRequestSchema.safeParse(body).success).toBe(true);
   });
@@ -272,6 +277,9 @@ describe('folderUpdateRequestSchema', () => {
     ['短いパスコード', { passcode: 'abc' }],
     ['公開にしながらパスコード', { visibility: 'public', passcode: 'abcd' }],
     ['範囲外の公開範囲', { visibility: 'x' }],
+    ['既定を超えるタグの上限', { tagLimit: MAX_TAGS_PER_FOLDER + 1 }],
+    ['負のタグの上限', { tagLimit: -1 }],
+    ['小数のタグの上限', { tagLimit: 1.5 }],
   ])('%s の検証に失敗。', (_name, body) => {
     expect(folderUpdateRequestSchema.safeParse(body).success).toBe(false);
   });
@@ -390,6 +398,7 @@ describe('応答のスキーマ', () => {
     effectiveVisibility: 'public',
     isProtected: false,
     acceptSubmissions: false,
+    tagLimit: null,
     ownerUserId: null,
     ownerProvider: null,
     aliases: [],
@@ -800,6 +809,7 @@ describe('フォルダの取得の応答のスキーマ', () => {
     effectiveVisibility: 'public',
     isProtected: false,
     acceptSubmissions: false,
+    tagLimit: null,
     ownerUserId: null,
     ownerProvider: null,
     aliases: [],

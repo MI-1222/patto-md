@@ -435,6 +435,12 @@ export const MAX_FOLDER_TITLE_LENGTH = MAX_TITLE_LENGTH;
  */
 export const MAX_TAGS_PER_DOCUMENT = 30;
 
+/**
+ * 1 つのフォルダの部分木 (子孫のフォルダを含む) の文書で使えるタグの種類の上限の既定値。
+ * フォルダの管理者は、フォルダごとにこの値より下げられるが、上げられない。DB の列の制約も同じ値を持つ。
+ */
+export const MAX_TAGS_PER_FOLDER = 200;
+
 /** タグの件数の一覧で、件数の上限を指定しなかったときの件数。 */
 export const TAG_COUNT_DEFAULT_LIMIT = 50;
 

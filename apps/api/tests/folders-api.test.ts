@@ -19,6 +19,7 @@ import {
   generatePat,
   hashPat,
   MAX_FOLDER_DEPTH,
+  MAX_TAGS_PER_FOLDER,
   RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
   RATE_LIMIT_FOLDER_CREATE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
@@ -897,6 +898,32 @@ describe('PUT /api/folders/:slug', () => {
       .prepare('SELECT passcode_hash FROM folders WHERE slug = ?')
       .get('team-notes');
     assert.ok(stored?.passcode_hash);
+  });
+
+  test('タグの上限を下げ、null で既定に戻せる。上限を超える値と負の値は 400 になる。', async () => {
+    const api = createApi();
+    const created = await createOwnedFolder(api);
+    const send = (body: unknown) =>
+      api.send('PUT', '/api/folders/team-notes', body, {
+        headers: bearer(created.editToken),
+      });
+
+    const lowered = await send({ tagLimit: 50 });
+    assert.equal(lowered.status, 200);
+    assert.equal(folderResponseSchema.parse(await lowered.json()).tagLimit, 50);
+    const stored = api.sqlite
+      .prepare('SELECT tag_limit FROM folders WHERE slug = ?')
+      .get('team-notes');
+    assert.equal(stored?.tag_limit, 50);
+
+    const reset = await send({ tagLimit: null });
+    assert.equal(reset.status, 200);
+    assert.equal(folderResponseSchema.parse(await reset.json()).tagLimit, null);
+
+    for (const tagLimit of [MAX_TAGS_PER_FOLDER + 1, -1, 1.5, '10']) {
+      const rejected = await send({ tagLimit });
+      assert.equal(rejected.status, 400, String(tagLimit));
+    }
   });
 
   test('保護にするパスコードが無い更新は 400 になる。', async () => {
