@@ -58,6 +58,12 @@ export interface MarkdownParseResult {
    * ローカルのファイルとしては照合せず、公開した後もこの URL のまま参照する。
    */
   hostedAssetUrls: string[];
+  /**
+   * 公開済みの画像の配信パスの参照を、リンク先の範囲つきで返したもの (`hostedAssetUrls` と違い、重複を除かない)。
+   * `cleanPath` は、前後の空白を除いた配信パスで、クエリとハッシュを含む。`queryParams` は空である。
+   * 照合の対象ではなく、`replaceMarkdownImageUrls` でダウンロード用の本文へ書き換えるために使う。
+   */
+  hostedAssetRefs: ImageDestinationRef[];
   /** 画像のつもりで書かれたが、画像の記法として扱われない書き方 (本文の順)。 */
   nonImageNotations: NonImageNotation[];
 }

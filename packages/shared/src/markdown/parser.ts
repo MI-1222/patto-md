@@ -41,7 +41,7 @@ export async function parseMarkdown(
     const ast = processor.parse(content) as Root;
 
     // ASTノードを走査し、画像参照およびタイトルを抽出する。
-    const { imageRefs, externalImageCount, hostedAssetUrls } =
+    const { imageRefs, externalImageCount, hostedAssetUrls, hostedAssetRefs } =
       extractImageReferences(ast, options.basePath, destinationRanges);
     const nonImageNotations = findNonImageNotations(ast, content, bomLength);
 
@@ -60,6 +60,7 @@ export async function parseMarkdown(
       title: finalTitle,
       externalImageCount,
       hostedAssetUrls,
+      hostedAssetRefs,
       nonImageNotations,
     };
   } catch (_error) {
@@ -76,6 +77,7 @@ export async function parseMarkdown(
       title: options.fallbackTitle || null,
       externalImageCount: 0,
       hostedAssetUrls: [],
+      hostedAssetRefs: [],
       nonImageNotations: [],
     };
   }
