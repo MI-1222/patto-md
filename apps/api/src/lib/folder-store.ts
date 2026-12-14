@@ -1123,6 +1123,7 @@ export async function removeFolderAlias(
  * @param folder - 削除するフォルダ。
  * @throws {FolderHasChildrenError} 子フォルダが残っている場合。
  * @throws {FolderNotEmptyError} 削除済みでない文書が残っている場合。
+ * @throws {FolderNotFoundError} 別の要求が先に削除していた場合。
  */
 export async function deleteFolder(
   db: D1Database,
@@ -1161,10 +1162,12 @@ export async function deleteFolder(
 }
 
 /**
- * 削除できなかった理由を調べて、失敗させる。子フォルダが残る場合と、文書が残る場合を区別する。
+ * 削除できなかった理由を調べて、失敗させる。
+ * 削除済みの場合と、子フォルダが残る場合と、文書が残る場合を区別する。
  *
  * @param db - D1 データベース。
  * @param folder - 削除しようとしたフォルダ。
+ * @throws {FolderNotFoundError} 別の要求が先に削除していた場合。
  * @throws {FolderHasChildrenError} 子フォルダが残っている場合。
  * @throws {FolderNotEmptyError} それ以外の場合。
  */
@@ -1172,6 +1175,9 @@ async function throwFolderNotDeletableError(
   db: D1Database,
   folder: FolderRecord,
 ): Promise<never> {
+  if (!(await findFolderById(db, folder.id))) {
+    throw new FolderNotFoundError();
+  }
   const child = await db
     .prepare('SELECT 1 AS found FROM folders WHERE parent_id = ? LIMIT 1')
     .bind(folder.id)

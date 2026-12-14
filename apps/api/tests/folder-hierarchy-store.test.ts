@@ -755,6 +755,15 @@ describe('フォルダの削除', () => {
   });
 });
 
+describe('フォルダの削除の競合', () => {
+  test('別の要求が先に削除していた場合は、フォルダが無い理由で失敗。', async () => {
+    const { db } = createSqliteD1();
+    const folder = await make(db, '消える');
+    await deleteFolder(db, folder);
+    await assert.rejects(() => deleteFolder(db, folder), FolderNotFoundError);
+  });
+});
+
 describe('祖先と子フォルダの取得', () => {
   test('祖先を、最上位から親の順に返す。', async () => {
     const { db } = createSqliteD1();
