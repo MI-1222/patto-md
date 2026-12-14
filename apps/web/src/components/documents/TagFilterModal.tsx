@@ -21,6 +21,7 @@ import {
   canAddTagChip,
   checkTagExpression,
   errorColumn,
+  isTagFilterActive,
   toggleTagChip,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
@@ -145,8 +146,11 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     [expression],
   );
 
-  /** 適用できるか。 */
-  const canApply = tab === 'select' ? chips.length > 0 : expressionCheck.ok;
+  /** 適用できるか。選ぶタブでは、絞り込み中ならチップがなくても適用でき、その場合は絞り込みを解除する。 */
+  const canApply =
+    tab === 'select'
+      ? chips.length > 0 || isTagFilterActive(initial)
+      : expressionCheck.ok;
 
   /**
    * タブを切り替える。

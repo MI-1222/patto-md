@@ -19,8 +19,18 @@ import {
 import { getMyDocumentIds } from '../../lib/storage/myDocuments';
 import { getDocumentTokens } from '../../lib/storage/tokens';
 import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
-import { SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
+import { clearTagCandidates } from '../../lib/documents/tagCandidateCache';
+import {
+  EMPTY_TAG_FILTER,
+  isTagFilterActive,
+  parseTagFilterQuery,
+  tagFilterToQuery,
+  toggleTagChip,
+  type TagFilterState,
+} from '../../lib/documents/tagFilter';
+import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { DocumentCard } from './DocumentCard';
+import { TagFilterModal } from './TagFilterModal';
 
 /** タブ種別の定義。 */
 export type DocumentTab = 'all' | 'mine';
@@ -50,11 +60,13 @@ export interface DocumentListContainerProps {
  * @param tab - 選択されたタブ種別。
  * @param page - 現在のページ番号。
  * @param fixedTab - 固定タブ種別(指定時は `tab` パラメータを操作しない)。
+ * @param tagQuery - タグの絞り込みの式(`tag` パラメータの値)。空なら `tag` パラメータを消す。
  */
 function syncUrlState(
   tab: DocumentTab,
   page: number,
   fixedTab?: DocumentTab,
+  tagQuery = '',
 ): void {
   if (typeof window === 'undefined') return;
 
@@ -73,6 +85,12 @@ function syncUrlState(
     params.delete('page');
   }
 
+  if (tagQuery) {
+    params.set('tag', tagQuery);
+  } else {
+    params.delete('tag');
+  }
+
   const queryString = params.toString();
   const newUrl = `${window.location.pathname}${queryString ? `?${queryString}` : ''}`;
   window.history.pushState(null, '', newUrl);
@@ -82,6 +100,7 @@ function syncUrlState(
  * ドキュメント一覧画面のメインインタラクティブコンポーネント。
  *
  * 全体公開ドキュメントと自ブラウザ作成ドキュメントのタブ切り替え、
+ * タグの絞り込み(モーダルで設定し、URL の `tag` と同期する)、
  * URLクエリパラメータ同期、クライアント側クイックフィルター、
  * ページネーションおよびデータフェッチ状態を管理する。
  */
@@ -101,6 +120,16 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const [myDocumentIds, setMyDocumentIds] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** タグの絞り込みの状態。URL の `tag` と同期する。 */
+  const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER);
+  /** タグの絞り込みのモーダルを開いているか。 */
+  const [isTagModalOpen, setIsTagModalOpen] = useState<boolean>(false);
+  /** 「すべて」の一覧を取得したときのタグの式。いまの絞り込みと違えば、取り直す。 */
+  const [allDataTag, setAllDataTag] = useState<string>('');
+  /** 「自分の投稿」の一覧を取得したときのタグの式。 */
+  const [mineDataTag, setMineDataTag] = useState<string>('');
+  /** いまの絞り込みの、API へ渡す式。絞り込んでいなければ空。 */
+  const tagQuery = tagFilterToQuery(tagFilter);
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     initialUser ?? null,
@@ -111,6 +140,14 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       setCurrentUser(initialUser);
     }
   }, [initialUser]);
+
+  // 覚えているタグの候補は、ログイン中のユーザーが変わったときに捨てる。
+  const currentUserKey = currentUser
+    ? `${currentUser.provider}:${currentUser.providerUserId}`
+    : '';
+  useEffect(() => {
+    clearTagCandidates();
+  }, [currentUserKey]);
   const [allData, setAllData] = useState<DocumentListResponse>(initialData);
   const [mineData, setMineData] = useState<DocumentListResponse | null>(null);
   const [unclaimedDocs, setUnclaimedDocs] = useState<DocumentListItem[]>([]);
@@ -134,6 +171,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
    * @param page - 取得対象のページ番号。
    * @param targetIds - 絞り込み対象のドキュメント ID 群。
    * @param user - ログイン中ユーザー情報(任意)。
+   * @param tag - タグの絞り込みの式(空なら絞り込まない)。
    */
   const loadDocuments = useCallback(
     async (
@@ -141,6 +179,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       page: number,
       targetIds: string[],
       user?: AuthUser | null,
+      tag = '',
     ) => {
       setIsLoading(true);
       setErrorMessage(null);
@@ -158,9 +197,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               page,
               limit: 12,
               mine: true,
+              tag,
               baseUrl: apiBaseUrl,
             });
             setMineData(mineResult.data);
+            setMineDataTag(tag);
 
             if (targetIds.length > 0) {
               try {
@@ -203,6 +244,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 limit: 12,
                 hasNext: false,
               });
+              setMineDataTag(tag);
               setIsLoading(false);
               return;
             }
@@ -211,18 +253,22 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               page,
               limit: 12,
               ids: targetIds,
+              tag,
               baseUrl: apiBaseUrl,
             });
             setMineData(result.data);
+            setMineDataTag(tag);
           }
         } else {
           setUnclaimedDocs([]);
           const result = await fetchDocuments({
             page,
             limit: 12,
+            tag,
             baseUrl: apiBaseUrl,
           });
           setAllData(result.data);
+          setAllDataTag(tag);
         }
       } catch (error) {
         console.error('ドキュメント一覧読み込みエラー:', error);
@@ -276,7 +322,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           failCount > 0 ? `(${failCount}件は保存に失敗)` : ''
         }`,
       });
-      loadDocuments(activeTab, currentPage, myDocumentIds, currentUser);
+      loadDocuments(
+        activeTab,
+        currentPage,
+        myDocumentIds,
+        currentUser,
+        tagQuery,
+      );
     } else {
       setClaimNotice({
         type: 'error',
@@ -292,6 +344,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
     const pageParam = parseInt(params.get('page') || '1', 10);
+    const targetTag = parseTagFilterQuery(params.get('tag') ?? '');
+    const targetTagQuery = tagFilterToQuery(targetTag);
     const targetTab: DocumentTab = fixedTab
       ? fixedTab
       : tabParam === 'mine'
@@ -319,10 +373,15 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         });
     }
 
-    if (targetTab !== 'all' || targetPage !== initialData.page) {
+    setTagFilter(targetTag);
+    if (
+      targetTab !== 'all' ||
+      targetPage !== initialData.page ||
+      targetTagQuery
+    ) {
       setActiveTab(targetTab);
       setCurrentPage(targetPage);
-      loadDocuments(targetTab, targetPage, ids, initialUser);
+      loadDocuments(targetTab, targetPage, ids, initialUser, targetTagQuery);
     }
   }, [defaultTab, fixedTab, initialData.page, initialUser, loadDocuments]);
 
@@ -331,6 +390,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
       const pageParam = parseInt(params.get('page') || '1', 10);
+      const targetTag = parseTagFilterQuery(params.get('tag') ?? '');
       const targetTab: DocumentTab = fixedTab
         ? fixedTab
         : tabParam === 'mine'
@@ -343,8 +403,15 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
       setActiveTab(targetTab);
       setCurrentPage(targetPage);
+      setTagFilter(targetTag);
       const ids = getMyDocumentIds();
-      loadDocuments(targetTab, targetPage, ids);
+      loadDocuments(
+        targetTab,
+        targetPage,
+        ids,
+        undefined,
+        tagFilterToQuery(targetTag),
+      );
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -365,24 +432,38 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       if (tab === activeTab) return;
       setActiveTab(tab);
       setCurrentPage(1);
-      syncUrlState(tab, 1, fixedTab);
+      syncUrlState(tab, 1, fixedTab, tagQuery);
 
       if (tab === 'mine') {
-        // 表示するデータが 1 ページ目でなければ取り直す (「すべて」と同じ扱い)。
-        if (mineData === null || mineData.page !== 1) {
+        // 表示するデータが 1 ページ目でない、または別の絞り込みで取得したものなら取り直す (「すべて」と同じ扱い)。
+        if (
+          mineData === null ||
+          mineData.page !== 1 ||
+          mineDataTag !== tagQuery
+        ) {
           startTransition(() => {
-            loadDocuments('mine', 1, myDocumentIds);
+            loadDocuments('mine', 1, myDocumentIds, undefined, tagQuery);
           });
         }
       } else {
-        if (allData.page !== 1) {
+        if (allData.page !== 1 || allDataTag !== tagQuery) {
           startTransition(() => {
-            loadDocuments('all', 1, myDocumentIds);
+            loadDocuments('all', 1, myDocumentIds, undefined, tagQuery);
           });
         }
       }
     },
-    [activeTab, allData.page, mineData, myDocumentIds, loadDocuments],
+    [
+      activeTab,
+      allData.page,
+      allDataTag,
+      fixedTab,
+      mineData,
+      mineDataTag,
+      myDocumentIds,
+      tagQuery,
+      loadDocuments,
+    ],
   );
 
   /**
@@ -394,14 +475,33 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     (newPage: number) => {
       if (newPage === currentPage || newPage < 1) return;
       setCurrentPage(newPage);
-      syncUrlState(activeTab, newPage, fixedTab);
+      syncUrlState(activeTab, newPage, fixedTab, tagQuery);
       window.scrollTo({ top: 0, behavior: getPreferredScrollBehavior() });
 
       startTransition(() => {
-        loadDocuments(activeTab, newPage, myDocumentIds);
+        loadDocuments(activeTab, newPage, myDocumentIds, undefined, tagQuery);
       });
     },
-    [activeTab, currentPage, fixedTab, myDocumentIds, loadDocuments],
+    [activeTab, currentPage, fixedTab, myDocumentIds, tagQuery, loadDocuments],
+  );
+
+  /**
+   * タグの絞り込みを確定する。1 ページ目へ戻り、URL の `tag` を更新して、一覧を取り直す。
+   *
+   * @param next - 新しい絞り込みの状態。
+   */
+  const handleTagFilterApply = useCallback(
+    (next: TagFilterState) => {
+      const nextQuery = tagFilterToQuery(next);
+      setIsTagModalOpen(false);
+      setTagFilter(next);
+      setCurrentPage(1);
+      syncUrlState(activeTab, 1, fixedTab, nextQuery);
+      startTransition(() => {
+        loadDocuments(activeTab, 1, myDocumentIds, undefined, nextQuery);
+      });
+    },
+    [activeTab, fixedTab, myDocumentIds, loadDocuments],
   );
 
   /** 現在選択中のタブに応じたドキュメントレスポンスデータ。 */
@@ -422,6 +522,21 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         doc.id.toLowerCase().includes(trimmed),
     );
   }, [items, searchQuery]);
+
+  /**
+   * 表示中のデータが、いまの絞り込みで取得したものではないか。
+   * 絞り込みの取得に失敗したとき、絞り込み前の古い一覧を、絞り込み中の表示として残さないために使う。
+   */
+  const isDataStale =
+    (activeTab === 'all' ? allDataTag : mineDataTag) !== tagQuery;
+  /** タグで絞り込んでいるか。 */
+  const isTagActive = isTagFilterActive(tagFilter);
+  /** 絞り込みのボタンに添える、選んだ数。式のときは 1 とする。 */
+  const tagFilterCount = tagFilter.expression.trim()
+    ? 1
+    : tagFilter.chips.length;
+  /** タグの絞り込みを使えるか。ログインしていない「自分の投稿」は、候補を数えられないため使えない。 */
+  const canFilterByTag = !(activeTab === 'mine' && !currentUser);
 
   return (
     <div className="space-y-6">
@@ -481,26 +596,105 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           </div>
         )}
 
-        <div className="relative flex-1 sm:max-w-xs">
-          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-            <SearchIcon className="size-3.5 text-neutral-500" />
+        <div className="flex flex-1 items-center gap-2 sm:max-w-sm">
+          <div className="relative min-w-0 flex-1">
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+              <SearchIcon className="size-3.5 text-neutral-500" />
+            </div>
+            <input
+              type="search"
+              placeholder="タイトルで絞り込み..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none"
+            />
           </div>
-          <input
-            type="search"
-            placeholder="タイトルで絞り込み..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none"
-          />
+          {canFilterByTag && (
+            <button
+              type="button"
+              onClick={() => setIsTagModalOpen(true)}
+              aria-label={
+                isTagActive
+                  ? `タグで絞り込む(${tagFilterCount} 件選択中)`
+                  : 'タグで絞り込む'
+              }
+              title="タグで絞り込む"
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
+                isTagActive
+                  ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
+                  : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              <FilterIcon className="size-4" />
+              {isTagActive && <span>{tagFilterCount}</span>}
+            </button>
+          )}
         </div>
       </div>
+
+      {isTagActive && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {tagFilter.expression.trim() ? (
+            <button
+              type="button"
+              onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
+              aria-label={`式 ${tagFilter.expression} を外す`}
+              className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300 hover:bg-blue-500/20"
+            >
+              {tagFilter.expression} ✕
+            </button>
+          ) : (
+            tagFilter.chips.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() =>
+                  handleTagFilterApply({
+                    chips: toggleTagChip(tagFilter.chips, chip),
+                    expression: '',
+                  })
+                }
+                aria-label={`タグ ${chip} を外す`}
+                className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+              >
+                {chip} ✕
+              </button>
+            ))
+          )}
+          <button
+            type="button"
+            onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
+            className="px-1.5 text-xs text-neutral-400 hover:text-neutral-200"
+          >
+            絞り込みを解除
+          </button>
+        </div>
+      )}
+
+      {isTagModalOpen && (
+        <TagFilterModal
+          initial={tagFilter}
+          scope={activeTab === 'mine' ? { mine: true } : {}}
+          apiBaseUrl={apiBaseUrl}
+          onApply={handleTagFilterApply}
+          onClose={() => setIsTagModalOpen(false)}
+        />
+      )}
 
       {errorMessage && (
         <div className="flex items-center justify-between rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
           <span>{errorMessage}</span>
           <button
             type="button"
-            onClick={() => loadDocuments(activeTab, currentPage, myDocumentIds)}
+            onClick={() =>
+              loadDocuments(
+                activeTab,
+                currentPage,
+                myDocumentIds,
+                undefined,
+                tagQuery,
+              )
+            }
             className="rounded bg-red-500/20 px-2.5 py-1 text-xs transition-colors hover:bg-red-500/30"
           >
             再試行
@@ -608,18 +802,30 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             </div>
           ))}
         </div>
-      ) : items.length === 0 ? (
+      ) : isDataStale ? null : items.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
           <p className="text-sm font-medium text-neutral-300">
-            {activeTab === 'mine'
-              ? 'このブラウザから公開されたドキュメントはありません。'
-              : '現在公開されているドキュメントはありません。'}
+            {isTagActive
+              ? 'タグの条件に一致するドキュメントはありません。'
+              : activeTab === 'mine'
+                ? 'このブラウザから公開されたドキュメントはありません。'
+                : '現在公開されているドキュメントはありません。'}
           </p>
-          <p className="mt-1 text-xs text-neutral-500">
-            {activeTab === 'mine'
-              ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
-              : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
-          </p>
+          {isTagActive ? (
+            <button
+              type="button"
+              onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
+              className="mt-3 text-xs text-blue-400 hover:underline"
+            >
+              絞り込みを解除
+            </button>
+          ) : (
+            <p className="mt-1 text-xs text-neutral-500">
+              {activeTab === 'mine'
+                ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
+                : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
+            </p>
+          )}
           {activeTab === 'mine' && (
             <>
               <p className="mt-1 text-xs text-neutral-500">
@@ -653,12 +859,14 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               )}
             </>
           )}
-          <a
-            href="/"
-            className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
-          >
-            ドキュメントを公開する
-          </a>
+          {!isTagActive && (
+            <a
+              href="/"
+              className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
+            >
+              ドキュメントを公開する
+            </a>
+          )}
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
@@ -688,7 +896,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         </div>
       )}
 
-      {(currentPage > 1 || hasNext) && !isLoading && (
+      {(currentPage > 1 || hasNext) && !isLoading && !isDataStale && (
         <div className="flex items-center justify-between border-t border-neutral-800 pt-6">
           <div className="text-xs text-neutral-400">
             <span className="font-mono text-neutral-200">{currentPage}</span>{' '}

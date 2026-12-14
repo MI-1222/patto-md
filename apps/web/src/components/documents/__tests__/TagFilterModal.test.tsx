@@ -181,6 +181,14 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
       expect(findButton('適用').disabled).toBe(true);
     });
 
+    it('絞り込み中は、選んだタグをすべて外しても適用でき、絞り込みを解除する。', async () => {
+      await renderModal({ chips: ['rust'], expression: '' });
+      await click(findButton('rust ✕'));
+      expect(findButton('適用').disabled).toBe(false);
+      await click(findButton('適用'));
+      expect(onApply).toHaveBeenCalledWith(EMPTY_TAG_FILTER);
+    });
+
     it('検索で候補を絞り込み、通信し直さない。', async () => {
       await renderModal();
       const search = container.querySelector(
