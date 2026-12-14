@@ -117,6 +117,26 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * パスコード保護の文書で、本文が伏せられた応答を表すエラー。
+ *
+ * 本文を必要とする呼び出しが、空の本文を成功として扱わないようにするために投げる。
+ * 解錠の画面の表示など、伏せられた状態を扱う呼び出しは、`fetchDocument` の `allowMasked` を指定して、例外にせず受け取る。
+ */
+export class ProtectedDocumentError extends ApiError {
+  /** 本文と添付が伏せられた、保護文書の情報。 */
+  readonly document: DocumentResponse;
+
+  constructor(
+    document: DocumentResponse,
+    message: string = 'このドキュメントはパスコードで保護されています。',
+  ) {
+    super(message, 401);
+    this.name = 'ProtectedDocumentError';
+    this.document = document;
+  }
+}
+
 /** 署名の要求で、更新する文書を示す情報。 */
 export interface UploadSignDocumentAuth {
   /** 更新する文書の ID。 */
@@ -351,7 +371,8 @@ export interface FetchDocumentResult {
 
 /**
  * ドキュメント詳細取得API (`GET /api/documents/:id`) を呼び出し、ドキュメント情報とキャッシュ制御ヘッダーを取得する。
- * パスコード保護ドキュメントで未認証(401)の場合は、本文を秘匿した保護メタデータを透過して返却する。
+ * パスコード保護ドキュメントで未認証(401)の場合は、本文が伏せられた応答として `ProtectedDocumentError` を投げる。
+ * 伏せられた状態の保護メタデータを受け取りたい場合 (解錠の画面の表示など) は、`allowMasked` を指定する。
  *
  * @param id - ドキュメントID(`Slug`)。
  * @param baseUrl - 接続先APIのベースURL。未指定時は `getApiBaseUrl()` の戻り値を使用する。
@@ -361,6 +382,7 @@ export interface FetchDocumentResult {
  *   閲覧用の `Cookie` やセッションによる認可を除き、`Bearer` トークンだけの有効性を確かめる場合に使う。
  *   `includeCredentials` を指定すると、別のオリジンの API へもセッションの `Cookie` を送る。
  *   トークンを持たないログイン中の所有者が、保護文書の本文を取得する場合に使う。
+ *   `allowMasked` を指定すると、本文が伏せられた保護文書の 401 を、例外にせず `isProtected` の文書として返す。
  * @returns ドキュメント詳細および `Cache-Control` ヘッダー値を含むオブジェクト。
  */
 export async function fetchDocument(
@@ -372,6 +394,7 @@ export async function fetchDocument(
     token?: string | null;
     omitCredentials?: boolean;
     includeCredentials?: boolean;
+    allowMasked?: boolean;
   },
 ): Promise<FetchDocumentResult> {
   /** ドキュメント詳細取得APIのエンドポイントURL。 */
@@ -407,6 +430,7 @@ export async function fetchDocument(
   if (!response.ok) {
     let errorMessage = 'ドキュメントの取得に失敗しました。';
     let details: unknown;
+    let maskedDocument: DocumentResponse | undefined;
     try {
       const errorJson = (await response.json()) as {
         error?: { message?: string; details?: unknown };
@@ -414,10 +438,7 @@ export async function fetchDocument(
       };
 
       if (response.status === 401 && errorJson.document?.isProtected) {
-        return {
-          document: errorJson.document,
-          cacheControl: 'private, no-cache, no-store',
-        };
+        maskedDocument = errorJson.document;
       }
 
       if (errorJson.error?.message) {
@@ -426,6 +447,16 @@ export async function fetchDocument(
       details = errorJson.error?.details;
     } catch {
       /* noop */
+    }
+
+    if (maskedDocument) {
+      if (options?.allowMasked) {
+        return {
+          document: maskedDocument,
+          cacheControl: 'private, no-cache, no-store',
+        };
+      }
+      throw new ProtectedDocumentError(maskedDocument, errorMessage);
     }
     throw new ApiError(errorMessage, response.status, details);
   }

@@ -39,8 +39,10 @@ const cookieHeader = Astro.request.headers.get('cookie');
 
 let docData;
 try {
+  // 保護文書は、本文が伏せられた状態を受け取り、解錠の画面を描画する。
   docData = await fetchDocument(id, apiBaseUrl, fetcher, {
     cookie: cookieHeader,
+    allowMasked: true,
   });
 } catch (error) {
   console.error('SSR fetchDocument エラー:', error);

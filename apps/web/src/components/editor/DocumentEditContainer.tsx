@@ -286,8 +286,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           apiBaseUrl,
           undefined,
           token
-            ? { token, omitCredentials: true }
-            : { includeCredentials: true },
+            ? { token, omitCredentials: true, allowMasked: true }
+            : { includeCredentials: true, allowMasked: true },
         );
         if (isCancelled) {
           return;
@@ -414,7 +414,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           initialDocument.id,
           apiBaseUrl,
           undefined,
-          { token: trimmed, omitCredentials: true },
+          { token: trimmed, omitCredentials: true, allowMasked: true },
         );
         if (verified.isProtected) {
           setManualTokenError('入力されたトークンは、この文書では無効です。');

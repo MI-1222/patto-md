@@ -17,6 +17,7 @@ import {
   createUserToken,
   deleteUserToken,
   ApiError,
+  ProtectedDocumentError,
 } from '../client';
 import type {
   DocumentCommitRequest,
@@ -510,7 +511,31 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       );
     });
 
-    it('パスコード保護中で 401 が返却された場合、例外にならず保護情報を透過して返却する。', async () => {
+    it('パスコード保護中で本文が伏せられた 401 は、既定では成功にせず、保護情報を持つ ProtectedDocumentError を送出する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+        json: async () => ({
+          error: {
+            message: 'このドキュメントはパスコードで保護されています。',
+          },
+          document: { id: 'ProtDoc12345', content: '', isProtected: true },
+        }),
+      } as unknown as Response);
+
+      const error = await fetchDocument(
+        'ProtDoc12345',
+        'http://localhost:8787',
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProtectedDocumentError);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ProtectedDocumentError).status).toBe(401);
+      expect((error as ProtectedDocumentError).document.isProtected).toBe(true);
+    });
+
+    it('`allowMasked` を指定した場合は、パスコード保護中で本文が伏せられた 401 を、例外にならず保護情報として返却する。', async () => {
       const protectedDoc = {
         id: 'ProtDoc12345',
         title: '保護された文書',
@@ -539,6 +564,8 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       const result = await fetchDocument(
         'ProtDoc12345',
         'http://localhost:8787',
+        undefined,
+        { allowMasked: true },
       );
 
       expect(result.document).toEqual(protectedDoc);

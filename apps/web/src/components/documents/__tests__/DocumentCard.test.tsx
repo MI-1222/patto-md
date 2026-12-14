@@ -4,7 +4,11 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentListItem } from '@patto-md/shared';
 import { DocumentCard } from '../DocumentCard';
-import { fetchDocument } from '../../../lib/api';
+import { fetchDocument, ProtectedDocumentError } from '../../../lib/api';
+import {
+  saveDocumentTokens,
+  savePasscodeViewToken,
+} from '../../../lib/storage';
 
 vi.mock('../../../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../lib/api')>()),
@@ -250,4 +254,157 @@ describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
       expect(idle.classList.contains('opacity-100')).toBe(true);
     },
   );
+});
+
+describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const writeText = vi.fn().mockResolvedValue(undefined);
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    writeText.mockClear();
+    vi.mocked(fetchDocument).mockReset();
+    vi.mocked(fetchDocument).mockResolvedValue({
+      document: { content: '# 本文' },
+    } as never);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:sample');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** トークンの保存に使える形式 (12 文字の英数字) の ID を持つ文書。 */
+  const VALID_ID_DOCUMENT: DocumentListItem = {
+    ...sampleDocument,
+    id: 'AbCdEf123456',
+  };
+
+  /** `aria-label` のボタンの `title` を返す。完了すると「…完了」になる。 */
+  const findButtonTitle = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+      ?.title ?? '';
+
+  /** 文書カードを描画し、指定の `aria-label` のボタンを押す。 */
+  const renderAndClick = async (label: string) => {
+    await act(async () => {
+      root.render(<DocumentCard document={VALID_ID_DOCUMENT} isMine />);
+    });
+    const button = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${label}"]`,
+    );
+    await act(async () => {
+      button!.click();
+    });
+  };
+
+  /** 本文が伏せられたままの応答として、取得を失敗させる。 */
+  const rejectAsMasked = () =>
+    vi.mocked(fetchDocument).mockRejectedValue(
+      new ProtectedDocumentError({
+        id: VALID_ID_DOCUMENT.id,
+        isProtected: true,
+      } as never),
+    );
+
+  it.each(['Markdownをコピー', 'Markdownをダウンロード'])(
+    '保護文書で本文が伏せられたままの場合、「%s」は成功にせず、パスコードが必要な旨を知らせる。',
+    async (label) => {
+      rejectAsMasked();
+
+      await renderAndClick(label);
+
+      expect(writeText).not.toHaveBeenCalled();
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain('パスコード');
+      expect(findButtonTitle(label)).not.toContain('完了');
+    },
+  );
+
+  it('保存したトークンと、セッションの Cookie を付けて、本文を取得する。', async () => {
+    saveDocumentTokens(VALID_ID_DOCUMENT.id, {
+      editToken: `pt_edt_${'a'.repeat(43)}`,
+    });
+
+    await renderAndClick('Markdownをコピー');
+
+    expect(fetchDocument).toHaveBeenCalledWith(
+      VALID_ID_DOCUMENT.id,
+      undefined,
+      undefined,
+      {
+        token: `pt_edt_${'a'.repeat(43)}`,
+        includeCredentials: true,
+      },
+    );
+    expect(writeText).toHaveBeenCalledWith('# 本文');
+  });
+
+  it('先に送ったトークンで本文が伏せられた場合は、保存している次のトークンで取得し直す。', async () => {
+    const viewToken = 'view.jwt.token';
+    saveDocumentTokens(VALID_ID_DOCUMENT.id, {
+      editToken: `pt_edt_${'a'.repeat(43)}`,
+    });
+    savePasscodeViewToken(VALID_ID_DOCUMENT.id, viewToken);
+    vi.mocked(fetchDocument)
+      .mockRejectedValueOnce(
+        new ProtectedDocumentError({ isProtected: true } as never),
+      )
+      .mockResolvedValueOnce({ document: { content: '# 本文' } } as never);
+
+    await renderAndClick('Markdownをコピー');
+
+    const tokensSent = vi
+      .mocked(fetchDocument)
+      .mock.calls.map(([, , , options]) => options?.token);
+    expect(tokensSent).toEqual([`pt_edt_${'a'.repeat(43)}`, viewToken]);
+    expect(writeText).toHaveBeenCalledWith('# 本文');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('トークンが無い場合も、セッションの Cookie を付けて取得し、成功すればコピーする。', async () => {
+    await renderAndClick('Markdownをコピー');
+
+    expect(fetchDocument).toHaveBeenCalledWith(
+      VALID_ID_DOCUMENT.id,
+      undefined,
+      undefined,
+      {
+        token: null,
+        includeCredentials: true,
+      },
+    );
+    expect(writeText).toHaveBeenCalledWith('# 本文');
+  });
+
+  it('次の操作を始めると、前のパスコードが必要な旨の表示を消す。', async () => {
+    rejectAsMasked();
+    await renderAndClick('Markdownをコピー');
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+
+    vi.mocked(fetchDocument).mockResolvedValue({
+      document: { content: '# 本文' },
+    } as never);
+    const button = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Markdownをコピー"]',
+    );
+    await act(async () => {
+      button!.click();
+    });
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
 });

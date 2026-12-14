@@ -28,7 +28,10 @@ const fetcher = getFetcher(Astro.locals);
 
 let docData;
 try {
-  docData = await fetchDocument(id, apiBaseUrl, fetcher);
+  // 保護文書は、本文が伏せられた状態で受け取り、編集画面でトークンまたはセッションを使って再取得する。
+  docData = await fetchDocument(id, apiBaseUrl, fetcher, {
+    allowMasked: true,
+  });
 } catch (error) {
   console.error('SSR fetchDocument エラー:', error);
   // 本文の無い Response を返し、URL を保ったまま 404.astro か 500.astro を描画させる。

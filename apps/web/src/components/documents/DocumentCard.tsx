@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
-import { fetchDocument } from '../../lib/api';
+import { fetchDocument, ProtectedDocumentError } from '../../lib/api';
+import { getDocumentTokens } from '../../lib/storage';
 import {
   LinkIcon,
   MarkdownCopyIcon,
@@ -139,6 +140,8 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   const [isCopyingMarkdown, setIsCopyingMarkdown] = useState<boolean>(false);
   const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
+  /** 本文を取得できなかった旨の案内。次の操作を始めると消す。 */
+  const [fetchNotice, setFetchNotice] = useState<string | null>(null);
 
   const documentUrl = `/p/${doc.id}`;
 
@@ -165,6 +168,46 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   );
 
   /**
+   * ドキュメントのMarkdown本文を取得する。
+   *
+   * 保存しているトークン (編集用、更新用、パスコード照合済みの閲覧用) を順に付け、セッションの Cookie も付ける。
+   * 失効したトークンで本文が伏せられた場合は、次のトークンで取得し直す。
+   * パスコード保護の文書で、どれでも認可されず本文が伏せられたままの場合は、空の本文を返さず、
+   * パスコードが必要な旨を案内して `null` を返す。
+   *
+   * @returns Markdown 本文。取得できなかった場合は `null`。
+   */
+  const fetchMarkdownContent = useCallback(async (): Promise<string | null> => {
+    const tokens = getDocumentTokens(doc.id);
+    const storedTokens = [
+      tokens?.editToken,
+      tokens?.modifyToken,
+      tokens?.viewToken,
+    ].filter((token): token is string => Boolean(token));
+    // トークンが無い場合も、セッションの Cookie による所有者の認可を試す。
+    const candidates: (string | null)[] =
+      storedTokens.length > 0 ? storedTokens : [null];
+
+    for (const token of candidates) {
+      try {
+        const result = await fetchDocument(doc.id, undefined, undefined, {
+          token,
+          includeCredentials: true,
+        });
+        return result.document.content;
+      } catch (error) {
+        if (!(error instanceof ProtectedDocumentError)) {
+          throw error;
+        }
+      }
+    }
+    setFetchNotice(
+      'パスコードで保護されています。文書のページでパスコードを入力してから取得してください。',
+    );
+    return null;
+  }, [doc.id]);
+
+  /**
    * ドキュメントのMarkdown本文を取得し、クリップボードにコピーする。
    *
    * @param event - クリックイベントオブジェクト。
@@ -176,10 +219,14 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
 
       if (isCopyingMarkdown) return;
       setIsCopyingMarkdown(true);
+      setFetchNotice(null);
 
       try {
-        const result = await fetchDocument(doc.id);
-        await navigator.clipboard.writeText(result.document.content);
+        const content = await fetchMarkdownContent();
+        if (content === null) {
+          return;
+        }
+        await navigator.clipboard.writeText(content);
         setMarkdownCopied(true);
         setTimeout(() => setMarkdownCopied(false), 2000);
       } catch (error) {
@@ -188,7 +235,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         setIsCopyingMarkdown(false);
       }
     },
-    [doc.id, isCopyingMarkdown],
+    [fetchMarkdownContent, isCopyingMarkdown],
   );
 
   /**
@@ -203,10 +250,14 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
 
       if (isDownloading) return;
       setIsDownloading(true);
+      setFetchNotice(null);
 
       try {
-        const result = await fetchDocument(doc.id);
-        const blob = new Blob([result.document.content], {
+        const content = await fetchMarkdownContent();
+        if (content === null) {
+          return;
+        }
+        const blob = new Blob([content], {
           type: 'text/markdown;charset=utf-8',
         });
         const blobUrl = URL.createObjectURL(blob);
@@ -227,7 +278,7 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         setIsDownloading(false);
       }
     },
-    [doc.id, doc.title, isDownloading],
+    [doc.title, fetchMarkdownContent, isDownloading],
   );
 
   const remaining = useMemo(
@@ -310,6 +361,15 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
           </p>
         )}
       </div>
+
+      {fetchNotice && (
+        <p
+          role="alert"
+          className="relative z-10 mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
+        >
+          {fetchNotice}
+        </p>
+      )}
 
       {/* 下段: メタ情報とダウンロードボタン(z-10) */}
       <div className="relative z-10 mt-4 flex items-center justify-between border-t border-neutral-800/80 pt-3 text-xs text-neutral-500">
