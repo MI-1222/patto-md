@@ -19,6 +19,8 @@ import {
   type DocumentUpdateResponse,
   type DocumentVerifyPasscodeResponse,
   type ExpirationPreset,
+  type FolderDetailResponse,
+  type FolderResponse,
   type TagCountResponse,
   type UploadSignFileItem,
   type UploadSignResponse,
@@ -754,6 +756,168 @@ export async function fetchTagCounts(
 
   const data = (await response.json()) as TagCountResponse;
   return { data, cacheControl: response.headers.get('cache-control') };
+}
+
+/** パスコード保護のフォルダで、閲覧の認証が無いときに返る、名前と保護の状態。 */
+export type ProtectedFolderSummary = Pick<
+  FolderResponse,
+  'id' | 'slug' | 'title' | 'isProtected'
+>;
+
+/**
+ * パスコード保護のフォルダで、閲覧の認証が無く、名前と保護の状態だけが返された応答を表すエラー。
+ *
+ * 呼び出し側は、これを捕まえて、パスコードの入力画面を出す。
+ */
+export class ProtectedFolderError extends ApiError {
+  /** 名前と保護の状態だけを持つ、フォルダの情報。 */
+  readonly folder: ProtectedFolderSummary;
+
+  constructor(
+    folder: ProtectedFolderSummary,
+    message: string = 'このフォルダはパスコードで保護されています。',
+  ) {
+    super(message, 401);
+    this.name = 'ProtectedFolderError';
+    this.folder = folder;
+  }
+}
+
+/** フォルダ取得のオプション。 */
+export interface FetchFolderParams {
+  /** 正規の slug または別名。 */
+  slug: string;
+  /** 接続先APIのベースURL。 */
+  baseUrl?: string;
+  /** リクエスト送信に使用するカスタム fetch 関数(Service Binding 等)。 */
+  customFetch?: typeof fetch;
+  /** サーバー側の描画で、閲覧者の `Cookie` ヘッダーを引き継ぐための値。 */
+  cookie?: string | null;
+}
+
+/** フォルダ取得の結果。 */
+export interface FetchFolderResult {
+  /** フォルダの詳細と、祖先、子フォルダ。 */
+  data: FolderDetailResponse;
+  /** レスポンスの `Cache-Control` ヘッダー値。 */
+  cacheControl: string | null;
+}
+
+/**
+ * フォルダ取得API (`GET /api/folders/:slug`) を呼び出す。
+ *
+ * パスコード保護のフォルダで閲覧の認証が無い場合は、名前と保護の状態を持つ `ProtectedFolderError` を投げる。
+ * 閲覧の認証と所有者の確認に Cookie が要るため、ブラウザからは認証情報を含めて送る。
+ *
+ * @param params - 取得オプション。
+ * @returns フォルダの詳細と `Cache-Control` ヘッダー値。
+ * @throws {ProtectedFolderError} パスコードの認証が必要なとき。
+ * @throws {ApiError} 取得に失敗したとき。接続に失敗した場合のステータスは 0。
+ */
+export async function fetchFolder(
+  params: FetchFolderParams,
+): Promise<FetchFolderResult> {
+  const {
+    slug,
+    baseUrl = getApiBaseUrl(),
+    customFetch = fetch,
+    cookie,
+  } = params;
+  const url = `${baseUrl}/api/folders/${encodeURIComponent(slug)}`;
+
+  const headers: Record<string, string> = {};
+  if (cookie) {
+    headers.Cookie = cookie;
+  }
+
+  let response: Response;
+  try {
+    response = await customFetch(url, {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ApiError(`フォルダ取得APIへの接続に失敗しました: ${detail}`, 0);
+  }
+
+  if (!response.ok) {
+    let errorMessage = 'フォルダの取得に失敗しました。';
+    let details: unknown;
+    let protectedFolder: ProtectedFolderSummary | undefined;
+    try {
+      const errorJson = (await response.json()) as {
+        error?: { message?: string; details?: unknown };
+        folder?: ProtectedFolderSummary;
+      };
+      if (errorJson.error?.message) {
+        errorMessage = errorJson.error.message;
+      }
+      details = errorJson.error?.details;
+      protectedFolder = errorJson.folder;
+    } catch {
+      /* noop */
+    }
+    if (response.status === 401 && protectedFolder) {
+      throw new ProtectedFolderError(protectedFolder, errorMessage);
+    }
+    throw new ApiError(errorMessage, response.status, details);
+  }
+
+  const data = (await response.json()) as FolderDetailResponse;
+  return { data, cacheControl: response.headers.get('cache-control') };
+}
+
+/**
+ * 保護のフォルダのパスコード照合API (`POST /api/folders/:slug/verify-passcode`) を呼び出す。
+ *
+ * 成功すると、閲覧の認証の Cookie が設定される。
+ *
+ * @param slug - 正規の slug または別名。
+ * @param passcode - 入力されたパスコード。
+ * @param baseUrl - 接続先APIのベースURL。
+ * @returns 照合の結果。
+ * @throws {ApiError} 照合に失敗したとき。パスコードの不一致は 401、回数の超過は 429。
+ */
+export async function verifyFolderPasscode(
+  slug: string,
+  passcode: string,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<DocumentVerifyPasscodeResponse> {
+  const url = `${baseUrl}/api/folders/${encodeURIComponent(slug)}/verify-passcode`;
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ passcode }),
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ApiError(`パスコード照合APIへの接続に失敗しました: ${detail}`, 0);
+  }
+
+  if (!response.ok) {
+    let errorMessage = 'パスコードの照合に失敗しました。';
+    let details: unknown;
+    try {
+      const errorJson = (await response.json()) as {
+        error?: { message?: string; details?: unknown };
+      };
+      if (errorJson.error?.message) {
+        errorMessage = errorJson.error.message;
+      }
+      details = errorJson.error?.details;
+    } catch {
+      /* noop */
+    }
+    throw new ApiError(errorMessage, response.status, details);
+  }
+
+  return (await response.json()) as DocumentVerifyPasscodeResponse;
 }
 
 /**
