@@ -59,9 +59,10 @@ import {
 } from '../lib/expiration-policy.ts';
 import {
   authorizeFolderAdmin,
+  authorizeFolderPost,
   hasFolderViewAccess,
 } from '../lib/folder-access.ts';
-import { findFolderById } from '../lib/folder-store.ts';
+import { findFolderById, isForeignKeyError } from '../lib/folder-store.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -161,6 +162,8 @@ async function respondIfStorageQuotaExceeded(
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
  * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
+ * フォルダ (`folderId`) を指定する場合は、フォルダの管理者か、投稿を受け付けるフォルダ (保護なら閲覧認証も要る) に限り、
+ * 存在しなければ 404、投稿できなければ 403 または 401 を、R2 の確認より前に返す。
  * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
  */
 documentsRouter.post(
@@ -212,6 +215,8 @@ documentsRouter.post(
       expiration,
       visibility = 'public',
       passcode,
+      folderId: requestedFolderId,
+      tags,
     } = parseResult.data;
 
     // 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とする。
@@ -257,6 +262,31 @@ documentsRouter.post(
       if (sessionUser) {
         ownerUserId = sessionUser.providerUserId;
         ownerProvider = sessionUser.provider;
+      }
+    }
+
+    // 投稿先のフォルダは、R2 の確認より前に確かめる。投稿できない要求で R2 を読ませない。
+    let folderId: string | null = null;
+    if (requestedFolderId) {
+      try {
+        const folder = await findFolderById(c.env.DB, requestedFolderId);
+        if (!folder) {
+          return c.json(
+            { error: { message: 'フォルダが見つかりません。' } },
+            404,
+          );
+        }
+        const postCheck = await authorizeFolderPost(c, folder);
+        if (!postCheck.ok) {
+          return postCheck.response;
+        }
+        folderId = folder.id;
+      } catch (error) {
+        console.error('D1フォルダ参照エラー:', error);
+        return c.json(
+          { error: { message: 'データベースの参照に失敗しました。' } },
+          500,
+        );
       }
     }
 
@@ -443,8 +473,16 @@ documentsRouter.post(
         ownerUserId,
         ownerProvider,
         attachments,
+        folderId,
+        tags,
       });
     } catch (error) {
+      if (isForeignKeyError(error)) {
+        return c.json(
+          { error: { message: 'フォルダが見つかりません。' } },
+          404,
+        );
+      }
       if (
         error instanceof DuplicateAttachmentIdError ||
         error instanceof R2KeyInUseError

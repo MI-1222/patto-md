@@ -213,3 +213,48 @@ export async function hasFolderViewAccess(
   const bearer = extractBearerToken(c.req.header('Authorization'));
   return Boolean(bearer && (await verifyViewToken(bearer, subject, secret)));
 }
+
+/** フォルダへの投稿の可否を確かめた結果。 */
+export type PostCheck = { ok: true } | { ok: false; response: Response };
+
+/**
+ * 要求が、フォルダへ文書を投稿 (登録、移動) してよいかを確かめる。
+ *
+ * - フォルダの管理者は、投稿の受け付けの設定によらず投稿できる
+ * - 管理者以外は、フォルダが投稿を受け付けている (`accept_submissions`) 場合に限る
+ * - パスコード保護のフォルダは、管理者以外にフォルダの閲覧認証も要る
+ *
+ * @param c - 要求のコンテキスト。
+ * @param folder - 投稿先のフォルダ。
+ * @returns 投稿できる場合は `ok`。できない場合は、返すべき応答。
+ */
+export async function authorizeFolderPost(
+  c: Context<AppEnv>,
+  folder: FolderRecord,
+): Promise<PostCheck> {
+  if ((await authorizeFolderAdmin(c, folder, 'documents:write')).ok) {
+    return { ok: true };
+  }
+  if (folder.accept_submissions !== 1) {
+    return {
+      ok: false,
+      response: c.json(
+        errorBody('このフォルダは投稿を受け付けていません。'),
+        403,
+      ),
+    };
+  }
+  if (
+    folder.visibility === 'protected' &&
+    !(await hasFolderViewAccess(c, folder))
+  ) {
+    return {
+      ok: false,
+      response: c.json(
+        errorBody('このフォルダへの投稿には、パスコードの照合が必要です。'),
+        401,
+      ),
+    };
+  }
+  return { ok: true };
+}
