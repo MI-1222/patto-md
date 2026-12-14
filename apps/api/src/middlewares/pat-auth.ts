@@ -2,7 +2,7 @@
 
 import { CAPABILITY_TOKEN_PATTERN, type TokenScope } from '@patto-md/shared';
 import type { Context, MiddlewareHandler } from 'hono';
-import { extractBearerToken } from '../lib/auth.ts';
+import { extractBearerToken } from '../lib/bearer.ts';
 import {
   isPat,
   parseUserId,

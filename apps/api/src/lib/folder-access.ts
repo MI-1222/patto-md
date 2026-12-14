@@ -13,7 +13,7 @@ import type { Context } from 'hono';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import type { AppEnv } from '../types.ts';
-import { extractBearerToken } from './auth.ts';
+import { extractBearerToken } from './bearer.ts';
 import type { FolderOwner } from './folder-store.ts';
 import { isPat, parseUserId } from './pat.ts';
 import {

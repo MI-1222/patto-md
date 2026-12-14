@@ -125,6 +125,12 @@ export const RATE_LIMIT_DOCUMENT_UPDATE_LIMIT = 5;
 /** ドキュメント更新APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS = 60;
 
+/** ドキュメント整理API (フォルダへの移動とタグの付け替え) のレートリミット上限(1分あたりの最大リクエスト数)。 */
+export const RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT = 30;
+
+/** ドキュメント整理APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS = 60;
+
 /** ドキュメント削除APIのレートリミット上限(1分あたりの最大リクエスト数)。 */
 export const RATE_LIMIT_DOCUMENT_DELETE_LIMIT = 5;
 

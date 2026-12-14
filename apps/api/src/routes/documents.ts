@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import {
   documentClaimRequestSchema,
   documentCommitRequestSchema,
+  documentOrganizeRequestSchema,
   documentRenewRequestSchema,
   documentReportRequestSchema,
   documentUpdateRequestSchema,
@@ -14,6 +15,8 @@ import {
   RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
   RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
+  RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_RENEW_LIMIT,
   RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_REPORT_LIMIT,
@@ -32,6 +35,7 @@ import {
   type AttachmentRecord,
   type DocumentClaimResponse,
   type DocumentCommitResponse,
+  type DocumentOrganizeResponse,
   type DocumentDeleteResponse,
   type DocumentListItem,
   type DocumentListResponse,
@@ -1658,10 +1662,193 @@ documentsRouter.put(
 );
 
 /**
+ * 文書の整理エンドポイント(`PATCH /api/documents/:id/organize`)。
+ *
+ * フォルダへの移動 (`folderId`。`null` でフォルダから外す) と、タグの付け替え (`tags`。指定した内容で置き換える)
+ * を、本文を送らずに行う。文書の `edit` 権限 (特権トークン、所有者のセッションと PAT) の持ち主に加え、
+ * 文書が所属するフォルダの管理者 (オーナーのセッション、フォルダの `edit` トークン、オーナーの PAT) も実行できる。
+ * 移動先のフォルダには、登録と同じく、投稿できる権限 (管理者、または投稿を受け付けるフォルダの閲覧認証) が要る。
+ * 現在と同じフォルダを指定した場合は、投稿の権限を確かめない。
+ * 認可の後に文書の所属が変わった場合は、何も書き込まずに 409 を返す。文書が削除された場合や、
+ * 移動先のフォルダが無い場合は 404 を返す。
+ * 回数は、IP と PAT の利用者の単位で制限する。
+ */
+documentsRouter.patch(
+  '/:id/organize',
+  createRateLimitMiddleware({
+    action: 'document-organize',
+    limit: RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'document-organize-pat-user',
+    limit: RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
+  }),
+  createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
+  async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const authDoc = c.get('authDoc')!;
+    const id = authDoc.id;
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(
+        { error: { message: '不正なJSON形式のリクエスト。' } },
+        400,
+      );
+    }
+    const parseResult = documentOrganizeRequestSchema.safeParse(rawBody);
+    if (!parseResult.success) {
+      return c.json(
+        {
+          error: {
+            message: '整理の指定の検証に失敗しました。',
+            details: z.flattenError(parseResult.error),
+          },
+        },
+        400,
+      );
+    }
+    const { folderId: requestedFolderId, tags } = parseResult.data;
+
+    const currentFolderId = authDoc.folder_id ?? null;
+    let nextFolderId = currentFolderId;
+    if (requestedFolderId !== undefined) {
+      nextFolderId = requestedFolderId;
+      if (requestedFolderId !== null && requestedFolderId !== currentFolderId) {
+        try {
+          const target = await findFolderById(c.env.DB, requestedFolderId);
+          if (!target) {
+            return c.json(
+              { error: { message: 'フォルダが見つかりません。' } },
+              404,
+            );
+          }
+          const postCheck = await authorizeFolderPost(c, target);
+          if (!postCheck.ok) {
+            return postCheck.response;
+          }
+        } catch (error) {
+          console.error('D1フォルダ参照エラー:', error);
+          return c.json(
+            { error: { message: 'データベースの参照に失敗しました。' } },
+            500,
+          );
+        }
+      }
+    }
+
+    const updatedAt = new Date().toISOString();
+    // 認可の根拠にした所属が、書き込みの時点でも変わっていないことを条件にする。
+    // 認可の後に別の要求が文書を移した場合に、その移動を古い値で巻き戻したり、
+    // 権限を失ったフォルダの管理者がタグを変えたりしないためである。
+    const moving = requestedFolderId !== undefined;
+    const guardSql = ' AND folder_id IS ?';
+    const guardBinds = [currentFolderId];
+    const existsGuard = `EXISTS (SELECT 1 FROM documents WHERE id = ? AND status != 'deleted'${guardSql})`;
+
+    // 文書の更新を最後に置き、タグの更新が変更前の所属で条件を評価できるようにする。
+    const statements = [];
+    if (tags !== undefined) {
+      statements.push(
+        c.env.DB.prepare(
+          `DELETE FROM document_tags WHERE document_id = ? AND ${existsGuard}`,
+        ).bind(id, id, ...guardBinds),
+        ...tags.map((tag) =>
+          c.env.DB.prepare(
+            `INSERT INTO document_tags (document_id, tag, created_at)
+            SELECT ?, ?, ?
+            WHERE ${existsGuard}`,
+          ).bind(id, tag, updatedAt, id, ...guardBinds),
+        ),
+      );
+    }
+    statements.push(
+      moving
+        ? c.env.DB.prepare(
+            `UPDATE documents SET folder_id = ?, updated_at = ?
+            WHERE id = ? AND status != 'deleted'${guardSql}`,
+          ).bind(nextFolderId, updatedAt, id, ...guardBinds)
+        : c.env.DB.prepare(
+            `UPDATE documents SET updated_at = ?
+            WHERE id = ? AND status != 'deleted'${guardSql}`,
+          ).bind(updatedAt, id, ...guardBinds),
+    );
+
+    try {
+      const results = await c.env.DB.batch(statements);
+      if (results[results.length - 1]?.meta.changes === 0) {
+        // 削除済みか、認可の後に所属が変わったかを見分ける。
+        const current = await c.env.DB.prepare(
+          `SELECT 1 AS found FROM documents WHERE id = ? AND status != 'deleted'`,
+        )
+          .bind(id)
+          .first<{ found: number }>();
+        if (current) {
+          return c.json(
+            {
+              error: {
+                message:
+                  '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
+              },
+            },
+            409,
+          );
+        }
+        return c.json(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        );
+      }
+    } catch (error) {
+      if (isForeignKeyError(error)) {
+        return c.json(
+          { error: { message: 'フォルダが見つかりません。' } },
+          404,
+        );
+      }
+      console.error('D1ドキュメント整理エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの更新に失敗しました。' } },
+        500,
+      );
+    }
+
+    let currentTags: string[];
+    try {
+      const { results } = await c.env.DB.prepare(
+        'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+      )
+        .bind(id)
+        .all<{ tag: string }>();
+      currentTags = (results ?? []).map((row) => row.tag);
+    } catch (error) {
+      console.error('D1タグ取得エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      );
+    }
+
+    const payload: DocumentOrganizeResponse = {
+      id,
+      folderId: nextFolderId,
+      tags: currentTags,
+      updatedAt,
+    };
+    return c.json(payload, 200);
+  },
+);
+
+/**
  * ドキュメント削除エンドポイント(`DELETE /api/documents/:id`)。
  *
- * 特権 `edit` トークン保持者のみ実行可能。
+ * 特権 `edit` 権限の持ち主に加え、文書が所属するフォルダの管理者も、投稿された文書を削除できる。
  * 対象レコードを `status = 'deleted'` に更新する論理削除を行い、以降の閲覧・更新を遮断する。
+ * 認可の後に文書の所属が変わった場合は、削除せずに 409 を返す。
  */
 documentsRouter.delete(
   '/:id',
@@ -1670,21 +1857,45 @@ documentsRouter.delete(
     limit: RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
     windowSeconds: RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
   }),
-  createDocumentAuthMiddleware('edit'),
+  createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
     const updatedAt = new Date().toISOString();
 
     try {
-      await c.env.DB.prepare(
+      // 認可の根拠にした所属が変わっていないことを条件にする。
+      // 認可の後に別の要求が文書を移した場合に、元のフォルダの管理者が削除できないようにするためである。
+      const result = await c.env.DB.prepare(
         `UPDATE documents
         SET status = 'deleted',
             updated_at = ?
-        WHERE id = ?`,
+        WHERE id = ? AND folder_id IS ?`,
       )
-        .bind(updatedAt, id)
+        .bind(updatedAt, id, authDoc.folder_id ?? null)
         .run();
+      if (result.meta.changes === 0) {
+        const current = await c.env.DB.prepare(
+          `SELECT 1 AS found FROM documents WHERE id = ? AND status != 'deleted'`,
+        )
+          .bind(id)
+          .first<{ found: number }>();
+        if (current) {
+          return c.json(
+            {
+              error: {
+                message:
+                  '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
+              },
+            },
+            409,
+          );
+        }
+        return c.json(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        );
+      }
     } catch (error) {
       console.error('D1ドキュメント削除エラー:', error);
       return c.json(

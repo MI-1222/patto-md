@@ -7,28 +7,13 @@ import {
   verifyTokenHash,
   type CapabilityTokenType,
 } from '@patto-md/shared';
+import { extractBearerToken } from './bearer.ts';
+import { authorizeFolderAdmin } from './folder-access.ts';
+import { findFolderById } from './folder-store.ts';
 import { isPat } from './pat.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';
-
-/**
- * `Authorization` ヘッダー文字列から `Bearer` トークンを抽出する。
- *
- * @param authHeader - `Authorization` ヘッダー値。
- * @returns 抽出されたトークン文字列。存在しないまたは形式不正時は `null`。
- */
-export function extractBearerToken(authHeader?: string | null): string | null {
-  if (!authHeader) {
-    return null;
-  }
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match || !match[1]) {
-    return null;
-  }
-  const token = match[1].trim();
-  return token.length > 0 ? token : null;
-}
 
 /**
  * ドキュメント操作に必要な権限を検証する Hono ミドルウェアを生成する。
@@ -46,11 +31,17 @@ export function extractBearerToken(authHeader?: string | null): string | null {
  * 認可した場合の役割は `edit` とする。
  * 認可成功時はコンテキスト変数へ `authDoc` と `tokenRole`(PAT 認可時は `patUser` も含む)を格納する。
  *
+ * `allowFolderAdmin` を指定した場合は、上の認可に失敗した要求でも、文書が所属するフォルダの管理者
+ * (オーナーのセッション、フォルダの `edit` トークン、オーナーの PAT) であれば、`edit` として認可する。
+ * フォルダの管理者に認めるのは、投稿された文書の整理 (移動、タグ、削除) だけである。本文の更新には使わない。
+ *
  * @param requiredRole - 必要な最小権限ロール(`edit`: 特権操作 / `modify`: 本文更新)。
+ * @param options.allowFolderAdmin - `true` の場合、所属するフォルダの管理者も認可する。
  * @returns Hono ミドルウェアハンドラー。
  */
 export function createDocumentAuthMiddleware(
   requiredRole: CapabilityTokenType,
+  options: { allowFolderAdmin?: boolean } = {},
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (c.req.method === 'OPTIONS') {
@@ -116,6 +107,7 @@ export function createDocumentAuthMiddleware(
           owner_provider,
           visibility,
           passcode_hash,
+          folder_id,
           created_at,
           updated_at
         FROM documents
@@ -199,6 +191,9 @@ export function createDocumentAuthMiddleware(
         if (docOwnerId && docOwnerId === patUser.userId) {
           matchedRole = 'edit';
           c.set('patUser', patUser);
+        } else if (options.allowFolderAdmin && doc.folder_id) {
+          // 文書の所有者ではない PAT は、フォルダの管理者かどうかを後で確かめる。
+          c.set('patUser', patUser);
         } else {
           return c.json(
             {
@@ -233,6 +228,25 @@ export function createDocumentAuthMiddleware(
         sessionUser.provider === doc.owner_provider
       ) {
         matchedRole = 'edit';
+      }
+    }
+
+    if (!matchedRole && options.allowFolderAdmin && doc.folder_id) {
+      try {
+        const folder = await findFolderById(c.env.DB, doc.folder_id);
+        if (folder) {
+          const scope =
+            c.req.method === 'DELETE' ? 'documents:delete' : 'documents:write';
+          if ((await authorizeFolderAdmin(c, folder, scope)).ok) {
+            matchedRole = 'edit';
+          }
+        }
+      } catch (error) {
+        console.error('D1フォルダ認証クエリエラー:', error);
+        return c.json(
+          { error: { message: 'データベースの参照に失敗しました。' } },
+          500,
+        );
       }
     }
 
@@ -279,3 +293,5 @@ export function createDocumentAuthMiddleware(
     return next();
   };
 }
+
+export { extractBearerToken };

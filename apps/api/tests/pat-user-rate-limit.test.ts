@@ -13,6 +13,7 @@ import {
   generatePat,
   hashPat,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
+  RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
   RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   RATE_LIMIT_UPLOAD_SIGN_LIMIT,
 } from '@patto-md/shared';
@@ -180,6 +181,13 @@ describe('PAT の利用者ごとの回数の制限', () => {
       'PUT',
       '/api/documents/AbCdEf123456',
       updateBody,
+    ],
+    [
+      '整理',
+      RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
+      'PATCH',
+      '/api/documents/AbCdEf123456/organize',
+      { tags: [] },
     ],
   ] as const) {
     test(`同じ PAT の利用者の${name}は、IP を変えても上限を超えると 429。`, async () => {

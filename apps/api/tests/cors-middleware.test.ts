@@ -54,6 +54,25 @@ describe('CORS ミドルウェアの応答ヘッダー', () => {
     }
   });
 
+  test('プリフライトで、文書の整理に使う PATCH を許可すること。', async () => {
+    const env = { FRONTEND_ORIGIN: '' } as unknown as AppBindings;
+    const res = await app.request(
+      API_URL,
+      {
+        method: 'OPTIONS',
+        headers: {
+          Origin: WEB_ORIGIN,
+          'Access-Control-Request-Method': 'PATCH',
+        },
+      },
+      env,
+    );
+    const allowed = (res.headers.get('Access-Control-Allow-Methods') ?? '')
+      .split(',')
+      .map((method) => method.trim());
+    assert.ok(allowed.includes('PATCH'), allowed.join(','));
+  });
+
   test('別アカウントのオリジンには、許可オリジンを返さないこと。', async () => {
     for (const res of await requestFrom(FOREIGN_ORIGIN, '')) {
       assert.strictEqual(res.headers.get('Access-Control-Allow-Origin'), null);
