@@ -288,3 +288,24 @@ export function describeEffectiveVisibility(
         : null,
   };
 }
+
+/**
+ * ログイン中のユーザーが、フォルダの所有者か。
+ *
+ * ユーザー ID と認証プロバイダの両方が一致したときだけ、所有者とみなす。
+ *
+ * @param user - ログイン中のユーザー。未ログインは `null`。
+ * @param owner - フォルダの所有者。匿名で作られたフォルダは、両方 `null`。
+ * @returns 所有者であれば `true`。
+ */
+export function isFolderOwner(
+  user: { provider: string; providerUserId: string } | null,
+  owner: { ownerUserId: string | null; ownerProvider: string | null },
+): boolean {
+  if (user === null) return false;
+  if (owner.ownerUserId === null || owner.ownerProvider === null) return false;
+  return (
+    user.providerUserId === owner.ownerUserId &&
+    user.provider === owner.ownerProvider
+  );
+}

@@ -4,6 +4,7 @@ import {
   buildParentOptions,
   describeEffectiveVisibility,
   describeParentOptionReason,
+  isFolderOwner,
   planMove,
 } from '../folderManage';
 
@@ -345,5 +346,36 @@ describe('実効の公開範囲の説明(`describeEffectiveVisibility`)', () => 
       label: '限定公開',
       note: '親「勉強会メモ」の公開範囲が限定公開のため、これより緩くはなりません。',
     });
+  });
+});
+
+describe('所有者の判定(`isFolderOwner`)', () => {
+  const user = { provider: 'github', providerUserId: '42' };
+
+  it('ユーザー ID とプロバイダが一致すると、所有者とみなす。', () => {
+    expect(
+      isFolderOwner(user, { ownerUserId: '42', ownerProvider: 'github' }),
+    ).toBe(true);
+  });
+
+  it('プロバイダが違えば、ユーザー ID が同じでも所有者ではない。', () => {
+    expect(
+      isFolderOwner(user, { ownerUserId: '42', ownerProvider: 'discord' }),
+    ).toBe(false);
+  });
+
+  it('ユーザー ID が違えば、所有者ではない。', () => {
+    expect(
+      isFolderOwner(user, { ownerUserId: '43', ownerProvider: 'github' }),
+    ).toBe(false);
+  });
+
+  it('未ログインと、匿名で作られたフォルダでは、所有者ではない。', () => {
+    expect(
+      isFolderOwner(null, { ownerUserId: '42', ownerProvider: 'github' }),
+    ).toBe(false);
+    expect(
+      isFolderOwner(user, { ownerUserId: null, ownerProvider: null }),
+    ).toBe(false);
   });
 });
