@@ -836,7 +836,7 @@ describe('DocumentActionBar のダウンロード', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) =>
-        url.startsWith('/api/assets/')
+        url.includes('/api/assets/')
           ? new Response(new Uint8Array([1, 2, 3]))
           : new Response(null, { status: 401 }),
       ),
@@ -931,7 +931,7 @@ describe('DocumentActionBar のダウンロード', () => {
         if (url.endsWith('/b.png')) {
           return new Response('', { status: 404 });
         }
-        return url.startsWith('/api/assets/')
+        return url.includes('/api/assets/')
           ? new Response(new Uint8Array([1]))
           : new Response(null, { status: 401 });
       }),
@@ -956,7 +956,7 @@ describe('DocumentActionBar のダウンロード', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) =>
-        url.startsWith('/api/assets/')
+        url.includes('/api/assets/')
           ? new Response('', { status: 404 })
           : new Response(null, { status: 401 }),
       ),
@@ -1026,7 +1026,7 @@ describe('DocumentActionBar のダウンロード', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url.startsWith('/api/assets/')) {
+        if (url.includes('/api/assets/')) {
           await gate;
           return new Response(new Uint8Array([1]));
         }

@@ -245,7 +245,7 @@ describe('createDocumentArchive 取得の設定と中身', () => {
     );
   });
 
-  it('取得の関数を省略すると、同じオリジンの配信パスから画像を取得する。', async () => {
+  it('取得の関数を省略すると、API のオリジンの配信パスから画像を取得する。', async () => {
     const fetchMock = vi.fn(async () => new Response(new Uint8Array([7, 8])));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -256,9 +256,13 @@ describe('createDocumentArchive 取得の設定と中身', () => {
       apiBaseUrl: API,
     });
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/assets/exp-7d/u1/a.png', {
-      signal: expect.any(AbortSignal),
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API}/api/assets/exp-7d/u1/a.png`,
+      {
+        credentials: 'include',
+        signal: expect.any(AbortSignal),
+      },
+    );
     const files = await unzip(result.blob);
     expect(Array.from(files['images/a.png'])).toEqual([7, 8]);
   });
@@ -356,19 +360,45 @@ describe('fetchAssetBytes 画像の取得', () => {
     vi.unstubAllGlobals();
   });
 
-  it('キーを区間ごとにエンコードして、同じオリジンの配信パスへ要求する。', async () => {
+  it('API のオリジンへ、Cookie を付けて直接要求する。', async () => {
     const fetchMock = vi.fn(
       async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const bytes = await fetchAssetBytes('exp-7d/u1/写真 1.png');
+    const bytes = await fetchAssetBytes('exp-7d/u1/写真 1.png', API);
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/assets/exp-7d/u1/%E5%86%99%E7%9C%9F%201.png',
-      { signal: expect.any(AbortSignal) },
+      `${API}/api/assets/exp-7d/u1/%E5%86%99%E7%9C%9F%201.png`,
+      { credentials: 'include', signal: expect.any(AbortSignal) },
     );
     expect(Array.from(bytes)).toEqual([1, 2, 3]);
+  });
+
+  it('画像の取得関数を省いた zip の作成は、API のオリジンへ Cookie を付けて要求する。', async () => {
+    const fetchMock = vi.fn(
+      async (url: string) => new Response(new TextEncoder().encode(url)),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await createDocumentArchive({
+      title: 'ノート',
+      content,
+      attachments,
+      apiBaseUrl: API,
+    });
+
+    expect(result.includedAssetCount).toBe(2);
+    expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual([
+      `${API}/api/assets/exp-7d/u1/a.png`,
+      `${API}/api/assets/exp-7d/u2/b.png`,
+    ]);
+    for (const [, init] of fetchMock.mock.calls as unknown as [
+      string,
+      RequestInit,
+    ][]) {
+      expect(init.credentials).toBe('include');
+    }
   });
 
   it('成功でない応答は、例外にする。', async () => {
@@ -377,7 +407,7 @@ describe('fetchAssetBytes 画像の取得', () => {
       vi.fn(async () => new Response('', { status: 404 })),
     );
 
-    await expect(fetchAssetBytes('exp-7d/u1/a.png')).rejects.toThrow(
+    await expect(fetchAssetBytes('exp-7d/u1/a.png', API)).rejects.toThrow(
       'HTTP 404',
     );
   });
