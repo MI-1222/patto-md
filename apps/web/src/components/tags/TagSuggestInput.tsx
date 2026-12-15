@@ -49,6 +49,8 @@ const INPUT_CLASS =
  * - 空白かカンマで区切ったタグのうち、カーソルの位置の語に合う候補を出す。前方一致、部分一致の順で、最大 8 件。
  * - 入力済みのタグは出さない。候補は件数を添えず、タグだけを並べる。
  * - 候補は、クリックか、矢印キーと Enter で選ぶ。選ぶと、入力中の語が候補に置き換わる。
+ * - 日本語の変換中は候補を出さず、変換を確定した後に出す。変換中の矢印キー、Enter、Escape は変換の操作であり、
+ *   候補の操作に使えないため、見えているのに選べない状態を作らない。
  * - 候補を選んでいない Enter、日本語の変換中のキー、候補が閉じているときの Escape は、入力欄の通常の動作に任せる。
  * - 候補の一覧は WAI-ARIA の combobox と listbox として公開する。
  */
@@ -71,6 +73,8 @@ export const TagSuggestInput: FC<TagSuggestInputProps> = ({
   const [caret, setCaret] = useState(value.length);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  /** 日本語などの変換中か。変換中は候補を出さない。 */
+  const [isComposing, setIsComposing] = useState(false);
 
   const range = useMemo(() => findActiveTagRange(value, caret), [value, caret]);
   const suggestions = useMemo(() => {
@@ -80,7 +84,8 @@ export const TagSuggestInput: FC<TagSuggestInputProps> = ({
     );
     return suggestTags(candidates, range.query, { exclude: entered });
   }, [candidates, value, range]);
-  const isListVisible = isOpen && !disabled && suggestions.length > 0;
+  const isListVisible =
+    isOpen && !isComposing && !disabled && suggestions.length > 0;
 
   // 候補が入れ替わったら、選択を外す。
   useEffect(() => {
@@ -119,7 +124,8 @@ export const TagSuggestInput: FC<TagSuggestInputProps> = ({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // 日本語の変換中のキーは、変換の操作として扱う。
-    if (event.nativeEvent.isComposing) return;
+    // Safari は、変換を確定する Enter を `isComposing` が偽の状態で送るため、`keyCode` の 229 でも見分ける。
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape' && isListVisible) {
       // 候補を閉じるだけにして、外側のモーダルを閉じさせない。
       event.stopPropagation();
@@ -172,6 +178,12 @@ export const TagSuggestInput: FC<TagSuggestInputProps> = ({
         aria-invalid={invalid}
         aria-describedby={describedBy}
         onChange={handleChange}
+        onCompositionStart={() => setIsComposing(true)}
+        onCompositionEnd={(event) => {
+          setIsComposing(false);
+          syncCaret(event.currentTarget);
+          setIsOpen(true);
+        }}
         onFocus={(event) => {
           syncCaret(event.currentTarget);
           setIsOpen(true);

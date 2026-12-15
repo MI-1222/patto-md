@@ -285,6 +285,55 @@ describe('タグの候補つきの入力欄 (`TagSuggestInput`)', () => {
     }
   });
 
+  /** 日本語の変換の開始か終了のイベントを送る。 */
+  async function composition(kind: 'compositionstart' | 'compositionend') {
+    await act(async () => {
+      input().dispatchEvent(new CompositionEvent(kind, { bubbles: true }));
+    });
+  }
+
+  it('日本語の変換中は候補を出さず、変換を確定すると出す。', async () => {
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await composition('compositionstart');
+    await type('設');
+
+    expect(options()).toEqual([]);
+    expect(input().getAttribute('aria-expanded')).toBe('false');
+
+    await composition('compositionend');
+
+    expect(options()).toEqual(['設計', '設計書']);
+    expect(input().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('変換を確定した後は、矢印キーと Enter で候補を選べる。', async () => {
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await composition('compositionstart');
+    await type('設');
+    await composition('compositionend');
+    await press('ArrowDown');
+    const enter = await press('Enter');
+
+    expect(enter.defaultPrevented).toBe(true);
+    expect(input().value).toBe('設計 ');
+  });
+
+  it('変換の確定の Enter が `keyCode` 229 で届いても、候補を確定しない。', async () => {
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await type('設');
+    await press('ArrowDown');
+    const enter = await press('Enter', { keyCode: 229 });
+
+    expect(enter.defaultPrevented).toBe(false);
+    expect(input().value).toBe('設');
+  });
+
   it('候補の一覧を押しても、入力欄のフォーカスを外さない。', async () => {
     await act(async () => {
       root.render(<Harness />);
