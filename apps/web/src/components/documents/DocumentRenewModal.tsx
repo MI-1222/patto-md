@@ -39,13 +39,15 @@ export interface DocumentRenewModalProps {
 }
 
 /** 有効期限の選択肢。 */
-const RENEW_OPTIONS: ReadonlyArray<{ value: ExpirationPreset; label: string }> =
-  [
-    { value: '1day', label: '24時間' },
-    { value: '7days', label: '7日間 (推奨)' },
-    { value: '30days', label: '30日間' },
-    { value: 'never', label: '無期限' },
-  ];
+export const RENEW_OPTIONS: ReadonlyArray<{
+  value: ExpirationPreset;
+  label: string;
+}> = [
+  { value: '1day', label: '24時間' },
+  { value: '7days', label: '7日間 (推奨)' },
+  { value: '30days', label: '30日間' },
+  { value: 'never', label: '無期限' },
+];
 
 /**
  * 文書を再公開するモーダル。

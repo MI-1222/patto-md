@@ -15,6 +15,10 @@ export interface PublishDestinationFieldsProps {
   legend?: string;
   /** 「フォルダに入れない」の選択肢の文言。既定は「フォルダに入れない」。 */
   noneLabel?: string;
+  /** タグの入力欄の見出し。既定は「タグ:」。 */
+  tagsLabel?: string;
+  /** タグの入力欄の下の案内。省くと、1 文書に付けられる件数を案内する。 */
+  tagsHelp?: string;
   /** 「フォルダに入れない」の前に置く、追加の選択肢 (「今のまま」など)。 */
   leadingOptions?: readonly { value: string; label: string }[];
   /**
@@ -43,6 +47,8 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
   disabled = false,
   legend = '投稿先 (任意)',
   noneLabel = 'フォルダに入れない',
+  tagsLabel = 'タグ:',
+  tagsHelp,
   leadingOptions = [],
   onCreateFolder,
 }) => {
@@ -198,7 +204,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
             htmlFor="destination-tags-input"
             className="text-xs text-neutral-400"
           >
-            タグ:
+            {tagsLabel}
           </label>
           <input
             id="destination-tags-input"
@@ -232,6 +238,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           className={`text-xs ${tagResult.error ? 'text-red-400' : 'text-neutral-500'}`}
         >
           {tagResult.error ??
+            tagsHelp ??
             `1 文書に ${MAX_TAGS_PER_DOCUMENT} 件まで付けられます。`}
         </p>
       </div>

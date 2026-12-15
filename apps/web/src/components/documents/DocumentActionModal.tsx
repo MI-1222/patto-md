@@ -30,6 +30,8 @@ export interface DocumentActionModalProps {
   isDestructive?: boolean;
   /** 開いたときに最初にフォーカスを移す要素の CSS セレクタ。省くと、最初の入力欄か、取り消すボタンへ移す。 */
   initialFocusSelector?: string;
+  /** パネルの幅。入力欄が横に長い画面では `lg` にする。既定は `md`。 */
+  size?: 'md' | 'lg';
 }
 
 /**
@@ -50,6 +52,7 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   canSubmit,
   isDestructive = false,
   initialFocusSelector,
+  size = 'md',
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   /** 背景の上で押し始めたか。中から外へドラッグして離したときに、閉じないようにする。 */
@@ -106,7 +109,7 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
     >
       <div
         ref={dialogRef}
-        className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl"
+        className={`max-h-full w-full ${size === 'lg' ? 'max-w-lg' : 'max-w-md'} overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl`}
       >
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
           <h2 id={titleId} className="text-lg font-bold text-neutral-100">

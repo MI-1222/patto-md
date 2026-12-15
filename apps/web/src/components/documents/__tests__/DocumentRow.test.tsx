@@ -984,3 +984,92 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     );
   });
 });
+
+describe('文書の行の選択 (`DocumentRow`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  const selectButton = () =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="「サンプル」を選択"]',
+    );
+
+  it('選択のコールバックを渡さなければ、文書のアイコンはボタンにしない。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+
+    expect(selectButton()).toBeNull();
+  });
+
+  it('選択のボタンを押すと、コールバックを呼ぶ。行の全面のリンクより前に出す。', async () => {
+    const onToggleSelect = vi.fn();
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onToggleSelect={onToggleSelect}
+        />,
+      );
+    });
+
+    await act(async () => selectButton()!.click());
+
+    expect(onToggleSelect).toHaveBeenCalledTimes(1);
+    expect(selectButton()!.classList.contains('z-10')).toBe(true);
+  });
+
+  it('選択すると、`aria-pressed` を真にし、文書のアイコンを緑のチェックに替え、行の背景を変える。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onToggleSelect={() => {}}
+          isSelected={false}
+        />,
+      );
+    });
+    const button = selectButton()!;
+    const layers = Array.from(button.querySelectorAll('svg')).map(
+      (svg) => svg.parentElement as HTMLElement,
+    );
+    const done = layers.find((layer) =>
+      layer.querySelector(`path[d="${CHECK_ICON_PATH}"]`),
+    )!;
+
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(done.classList.contains('opacity-0')).toBe(true);
+
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onToggleSelect={() => {}}
+          isSelected
+        />,
+      );
+    });
+
+    expect(selectButton()!.getAttribute('aria-pressed')).toBe('true');
+    expect(done.classList.contains('opacity-100')).toBe(true);
+    expect(done.querySelector('svg')?.getAttribute('class')).toContain(
+      'text-emerald-400',
+    );
+    expect(
+      container.querySelector('article')!.className.includes('bg-emerald-500'),
+    ).toBe(true);
+  });
+});

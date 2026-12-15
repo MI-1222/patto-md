@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isRenewShorter, pickDefaultRenewPreset } from '../renewPreset';
+import {
+  countRenewShorter,
+  isRenewShorter,
+  pickBulkRenewPreset,
+  pickDefaultRenewPreset,
+} from '../renewPreset';
 
 const NOW = new Date('2026-12-15T00:00:00.000Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,6 +54,37 @@ describe('再公開の期間の判定(src/lib/documents/renewPreset.ts)', () => 
     it('無期限の文書は、無期限を選べれば無期限、選べなければ 30 日間にする。', () => {
       expect(pickDefaultRenewPreset(null, true, NOW)).toBe('never');
       expect(pickDefaultRenewPreset(null, false, NOW)).toBe('30days');
+    });
+  });
+});
+
+describe('複数の文書の再公開(src/lib/documents/renewPreset.ts)', () => {
+  describe('pickBulkRenewPreset', () => {
+    it('文書ごとの初期の選択のうち、最も長い期間にする。', () => {
+      expect(pickBulkRenewPreset([after(3), after(20)], true, NOW)).toBe(
+        '30days',
+      );
+      expect(pickBulkRenewPreset([after(3), null], true, NOW)).toBe('never');
+    });
+
+    it('無期限を選べないときは、30 日間までにする。', () => {
+      expect(pickBulkRenewPreset([after(3), null], false, NOW)).toBe('30days');
+    });
+
+    it('文書が無い、または短い期限だけなら 7 日間にする。', () => {
+      expect(pickBulkRenewPreset([], true, NOW)).toBe('7days');
+      expect(pickBulkRenewPreset([after(1), after(-2)], true, NOW)).toBe(
+        '7days',
+      );
+    });
+  });
+
+  describe('countRenewShorter', () => {
+    it('選んだ期間で、有効期限が短くなる文書の件数を数える。', () => {
+      expect(
+        countRenewShorter('7days', [after(3), after(20), null, after(-1)], NOW),
+      ).toBe(2);
+      expect(countRenewShorter('never', [after(3), null], NOW)).toBe(0);
     });
   });
 });

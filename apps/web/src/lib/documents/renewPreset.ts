@@ -69,3 +69,47 @@ export function pickDefaultRenewPreset(
   );
   return fitting ?? candidates[candidates.length - 1];
 }
+
+/**
+ * 複数の文書をまとめて再公開するときの、初期の選択を決める。
+ *
+ * 文書ごとの初期の選択 (`pickDefaultRenewPreset`) のうち、最も長い期間にする。
+ * 選んだ期間が、どの文書の有効期限も縮めないようにするためである。
+ *
+ * @param expiresAtList - 各文書の今の有効期限 (ISO 8601 文字列)。無期限なら `null`。
+ * @param allowNever - 「無期限」を選べるか。
+ * @param now - 現在の時刻。
+ * @returns 初期の選択。文書が無い場合は 7 日間。
+ */
+export function pickBulkRenewPreset(
+  expiresAtList: readonly (string | null)[],
+  allowNever: boolean,
+  now: Date = new Date(),
+): ExpirationPreset {
+  let longestIndex = PRESETS_BY_LENGTH.indexOf('7days');
+  for (const expiresAt of expiresAtList) {
+    const index = PRESETS_BY_LENGTH.indexOf(
+      pickDefaultRenewPreset(expiresAt, allowNever, now),
+    );
+    longestIndex = Math.max(longestIndex, index);
+  }
+  return PRESETS_BY_LENGTH[longestIndex];
+}
+
+/**
+ * 選んだ期間で、今の有効期限より短くなる文書の件数を数える。
+ *
+ * @param preset - 選んだ期間。
+ * @param expiresAtList - 各文書の今の有効期限 (ISO 8601 文字列)。無期限なら `null`。
+ * @param now - 現在の時刻。
+ * @returns 短くなる文書の件数。
+ */
+export function countRenewShorter(
+  preset: ExpirationPreset,
+  expiresAtList: readonly (string | null)[],
+  now: Date = new Date(),
+): number {
+  return expiresAtList.filter((expiresAt) =>
+    isRenewShorter(preset, expiresAt, now),
+  ).length;
+}

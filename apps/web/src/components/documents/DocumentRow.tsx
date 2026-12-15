@@ -1,11 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
-import {
-  fetchDocument,
-  getApiBaseUrl,
-  ProtectedDocumentError,
-} from '../../lib/api';
-import type { DownloadAttachment } from '../../lib/download/archivePlan';
+import { getApiBaseUrl } from '../../lib/api';
+import { fetchMarkdownDocument } from '../../lib/documents/fetchMarkdown';
 import { saveBlob } from '../../lib/download/saveBlob';
 import {
   formatGraceNote,
@@ -13,7 +9,6 @@ import {
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { foldTags } from '../../lib/documents/tagFold';
-import { getDocumentTokens } from '../../lib/storage';
 import {
   LinkIcon,
   MarkdownCopyIcon,
@@ -37,6 +32,13 @@ export interface DocumentRowProps {
   document: DocumentListItem;
   /** 閲覧中のブラウザで作成したドキュメントかどうかの真偽値。 */
   isMine?: boolean;
+  /** 一括の操作のために選択されているか。 */
+  isSelected?: boolean;
+  /**
+   * 選択を切り替えるコールバック。
+   * 渡した場合だけ、行の先頭の文書のアイコンを、選択のボタンにする。選択すると、緑のチェックに替わる。
+   */
+  onToggleSelect?: () => void;
   /**
    * 「整理」を選んだときのコールバック。
    * 渡した場合だけ、フォルダへの移動とタグの付け替えをメニューに出す。
@@ -135,6 +137,7 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
  * 行の全面を閲覧のリンクとし、整理、再公開、削除、URL のコピー、Markdown のコピー、
  * Markdown のダウンロードを、行ごとの「⋯」のメニュー 1 つにまとめて前面 (z-10) に置く。
  * 操作を並べると、一覧で最も読みたい題名の列の幅を取るためである。
+ * 行の先頭の文書のアイコンは、押すと緑のチェックに替わる選択のボタンになる (`onToggleSelect` を渡した場合)。
  * コピーとダウンロードの完了は、メニューを閉じた後も分かるよう、「⋯」のボタンのアイコンをチェックに入れ替えて示す。
  * 広い画面では `DocumentList` の列 (題名、タグ、期限、作成、操作) にそろえ、
  * 狭い画面では、題名の下に期限、作成、操作を折り返して並べる。
@@ -142,6 +145,8 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
 export const DocumentRow: React.FC<DocumentRowProps> = ({
   document: doc,
   isMine = false,
+  isSelected = false,
+  onToggleSelect,
   onOrganize,
   onRenew,
   onDelete,
@@ -178,47 +183,19 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   /**
    * ドキュメントのMarkdown本文を取得する。
    *
-   * 保存しているトークン (編集用、更新用、パスコード照合済みの閲覧用) を順に付け、セッションの Cookie も付ける。
-   * 失効したトークンで本文が伏せられた場合は、次のトークンで取得し直す。
-   * パスコード保護の文書で、どれでも認可されず本文が伏せられたままの場合は、空の本文を返さず、
+   * パスコード保護の文書で本文が伏せられたままの場合は、空の本文を返さず、
    * パスコードが必要な旨を案内して `null` を返す。
    *
    * @returns Markdown 本文と添付。取得できなかった場合は `null`。
    */
-  const fetchMarkdownDocument = useCallback(async (): Promise<{
-    content: string;
-    attachments: readonly DownloadAttachment[];
-  } | null> => {
-    const tokens = getDocumentTokens(doc.id);
-    const storedTokens = [
-      tokens?.editToken,
-      tokens?.modifyToken,
-      tokens?.viewToken,
-    ].filter((token): token is string => Boolean(token));
-    // トークンが無い場合も、セッションの Cookie による所有者の認可を試す。
-    const candidates: (string | null)[] =
-      storedTokens.length > 0 ? storedTokens : [null];
-
-    for (const token of candidates) {
-      try {
-        const result = await fetchDocument(doc.id, undefined, undefined, {
-          token,
-          includeCredentials: true,
-        });
-        return {
-          content: result.document.content,
-          attachments: result.document.attachments ?? [],
-        };
-      } catch (error) {
-        if (!(error instanceof ProtectedDocumentError)) {
-          throw error;
-        }
-      }
+  const fetchMarkdown = useCallback(async () => {
+    const fetched = await fetchMarkdownDocument(doc.id);
+    if (fetched === null) {
+      setFetchNotice(
+        'パスコードで保護されています。文書のページでパスコードを入力してから取得してください。',
+      );
     }
-    setFetchNotice(
-      'パスコードで保護されています。文書のページでパスコードを入力してから取得してください。',
-    );
-    return null;
+    return fetched;
   }, [doc.id]);
 
   /**
@@ -230,7 +207,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     setFetchNotice(null);
 
     try {
-      const fetched = await fetchMarkdownDocument();
+      const fetched = await fetchMarkdown();
       if (fetched === null) {
         return;
       }
@@ -242,7 +219,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     } finally {
       setIsCopyingMarkdown(false);
     }
-  }, [fetchMarkdownDocument, isCopyingMarkdown]);
+  }, [fetchMarkdown, isCopyingMarkdown]);
 
   /**
    * ドキュメントを取得し、ローカルファイルとしてダウンロードする。
@@ -257,7 +234,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     setFetchNotice(null);
 
     try {
-      const fetched = await fetchMarkdownDocument();
+      const fetched = await fetchMarkdown();
       if (fetched === null) {
         return;
       }
@@ -286,7 +263,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     } finally {
       setIsDownloading(false);
     }
-  }, [doc.title, fetchMarkdownDocument, isDownloading]);
+  }, [doc.title, fetchMarkdown, isDownloading]);
 
   const remaining = useMemo(
     () => formatRemainingTime(doc.expiresAt),
@@ -372,11 +349,35 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
 
   return (
     <li className="md:col-span-full md:grid md:grid-cols-subgrid">
-      <article className="group relative flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-neutral-800/80 px-3 py-2.5 transition-colors hover:bg-neutral-900/60 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4">
+      <article
+        className={`group relative flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-neutral-800/80 px-3 py-2.5 transition-colors md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4 ${
+          isSelected
+            ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+            : 'hover:bg-neutral-900/60'
+        }`}
+      >
         {/* 題名: Stretched Link により行の全面が遷移対象 */}
         <div className="w-full min-w-0 md:w-auto">
           <div className="flex min-w-0 items-center gap-2">
-            <DocumentIcon className="size-4 shrink-0 text-neutral-500" />
+            {onToggleSelect ? (
+              <button
+                type="button"
+                onClick={onToggleSelect}
+                aria-pressed={isSelected}
+                aria-label={`「${doc.title}」を選択`}
+                title={isSelected ? '選択を解除' : '選択'}
+                className="relative z-10 -m-1.5 flex shrink-0 items-center justify-center rounded-md p-1.5 transition-colors hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
+              >
+                <CompletionIcon
+                  isDone={isSelected}
+                  idleIcon={
+                    <DocumentIcon className="size-4 text-neutral-500" />
+                  }
+                />
+              </button>
+            ) : (
+              <DocumentIcon className="size-4 shrink-0 text-neutral-500" />
+            )}
             <h2 className="min-w-0 truncate text-sm font-semibold text-neutral-100 transition-colors group-hover:text-blue-400">
               <a
                 href={documentUrl}
