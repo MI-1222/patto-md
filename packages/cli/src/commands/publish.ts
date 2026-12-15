@@ -17,11 +17,13 @@ import {
   commitDocument,
   requestUploadSign,
   requireApiUrl,
+  resolveFolder,
   resolveFrontendUrl,
   uploadDirectToR2,
 } from '../lib/api-client.ts';
 import { requirePat } from '../lib/auth.ts';
 import { copyToClipboard } from '../lib/clipboard.ts';
+import { parseFolderOption, parseTagOption } from '../lib/destination.ts';
 import {
   extractAndResolveAssets,
   extractTitle,
@@ -171,6 +173,28 @@ export async function runPublish(
     }
   }
 
+  let folderSlug: string | undefined;
+  if (options.folder !== undefined) {
+    const parsedFolder = parseFolderOption(options.folder);
+    if (!parsedFolder.ok) {
+      console.error(parsedFolder.message);
+      process.exitCode = 1;
+      return;
+    }
+    folderSlug = parsedFolder.value;
+  }
+
+  let tags: string[] | undefined;
+  if (options.tag !== undefined) {
+    const parsedTags = parseTagOption(options.tag);
+    if (!parsedTags.ok) {
+      console.error(parsedTags.message);
+      process.exitCode = 1;
+      return;
+    }
+    tags = parsedTags.value;
+  }
+
   if (options.root !== undefined) {
     // 空文字列や数字だけの指定は引数解析で数値になるため、文字列以外は受け付けない。
     const isDirectory =
@@ -286,6 +310,21 @@ export async function runPublish(
   }
   const frontendUrl = await resolveFrontendUrl(options.frontendUrl, apiUrl);
 
+  // 投稿先は、ファイルの送信より前に確かめる。存在しないフォルダへ、本文を送らないためである。
+  let folderId: string | undefined;
+  let canonicalFolderSlug: string | undefined;
+  if (folderSlug !== undefined) {
+    try {
+      const folder = await resolveFolder(folderSlug, apiUrl);
+      folderId = folder.id;
+      canonicalFolderSlug = folder.slug;
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   console.log(
     `アップロード準備中(画像 ${resolved.assets.length} 件, 合計 ${(totalUploadSize / 1024).toFixed(1)} KB)...`,
   );
@@ -384,6 +423,8 @@ export async function runPublish(
     expiration,
     visibility,
     ...(visibility === 'protected' && passcode ? { passcode } : {}),
+    ...(folderId ? { folderId } : {}),
+    ...(tags ? { tags } : {}),
   };
 
   let commitResult;
@@ -407,6 +448,21 @@ export async function runPublish(
   console.log(`URL: ${publicUrl}`);
   console.log(`有効期限: ${expiration}`);
   console.log(`公開範囲: ${visibility}`);
+  if (canonicalFolderSlug !== undefined) {
+    console.log(`フォルダ: ${canonicalFolderSlug}`);
+    if (visibility !== 'public') {
+      const hint =
+        visibility === 'protected'
+          ? '(パスコードを付けない場合は --visibility public で変更可能)'
+          : '(--visibility public で変更可能)';
+      console.log(
+        `公開範囲が ${visibility} のため、文書はフォルダの管理者以外の一覧に表示されません。${hint}`,
+      );
+    }
+  }
+  if (tags) {
+    console.log(`タグ: ${tags.join(', ')}`);
+  }
   if (options.copy !== false) {
     console.log(
       copied

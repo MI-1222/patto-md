@@ -820,6 +820,365 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(committedPayload?.passcode).toBe('secret123');
     });
 
+    describe('投稿先 (--folder, --tag)', () => {
+      /** 署名、アップロード、フォルダの解決、コミットを受ける fetch のモックを作る。 */
+      function mockPublishApi(options: { folderStatus?: number } = {}) {
+        const state: {
+          commitPayload?: Record<string, unknown>;
+          urls: string[];
+        } = { urls: [] };
+        globalThis.fetch = vi
+          .fn()
+          .mockImplementation((url: string, init?: RequestInit) => {
+            state.urls.push(url);
+            if (url.includes('/api/folders/')) {
+              if (options.folderStatus && options.folderStatus !== 200) {
+                return Promise.resolve({
+                  ok: false,
+                  status: options.folderStatus,
+                });
+              }
+              return Promise.resolve({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  id: 'folder-id-1',
+                  slug: 'team-notes',
+                  requestedSlug: 'old-name',
+                  isAlias: true,
+                }),
+              });
+            }
+            if (url.includes('/api/upload/sign')) {
+              return Promise.resolve({
+                ok: true,
+                json: async () => ({
+                  files: [
+                    {
+                      fileId: 'f-md',
+                      r2Key: 'exp-7d/content.md',
+                      uploadUrl: 'https://r2.example.com/put-md',
+                    },
+                  ],
+                }),
+              });
+            }
+            if (init?.method === 'PUT') {
+              return Promise.resolve({ ok: true });
+            }
+            if (url.includes('/api/documents')) {
+              state.commitPayload = JSON.parse(String(init?.body || '{}'));
+              return Promise.resolve({
+                ok: true,
+                json: async () => ({
+                  id: 'slugfolder12',
+                  url: '/p/slugfolder12',
+                  title: 'ノート',
+                  createdAt: new Date().toISOString(),
+                }),
+              });
+            }
+            return Promise.resolve({ ok: false, status: 404 });
+          });
+        return state;
+      }
+
+      it('フォルダの slug を ID に解決し、タグとともにコミットへ載せること。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        const state = mockPublishApi();
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, {
+          folder: 'https://patto.example/f/Old-Name',
+          tag: ['設計', '運用,メモ'],
+          copy: false,
+        });
+
+        expect(process.exitCode).toBeUndefined();
+        expect(state.urls).toContain(
+          'http://localhost:8787/api/folders/old-name/resolve',
+        );
+        expect(state.commitPayload?.folderId).toBe('folder-id-1');
+        expect(state.commitPayload?.tags).toEqual(['設計', '運用', 'メモ']);
+        const output = logSpy.mock.calls
+          .map((call) => call.join(' '))
+          .join('\n');
+        // 別名で指定しても、正規の slug を表示する。
+        expect(output).toContain('フォルダ: team-notes');
+        expect(output).toContain('タグ: 設計, 運用, メモ');
+      });
+
+      it('指定が無い場合は、folderId と tags をコミットに含めず、フォルダを解決しないこと。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        const state = mockPublishApi();
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, { copy: false });
+
+        expect(process.exitCode).toBeUndefined();
+        expect(state.commitPayload).toBeDefined();
+        expect('folderId' in (state.commitPayload ?? {})).toBe(false);
+        expect('tags' in (state.commitPayload ?? {})).toBe(false);
+        expect(state.urls.some((url) => url.includes('/api/folders/'))).toBe(
+          false,
+        );
+      });
+
+      it('フォルダが存在しない場合は、署名もアップロードもせずエラー終了すること。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        const state = mockPublishApi({ folderStatus: 404 });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, {
+          folder: 'missing-folder',
+          copy: false,
+        });
+
+        expect(process.exitCode).toBe(1);
+        expect(errSpy).toHaveBeenCalledWith(
+          expect.stringContaining('フォルダが見つかりません: missing-folder'),
+        );
+        expect(state.urls.some((url) => url.includes('/api/upload/sign'))).toBe(
+          false,
+        );
+        expect(state.commitPayload).toBeUndefined();
+      });
+
+      it('フォルダの解決に失敗した場合は、サーバーの文言を示し、署名もアップロードもしないこと。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        const state: { urls: string[] } = { urls: [] };
+        globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+          state.urls.push(url);
+          return Promise.resolve({
+            ok: false,
+            status: 429,
+            json: async () => ({ error: { message: '回数の上限です。' } }),
+          });
+        });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await runPublish(markdownFile, { folder: 'team-notes', copy: false });
+
+        expect(process.exitCode).toBe(1);
+        expect(errSpy).toHaveBeenCalledWith(
+          expect.stringContaining('回数の上限です。'),
+        );
+        expect(state.urls.some((url) => url.includes('/api/upload/sign'))).toBe(
+          false,
+        );
+      });
+
+      it.each([
+        ['接続に失敗', 'reject', 'フォルダの解決APIへの接続に失敗しました'],
+        ['応答が JSON ではない', 'not-json', '応答を解釈できませんでした'],
+        ['id の無い応答', 'no-id', '応答を解釈できませんでした'],
+        ['id が空の応答', 'empty-id', '応答を解釈できませんでした'],
+      ])(
+        'フォルダの解決で%sした場合は、理由を示してエラー終了し、署名を要求しないこと。',
+        async (_, mode, expectedMessage) => {
+          await writeConfigFile({ token: validToken }, tempConfigFile);
+          await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+          const urls: string[] = [];
+          globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+            urls.push(url);
+            if (mode === 'reject') return Promise.reject(new Error('offline'));
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => {
+                if (mode === 'not-json') throw new Error('bad json');
+                return mode === 'empty-id'
+                  ? {
+                      id: '',
+                      slug: 'team-notes',
+                      requestedSlug: 'x',
+                      isAlias: false,
+                    }
+                  : { slug: 'team-notes' };
+              },
+            });
+          });
+          const errSpy = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => {});
+
+          await runPublish(markdownFile, {
+            folder: 'team-notes',
+            copy: false,
+          });
+
+          expect(process.exitCode).toBe(1);
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy).toHaveBeenCalledWith(
+            expect.stringContaining(expectedMessage),
+          );
+          expect(urls.some((url) => url.includes('/api/upload/sign'))).toBe(
+            false,
+          );
+        },
+      );
+
+      it('登録で投稿を断られた場合は、サーバーの文言を示してエラー終了すること。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        globalThis.fetch = vi
+          .fn()
+          .mockImplementation((url: string, init?: RequestInit) => {
+            if (url.includes('/api/folders/')) {
+              return Promise.resolve({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  id: 'folder-id-1',
+                  slug: 'team-notes',
+                  requestedSlug: 'team-notes',
+                  isAlias: false,
+                }),
+              });
+            }
+            if (url.includes('/api/upload/sign')) {
+              return Promise.resolve({
+                ok: true,
+                json: async () => ({
+                  files: [
+                    {
+                      fileId: 'f-md',
+                      r2Key: 'exp-7d/content.md',
+                      uploadUrl: 'https://r2.example.com/put-md',
+                    },
+                  ],
+                }),
+              });
+            }
+            if (init?.method === 'PUT') return Promise.resolve({ ok: true });
+            return Promise.resolve({
+              ok: false,
+              status: 403,
+              json: async () => ({
+                error: { message: 'このフォルダは投稿を受け付けていません。' },
+              }),
+            });
+          });
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await runPublish(markdownFile, { folder: 'team-notes', copy: false });
+
+        expect(process.exitCode).toBe(1);
+        expect(errSpy).toHaveBeenCalledWith(
+          'このフォルダは投稿を受け付けていません。',
+        );
+      });
+
+      it('--passcode で保護した文書をフォルダへ投稿した場合も、一覧に出ない旨を案内すること。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        mockPublishApi();
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, {
+          folder: 'team-notes',
+          passcode: 'secret123',
+          copy: false,
+        });
+
+        const output = logSpy.mock.calls
+          .map((call) => call.join(' '))
+          .join('\n');
+        expect(process.exitCode).toBeUndefined();
+        expect(output).toContain('公開範囲が protected のため');
+      });
+
+      it('--folder を複数指定した場合は、通信せずエラー終了すること。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        const fetchMock = vi.fn();
+        globalThis.fetch = fetchMock;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await runPublish(markdownFile, {
+          folder: ['a-folder', 'b-folder'],
+          copy: false,
+        });
+
+        expect(process.exitCode).toBe(1);
+        expect(errSpy).toHaveBeenCalledWith(
+          expect.stringContaining('--folder'),
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+
+      it('公開範囲が unlisted の既定のままフォルダへ投稿した場合は、一覧に出ない旨を案内すること。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        mockPublishApi();
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, { folder: 'team-notes', copy: false });
+        const unlisted = logSpy.mock.calls
+          .map((call) => call.join(' '))
+          .join('\n');
+        expect(unlisted).toContain('一覧に表示されません');
+
+        logSpy.mockClear();
+        mockPublishApi();
+        await runPublish(markdownFile, {
+          folder: 'team-notes',
+          visibility: 'public',
+          copy: false,
+        });
+        const published = logSpy.mock.calls
+          .map((call) => call.join(' '))
+          .join('\n');
+        expect(published).not.toContain('一覧に表示されません');
+      });
+
+      it('パスコード付き(protected)でフォルダへ投稿した場合は、併用できない --visibility public を案内しないこと。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        mockPublishApi();
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+        await runPublish(markdownFile, {
+          folder: 'team-notes',
+          passcode: 'abcd1234',
+          copy: false,
+        });
+        const output = logSpy.mock.calls
+          .map((call) => call.join(' '))
+          .join('\n');
+        expect(output).toContain('一覧に表示されません');
+        expect(output).toContain('パスコードを付けない場合は');
+      });
+
+      it('不正な --folder と --tag は、通信せずエラー終了すること。', async () => {
+        await writeConfigFile({ token: validToken }, tempConfigFile);
+        await fs.writeFile(markdownFile, '# ノート\n\n本文。');
+        const fetchMock = vi.fn();
+        globalThis.fetch = fetchMock;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await runPublish(markdownFile, { folder: 'a b', copy: false });
+        expect(process.exitCode).toBe(1);
+        expect(errSpy).toHaveBeenLastCalledWith(
+          expect.stringContaining('--folder'),
+        );
+
+        process.exitCode = undefined;
+        await runPublish(markdownFile, { tag: '-古い', copy: false });
+        expect(process.exitCode).toBe(1);
+        expect(errSpy).toHaveBeenLastCalledWith(
+          expect.stringContaining('--tag'),
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+    });
+
     it('--passcode と --visibility public が矛盾して指定された場合にエラー終了すること。', async () => {
       await writeConfigFile({ token: validToken }, tempConfigFile);
       await fs.writeFile(markdownFile, '# 矛盾\n\nテキスト。');

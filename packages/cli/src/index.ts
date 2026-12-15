@@ -4,6 +4,7 @@ import { runLogin } from './commands/login.ts';
 import { runLogout } from './commands/logout.ts';
 import { runPublish } from './commands/publish.ts';
 import { runWhoami } from './commands/whoami.ts';
+import { collectRawOptionValues } from './lib/raw-options.ts';
 import type {
   LoginCommandOptions,
   PublishCommandOptions,
@@ -60,6 +61,14 @@ export function createCli() {
     )
     .option('-p, --passcode <passcode>', 'パスコード保護時の暗証番号')
     .option(
+      '-f, --folder <folder>',
+      '投稿先のフォルダ(slug、別名、またはフォルダのページの URL)。自分のフォルダか、投稿を受け付けているフォルダを指定。パスコード保護のフォルダは所有者のみ',
+    )
+    .option(
+      '--tag <tag>',
+      '文書に付けるタグ(繰り返しの指定、またはカンマ区切りで複数指定可。空白で区切る場合は引用符で囲む)',
+    )
+    .option(
       '--token <token>',
       'ワンタイム指定のパーソナルアクセストークン(PAT)',
     )
@@ -94,6 +103,14 @@ export function createCli() {
       '公開範囲(public, unlisted, protected)。--passcode 指定時は自動的に protected に設定',
     )
     .option('-p, --passcode <passcode>', 'パスコード保護時の暗証番号')
+    .option(
+      '-f, --folder <folder>',
+      '投稿先のフォルダ(slug、別名、またはフォルダのページの URL)。自分のフォルダか、投稿を受け付けているフォルダを指定。パスコード保護のフォルダは所有者のみ',
+    )
+    .option(
+      '--tag <tag>',
+      '文書に付けるタグ(繰り返しの指定、またはカンマ区切りで複数指定可。空白で区切る場合は引用符で囲む)',
+    )
     .option(
       '--token <token>',
       'ワンタイム指定のパーソナルアクセストークン(PAT)',
@@ -132,7 +149,31 @@ export function createCli() {
 export async function run(argv: string[] = process.argv): Promise<void> {
   const cli = createCli();
   cli.parse(argv, { run: false });
+  restoreRawStringOptions(cli.options, argv);
   await cli.runMatchedCommand();
+}
+
+/**
+ * 引数の解析器が数値に変えた文字列のオプションを、書かれたとおりの文字列に戻す。
+ *
+ * `--tag 007` や `--folder 1e3` は、解析の結果では `7` や `1000` になる。
+ * 投稿先の指定は、別の値になると別のフォルダやタグに化けるため、生の引数から読み直す。
+ * 繰り返した指定は配列、1 回だけの指定は文字列にする。
+ *
+ * @param options - 解析済みのオプション。値を書き換える。
+ * @param argv - 解析前の引数。
+ */
+export function restoreRawStringOptions(
+  options: Record<string, unknown>,
+  argv: readonly string[],
+): void {
+  const raw = collectRawOptionValues(argv, {
+    folder: ['--folder', '-f'],
+    tag: ['--tag'],
+  });
+  for (const [name, values] of Object.entries(raw)) {
+    options[name] = values.length === 1 ? values[0] : values;
+  }
 }
 
 export * from './types.ts';

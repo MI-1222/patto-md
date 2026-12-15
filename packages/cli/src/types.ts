@@ -26,6 +26,10 @@ export interface PublishCommandOptions {
   passcode?: string;
   /** ワンタイムで指定するパーソナルアクセストークン(PAT)。 */
   token?: string;
+  /** 投稿先のフォルダ。slug、別名、またはフォルダのページの URL。繰り返して指定した場合は配列で届き、エラーにする。 */
+  folder?: string | string[];
+  /** 文書に付けるタグ。`--tag` の繰り返しと、カンマ・空白区切りの両方を受け付ける。 */
+  tag?: string | string[];
   /** 接続先APIベースURL。 */
   apiUrl?: string;
   /** 公開URL生成用フロントエンドベースURL。 */
