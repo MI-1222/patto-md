@@ -117,6 +117,35 @@ function collectAtRuleBodies(css: string, prelude: RegExp): string[] {
 }
 
 describe('全体のスタイル (`global.css`)', () => {
+  describe('押せる要素のカーソル', () => {
+    const css = stripComments(globalCss);
+    const pointerSelectors = collectRules(css)
+      .filter((rule) =>
+        rule.declarations.some(
+          (declaration) => declaration.replace(/\s/g, '') === 'cursor:pointer',
+        ),
+      )
+      .flatMap((rule) => rule.selectors);
+
+    it.each([
+      'a[href]',
+      'button:not(:disabled)',
+      'summary',
+      'select:not(:disabled)',
+      'label[for]',
+      "[role='button']:not([aria-disabled='true'])",
+      "[role='tab']:not([aria-disabled='true'])",
+      "[role='menuitem']:not([aria-disabled='true'])",
+      "input[type='checkbox']:not(:disabled)",
+    ])('%s に指の形のカーソルを設定。', (selector) => {
+      expect(pointerSelectors).toContain(selector);
+    });
+
+    it('無効なボタンには、指の形のカーソルを設定しない。', () => {
+      expect(pointerSelectors).not.toContain('button');
+    });
+  });
+
   describe('行のハイライトの点滅 (`line-pulse`)', () => {
     const css = stripComments(globalCss);
 

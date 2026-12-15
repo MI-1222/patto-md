@@ -40,6 +40,29 @@
       ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
       'Courier New', monospace;
   }
+
+  /*
+   * 押せる要素のカーソルを、まとめてpointerにする。
+   * Tailwind v4 の基本スタイルはボタンのカーソルを矢印のままにするため、ここで補う。
+   * 無効な要素は対象外とする。`cursor-wait` や `disabled:cursor-not-allowed` などのユーティリティは、
+   * レイヤーの順序によりこの規則より優先される。
+   */
+  a[href],
+  area[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  [role='button']:not([aria-disabled='true']),
+  [role='tab']:not([aria-disabled='true']),
+  [role='menuitem']:not([aria-disabled='true']),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  input[type='file']:not(:disabled),
+  input[type='range']:not(:disabled),
+  input[type='submit']:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 .line-block {
