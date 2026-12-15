@@ -16,6 +16,34 @@ export interface FolderHeaderProps {
   path: TreeFolder[];
   /** 経路の途中のフォルダを押したときに、そのフォルダを選ぶ。 */
   onSelectFolder: (folderId: string) => void;
+  /** 所有者向けの管理の操作。省くと、操作のボタンを出さない。 */
+  manageActions?: FolderManageActions;
+}
+
+/** 選んでいるフォルダに対する、所有者向けの管理の操作。 */
+export interface FolderManageActions {
+  /** 選んでいるフォルダの下に、子フォルダを作る画面を開く。 */
+  onCreateChild: () => void;
+  /** 選んでいるフォルダを、別の親の下へ移す画面を開く。 */
+  onMove: () => void;
+  /** 選んでいるフォルダの設定を開く。 */
+  onOpenSettings: () => void;
+}
+
+/**
+ * 管理の操作を、ボタンの並びにする。
+ *
+ * @param actions - 管理の操作。
+ * @returns 表示名と押したときの処理の並び。
+ */
+function manageButtons(
+  actions: FolderManageActions,
+): { label: string; onClick: () => void }[] {
+  return [
+    { label: '子フォルダを作成', onClick: actions.onCreateChild },
+    { label: '移動', onClick: actions.onMove },
+    { label: '設定', onClick: actions.onOpenSettings },
+  ];
 }
 
 /** コピー完了の表示を保つ時間(ミリ秒)。 */
@@ -32,6 +60,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
   ancestors,
   path,
   onSelectFolder,
+  manageActions,
 }) => {
   const selected = path[path.length - 1];
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
@@ -142,6 +171,24 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
           {copyState === 'failed' && 'コピーに失敗しました。'}
         </span>
       </div>
+      {manageActions && (
+        <div
+          role="group"
+          aria-label="フォルダの管理"
+          className="flex flex-wrap items-center gap-2 text-xs"
+        >
+          {manageButtons(manageActions).map(({ label, onClick }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={onClick}
+              className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-200 hover:bg-neutral-800"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <ul className="flex flex-wrap items-center gap-2 text-xs">
         <li className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300">
           {FOLDER_VISIBILITY_LABELS[selected.effectiveVisibility]}

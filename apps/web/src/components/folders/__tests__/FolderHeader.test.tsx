@@ -206,6 +206,38 @@ describe('フォルダの見出し(`FolderHeader`)', () => {
     ).toEqual(['全体公開', '文書 0 件']);
   });
 
+  it('管理の操作を渡さないと、操作のボタンを出さない。', () => {
+    render();
+    expect(container.querySelector('[aria-label="フォルダの管理"]')).toBeNull();
+  });
+
+  it('管理の操作を渡すと、ボタンを出し、押すと対応する操作を呼ぶ。', async () => {
+    const manageActions = {
+      onCreateChild: vi.fn(),
+      onMove: vi.fn(),
+      onOpenSettings: vi.fn(),
+    };
+    render({ manageActions });
+    const group = container.querySelector('[aria-label="フォルダの管理"]');
+    const buttons = [...(group?.querySelectorAll('button') ?? [])];
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      '子フォルダを作成',
+      '移動',
+      '設定',
+    ]);
+    const calls = [
+      manageActions.onCreateChild,
+      manageActions.onMove,
+      manageActions.onOpenSettings,
+    ];
+    for (const [index, button] of buttons.entries()) {
+      await act(async () => button.click());
+      calls.forEach((call, callIndex) => {
+        expect(call).toHaveBeenCalledTimes(callIndex <= index ? 1 : 0);
+      });
+    }
+  });
+
   it('経路が空なら、何も描画しない。', () => {
     render({ path: [] });
     expect(container.innerHTML).toBe('');
