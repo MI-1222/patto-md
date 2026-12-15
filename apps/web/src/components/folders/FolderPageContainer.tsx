@@ -164,6 +164,12 @@ const FolderWorkspace: FC<{
     window.location.href = `${buildFolderPath(updated.slug)}${withViewQuery('', 'settings')}`;
   }, []);
 
+  /** フォルダを削除できたら、親のフォルダのページへ移る。最上位のフォルダだったときは、トップへ移る。 */
+  const handleFolderDeleted = useCallback((parentSlug: string | null) => {
+    // 今のページを置き換えて移る。
+    window.location.replace(parentSlug ? buildFolderPath(parentSlug) : '/');
+  }, []);
+
   /** 戻る・進むで URL の `tag` と `view` が変わったら、絞り込みと表示を合わせる。 */
   useEffect(() => {
     const handlePopState = () => {
@@ -282,6 +288,7 @@ const FolderWorkspace: FC<{
                 slug={entry.folder.slug}
                 apiBaseUrl={apiBaseUrl}
                 onSaved={handleSettingsSaved}
+                onDeleted={handleFolderDeleted}
               />
             ) : (
               <>

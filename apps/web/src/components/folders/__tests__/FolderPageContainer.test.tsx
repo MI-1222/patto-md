@@ -999,6 +999,60 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       expect(window.location.search).toBe('?view=settings');
     });
 
+    it('設定でフォルダを削除できたら、親のフォルダのページへ移る。', async () => {
+      routeForSettings();
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        json({
+          items: [{ ...child('top', 'x'), slug: 'top-slug', parentId: null }],
+          total: 1,
+          page: 1,
+          limit: 50,
+          totalPages: 1,
+        });
+      routes['/api/folders/r'] = () =>
+        json({ ...ownedDetail(), parentId: 'top' });
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const click = async (label: string) =>
+        act(async () =>
+          [...container.querySelectorAll('button')]
+            .find((button) => button.textContent === label)
+            ?.click(),
+        );
+      await click('このフォルダを削除');
+      await click('削除する');
+      await act(async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+      const call = fetchMock.mock.calls.find(
+        (entry) => (entry[1] as RequestInit | undefined)?.method === 'DELETE',
+      );
+      expect(String(call?.[0])).toBe(`${API}/api/folders/r`);
+      expect(window.location.pathname).toBe('/f/top-slug');
+    });
+
+    it('親の無いフォルダを削除できたら、トップへ移る。', async () => {
+      routeForSettings();
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const click = async (label: string) =>
+        act(async () =>
+          [...container.querySelectorAll('button')]
+            .find((button) => button.textContent === label)
+            ?.click(),
+        );
+      await click('このフォルダを削除');
+      await click('削除する');
+      await act(async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+      expect(window.location.pathname).toBe('/');
+    });
+
     it('作成モーダルをキャンセルすると、閉じる。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
         json(documents([]));

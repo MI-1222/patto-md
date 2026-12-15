@@ -14,6 +14,7 @@ import {
 import { fetchFolder } from '../../lib/api/client';
 import {
   addFolderAlias,
+  deleteFolder,
   fetchOwnedFolders,
   removeFolderAlias,
   updateFolder,
@@ -36,6 +37,8 @@ export interface FolderSettingsPanelProps {
   apiBaseUrl: string;
   /** 保存に成功したときに呼ぶ。引数は更新後のフォルダ。 */
   onSaved: (updated: FolderResponse) => void;
+  /** 削除に成功したときに呼ぶ。引数は、削除したフォルダの親の slug (最上位だったときは `null`)。 */
+  onDeleted: (parentSlug: string | null) => void;
 }
 
 /** 読み込んだフォルダと、親の情報。 */
@@ -43,7 +46,11 @@ interface LoadedSettings {
   /** 今のフォルダの値。 */
   original: FolderSettingsOriginal;
   /** 親の名前と実効の公開範囲。最上位は `null`。 */
-  parent: { title: string; effectiveVisibility: FolderVisibility } | null;
+  parent: {
+    slug: string;
+    title: string;
+    effectiveVisibility: FolderVisibility;
+  } | null;
 }
 
 /** 公開範囲ごとの、選択肢の補足。 */
@@ -80,6 +87,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   slug,
   apiBaseUrl,
   onSaved,
+  onDeleted,
 }) => {
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -94,6 +102,10 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   const [aliasInput, setAliasInput] = useState('');
   const [aliasError, setAliasError] = useState<string | null>(null);
   const [isAliasBusy, setIsAliasBusy] = useState(false);
+  /** 削除の確認を出しているか。 */
+  const [isDeleteConfirming, setIsDeleteConfirming] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,6 +133,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           original,
           parent: parentItem
             ? {
+                slug: parentItem.slug,
                 title: parentItem.title,
                 effectiveVisibility: parentItem.effectiveVisibility,
               }
@@ -182,7 +195,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (isSaving || !result) return;
+    if (isSaving || isDeleting || !result) return;
     if (!result.ok) {
       setShownErrors(result.errors);
       return;
@@ -264,6 +277,25 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
       );
     }
     setIsAliasBusy(false);
+  };
+
+  /** フォルダを削除する。文書や子フォルダが残っていると、API が理由つきで拒否する。 */
+  const handleDelete = async () => {
+    if (isDeleting) return;
+    setDeleteError(null);
+    setIsDeleting(true);
+    try {
+      await deleteFolder(slug, apiBaseUrl);
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'フォルダの削除に失敗しました。',
+      );
+      setIsDeleting(false);
+      return;
+    }
+    onDeleted(loaded?.parent?.slug ?? null);
   };
 
   if (loadError !== null) {
@@ -599,6 +631,58 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         </div>
       </section>
 
+      <section
+        aria-labelledby="folder-settings-danger"
+        className="space-y-3 rounded-xl border border-red-900/60 bg-red-950/10 p-4"
+      >
+        <h2
+          id="folder-settings-danger"
+          className="text-sm font-semibold text-red-300"
+        >
+          危険な操作
+        </h2>
+        <p className="text-xs text-neutral-400">
+          フォルダを削除すると、元に戻せません。文書や子フォルダが残っているフォルダは、削除できません。
+        </p>
+        {isDeleteConfirming ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="alert" className="mr-auto text-sm text-red-200">
+              「{loaded.original.title}」を削除します。よろしいですか。
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setIsDeleteConfirming(false);
+                setDeleteError(null);
+              }}
+              disabled={isDeleting}
+              autoFocus
+              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+            >
+              削除しない
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              disabled={isDeleting || isSaving}
+              className="rounded-lg bg-red-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50"
+            >
+              {isDeleting ? '削除しています。' : '削除する'}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsDeleteConfirming(true)}
+            disabled={isSaving}
+            className="rounded-lg border border-red-800 px-3 py-1.5 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
+          >
+            このフォルダを削除
+          </button>
+        )}
+        {errorText(deleteError ?? undefined)}
+      </section>
+
       <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3">
         <p role="status" className="mr-auto text-xs text-neutral-400">
           {savedNotice
@@ -615,14 +699,14 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         <button
           type="button"
           onClick={handleReset}
-          disabled={!isDirty || isSaving}
+          disabled={!isDirty || isSaving || isDeleting}
           className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
         >
           元に戻す
         </button>
         <button
           type="submit"
-          disabled={!isDirty || isSaving}
+          disabled={!isDirty || isSaving || isDeleting}
           className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
         >
           {isSaving ? '保存しています。' : '変更を保存'}

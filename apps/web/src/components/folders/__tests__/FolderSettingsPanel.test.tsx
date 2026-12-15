@@ -6,6 +6,7 @@ import type { FolderListItem, FolderResponse } from '@patto-md/shared';
 import { ApiError, fetchFolder } from '../../../lib/api/client';
 import {
   addFolderAlias,
+  deleteFolder,
   fetchOwnedFolders,
   removeFolderAlias,
   updateFolder,
@@ -21,6 +22,7 @@ vi.mock('../../../lib/api/client', async (importOriginal) => ({
 }));
 vi.mock('../../../lib/api/folderAdmin', () => ({
   addFolderAlias: vi.fn(),
+  deleteFolder: vi.fn(),
   fetchOwnedFolders: vi.fn(),
   removeFolderAlias: vi.fn(),
   updateFolder: vi.fn(),
@@ -36,6 +38,7 @@ const mockedFetchOwnedFolders = vi.mocked(fetchOwnedFolders);
 const mockedUpdateFolder = vi.mocked(updateFolder);
 const mockedAddAlias = vi.mocked(addFolderAlias);
 const mockedRemoveAlias = vi.mocked(removeFolderAlias);
+const mockedDeleteFolder = vi.mocked(deleteFolder);
 
 /** テスト用のフォルダの応答。 */
 function folderResponse(
@@ -66,6 +69,7 @@ function folderResponse(
 const OWNED = [
   {
     id: 'p',
+    slug: 'parent-slug',
     title: '親フォルダ',
     effectiveVisibility: 'unlisted',
     visibility: 'unlisted',
@@ -129,12 +133,18 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
-    props = { slug: 'notes', apiBaseUrl: 'http://api.test', onSaved: vi.fn() };
+    props = {
+      slug: 'notes',
+      apiBaseUrl: 'http://api.test',
+      onSaved: vi.fn(),
+      onDeleted: vi.fn(),
+    };
     mockedFetchFolder.mockReset();
     mockedFetchOwnedFolders.mockReset();
     mockedUpdateFolder.mockReset();
     mockedAddAlias.mockReset();
     mockedRemoveAlias.mockReset();
+    mockedDeleteFolder.mockReset();
     mockedFetchFolder.mockResolvedValue({
       data: folderResponse(),
     } as never);
@@ -456,6 +466,109 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     );
     expect(container.textContent).toContain('別名 (1 / 5)');
     expect(container.textContent).not.toContain('/f/old-notes');
+  });
+
+  it('削除は、確認を挟み、実行すると親の slug を渡す。', async () => {
+    mockedDeleteFolder.mockResolvedValue({ success: true, id: 'f1' });
+    await render();
+    await act(async () => button('このフォルダを削除').click());
+    expect(mockedDeleteFolder).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('「勉強会」を削除します。');
+    await act(async () => button('削除しない').click());
+    expect(container.textContent).not.toContain('を削除します。');
+    await act(async () => button('このフォルダを削除').click());
+    await act(async () => button('削除する').click());
+    expect(mockedDeleteFolder).toHaveBeenCalledWith('notes', 'http://api.test');
+    expect(props.onDeleted).toHaveBeenCalledWith('parent-slug');
+  });
+
+  it('削除の確認には、編集中の名前ではなく、保存済みの名前を出す。', async () => {
+    await render();
+    await type('#folder-settings-title', '編集中の名前');
+    await act(async () => button('このフォルダを削除').click());
+    expect(container.textContent).toContain('「勉強会」を削除します。');
+    expect(container.textContent).not.toContain('「編集中の名前」を削除');
+  });
+
+  it('保存中は削除を実行できず、削除中は保存と元に戻すを押せない。', async () => {
+    mockedUpdateFolder.mockReturnValue(new Promise(() => {}));
+    mockedDeleteFolder.mockReturnValue(new Promise(() => {}));
+    await render();
+    await act(async () => button('このフォルダを削除').click());
+    await type('#folder-settings-title', '読書会');
+    await submit();
+    expect(button('削除する').disabled).toBe(true);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await render();
+    await type('#folder-settings-title', '読書会');
+    await act(async () => button('このフォルダを削除').click());
+    await act(async () => button('削除する').click());
+    expect(button('変更を保存').disabled).toBe(true);
+    expect(button('元に戻す').disabled).toBe(true);
+    await submit();
+    expect(mockedUpdateFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('最上位のフォルダを削除すると、親の slug は null で渡す。', async () => {
+    mockedFetchFolder.mockResolvedValue({
+      data: folderResponse({ parentId: null }),
+    } as never);
+    mockedDeleteFolder.mockResolvedValue({ success: true, id: 'f1' });
+    await render();
+    await act(async () => button('このフォルダを削除').click());
+    await act(async () => button('削除する').click());
+    expect(props.onDeleted).toHaveBeenCalledWith(null);
+  });
+
+  it('削除に失敗したときは、理由を出し、確認を残して、もう一度実行できる。', async () => {
+    mockedDeleteFolder.mockRejectedValue(
+      new ApiError('子フォルダが残っているため、削除できません。', 409),
+    );
+    await render();
+    await act(async () => button('このフォルダを削除').click());
+    await act(async () => button('削除する').click());
+    expect(container.textContent).toContain(
+      '子フォルダが残っているため、削除できません。',
+    );
+    expect(props.onDeleted).not.toHaveBeenCalled();
+    expect(button('削除する').disabled).toBe(false);
+
+    mockedDeleteFolder.mockResolvedValue({ success: true, id: 'f1' });
+    await act(async () => button('削除する').click());
+    expect(mockedDeleteFolder).toHaveBeenCalledTimes(2);
+    expect(props.onDeleted).toHaveBeenCalledWith('parent-slug');
+  });
+
+  it('削除しないを選ぶと、削除の誤りの表示を消す。保存中は、削除の確認を開けない。', async () => {
+    mockedDeleteFolder.mockRejectedValue(
+      new ApiError('文書が残っているため拒否しました。', 409),
+    );
+    await render();
+    await act(async () => button('このフォルダを削除').click());
+    await act(async () => button('削除する').click());
+    expect(container.textContent).toContain(
+      '文書が残っているため拒否しました。',
+    );
+    await act(async () => button('削除しない').click());
+    expect(container.textContent).not.toContain(
+      '文書が残っているため拒否しました。',
+    );
+
+    mockedUpdateFolder.mockReturnValue(new Promise(() => {}));
+    await type('#folder-settings-title', '読書会');
+    await submit();
+    expect(button('このフォルダを削除').disabled).toBe(true);
+  });
+
+  it('削除の実行中は、重ねて削除しない。', async () => {
+    mockedDeleteFolder.mockReturnValue(new Promise(() => {}));
+    await render();
+    await act(async () => button('このフォルダを削除').click());
+    await act(async () => button('削除する').click());
+    await act(async () => button('削除しています。').click());
+    expect(mockedDeleteFolder).toHaveBeenCalledTimes(1);
   });
 
   it('保存中は、二重に保存しない。', async () => {
