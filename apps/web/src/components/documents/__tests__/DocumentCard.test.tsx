@@ -668,3 +668,53 @@ describe('文書カードの猶予期間の表示 (`DocumentCard`)', () => {
     expect(container.textContent).not.toContain('猶予期間中');
   });
 });
+
+describe('文書カードの再公開と削除のボタン (`DocumentCard`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  it('コールバックを渡さなければ、ボタンを出さない。', async () => {
+    await act(async () => {
+      root.render(<DocumentCard document={sampleDocument} />);
+    });
+
+    expect(button('再公開')).toBeNull();
+    expect(button('削除')).toBeNull();
+  });
+
+  it('コールバックを渡すと、それぞれのボタンを出し、押すと呼ぶ。', async () => {
+    const onRenew = vi.fn();
+    const onDelete = vi.fn();
+    await act(async () => {
+      root.render(
+        <DocumentCard
+          document={sampleDocument}
+          onRenew={onRenew}
+          onDelete={onDelete}
+        />,
+      );
+    });
+
+    await act(async () => button('再公開')!.click());
+    expect(onRenew).toHaveBeenCalledTimes(1);
+    expect(onDelete).not.toHaveBeenCalled();
+    await act(async () => button('削除')!.click());
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+});

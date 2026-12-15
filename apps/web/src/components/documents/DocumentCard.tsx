@@ -20,6 +20,8 @@ import {
   CheckIcon,
   ClockIcon,
   FolderIcon,
+  RenewIcon,
+  TrashIcon,
   PhotoIcon,
 } from '../svg/ActionIcons';
 
@@ -36,6 +38,16 @@ export interface DocumentCardProps {
    * 渡した場合だけ、フォルダへの移動とタグの付け替えのボタンを出す。
    */
   onOrganize?: () => void;
+  /**
+   * 「再公開」ボタンを押したときのコールバック。
+   * 渡した場合だけ、有効期限を数え直すボタンを出す。
+   */
+  onRenew?: () => void;
+  /**
+   * 「削除」ボタンを押したときのコールバック。
+   * 渡した場合だけ、削除のボタンを出す。
+   */
+  onDelete?: () => void;
 }
 
 /**
@@ -123,6 +135,8 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
   document: doc,
   isMine = false,
   onOrganize,
+  onRenew,
+  onDelete,
 }) => {
   const [urlCopied, setUrlCopied] = useState<boolean>(false);
   const [markdownCopied, setMarkdownCopied] = useState<boolean>(false);
@@ -343,6 +357,30 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
                 aria-label="整理"
               >
                 <FolderIcon className="size-3.5 text-neutral-400" />
+              </button>
+            )}
+
+            {onRenew && (
+              <button
+                type="button"
+                onClick={onRenew}
+                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100"
+                title="有効期限を数え直して再公開"
+                aria-label="再公開"
+              >
+                <RenewIcon className="size-3.5 text-neutral-400" />
+              </button>
+            )}
+
+            {onDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
+                title="文書を削除"
+                aria-label="削除"
+              >
+                <TrashIcon className="size-3.5 text-neutral-400" />
               </button>
             )}
 

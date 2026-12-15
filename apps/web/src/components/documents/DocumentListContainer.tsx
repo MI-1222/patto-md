@@ -19,8 +19,14 @@ import {
   fetchDocuments,
   getApiBaseUrl,
 } from '../../lib/api';
-import { getMyDocumentIds } from '../../lib/storage/myDocuments';
-import { getDocumentTokens } from '../../lib/storage/tokens';
+import {
+  getMyDocumentIds,
+  removeMyDocumentId,
+} from '../../lib/storage/myDocuments';
+import {
+  getDocumentTokens,
+  removeDocumentTokens,
+} from '../../lib/storage/tokens';
 import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
 import { clearTagCandidates } from '../../lib/documents/tagCandidateCache';
 import {
@@ -41,7 +47,9 @@ import {
 } from '../../lib/folders/ownedFolders';
 import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { DocumentCard } from './DocumentCard';
+import { DocumentDeleteModal } from './DocumentDeleteModal';
 import { DocumentOrganizeModal } from './DocumentOrganizeModal';
+import { DocumentRenewModal } from './DocumentRenewModal';
 import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from './useOwnedFolders';
 import { TagFilterChips } from './TagFilterChips';
@@ -224,6 +232,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     initialUser ?? null,
+  );
+  /** 再公開のモーダルで開いている文書。開いていなければ `null`。 */
+  const [renewTarget, setRenewTarget] = useState<DocumentListItem | null>(null);
+  /** 削除のモーダルで開いている文書。開いていなければ `null`。 */
+  const [deleteTarget, setDeleteTarget] = useState<DocumentListItem | null>(
+    null,
   );
   /** 整理のモーダルで開いている文書。開いていなければ `null`。 */
   const [organizeTarget, setOrganizeTarget] = useState<DocumentListItem | null>(
@@ -769,6 +783,16 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const currentData = activeTab === 'all' ? allData : mineData;
   /** 一覧に表示するドキュメント配列。 */
   const items: DocumentListItem[] = currentData?.items ?? [];
+
+  /**
+   * 一覧の文書を、このブラウザから管理 (整理、再公開、削除) できるか。
+   * 編集用トークンを持つ文書と、ログイン中の自分の文書の一覧の文書が当たる。
+   *
+   * @param documentId - 文書の ID。
+   */
+  const canManageDocument = (documentId: string): boolean =>
+    Boolean(getDocumentTokens(documentId)?.editToken) ||
+    (activeTab === 'mine' && currentUser !== null);
   /** 次のページがあるか。総件数は数えないため、ページ数は分からない。 */
   const hasNext = currentData?.hasNext ?? false;
 
@@ -1213,10 +1237,19 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   // 編集用トークンを持つ文書と、ログイン中の自分の文書の一覧の文書だけを、整理できる。
                   // タグが分からない文書は整理させない (タグは全体を置き換えて保存するため)。
                   onOrganize={
-                    doc.tags !== undefined &&
-                    (Boolean(getDocumentTokens(doc.id)?.editToken) ||
-                      (activeTab === 'mine' && currentUser !== null))
+                    doc.tags !== undefined && canManageDocument(doc.id)
                       ? () => setOrganizeTarget(doc)
+                      : undefined
+                  }
+                  // 再公開と削除も、整理と同じく、編集用トークンを持つ文書と、ログイン中の自分の文書に出す。
+                  onRenew={
+                    canManageDocument(doc.id)
+                      ? () => setRenewTarget(doc)
+                      : undefined
+                  }
+                  onDelete={
+                    canManageDocument(doc.id)
+                      ? () => setDeleteTarget(doc)
                       : undefined
                   }
                 />
@@ -1257,6 +1290,37 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         </div>
       </div>
 
+      {renewTarget && (
+        <DocumentRenewModal
+          key={renewTarget.id}
+          document={{
+            id: renewTarget.id,
+            title: renewTarget.title,
+            expiresAt: renewTarget.expiresAt,
+          }}
+          token={getDocumentTokens(renewTarget.id)?.editToken ?? null}
+          // ログイン中の自分の文書の一覧の文書だけ、所有者がいると分かる。
+          allowNever={activeTab === 'mine' && currentUser !== null}
+          apiBaseUrl={apiBaseUrl}
+          onClose={() => setRenewTarget(null)}
+          onRenewed={() => window.location.reload()}
+        />
+      )}
+      {deleteTarget && (
+        <DocumentDeleteModal
+          key={deleteTarget.id}
+          document={{ id: deleteTarget.id, title: deleteTarget.title }}
+          token={getDocumentTokens(deleteTarget.id)?.editToken ?? null}
+          apiBaseUrl={apiBaseUrl}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={() => {
+            // 削除した文書の、このブラウザの記録を消す。
+            removeDocumentTokens(deleteTarget.id);
+            removeMyDocumentId(deleteTarget.id);
+            window.location.reload();
+          }}
+        />
+      )}
       {organizeTarget && organizeTarget.tags !== undefined && (
         <DocumentOrganizeModal
           key={organizeTarget.id}
