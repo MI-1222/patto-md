@@ -74,12 +74,12 @@ jobs:
           npm install -g --offline --prefix "${RUNNER_TEMP}/cli" ./release/patto-md-cli.tgz
           "${RUNNER_TEMP}/cli/bin/patto-md" --version
 
-      - name: Node.js 18 のセットアップ。
+      - name: Node.js 20 のセットアップ。
         uses: actions/setup-node@v7
         with:
-          node-version: 18
+          node-version: 20
 
-      - name: tgz の起動確認 (Node.js 18)。
+      - name: tgz の起動確認 (Node.js 20)。
         run: |
           node --version
           "${RUNNER_TEMP}/cli/bin/patto-md" --version

@@ -154,7 +154,7 @@ describe('patto-md CLI 引数解析 (src/index.ts)', () => {
     expect(pkgJson.peerDependencies).toBeUndefined();
     expect(pkgJson.optionalDependencies).toBeUndefined();
     expect(pkgJson.license).toBe('MIT');
-    expect(pkgJson.engines).toEqual({ node: '>=18' });
+    expect(pkgJson.engines).toEqual({ node: '>=20' });
     expect(pkgJson.files).toEqual(['dist', 'bin']);
   });
 });
