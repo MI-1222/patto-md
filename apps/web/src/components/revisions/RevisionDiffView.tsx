@@ -1,10 +1,21 @@
-import { memo, useEffect, useMemo, useRef, useState, type FC } from 'react';
 import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FC,
+  type ReactNode,
+} from 'react';
+import {
+  computeWordParts,
   foldContextRows,
+  type DiffChangeRow,
   type DiffContextRow,
   type DiffLine,
   type DiffResult,
 } from '../../lib/revisions/diff';
+import { observeVisibleOnce } from '../../lib/revisions/visibilityObserver';
 
 /** 差分の表示形式。 */
 export type DiffViewMode = 'unified' | 'split';
@@ -94,6 +105,54 @@ const FoldButton: FC<{ rows: DiffContextRow[]; onExpand: () => void }> = ({
 const KindLabel: FC<{ kind: 'added' | 'removed' }> = ({ kind }) => (
   <span className="sr-only">{kind === 'added' ? '追加: ' : '削除: '}</span>
 );
+
+/**
+ * 変更の行の、単語単位の差分を、行が画面の近くに入った時点で求める。
+ *
+ * `computeDiff` が単語単位の差分を後回しにした対の行 (`wordDiffPending`) だけが対象で、
+ * 求められない対 (行が長いなど) は、そのまま行の本文を出す。求めた結果は行ごとに保持する。
+ *
+ * @param props.row - 変更の行。
+ * @param props.children - 単語単位の差分を反映した行を受け取り、描画する関数。
+ */
+const ResolvedChangeRow: FC<{
+  row: DiffChangeRow;
+  children: (row: DiffChangeRow) => ReactNode;
+}> = ({ row, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const [resolved, setResolved] = useState<{
+    source: DiffChangeRow;
+    row: DiffChangeRow;
+  } | null>(null);
+  const isPending = row.wordDiffPending === true;
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!isPending || element === null || !row.removed || !row.added) {
+      return;
+    }
+    const removed = row.removed;
+    const added = row.added;
+    return observeVisibleOnce(element, () => {
+      const parts = computeWordParts(removed.text, added.text);
+      setResolved({
+        source: row,
+        row: {
+          ...row,
+          wordDiffPending: false,
+          removed: { ...removed, parts: parts?.removedParts ?? null },
+          added: { ...added, parts: parts?.addedParts ?? null },
+        },
+      });
+    });
+  }, [isPending, row]);
+
+  return (
+    <div ref={ref} className={LAZY_ROW_CLASS}>
+      {children(resolved?.source === row ? resolved.row : row)}
+    </div>
+  );
+};
 
 /** Unified 形式の、変更の無い行。 */
 const UnifiedContext: FC<{ row: DiffContextRow }> = memo(({ row }) => (
@@ -305,26 +364,29 @@ export const RevisionDiffView: FC<RevisionDiffViewProps> = ({
     }
     if (mode === 'split') {
       return [
-        <div
-          key={`row-${index}`}
-          className="grid grid-cols-2 divide-x divide-neutral-800"
-        >
-          <SplitCell line={row.removed} kind="removed" />
-          <SplitCell line={row.added} kind="added" />
-        </div>,
+        <ResolvedChangeRow key={`row-${index}`} row={row}>
+          {(resolved) => (
+            <div className="grid grid-cols-2 divide-x divide-neutral-800">
+              <SplitCell line={resolved.removed} kind="removed" />
+              <SplitCell line={resolved.added} kind="added" />
+            </div>
+          )}
+        </ResolvedChangeRow>,
       ];
     }
     return [
-      row.removed && (
-        <UnifiedChange
-          key={`removed-${index}`}
-          line={row.removed}
-          kind="removed"
-        />
-      ),
-      row.added && (
-        <UnifiedChange key={`added-${index}`} line={row.added} kind="added" />
-      ),
+      <ResolvedChangeRow key={`row-${index}`} row={row}>
+        {(resolved) => (
+          <>
+            {resolved.removed && (
+              <UnifiedChange line={resolved.removed} kind="removed" />
+            )}
+            {resolved.added && (
+              <UnifiedChange line={resolved.added} kind="added" />
+            )}
+          </>
+        )}
+      </ResolvedChangeRow>,
     ];
   });
 

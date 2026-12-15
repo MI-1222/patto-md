@@ -12,7 +12,13 @@ import type {
 } from '@patto-md/shared';
 import { ApiError, fetchDocument, getApiBaseUrl } from '../../lib/api/client';
 import { fetchRevision, fetchRevisionList } from '../../lib/api/revisions';
-import { computeDiff, DiffTooLargeError } from '../../lib/revisions/diff';
+import { DiffTooLargeError, type DiffResult } from '../../lib/revisions/diff';
+import {
+  DiffCancelledError,
+  startDiff,
+  WORKER_MAX_EDIT_LENGTH,
+  WORKER_TIMEOUT_MS,
+} from '../../lib/revisions/diffClient';
 import { HistoryIcon, HistoryOffIcon } from '../svg/ActionIcons';
 import { RevisionDiffView, type DiffViewMode } from './RevisionDiffView';
 
@@ -24,6 +30,12 @@ const CURRENT = 'current';
 
 /** 比較の対象。版の番号か、現在の版。 */
 type Version = number | typeof CURRENT;
+
+/** 差分の計算の結果。どの本文の組に対する結果かを持つ。成功なら `result`、失敗なら `error` を持つ。 */
+type DiffState = {
+  oldText: string;
+  newText: string;
+} & ({ result: DiffResult; error: null } | { result: null; error: string });
 
 /** 履歴のパネルの `props` 定義。 */
 export interface RevisionHistoryPanelProps {
@@ -194,26 +206,68 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
     }
   }, [missing, documentId]);
 
-  const diff = useMemo(() => {
-    if (base === null) return null;
-    const oldText = texts[String(base)];
-    const newText = texts[String(target)];
-    if (oldText === undefined || newText === undefined) return null;
-    try {
-      return {
-        result: computeDiff(oldText, newText),
-        error: null,
-      };
-    } catch (error) {
-      return {
-        result: null,
-        error:
-          error instanceof DiffTooLargeError
-            ? error.message
-            : '差分の計算に失敗しました。',
-      };
+  /** 比較する 2 つの版の本文。どちらかが未取得なら `undefined`。 */
+  const oldText = base === null ? undefined : texts[String(base)];
+  const newText = texts[String(target)];
+
+  /** 差分の計算の結果。どの本文の組に対する結果かを持ち、本文が変わったら使わない。 */
+  const [diffState, setDiffState] = useState<DiffState | null>(null);
+
+  /** 最新の計算の結果。同じ本文の組を再び選んだときに、同じ組の計算を重ねて走らせず、済んだ結果 (失敗を含む) を使い回すために読む。 */
+  const diffStateRef = useRef<DiffState | null>(null);
+  diffStateRef.current = diffState;
+
+  useEffect(() => {
+    if (oldText === undefined || newText === undefined) return;
+    const current = diffStateRef.current;
+    if (
+      current !== null &&
+      current.oldText === oldText &&
+      current.newText === newText
+    ) {
+      return;
     }
-  }, [base, target, texts]);
+    // 計算は Web Worker で行い、画面を止めない。単語単位の差分は、行が表示された時点で求める。
+    const job = startDiff(oldText, newText, {
+      deferWordDiff: true,
+      maxEditLength: WORKER_MAX_EDIT_LENGTH,
+      timeoutMs: WORKER_TIMEOUT_MS,
+    });
+    let isActive = true;
+    job.result.then(
+      (result) => {
+        if (isActive) {
+          setDiffState({ oldText, newText, result, error: null });
+        }
+      },
+      (error: unknown) => {
+        if (!isActive || error instanceof DiffCancelledError) return;
+        setDiffState({
+          oldText,
+          newText,
+          result: null,
+          error:
+            error instanceof DiffTooLargeError
+              ? error.message
+              : '差分の計算に失敗しました。',
+        });
+      },
+    );
+    return () => {
+      isActive = false;
+      job.cancel();
+    };
+  }, [oldText, newText]);
+
+  const diff =
+    diffState !== null &&
+    diffState.oldText === oldText &&
+    diffState.newText === newText
+      ? diffState
+      : null;
+  /** 2 つの版の本文がそろい、差分を計算している最中か。 */
+  const isComputing =
+    oldText !== undefined && newText !== undefined && diff === null;
 
   /** 選択中の版のうち、本文の取得に失敗したものの文言。 */
   const textError =
@@ -399,7 +453,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
           role="status"
           className="px-6 py-10 text-center text-sm text-neutral-500"
         >
-          版の本文を取得中…
+          {isComputing ? '差分を計算中…' : '版の本文を取得中…'}
         </p>
       ) : diff.error !== null ? (
         <p

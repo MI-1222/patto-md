@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { computeDiff } from '../../../lib/revisions/diff';
@@ -250,5 +250,80 @@ describe('RevisionDiffView 差分の表示', () => {
     await render(longText('旧'), longText('別'), 'unified');
 
     expect(foldButtons()).toHaveLength(1);
+  });
+
+  describe('単語単位の差分の後回し', () => {
+    /** 交差の通知を手元で送れる、テスト用の `IntersectionObserver`。 */
+    const stubObserver = () => {
+      let notify: IntersectionObserverCallback = () => {};
+      const targets: Element[] = [];
+      class FakeObserver {
+        constructor(callback: IntersectionObserverCallback) {
+          notify = callback;
+        }
+        observe(element: Element) {
+          targets.push(element);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+      vi.stubGlobal('IntersectionObserver', FakeObserver);
+      return {
+        targets,
+        showAll: () =>
+          notify(
+            targets.map(
+              (target) =>
+                ({ target, isIntersecting: true }) as IntersectionObserverEntry,
+            ),
+            {} as IntersectionObserver,
+          ),
+      };
+    };
+
+    /** 単語単位の差分を後回しにして描画する。 */
+    const renderDeferred = async (mode: DiffViewMode) => {
+      await act(async () => {
+        root.render(
+          <RevisionDiffView
+            oldLabel="版 1"
+            newLabel="現在の版"
+            result={computeDiff('abc def\n', 'abc xyz\n', {
+              deferWordDiff: true,
+            })}
+            mode={mode}
+          />,
+        );
+      });
+    };
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it.each(['unified', 'split'] as const)(
+      '%s: 行が画面の近くに入るまでは、語の強調を付けず、入った後に付ける。',
+      async (mode) => {
+        const observer = stubObserver();
+        await renderDeferred(mode);
+
+        expect(container.textContent).toContain('abc def');
+        expect(container.querySelector('ins, del')).toBeNull();
+        expect(observer.targets).toHaveLength(1);
+
+        await act(async () => observer.showAll());
+
+        expect(container.querySelector('del')?.textContent).toBe('def');
+        expect(container.querySelector('ins')?.textContent).toBe('xyz');
+      },
+    );
+
+    it('単語単位の差分を後回しにしていない行は、監視せず、最初から語を強調する。', async () => {
+      const observer = stubObserver();
+      await render('abc def\n', 'abc xyz\n', 'unified');
+
+      expect(observer.targets).toHaveLength(0);
+      expect(container.querySelector('ins')?.textContent).toBe('xyz');
+    });
   });
 });
