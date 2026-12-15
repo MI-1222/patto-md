@@ -97,10 +97,11 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
   async function renderList(
     items: DocumentListItem[],
     user: AuthUser | null = USER,
+    page = 1,
   ) {
     const data: DocumentListResponse = {
       items,
-      page: 1,
+      page,
       limit: 12,
       hasNext: false,
     };
@@ -273,6 +274,61 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       await act(async () => buttonByText('キャンセル', dialog())!.click());
 
       expect(reload).not.toHaveBeenCalled();
+    });
+
+    describe('ページが空になるとき', () => {
+      /** 現在の URL の `page` の値。1 ページ目では指定しない。 */
+      const currentPageParam = () =>
+        new URLSearchParams(window.location.search).get('page');
+
+      it('2 ページ目の文書をすべて削除したら、1 ページ前の URL にして再読み込みする。', async () => {
+        window.history.replaceState(null, '', '/documents?mine=1&page=2');
+        await renderList([item('a'), item('b')], USER, 2);
+        await act(async () => buttonByText('このページをすべて選択')!.click());
+        await act(async () => buttonByText('削除', bar())!.click());
+        await act(async () =>
+          buttonByText('2 件を削除する', dialog())!.click(),
+        );
+
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(currentPageParam()).toBeNull();
+        expect(new URLSearchParams(window.location.search).get('mine')).toBe(
+          '1',
+        );
+      });
+
+      it('一部だけを削除して、ページに文書が残るなら、ページを変えない。', async () => {
+        window.history.replaceState(null, '', '/documents?mine=1&page=2');
+        await renderList([item('a'), item('b')], USER, 2);
+        await toggle('a');
+        await act(async () => buttonByText('削除', bar())!.click());
+        await act(async () =>
+          buttonByText('1 件を削除する', dialog())!.click(),
+        );
+
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(currentPageParam()).toBe('2');
+      });
+
+      it('失敗の後のやり直しですべて削除できたら、1 ページ前の URL にする。', async () => {
+        window.history.replaceState(null, '', '/documents?mine=1&page=2');
+        failingIds = { b: 500 };
+        await renderList([item('a'), item('b')], USER, 2);
+        await act(async () => buttonByText('このページをすべて選択')!.click());
+        await act(async () => buttonByText('削除', bar())!.click());
+        await act(async () =>
+          buttonByText('2 件を削除する', dialog())!.click(),
+        );
+        expect(currentPageParam()).toBe('2');
+
+        failingIds = {};
+        await act(async () =>
+          buttonByText('失敗した 1 件をやり直す', dialog())!.click(),
+        );
+
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(currentPageParam()).toBeNull();
+      });
     });
 
     it('保存した編集用トークンを、文書ごとの要求に付ける。', async () => {

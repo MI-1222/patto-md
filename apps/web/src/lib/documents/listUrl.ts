@@ -109,6 +109,31 @@ export function applyDocumentListState(
 }
 
 /**
+ * 文書を削除した後に、一覧を開き直すページを求める。
+ *
+ * 2 ページ目以降で、いまのページの文書をすべて削除すると、開き直したページが空になる。
+ * その場合だけ、1 ページ前へ戻す。ページに文書が残るときと、次のページがあるとき
+ * (次のページの文書が繰り上がる) は、いまのページのままにする。
+ *
+ * @param page - いまのページ番号(1 始まり)。
+ * @param itemCount - いまのページに出ている文書の数。
+ * @param removedCount - 削除した文書の数。
+ * @param hasNext - 次のページがあるか。
+ * @returns 開き直すページ番号。
+ */
+export function pageAfterRemoval(
+  page: number,
+  itemCount: number,
+  removedCount: number,
+  hasNext = false,
+): number {
+  if (page > 1 && !hasNext && removedCount > 0 && removedCount >= itemCount) {
+    return page - 1;
+  }
+  return page;
+}
+
+/**
  * 旧 `/my`(マイドキュメント)へのアクセスを、文書一覧へ転送する先を求める。
  *
  * `page` と `tag` は引き継ぐ。トークン管理(`tab=tokens`)は転送しない。

@@ -82,12 +82,14 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
   async function renderList(
     items: DocumentListItem[],
     user: AuthUser | null = USER,
+    page = 1,
+    hasNext = false,
   ) {
     const data: DocumentListResponse = {
       items,
-      page: 1,
+      page,
       limit: 12,
-      hasNext: false,
+      hasNext,
     };
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/renew') || init?.method === 'DELETE') {
@@ -220,6 +222,102 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       (requests[0].init?.headers as Record<string, string>).Authorization,
     ).toBe(`Bearer ${EDIT_TOKEN}`);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  describe('削除でページが空になるとき', () => {
+    /** 現在の URL の `page` の値。1 ページ目では指定しない。 */
+    const currentPageParam = () =>
+      new URLSearchParams(window.location.search).get('page');
+
+    it('2 ページ目の最後の 1 件を削除したら、1 ページ前の URL にして再読み込みする。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&page=2');
+      const reload = vi
+        .spyOn(window.location, 'reload')
+        .mockImplementation(() => {});
+      await renderList([item('last')], USER, 2);
+
+      await clickRowItem('削除', 0);
+      await act(async () => modalButton('削除する').click());
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(currentPageParam()).toBeNull();
+      expect(new URLSearchParams(window.location.search).get('mine')).toBe('1');
+    });
+
+    it('3 ページ目の最後の 1 件なら、2 ページ目にする。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&page=3');
+      vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+      await renderList([item('last')], USER, 3);
+
+      await clickRowItem('削除', 0);
+      await act(async () => modalButton('削除する').click());
+
+      expect(currentPageParam()).toBe('2');
+    });
+
+    it('同じページに他の文書が残るなら、ページを変えない。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&page=2');
+      vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+      await renderList([item('a'), item('b')], USER, 2);
+
+      await clickRowItem('削除', 0);
+      await act(async () => modalButton('削除する').click());
+
+      expect(currentPageParam()).toBe('2');
+    });
+
+    it('次のページがあるときは、ページ内の文書をすべて削除しても、ページを変えない。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&page=2');
+      vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+      await renderList([item('last')], USER, 2, true);
+
+      await clickRowItem('削除', 0);
+      await act(async () => modalButton('削除する').click());
+
+      expect(currentPageParam()).toBe('2');
+    });
+
+    it('1 ページ目の最後の 1 件では、ページを変えない。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1');
+      vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+      await renderList([item('last')]);
+
+      await clickRowItem('削除', 0);
+      await act(async () => modalButton('削除する').click());
+
+      expect(currentPageParam()).toBeNull();
+    });
+
+    it('削除に失敗したら、ページを変えない。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&page=2');
+      const reload = vi
+        .spyOn(window.location, 'reload')
+        .mockImplementation(() => {});
+      adminStatus = 500;
+      await renderList([item('last')], USER, 2);
+
+      await clickRowItem('削除', 0);
+      await act(async () => modalButton('削除する').click());
+
+      expect(reload).not.toHaveBeenCalled();
+      expect(currentPageParam()).toBe('2');
+    });
+  });
+
+  it('モーダルを開いている間は、一覧の文書を不活性にし、閉じたら戻す。', async () => {
+    window.history.replaceState(null, '', '/documents?mine=1');
+    await renderList([item('a')]);
+    await clickRowItem('削除', 0);
+
+    const article = container.querySelector('article')!;
+    expect(article.closest('[inert]')).not.toBeNull();
+    expect(
+      container.querySelector('[role="dialog"]')!.closest('[inert]'),
+    ).toBeNull();
+
+    await act(async () => modalButton('キャンセル').click());
+
+    expect(container.querySelector('[inert]')).toBeNull();
   });
 
   it('削除の確認を取り消すと、削除せずに閉じる。', async () => {

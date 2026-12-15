@@ -39,6 +39,7 @@ import {
 } from '../../lib/documents/tagFilter';
 import {
   applyDocumentListState,
+  pageAfterRemoval,
   parseDocumentListUrl,
   type DocumentListExpiry,
 } from '../../lib/documents/listUrl';
@@ -945,6 +946,26 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       kind: 'delete',
       documents: selectedDocs.map((doc) => ({ id: doc.id, title: doc.title })),
     });
+  /**
+   * 文書を削除した後に、一覧を開き直す。
+   *
+   * 2 ページ目以降で、いまのページの文書をすべて削除したときは、空のページに着かないよう、URL を 1 ページ前へ戻す。
+   *
+   * @param removedCount - 削除した文書の数。
+   */
+  const reloadAfterRemoval = (removedCount: number) => {
+    const nextPage = pageAfterRemoval(
+      currentPage,
+      items.length,
+      removedCount,
+      hasNext,
+    );
+    if (nextPage !== currentPage) {
+      syncUrlState(activeTab, nextPage, tagQuery, folderScope, 'replace');
+    }
+    window.location.reload();
+  };
+
   /** 一括の操作のモーダルを閉じる。1 件以上の操作が済んでいる場合は、一覧を取り直す。 */
   const closeBulkAction = (hasChanges: boolean) => {
     setBulkAction(null);
@@ -1476,7 +1497,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             // 削除した文書の、このブラウザの記録を消す。
             removeDocumentTokens(deleteTarget.id);
             removeMyDocumentId(deleteTarget.id);
-            window.location.reload();
+            reloadAfterRemoval(1);
           }}
         />
       )}
@@ -1504,7 +1525,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           documents={bulkAction.documents}
           apiBaseUrl={apiBaseUrl}
           onClose={closeBulkAction}
-          onCompleted={() => window.location.reload()}
+          onCompleted={() => reloadAfterRemoval(bulkAction.documents.length)}
         />
       )}
       {organizeTarget && organizeTarget.tags !== undefined && (
