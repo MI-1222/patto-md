@@ -221,6 +221,38 @@ export function findLoosenedFolders(
 }
 
 /**
+ * 配置の変更によって、閲覧に要るパスコードの境界が、別の保護のフォルダへ付け替わるフォルダの ID を返す。
+ *
+ * 変更の前後のどちらも保護のフォルダの下にあり、境界 (`accessRootId`) が違うものが当たる。
+ * 実効の公開範囲は保護のまま変わらないため `findLoosenedFolders` には現れないが、
+ * 閲覧できる人 (移動先のパスコードを知る人) が変わるため、確認を要する操作の判定に使う。
+ * 保護から外れる変更と、保護の下へ入る変更は、実効の公開範囲が変わるため、対象にしない。
+ *
+ * @param current - 現在の、閲覧に要るパスコードの境界。
+ * @param planned - 変更後の配置。
+ * @returns 境界が付け替わるフォルダの ID。
+ */
+export function findBoundaryChangedFolders(
+  current: ReadonlyArray<{ id: string; accessRootId: string | null }>,
+  planned: readonly FolderPlacementWithId[],
+): string[] {
+  const currentById = new Map(
+    current.map((folder) => [folder.id, folder.accessRootId]),
+  );
+  return planned
+    .filter((placement) => {
+      const before = currentById.get(placement.id);
+      return (
+        before !== undefined &&
+        before !== null &&
+        placement.accessRootId !== null &&
+        before !== placement.accessRootId
+      );
+    })
+    .map((placement) => placement.id);
+}
+
+/**
  * 部分木 (自分と子孫) を経路で範囲検索するための境界を返す。
  *
  * `path >= lower AND path < upper` で、自分と子孫に一致する。

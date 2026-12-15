@@ -13,6 +13,7 @@ import {
   type FolderVisibility,
   type OwnerProvider,
   computeFolderPlacement,
+  findBoundaryChangedFolders,
   findLoosenedFolders,
   type FolderPlacement,
   generateCapabilityToken,
@@ -132,14 +133,14 @@ export class FolderCycleError extends Error {
   }
 }
 
-/** 実効の公開範囲が緩む移動に、確認が無い場合のエラー。 */
+/** 実効の公開範囲が緩む、または閲覧に要るパスコードが変わる移動に、確認が無い場合のエラー。 */
 export class FolderConfirmRequiredError extends Error {
-  /** 公開範囲が緩むフォルダの数。 */
+  /** 公開範囲が緩むか、閲覧に要るパスコードが変わるフォルダの数。 */
   readonly loosenedCount: number;
 
   constructor(loosenedCount: number) {
     super(
-      `この移動で、${loosenedCount} 件のフォルダの公開範囲が緩みます。確認したうえで、やり直してください。`,
+      `この移動で、${loosenedCount} 件のフォルダの公開範囲が緩むか、閲覧に要るパスコードが変わります。確認したうえで、やり直してください。`,
     );
     this.name = 'FolderConfirmRequiredError';
     this.loosenedCount = loosenedCount;
@@ -964,7 +965,7 @@ export interface MoveFolderInput {
  * @throws {FolderParentInvalidError} 所有者のいないフォルダの場合、または親が別の所有者のフォルダの場合。
  * @throws {FolderCycleError} 自分の部分木の下へ移そうとした場合。
  * @throws {FolderDepthError} 移動後に、部分木が深さの上限を超える場合。
- * @throws {FolderConfirmRequiredError} 公開範囲が緩むのに、確認が無い場合。
+ * @throws {FolderConfirmRequiredError} 公開範囲が緩むか、閲覧に要るパスコードが変わるのに、確認が無い場合。
  * @throws {FolderTagLimitError} 移動先の祖先のタグの種類の上限を超える場合。
  * @throws {FolderNotFoundError} 移動の間に、フォルダが削除された場合。
  * @throws {FolderStaleError} 移動の間に、別の要求がフォルダや新しい親を変更した場合。
@@ -991,14 +992,18 @@ export async function moveFolder(
   const range = getSubtreePathRange(folder.path);
   const { results: subtreeRows } = await db
     .prepare(
-      `SELECT id, parent_id, visibility, effective_visibility FROM folders
+      `SELECT id, parent_id, visibility, effective_visibility, access_root_id FROM folders
       WHERE path >= ? AND path < ?`,
     )
     .bind(range.lower, range.upper)
     .all<
       Pick<
         FolderRecord,
-        'id' | 'parent_id' | 'visibility' | 'effective_visibility'
+        | 'id'
+        | 'parent_id'
+        | 'visibility'
+        | 'effective_visibility'
+        | 'access_root_id'
       >
     >();
   const plan = planSubtreePlacement({
@@ -1023,8 +1028,17 @@ export async function moveFolder(
     })),
     plan.placements,
   );
-  if (loosened.length > 0 && !confirm) {
-    throw new FolderConfirmRequiredError(loosened.length);
+  // 閲覧に要るパスコードの境界が、別の保護のフォルダへ付け替わるフォルダも、閲覧できる人が変わるため、確認を要する。
+  const boundaryChanged = findBoundaryChangedFolders(
+    subtreeRows.map((row) => ({
+      id: row.id,
+      accessRootId: row.access_root_id,
+    })),
+    plan.placements,
+  );
+  const needsConfirm = new Set([...loosened, ...boundaryChanged]);
+  if (needsConfirm.size > 0 && !confirm) {
+    throw new FolderConfirmRequiredError(needsConfirm.size);
   }
 
   const rootPlacement = plan.placements[0];

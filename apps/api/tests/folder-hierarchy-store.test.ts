@@ -544,6 +544,87 @@ describe('フォルダの移動', () => {
     assert.equal((await reload(db, b)).effective_visibility, 'public');
   });
 
+  test('別々の保護のフォルダの間の移動は、公開範囲が保護のままでも、確認が無ければ失敗し、確認があれば成功。', async () => {
+    const { db } = createSqliteD1();
+    const p1 = await make(db, 'p1', { visibility: 'protected' });
+    const p2 = await make(db, 'p2', { visibility: 'protected' });
+    const a = await make(db, 'a', { parent: p1 });
+    const b = await make(db, 'b', { parent: a });
+    assert.equal(a.access_root_id, p1.id);
+
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: p2, confirm: false }),
+      (error) =>
+        error instanceof FolderConfirmRequiredError &&
+        error.loosenedCount === 2,
+    );
+    assert.equal((await reload(db, a)).parent_id, p1.id);
+
+    const moved = await moveFolder(db, a, { parent: p2, confirm: true });
+    assert.equal(moved.effective_visibility, 'protected');
+    assert.equal(moved.access_root_id, p2.id);
+    assert.equal((await reload(db, b)).access_root_id, p2.id);
+  });
+
+  test('自分のパスコードを持つ保護のフォルダは、別の保護の下へ移しても、境界が変わらないため確認が要らない。', async () => {
+    const { db } = createSqliteD1();
+    const p1 = await make(db, 'p1', { visibility: 'protected' });
+    const p2 = await make(db, 'p2', { visibility: 'protected' });
+    const own = await make(db, 'own', { parent: p1, visibility: 'protected' });
+    const moved = await moveFolder(db, own, { parent: p2, confirm: false });
+    assert.equal(moved.access_root_id, own.id);
+  });
+
+  test('保護でないフォルダを挟んで継承していた境界が変わる移動も、確認が要る。部分木の中に自分の境界を持つフォルダは数えない。', async () => {
+    const { db } = createSqliteD1();
+    const p1 = await make(db, 'p1', { visibility: 'protected' });
+    const p2 = await make(db, 'p2', { visibility: 'protected' });
+    const x = await make(db, 'x', { parent: p1 });
+    const y = await make(db, 'y', { parent: p2 });
+    const a = await make(db, 'a', { parent: x });
+    const inner = await make(db, 'inner', {
+      parent: a,
+      visibility: 'protected',
+    });
+    const innerChild = await make(db, 'inner-child', { parent: inner });
+
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: y, confirm: false }),
+      (error) =>
+        error instanceof FolderConfirmRequiredError &&
+        // a だけが対象。inner と、その子孫は、自分の境界のまま。
+        error.loosenedCount === 1,
+    );
+
+    await moveFolder(db, a, { parent: y, confirm: true });
+    assert.equal((await reload(db, a)).access_root_id, p2.id);
+    assert.equal((await reload(db, inner)).access_root_id, inner.id);
+    assert.equal((await reload(db, innerChild)).access_root_id, inner.id);
+  });
+
+  test('保護のフォルダの中で、より内側の保護のフォルダの下へ移すと、境界が変わるため確認が要る。', async () => {
+    const { db } = createSqliteD1();
+    const p1 = await make(db, 'p1', { visibility: 'protected' });
+    const q = await make(db, 'q', { parent: p1, visibility: 'protected' });
+    const a = await make(db, 'a', { parent: p1 });
+
+    await assert.rejects(
+      () => moveFolder(db, a, { parent: q, confirm: false }),
+      (error) =>
+        error instanceof FolderConfirmRequiredError &&
+        error.loosenedCount === 1,
+    );
+  });
+
+  test('保護でない親から、保護の下へ移す (厳しくなる) 移動は、確認が要らない。', async () => {
+    const { db } = createSqliteD1();
+    const open = await make(db, 'open');
+    const locked = await make(db, 'locked', { visibility: 'protected' });
+    const a = await make(db, 'a', { parent: open });
+    const moved = await moveFolder(db, a, { parent: locked, confirm: false });
+    assert.equal(moved.access_root_id, locked.id);
+  });
+
   test('緩まない移動は、確認が無くても成功。', async () => {
     const { db } = createSqliteD1();
     const r1 = await make(db, 'r1');

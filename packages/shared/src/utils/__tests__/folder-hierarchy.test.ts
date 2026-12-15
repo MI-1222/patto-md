@@ -6,6 +6,7 @@ import {
 } from '../../constants/limits.ts';
 import {
   computeFolderPlacement,
+  findBoundaryChangedFolders,
   findLoosenedFolders,
   getFolderAncestorIds,
   getSubtreePathRange,
@@ -594,5 +595,49 @@ describe('getFolderAncestorIds', () => {
 
   it('最上位のフォルダの祖先は空。', () => {
     expect(getFolderAncestorIds('/a/')).toEqual([]);
+  });
+});
+
+describe('findBoundaryChangedFolders', () => {
+  const placement = (id: string, accessRootId: string | null) => ({
+    id,
+    path: `/${id}/`,
+    depth: 0,
+    effectiveVisibility: 'protected' as const,
+    accessRootId,
+  });
+
+  it('別の保護のフォルダの境界へ付け替わるフォルダを返す。', () => {
+    expect(
+      findBoundaryChangedFolders(
+        [{ id: 'a', accessRootId: 'p1' }],
+        [placement('a', 'p2')],
+      ),
+    ).toEqual(['a']);
+  });
+
+  it('境界が同じフォルダは返さない。', () => {
+    expect(
+      findBoundaryChangedFolders(
+        [{ id: 'a', accessRootId: 'p1' }],
+        [placement('a', 'p1')],
+      ),
+    ).toEqual([]);
+  });
+
+  it('保護から外れる変更と、保護の下へ入る変更は、実効の公開範囲が変わるため返さない。', () => {
+    expect(
+      findBoundaryChangedFolders(
+        [
+          { id: 'out', accessRootId: 'p1' },
+          { id: 'in', accessRootId: null },
+        ],
+        [placement('out', null), placement('in', 'p2')],
+      ),
+    ).toEqual([]);
+  });
+
+  it('現在の一覧に無いフォルダは返さない。', () => {
+    expect(findBoundaryChangedFolders([], [placement('a', 'p2')])).toEqual([]);
   });
 });
