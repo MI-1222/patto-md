@@ -5,7 +5,7 @@
  * 画面の描画は行わず、描画に必要な行の並びと統計だけを返す。
  */
 
-import { diffLines, diffWordsWithSpace } from 'diff';
+import { diffArrays, diffWordsWithSpace } from 'diff';
 
 /** 行の中の、変更の有無で分けた一続きの文字列。 */
 export interface DiffPart {
@@ -46,6 +46,11 @@ export interface DiffChangeRow {
   removed: DiffLine | null;
   /** 比較先で追加された行。 */
   added: DiffLine | null;
+  /**
+   * 削除と追加が対になるが、単語単位の差分を求めていない場合に `true`。
+   * `computeDiff` に `deferWordDiff` を指定した場合に、対の行へ付く。求めるときは `computeWordParts` を使う。
+   */
+  wordDiffPending?: boolean;
 }
 
 /** 差分の 1 行分。 */
@@ -107,6 +112,11 @@ export interface ComputeDiffOptions {
   maxEditLength?: number;
   /** 行単位の計算を打ち切る時間 (ミリ秒)。超えると `DiffTooLargeError` を送出する。既定は `DEFAULT_TIMEOUT_MS`。 */
   timeoutMs?: number;
+  /**
+   * 単語単位の差分を求めずに、対の行を `wordDiffPending` にする。既定は `false`。
+   * 表示する行だけを後から `computeWordParts` で求めるときに指定する。
+   */
+  deferWordDiff?: boolean;
 }
 
 /**
@@ -121,17 +131,61 @@ export interface ComputeDiffOptions {
  * @param newText - 比較先の本文。
  * @param options - 計算の指定。
  * @returns 行の並びと統計。
- * @throws {DiffTooLargeError} 編集の数が `maxEditLength` を超えた場合と、計算が `timeoutMs` を超えた場合。
+ * 先頭と末尾の一致する行を除いた残りの片側が空 (追記だけ、削除だけ) の場合は、探索が要らないため、`maxEditLength` を適用しない。
+ *
+ * @throws {DiffTooLargeError} 両側に変更が残る状態で、編集の数が `maxEditLength` を超えた場合と、計算が `timeoutMs` を超えた場合。
  */
 export function computeDiff(
   oldText: string,
   newText: string,
   options: ComputeDiffOptions = {},
 ): DiffResult {
-  const changes = diffLines(normalizeText(oldText), normalizeText(newText), {
-    maxEditLength: options.maxEditLength ?? DEFAULT_MAX_EDIT_LENGTH,
-    timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-  });
+  const oldLines = splitLines(normalizeText(oldText));
+  const newLines = splitLines(normalizeText(newText));
+
+  // 先頭と末尾で一致する行は、比較から除く。小さな編集の差分が、本文の長さに依らず速くなる。
+  const maxCommon = Math.min(oldLines.length, newLines.length);
+  let headCount = 0;
+  while (headCount < maxCommon && oldLines[headCount] === newLines[headCount]) {
+    headCount++;
+  }
+  let tailCount = 0;
+  while (
+    tailCount < maxCommon - headCount &&
+    oldLines[oldLines.length - 1 - tailCount] ===
+      newLines[newLines.length - 1 - tailCount]
+  ) {
+    tailCount++;
+  }
+  const oldMiddle = oldLines.slice(headCount, oldLines.length - tailCount);
+  const newMiddle = newLines.slice(headCount, newLines.length - tailCount);
+
+  // 残りの行を整数の ID に写し、文字列の比較を整数の比較にする。
+  const lineIds = new Map<string, number>();
+  const toIds = (lines: string[]): number[] =>
+    lines.map((line) => {
+      let id = lineIds.get(line);
+      if (id === undefined) {
+        id = lineIds.size;
+        lineIds.set(line, id);
+      }
+      return id;
+    });
+  /** 中間の行の変更。片側だけにある場合は比べる必要が無いため、上限にかけずにそのまま変更にする。 */
+  let changes:
+    Array<{ count?: number; added?: boolean; removed?: boolean }> | undefined;
+  if (oldMiddle.length === 0 && newMiddle.length === 0) {
+    changes = [];
+  } else if (oldMiddle.length === 0) {
+    changes = [{ added: true, count: newMiddle.length }];
+  } else if (newMiddle.length === 0) {
+    changes = [{ removed: true, count: oldMiddle.length }];
+  } else {
+    changes = diffArrays(toIds(oldMiddle), toIds(newMiddle), {
+      maxEditLength: options.maxEditLength ?? DEFAULT_MAX_EDIT_LENGTH,
+      timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
+  }
   if (changes === undefined) {
     throw new DiffTooLargeError();
   }
@@ -143,12 +197,18 @@ export function computeDiff(
     remaining: MAX_WORD_DIFF_PAIRS,
     deadline: Date.now() + MAX_WORD_DIFF_TOTAL_MS,
   };
+  const deferWordDiff = options.deferWordDiff === true;
   let oldLine = 1;
   let newLine = 1;
   /** 次の変更の無い行までに集めた、削除された行と追加された行。 */
   let removedTexts: string[] = [];
   let addedTexts: string[] = [];
 
+  const pushContext = (text: string) => {
+    rows.push({ kind: 'context', oldLine, newLine, text });
+    oldLine++;
+    newLine++;
+  };
   const flushChanges = () => {
     for (const row of pairChangedLines(
       removedTexts,
@@ -156,6 +216,7 @@ export function computeDiff(
       oldLine,
       newLine,
       wordDiffBudget,
+      deferWordDiff,
     )) {
       rows.push(row);
     }
@@ -167,23 +228,39 @@ export function computeDiff(
     addedTexts = [];
   };
 
+  for (let index = 0; index < headCount; index++) {
+    pushContext(oldLines[index]);
+  }
+  // 中間の行の位置。ID の並びは行の本文を持たないため、元の行の並びから本文を引く。
+  let oldCursor = 0;
+  let newCursor = 0;
   for (const change of changes) {
-    const lines = splitLines(change.value);
-    // 引数に展開すると、行数が多い塊で、エンジンの引数の上限を超えるため、1 行ずつ追加する。
+    const count = change.count ?? 0;
     if (change.removed) {
-      for (const text of lines) removedTexts.push(text);
+      for (let index = 0; index < count; index++) {
+        removedTexts.push(oldMiddle[oldCursor++]);
+      }
     } else if (change.added) {
-      for (const text of lines) addedTexts.push(text);
+      for (let index = 0; index < count; index++) {
+        addedTexts.push(newMiddle[newCursor++]);
+      }
     } else {
       flushChanges();
-      for (const text of lines) {
-        rows.push({ kind: 'context', oldLine, newLine, text });
-        oldLine++;
-        newLine++;
+      for (let index = 0; index < count; index++) {
+        pushContext(oldMiddle[oldCursor]);
+        oldCursor++;
+        newCursor++;
       }
     }
   }
   flushChanges();
+  for (
+    let index = oldLines.length - tailCount;
+    index < oldLines.length;
+    index++
+  ) {
+    pushContext(oldLines[index]);
+  }
 
   return { rows, stats };
 }
@@ -212,6 +289,7 @@ function splitLines(value: string): string[] {
  * @param oldStart - 削除された最初の行の、比較元での行番号。
  * @param newStart - 追加された最初の行の、比較先での行番号。
  * @param wordDiffBudget - 単語単位の差分の予算。対に単語単位の差分を試みるたびに、残りの対の数を減らす。
+ * @param deferWordDiff - `true` なら単語単位の差分を求めず、対の行を `wordDiffPending` にする。
  * @returns 変更の行。対にできない行は、片方が `null` になる。
  */
 function pairChangedLines(
@@ -220,6 +298,7 @@ function pairChangedLines(
   oldStart: number,
   newStart: number,
   wordDiffBudget: WordDiffBudget,
+  deferWordDiff: boolean,
 ): DiffChangeRow[] {
   const rows: DiffChangeRow[] = [];
   const count = Math.max(removedTexts.length, addedTexts.length);
@@ -228,7 +307,7 @@ function pairChangedLines(
     const addedText = addedTexts[index];
     if (removedText !== undefined && addedText !== undefined) {
       let words: ReturnType<typeof diffWords> = null;
-      if (wordDiffBudget.remaining > 0) {
+      if (!deferWordDiff && wordDiffBudget.remaining > 0) {
         // 打ち切られた対も数え、失敗する対が続いても計算が際限なく増えないようにする。
         wordDiffBudget.remaining--;
         words = diffWords(removedText, addedText, wordDiffBudget.deadline);
@@ -245,6 +324,7 @@ function pairChangedLines(
           text: addedText,
           parts: words?.addedParts ?? null,
         },
+        ...(deferWordDiff ? { wordDiffPending: true } : {}),
       });
     } else {
       rows.push({
@@ -302,6 +382,27 @@ function diffWords(
     }
   }
   return { removedParts, addedParts };
+}
+
+/** 単語単位の差分を、1 つの対だけ求めるときに、計算を打ち切る時間 (ミリ秒)。 */
+const WORD_DIFF_PAIR_TIMEOUT_MS = 100;
+
+/**
+ * 対になる 2 行の、単語単位の差分を求める。`computeDiff` に `deferWordDiff` を指定した場合に、表示する行だけに使う。
+ *
+ * 行が長い場合と、編集が多い場合、`timeoutMs` を過ぎた場合は `null` を返す。
+ *
+ * @param removedText - 削除された行の本文。
+ * @param addedText - 追加された行の本文。
+ * @param timeoutMs - 計算を打ち切る時間 (ミリ秒)。
+ * @returns 行ごとの部分の並び。求められない場合は `null`。
+ */
+export function computeWordParts(
+  removedText: string,
+  addedText: string,
+  timeoutMs: number = WORD_DIFF_PAIR_TIMEOUT_MS,
+): { removedParts: DiffPart[]; addedParts: DiffPart[] } | null {
+  return diffWords(removedText, addedText, Date.now() + timeoutMs);
 }
 
 /** 直前の部分と変更の有無が同じなら、文字列をつなげて追加する。 */
