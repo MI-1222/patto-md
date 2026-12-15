@@ -755,6 +755,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         ...detailOf('r'),
         ownerUserId: '42',
         ownerProvider: 'github',
+        tagLimit: null,
+        aliases: [],
       } as FolderDetailResponse;
     }
 
@@ -842,6 +844,159 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         container.querySelector<HTMLSelectElement>('#folder-create-parent')
           ?.value,
       ).toBe('a');
+    });
+
+    /** 設定の表示に要る応答を用意する。 */
+    function routeForSettings() {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders/r'] = () => json(ownedDetail());
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        json({ items: [], total: 0, page: 1, limit: 50, totalPages: 0 });
+    }
+
+    it('タブで設定へ切り替えると、設定の画面を出し、URL の view を合わせる。文書へ戻せる。', async () => {
+      routeForSettings();
+      await render({ initialDetail: ownedDetail() });
+      const tab = (label: string) =>
+        [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+          (element) => element.textContent === label,
+        );
+      expect(container.querySelector('#folder-settings-title')).toBeNull();
+      await act(async () => tab('設定')?.click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(
+        container.querySelector<HTMLInputElement>('#folder-settings-title')
+          ?.value,
+      ).toBe('フォルダ r');
+      expect(container.querySelector('form[role="search"]')).toBeNull();
+      expect(window.location.search).toBe('?view=settings');
+      await act(async () => tab('文書')?.click());
+      expect(container.querySelector('#folder-settings-title')).toBeNull();
+      expect(container.querySelector('form[role="search"]')).not.toBeNull();
+      expect(window.location.search).toBe('');
+    });
+
+    it('URL が設定を指していても、所有者でなければ文書を出し、タブも出さない。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '99' } });
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      expect(container.querySelector('[role="tab"]')).toBeNull();
+      expect(container.querySelector('#folder-settings-title')).toBeNull();
+      expect(container.querySelector('form[role="search"]')).not.toBeNull();
+    });
+
+    it('所有者で、URL が設定を指していれば、設定の画面から始める。', async () => {
+      routeForSettings();
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('#folder-settings-title')).not.toBeNull();
+    });
+
+    it('戻る操作で URL の view が変わると、表示を合わせる。', async () => {
+      routeForSettings();
+      await render({ initialDetail: ownedDetail() });
+      const settingsTab = [
+        ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+      ].find((element) => element.textContent === '設定');
+      await act(async () => settingsTab?.click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('#folder-settings-title')).not.toBeNull();
+      await act(async () => {
+        window.history.pushState(null, '', window.location.pathname);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      expect(container.querySelector('#folder-settings-title')).toBeNull();
+      expect(container.querySelector('form[role="search"]')).not.toBeNull();
+    });
+
+    it('設定の表示中にツリーで子を選ぶと、その子の設定に切り替わる。', async () => {
+      routeForSettings();
+      routes['/api/folders/a'] = () =>
+        json({ ...ownedDetail(), id: 'a', slug: 'a', title: '子 a' });
+      routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+        json(documents([]));
+      await render({
+        initialDetail: {
+          ...ownedDetail(),
+          children: [child('a', 'r')],
+        } as FolderDetailResponse,
+        initialView: 'settings',
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>('[role="tree"] [data-tree-key="f:a"]')
+          ?.click(),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(
+        container.querySelector<HTMLInputElement>('#folder-settings-title')
+          ?.value,
+      ).toBe('子 a');
+    });
+
+    it('内容の領域を、選んでいるタブに関連付ける。', async () => {
+      routeForSettings();
+      await render({ initialDetail: ownedDetail() });
+      const panel = container.querySelector('#folder-view-panel');
+      expect(panel?.getAttribute('role')).toBe('tabpanel');
+      expect(panel?.getAttribute('aria-labelledby')).toBe(
+        'folder-view-tab-documents',
+      );
+      expect(
+        container
+          .querySelector('#folder-view-tab-documents')
+          ?.getAttribute('aria-controls'),
+      ).toBe('folder-view-panel');
+    });
+
+    it('設定を保存できたら、そのフォルダの設定のページを開き直す。', async () => {
+      routeForSettings();
+      routes['/api/folders/r'] = () => json(ownedDetail());
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const input = container.querySelector<HTMLInputElement>(
+        '#folder-settings-title',
+      );
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      await act(async () => {
+        setter?.call(input, '改名');
+        input?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      routes['/api/folders/r'] = () =>
+        json({ ...ownedDetail(), title: '改名', slug: 'renamed' });
+      await act(async () => {
+        container
+          .querySelector('form:not([role="search"])')
+          ?.dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+      await act(async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+      expect(window.location.pathname).toBe('/f/renamed');
+      expect(window.location.search).toBe('?view=settings');
     });
 
     it('作成モーダルをキャンセルすると、閉じる。', async () => {

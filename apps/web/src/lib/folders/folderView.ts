@@ -84,3 +84,38 @@ export function withTagQuery(search: string, tagQuery: string): string {
   const query = params.toString();
   return query ? `?${query}` : '';
 }
+
+/** フォルダのページの表示。文書の一覧か、所有者向けの設定。 */
+export type FolderPageView = 'documents' | 'settings';
+
+/**
+ * URL の `view` パラメータの値を、表示にする。
+ *
+ * @param value - `view` パラメータの値。
+ * @returns `settings` のときだけ設定、それ以外は文書。
+ */
+export function parseFolderView(
+  value: string | null | undefined,
+): FolderPageView {
+  return value === 'settings' ? 'settings' : 'documents';
+}
+
+/**
+ * 現在のクエリ文字列の `view` だけを差し替えた、新しいクエリ文字列を返す。
+ *
+ * ほかのパラメータは保つ。文書の表示なら、`view` を消す。
+ *
+ * @param search - 現在のクエリ文字列(`?` の有無は問わない)。
+ * @param view - 表示。
+ * @returns 先頭に `?` を付けたクエリ文字列。パラメータが無ければ空文字。
+ */
+export function withViewQuery(search: string, view: FolderPageView): string {
+  const params = new URLSearchParams(search);
+  if (view === 'settings') {
+    params.set('view', 'settings');
+  } else {
+    params.delete('view');
+  }
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}

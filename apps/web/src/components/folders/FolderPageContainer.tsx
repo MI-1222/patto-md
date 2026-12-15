@@ -16,7 +16,10 @@ import {
 import {
   buildFolderPath,
   findFolderPath,
+  parseFolderView,
   withTagQuery,
+  withViewQuery,
+  type FolderPageView,
 } from '../../lib/folders/folderView';
 import { TagFilterModal } from '../documents/TagFilterModal';
 import {
@@ -27,8 +30,14 @@ import { FolderCreateModal } from './FolderCreateModal';
 import { FolderHeader } from './FolderHeader';
 import { FolderMoveModal } from './FolderMoveModal';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
+import { FolderSettingsPanel } from './FolderSettingsPanel';
 import { FolderSubmissionNotice } from './FolderSubmissionNotice';
 import { FolderToolbar } from './FolderToolbar';
+import {
+  FOLDER_VIEW_PANEL_ID,
+  FolderViewTabs,
+  folderViewTabId,
+} from './FolderViewTabs';
 import { FolderTree } from './FolderTree';
 import {
   useFolderDocuments,
@@ -47,6 +56,8 @@ export interface FolderPageContainerProps {
   protectedFolder?: ProtectedFolderSummary;
   /** URL の `tag` パラメータの値。絞り込みの初期値になる。 */
   initialTag?: string;
+  /** URL の `view` パラメータの値。所有者のときだけ、設定の表示の初期値になる。 */
+  initialView?: string;
   /** 接続先 API のベース URL。 */
   apiBaseUrl: string;
 }
@@ -55,8 +66,9 @@ export interface FolderPageContainerProps {
 const FolderWorkspace: FC<{
   detail: FolderDetailResponse;
   initialTag: string;
+  initialView: string;
   apiBaseUrl: string;
-}> = ({ detail, initialTag, apiBaseUrl }) => {
+}> = ({ detail, initialTag, initialView, apiBaseUrl }) => {
   /** 文書の取得。子孫を含めるかは、呼び出しごとに指定する。 */
   const loadDocuments = useCallback<FolderDocumentsLoader>(
     async (slug, page, limit, tag, descendants, query) =>
@@ -92,6 +104,11 @@ const FolderWorkspace: FC<{
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
   const isOwner = useFolderOwnership(detail, apiBaseUrl);
+  const [requestedView, setRequestedView] = useState<FolderPageView>(() =>
+    parseFolderView(initialView),
+  );
+  /** 設定の表示は所有者だけに出す。所有者でなければ、URL が設定を指していても文書を出す。 */
+  const view: FolderPageView = isOwner ? requestedView : 'documents';
   /** 絞り込んでいないときと、絞り込み中の、子孫をまとめるかの選択。絞り込みを外すと、前の選択へ戻る。 */
   const [plainDescendants, setPlainDescendants] = useState(false);
   const [filteredDescendants, setFilteredDescendants] = useState(true);
@@ -135,9 +152,26 @@ const FolderWorkspace: FC<{
     window.history.pushState(null, '', `${window.location.pathname}${search}`);
   }, []);
 
-  /** 戻る・進むで URL の `tag` が変わったら、絞り込みを合わせる。 */
+  /** 表示を切り替え、URL の `view` を合わせる。履歴に積む。 */
+  const applyView = useCallback((next: FolderPageView) => {
+    setRequestedView(next);
+    const search = withViewQuery(window.location.search, next);
+    window.history.pushState(null, '', `${window.location.pathname}${search}`);
+  }, []);
+
+  /** 設定を保存できたら、見出しとツリーに反映するため、そのフォルダの設定のページを開き直す。 */
+  const handleSettingsSaved = useCallback((updated: { slug: string }) => {
+    window.location.href = `${buildFolderPath(updated.slug)}${withViewQuery('', 'settings')}`;
+  }, []);
+
+  /** 戻る・進むで URL の `tag` と `view` が変わったら、絞り込みと表示を合わせる。 */
   useEffect(() => {
     const handlePopState = () => {
+      setRequestedView(
+        parseFolderView(
+          new URLSearchParams(window.location.search).get('view'),
+        ),
+      );
       setIsTagModalOpen(false);
       setTagFilter(
         parseTagFilterQuery(
@@ -235,23 +269,42 @@ const FolderWorkspace: FC<{
           />
         </div>
         <div className="min-w-0 space-y-3">
-          <FolderToolbar
-            tagFilter={tagFilter}
-            onOpenTagFilter={() => setIsTagModalOpen(true)}
-            onChangeTagFilter={applyTagFilter}
-            searchQuery={searchQuery}
-            onSubmitSearch={setSearchQuery}
-            includeDescendants={includeDescendants}
-            onChangeIncludeDescendants={
-              isFiltered ? setFilteredDescendants : setPlainDescendants
-            }
-          />
-          <FolderContentsTable
-            folders={folders}
-            isFiltered={isFiltered}
-            onSelectFolder={selectFolder}
-            {...table}
-          />
+          {isOwner && <FolderViewTabs view={view} onChange={applyView} />}
+          <div
+            id={FOLDER_VIEW_PANEL_ID}
+            role={isOwner ? 'tabpanel' : undefined}
+            aria-labelledby={isOwner ? folderViewTabId(view) : undefined}
+            className="space-y-3"
+          >
+            {view === 'settings' ? (
+              <FolderSettingsPanel
+                key={entry.folder.slug}
+                slug={entry.folder.slug}
+                apiBaseUrl={apiBaseUrl}
+                onSaved={handleSettingsSaved}
+              />
+            ) : (
+              <>
+                <FolderToolbar
+                  tagFilter={tagFilter}
+                  onOpenTagFilter={() => setIsTagModalOpen(true)}
+                  onChangeTagFilter={applyTagFilter}
+                  searchQuery={searchQuery}
+                  onSubmitSearch={setSearchQuery}
+                  includeDescendants={includeDescendants}
+                  onChangeIncludeDescendants={
+                    isFiltered ? setFilteredDescendants : setPlainDescendants
+                  }
+                />
+                <FolderContentsTable
+                  folders={folders}
+                  isFiltered={isFiltered}
+                  onSelectFolder={selectFolder}
+                  {...table}
+                />
+              </>
+            )}
+          </div>
         </div>
       </div>
       {isCreateModalOpen && (
@@ -317,6 +370,7 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
   initialDetail,
   protectedFolder,
   initialTag = '',
+  initialView = '',
   apiBaseUrl,
 }) => {
   const [loadState, setLoadState] = useState<FolderLoadState>(() =>
@@ -366,6 +420,7 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
           key={loadState.detail.id}
           detail={loadState.detail}
           initialTag={initialTag}
+          initialView={initialView}
           apiBaseUrl={apiBaseUrl}
         />
       );

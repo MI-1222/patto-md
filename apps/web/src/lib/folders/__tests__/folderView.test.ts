@@ -10,7 +10,9 @@ import {
   describeFolderCounts,
   findFolderPath,
   FOLDER_VISIBILITY_LABELS,
+  parseFolderView,
   withTagQuery,
+  withViewQuery,
 } from '../folderView';
 
 /** テスト用の子フォルダ。 */
@@ -137,5 +139,33 @@ describe('クエリ文字列のタグの差し替え(`withTagQuery`)', () => {
     expect(withTagQuery('?tag=go&x=1', '')).toBe('?x=1');
     expect(withTagQuery('?tag=go', '')).toBe('');
     expect(withTagQuery('', '')).toBe('');
+  });
+});
+
+describe('表示の判定(`parseFolderView`)', () => {
+  it('settings のときだけ設定、それ以外は文書にする。', () => {
+    expect(parseFolderView('settings')).toBe('settings');
+    expect(parseFolderView('documents')).toBe('documents');
+    expect(parseFolderView('')).toBe('documents');
+    expect(parseFolderView('Settings')).toBe('documents');
+    expect(parseFolderView(null)).toBe('documents');
+    expect(parseFolderView(undefined)).toBe('documents');
+  });
+});
+
+describe('クエリ文字列の表示の差し替え(`withViewQuery`)', () => {
+  it('設定なら view を足し、文書なら view を消す。', () => {
+    expect(withViewQuery('', 'settings')).toBe('?view=settings');
+    expect(withViewQuery('?view=settings', 'documents')).toBe('');
+    expect(withViewQuery('', 'documents')).toBe('');
+  });
+
+  it('ほかのパラメータは保つ。', () => {
+    expect(withViewQuery('?tag=go', 'settings')).toBe('?tag=go&view=settings');
+    expect(withViewQuery('?tag=go&view=settings', 'documents')).toBe('?tag=go');
+  });
+
+  it('すでに設定のときに設定を指定しても、重ねない。', () => {
+    expect(withViewQuery('?view=settings', 'settings')).toBe('?view=settings');
   });
 });
