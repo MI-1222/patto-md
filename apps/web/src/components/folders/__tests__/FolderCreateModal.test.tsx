@@ -204,6 +204,50 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
     );
   });
 
+  it('入力を直し始めると、その項目の誤りの表示を消し、ほかの項目の誤りは残す。', async () => {
+    await render();
+    await type('#folder-create-slug', 'api');
+    await submit();
+    expect(container.textContent).toContain('フォルダ名は必須です。');
+    expect(container.textContent).toContain('予約されているため');
+    await type('#folder-create-title-input', '勉強会');
+    expect(container.textContent).not.toContain('フォルダ名は必須です。');
+    expect(container.textContent).toContain('予約されているため');
+    await act(async () => button('ランダム生成').click());
+    expect(container.textContent).not.toContain('予約されているため');
+  });
+
+  it('URL の手入力でも、その誤りを消す。送信後の誤りも、入力を直すと消す。', async () => {
+    await render();
+    await type('#folder-create-slug', 'api');
+    await type('#folder-create-title-input', '勉強会');
+    await submit();
+    expect(container.textContent).toContain('予約されているため');
+    await type('#folder-create-slug', 'api-2');
+    expect(container.textContent).not.toContain('予約されているため');
+
+    mockedCreateFolder.mockRejectedValue(
+      new ApiError('この URL はすでに使われています。', 409),
+    );
+    await submit();
+    expect(container.textContent).toContain('すでに使われています。');
+    await type('#folder-create-slug', 'api-3');
+    expect(container.textContent).not.toContain('すでに使われています。');
+  });
+
+  it('パスコードの誤りも、入力を直し始めると消す。', async () => {
+    await render();
+    await act(async () =>
+      field<HTMLInputElement>('input[value="protected"]').click(),
+    );
+    await type('#folder-create-title-input', '限定');
+    await type('#folder-create-passcode', 'abc');
+    await submit();
+    expect(container.textContent).toContain('パスコードは 4〜32 文字');
+    await type('#folder-create-passcode', 'abcd');
+    expect(container.textContent).not.toContain('パスコードは 4〜32 文字');
+  });
+
   it('ランダム生成で、形式に合う URL が入る。', async () => {
     await render();
     await act(async () => button('ランダム生成').click());

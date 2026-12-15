@@ -137,6 +137,20 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
   /** 親を選んでいるのに、一覧を読み込めていないか。最上位に作るなら、一覧が無くても作れる。 */
   const isParentUnknown = folders === null && parentId !== null;
 
+  /**
+   * 項目の誤りと、送信後の誤りの表示を消す。入力を直し始めた時点で、直前の誤りが古くなるため。
+   *
+   * @param key - 誤りを消す項目。
+   */
+  const clearError = (key: keyof FolderFormErrors) => {
+    setSubmitError(null);
+    setErrors((current) => {
+      if (current[key] === undefined) return current;
+      const { [key]: _removed, ...rest } = current;
+      return rest;
+    });
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (isSubmitting || isParentUnknown || parentProblem) return;
@@ -281,7 +295,10 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               ref={titleRef}
               type="text"
               value={title}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                clearError('title');
+              }}
               maxLength={MAX_FOLDER_TITLE_LENGTH}
               disabled={isSubmitting}
               aria-invalid={errors.title ? true : undefined}
@@ -307,14 +324,20 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 id="folder-create-slug"
                 type="text"
                 value={slug}
-                onChange={(event) => setSlug(event.target.value)}
+                onChange={(event) => {
+                  setSlug(event.target.value);
+                  clearError('slug');
+                }}
                 disabled={isSubmitting}
                 aria-invalid={errors.slug ? true : undefined}
                 className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
               />
               <button
                 type="button"
-                onClick={() => setSlug(generateRandomFolderSlug())}
+                onClick={() => {
+                  setSlug(generateRandomFolderSlug());
+                  clearError('slug');
+                }}
                 disabled={isSubmitting}
                 className="shrink-0 rounded border border-neutral-700 px-2.5 py-2 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
               >
@@ -376,7 +399,10 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 type="password"
                 autoComplete="new-password"
                 value={passcode}
-                onChange={(event) => setPasscode(event.target.value)}
+                onChange={(event) => {
+                  setPasscode(event.target.value);
+                  clearError('passcode');
+                }}
                 disabled={isSubmitting}
                 aria-invalid={errors.passcode ? true : undefined}
                 className={inputClass}
