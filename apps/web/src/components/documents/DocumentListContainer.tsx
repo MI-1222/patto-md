@@ -27,12 +27,16 @@ import {
   tagFilterToQuery,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
+import {
+  applyDocumentListState,
+  parseDocumentListUrl,
+} from '../../lib/documents/listUrl';
 import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { DocumentCard } from './DocumentCard';
 import { TagFilterChips } from './TagFilterChips';
 import { TagFilterModal } from './TagFilterModal';
 
-/** タブ種別の定義。 */
+/** 一覧の対象の種別。`mine` は自分の文書だけに絞った一覧で、URL の `mine=1` に対応する。 */
 export type DocumentTab = 'all' | 'mine';
 
 /** ドキュメント一覧コンテナの `props` 定義。 */
@@ -41,12 +45,11 @@ export interface DocumentListContainerProps {
   initialData: DocumentListResponse;
   /** APIベースURL。 */
   apiBaseUrl?: string;
-  /** 初期選択タブ種別(省略時は `'all'`)。 */
-  defaultTab?: DocumentTab;
-  /** 表示対象タブを固定し、タブ切り替えUIおよびURLクエリ(`tab`)操作を無効化する(マイページ統合用)。 */
-  fixedTab?: DocumentTab;
-  /** ヘッダータイトル部分の表示制御(マイページ統合時などに非表示化)。 */
-  hideHeaderTitle?: boolean;
+  /**
+   * 自分の文書のみの絞り込みで開くか(URL の `mine=1`)。
+   * サーバー側の描画と最初の描画をそろえ、全体の一覧が一瞬だけ見えるのを防ぐ。
+   */
+  initialMine?: boolean;
   /**
    * SSR側で解決された初期ログインユーザー情報(任意)。
    * `null` は未ログインの確定として扱い、`undefined` の場合はクライアント側で取得する。
@@ -55,51 +58,38 @@ export interface DocumentListContainerProps {
 }
 
 /**
- * URLクエリパラメータとタブ・ページ番号の状態を同期する。
+ * URLクエリパラメータと、自分の文書のみの絞り込み・ページ番号・タグの絞り込みの状態を同期する。
  *
- * @param tab - 選択されたタブ種別。
+ * @param tab - 一覧の対象の種別。`mine` なら `mine=1` を付ける。
  * @param page - 現在のページ番号。
- * @param fixedTab - 固定タブ種別(指定時は `tab` パラメータを操作しない)。
  * @param tagQuery - タグの絞り込みの式(`tag` パラメータの値)。空なら `tag` パラメータを消す。
+ * @param mode - 履歴の扱い。既定は新しい項目を積む。`replace` なら今の項目を置き換える。
  */
 function syncUrlState(
   tab: DocumentTab,
   page: number,
-  fixedTab?: DocumentTab,
   tagQuery = '',
+  mode: 'push' | 'replace' = 'push',
 ): void {
   if (typeof window === 'undefined') return;
 
-  const params = new URLSearchParams(window.location.search);
-  if (!fixedTab) {
-    if (tab === 'mine') {
-      params.set('tab', 'mine');
-    } else {
-      params.delete('tab');
-    }
-  }
-
-  if (page > 1) {
-    params.set('page', String(page));
-  } else {
-    params.delete('page');
-  }
-
-  if (tagQuery) {
-    params.set('tag', tagQuery);
-  } else {
-    params.delete('tag');
-  }
-
+  const params = applyDocumentListState(
+    new URLSearchParams(window.location.search),
+    { mine: tab === 'mine', page, tag: tagQuery },
+  );
   const queryString = params.toString();
   const newUrl = `${window.location.pathname}${queryString ? `?${queryString}` : ''}`;
-  window.history.pushState(null, '', newUrl);
+  if (mode === 'replace') {
+    window.history.replaceState(null, '', newUrl);
+  } else {
+    window.history.pushState(null, '', newUrl);
+  }
 }
 
 /**
  * ドキュメント一覧画面のメインインタラクティブコンポーネント。
  *
- * 全体公開ドキュメントと自ブラウザ作成ドキュメントのタブ切り替え、
+ * 全体公開ドキュメントと、自分の文書だけへの絞り込み(URL の `mine=1` と同期する)の切り替え、
  * タグの絞り込み(モーダルで設定し、URL の `tag` と同期する)、
  * URLクエリパラメータ同期、クライアント側クイックフィルター、
  * ページネーションおよびデータフェッチ状態を管理する。
@@ -107,25 +97,29 @@ function syncUrlState(
 export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   initialData,
   apiBaseUrl,
-  defaultTab = 'all',
-  fixedTab,
-  hideHeaderTitle = false,
+  initialMine = false,
   initialUser,
 }) => {
   const [activeTab, setActiveTab] = useState<DocumentTab>(
-    fixedTab ?? defaultTab,
+    initialMine ? 'mine' : 'all',
   );
   const [currentPage, setCurrentPage] = useState<number>(initialData.page);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [myDocumentIds, setMyDocumentIds] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  // 自分の文書で開くときは、マウント直後に読み込むため、最初から読み込み中として描画する。
+  const [isLoading, setIsLoading] = useState<boolean>(initialMine);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   /** タグの絞り込みの状態。URL の `tag` と同期する。 */
   const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER);
   /** タグの絞り込みのモーダルを開いているか。 */
   const [isTagModalOpen, setIsTagModalOpen] = useState<boolean>(false);
-  /** 「すべて」の一覧を取得したときのタグの式。いまの絞り込みと違えば、取り直す。 */
-  const [allDataTag, setAllDataTag] = useState<string>('');
+  /**
+   * 全体の一覧を取得したときのタグの式。いまの絞り込みと違えば、取り直す。
+   * 自分の文書で開いた直後は、全体の一覧を取得していないため `null` とする。
+   */
+  const [allDataTag, setAllDataTag] = useState<string | null>(
+    initialMine ? null : '',
+  );
   /** 「自分の投稿」の一覧を取得したときのタグの式。 */
   const [mineDataTag, setMineDataTag] = useState<string>('');
   /** いまの絞り込みの、API へ渡す式。絞り込んでいなければ空。 */
@@ -342,21 +336,18 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     setMyDocumentIds(ids);
 
     const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab');
-    const pageParam = parseInt(params.get('page') || '1', 10);
-    const targetTag = parseTagFilterQuery(params.get('tag') ?? '');
-    const targetTagQuery = tagFilterToQuery(targetTag);
-    const targetTab: DocumentTab = fixedTab
-      ? fixedTab
-      : tabParam === 'mine'
-        ? 'mine'
-        : tabParam === 'all'
-          ? 'all'
-          : defaultTab;
-    const targetPage =
-      Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+    const parsed = parseDocumentListUrl(window.location.search);
+    const targetTag = parseTagFilterQuery(parsed.tag);
+    const targetTagQuery = parsed.tag;
+    const targetTab: DocumentTab = parsed.mine ? 'mine' : 'all';
+    const targetPage = parsed.page;
 
-    // `mine` タブの読み込みは、初期ユーザーが無ければ自らユーザーを取得して反映するため、ここでは取得しない。
+    // 旧形式の `tab` は、履歴を増やさず `mine` の形へ書き換える。
+    if (params.has('tab')) {
+      syncUrlState(targetTab, targetPage, targetTagQuery, 'replace');
+    }
+
+    // 自分の文書の読み込みは、初期ユーザーが無ければ自らユーザーを取得して反映するため、ここでは取得しない。
     if (initialUser !== undefined) {
       setCurrentUser(initialUser);
     } else if (targetTab !== 'mine') {
@@ -383,23 +374,14 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       setCurrentPage(targetPage);
       loadDocuments(targetTab, targetPage, ids, initialUser, targetTagQuery);
     }
-  }, [defaultTab, fixedTab, initialData.page, initialUser, loadDocuments]);
+  }, [initialData.page, initialUser, loadDocuments]);
 
   useEffect(() => {
     const handlePopState = () => {
-      const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get('tab');
-      const pageParam = parseInt(params.get('page') || '1', 10);
-      const targetTag = parseTagFilterQuery(params.get('tag') ?? '');
-      const targetTab: DocumentTab = fixedTab
-        ? fixedTab
-        : tabParam === 'mine'
-          ? 'mine'
-          : tabParam === 'all'
-            ? 'all'
-            : defaultTab;
-      const targetPage =
-        Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+      const parsed = parseDocumentListUrl(window.location.search);
+      const targetTag = parseTagFilterQuery(parsed.tag);
+      const targetTab: DocumentTab = parsed.mine ? 'mine' : 'all';
+      const targetPage = parsed.page;
 
       setActiveTab(targetTab);
       setCurrentPage(targetPage);
@@ -418,21 +400,21 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [defaultTab, fixedTab, loadDocuments]);
+  }, [loadDocuments]);
 
   /**
-   * タブ切り替え時のハンドラー関数。
+   * 「自分の文書のみ」の切り替え時のハンドラー関数。
    *
-   * 一覧の読み込み中は、取り直しの要否を古いデータで判断してしまうため、タブのボタンを無効にして呼ばせない。
+   * 一覧の読み込み中は、取り直しの要否を古いデータで判断してしまうため、切り替えのボタンを無効にして呼ばせない。
    *
-   * @param tab - 切り替え先のタブ種別。
+   * @param tab - 切り替え先の種別。
    */
   const handleTabChange = useCallback(
     (tab: DocumentTab) => {
       if (tab === activeTab) return;
       setActiveTab(tab);
       setCurrentPage(1);
-      syncUrlState(tab, 1, fixedTab, tagQuery);
+      syncUrlState(tab, 1, tagQuery);
 
       if (tab === 'mine') {
         // 表示するデータが 1 ページ目でない、または別の絞り込みで取得したものなら取り直す (「すべて」と同じ扱い)。
@@ -457,7 +439,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       activeTab,
       allData.page,
       allDataTag,
-      fixedTab,
       mineData,
       mineDataTag,
       myDocumentIds,
@@ -475,14 +456,14 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     (newPage: number) => {
       if (newPage === currentPage || newPage < 1) return;
       setCurrentPage(newPage);
-      syncUrlState(activeTab, newPage, fixedTab, tagQuery);
+      syncUrlState(activeTab, newPage, tagQuery);
       window.scrollTo({ top: 0, behavior: getPreferredScrollBehavior() });
 
       startTransition(() => {
         loadDocuments(activeTab, newPage, myDocumentIds, undefined, tagQuery);
       });
     },
-    [activeTab, currentPage, fixedTab, myDocumentIds, tagQuery, loadDocuments],
+    [activeTab, currentPage, myDocumentIds, tagQuery, loadDocuments],
   );
 
   /**
@@ -496,12 +477,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       setIsTagModalOpen(false);
       setTagFilter(next);
       setCurrentPage(1);
-      syncUrlState(activeTab, 1, fixedTab, nextQuery);
+      syncUrlState(activeTab, 1, nextQuery);
       startTransition(() => {
         loadDocuments(activeTab, 1, myDocumentIds, undefined, nextQuery);
       });
     },
-    [activeTab, fixedTab, myDocumentIds, loadDocuments],
+    [activeTab, myDocumentIds, loadDocuments],
   );
 
   /** 現在選択中のタブに応じたドキュメントレスポンスデータ。 */
@@ -540,61 +521,39 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
   return (
     <div className="space-y-6">
-      {!hideHeaderTitle && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
-              公開ドキュメント一覧
-            </h1>
-          </div>
-
-          <a
-            href="/"
-            className="inline-flex items-center justify-center self-start rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none"
-          >
-            ＋ 新規ドキュメントを公開
-          </a>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
+            {activeTab === 'mine' ? 'マイ文書' : '公開ドキュメント一覧'}
+          </h1>
         </div>
-      )}
 
-      <div className="flex flex-col gap-3 border-b border-neutral-800 pb-3 sm:flex-row sm:items-center sm:justify-between sm:pb-0">
-        {!fixedTab ? (
-          <div className="flex">
-            <button
-              type="button"
-              onClick={() => handleTabChange('all')}
-              disabled={isLoading}
-              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors disabled:cursor-wait ${
-                activeTab === 'all'
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-neutral-400 hover:border-neutral-700 hover:text-neutral-200'
-              }`}
-            >
-              <span>すべての公開ドキュメント</span>
-            </button>
+        <a
+          href="/"
+          className="inline-flex items-center justify-center self-start rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none"
+        >
+          ＋ 新規ドキュメントを公開
+        </a>
+      </div>
 
-            <button
-              type="button"
-              onClick={() => handleTabChange('mine')}
-              disabled={isLoading}
-              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors disabled:cursor-wait ${
-                activeTab === 'mine'
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-neutral-400 hover:border-neutral-700 hover:text-neutral-200'
-              }`}
-            >
-              <span>自分の投稿</span>
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 py-2">
-            <span className="text-sm font-semibold text-neutral-200">
-              {fixedTab === 'mine'
-                ? '作成・投稿したドキュメント'
-                : '公開ドキュメント一覧'}
-            </span>
-          </div>
-        )}
+      <div className="flex flex-col gap-3 border-b border-neutral-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              handleTabChange(activeTab === 'mine' ? 'all' : 'mine')
+            }
+            disabled={isLoading}
+            aria-pressed={activeTab === 'mine'}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait ${
+              activeTab === 'mine'
+                ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
+                : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            自分の文書のみ
+          </button>
+        </div>
 
         <div className="flex flex-1 items-center gap-2 sm:max-w-sm">
           <div className="relative min-w-0 flex-1">

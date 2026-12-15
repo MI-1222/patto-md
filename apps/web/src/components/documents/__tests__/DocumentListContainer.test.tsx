@@ -252,12 +252,12 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
   });
 
   it('初期ユーザーを渡さない場合、ブラウザでログインを確かめ、アカウントの文書を表示する。', async () => {
+    window.history.replaceState(null, '', '/documents?mine=1');
     await act(async () => {
       root.render(
         <DocumentListContainer
           initialData={emptyData}
           apiBaseUrl="http://localhost:8787"
-          fixedTab="mine"
         />,
       );
     });
@@ -270,7 +270,7 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
   });
 });
 
-describe('タブを往復したときのページ送り (`DocumentListContainer`)', () => {
+describe('自分の文書のみの切り替えを往復したときのページ送り (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   const originalFetch = globalThis.fetch;
@@ -362,7 +362,7 @@ describe('タブを往復したときのページ送り (`DocumentListContainer`
     vi.restoreAllMocks();
   });
 
-  it('「自分の投稿」の最後のページから、タブを往復しても、1 ページ目を取り直して操作部を表示する。', async () => {
+  it('自分の文書の最後のページから、切り替えを往復しても、1 ページ目を取り直して操作部を表示する。', async () => {
     await act(async () => {
       root.render(
         <DocumentListContainer
@@ -373,7 +373,7 @@ describe('タブを往復したときのページ送り (`DocumentListContainer`
       );
     });
     await act(async () => {
-      findButton('自分の投稿')?.click();
+      findButton('自分の文書のみ')?.click();
     });
     await act(async () => {
       findButton('次へ')?.click();
@@ -382,10 +382,10 @@ describe('タブを往復したときのページ送り (`DocumentListContainer`
     expect(findButton('次へ')?.disabled).toBe(true);
 
     await act(async () => {
-      findButton('すべての公開ドキュメント')?.click();
+      findButton('自分の文書のみ')?.click();
     });
     await act(async () => {
-      findButton('自分の投稿')?.click();
+      findButton('自分の文書のみ')?.click();
     });
 
     expect(minePages.at(-1)).toBe(1);
@@ -394,7 +394,7 @@ describe('タブを往復したときのページ送り (`DocumentListContainer`
     expect(container.textContent).toContain('1 ページ目');
   });
 
-  it('「すべて」の最後のページから、タブを往復しても、1 ページ目を取り直す。', async () => {
+  it('全体の最後のページから、切り替えを往復しても、1 ページ目を取り直す。', async () => {
     await act(async () => {
       root.render(
         <DocumentListContainer
@@ -411,10 +411,10 @@ describe('タブを往復したときのページ送り (`DocumentListContainer`
     expect(container.textContent).toContain('2 ページ目');
 
     await act(async () => {
-      findButton('自分の投稿')?.click();
+      findButton('自分の文書のみ')?.click();
     });
     await act(async () => {
-      findButton('すべての公開ドキュメント')?.click();
+      findButton('自分の文書のみ')?.click();
     });
 
     expect(allPages.at(-1)).toBe(1);
@@ -422,7 +422,7 @@ describe('タブを往復したときのページ送り (`DocumentListContainer`
     expect(container.textContent).toContain('1 ページ目');
   });
 
-  it('一覧を読み込んでいる間は、タブを切り替えられない。', async () => {
+  it('一覧を読み込んでいる間は、自分の文書のみの切り替えを押せない。', async () => {
     let release: () => void = () => {};
     holdMine = new Promise<void>((resolve) => {
       release = resolve;
@@ -437,15 +437,14 @@ describe('タブを往復したときのページ送り (`DocumentListContainer`
       );
     });
     await act(async () => {
-      findButton('自分の投稿')?.click();
+      findButton('自分の文書のみ')?.click();
     });
 
-    expect(findButton('自分の投稿')?.disabled).toBe(true);
-    expect(findButton('すべての公開ドキュメント')?.disabled).toBe(true);
+    expect(findButton('自分の文書のみ')?.disabled).toBe(true);
 
     await act(async () => {
       release();
     });
-    expect(findButton('すべての公開ドキュメント')?.disabled).toBe(false);
+    expect(findButton('自分の文書のみ')?.disabled).toBe(false);
   });
 });

@@ -147,14 +147,14 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
       expect(findButton('タグで絞り込む')).toBeDefined();
     });
 
-    it('未ログインの「自分の投稿」では、候補を数えられないため、ボタンを出さない。', async () => {
-      window.history.replaceState(null, '', '/documents?tab=mine');
+    it('未ログインの自分の文書では、候補を数えられないため、ボタンを出さない。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1');
       await renderList(null);
       expect(findButton('タグで絞り込む')).toBeUndefined();
     });
 
-    it('ログイン中の「自分の投稿」では、ボタンを出す。', async () => {
-      window.history.replaceState(null, '', '/documents?tab=mine');
+    it('ログイン中の自分の文書では、ボタンを出す。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1');
       await renderList(USER);
       expect(findButton('タグで絞り込む')).toBeDefined();
     });
@@ -271,25 +271,25 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
       expect(button?.textContent?.trim()).toBe('2');
     });
 
-    it('別のタブで取得した一覧は、絞り込みが変わっていれば、タブの切り替えで取り直す。', async () => {
-      window.history.replaceState(null, '', '/documents?tab=mine');
+    it('自分の文書で取得した一覧は、絞り込みが変わっていれば、切り替えで全体を取り直す。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1');
       await renderList(USER);
-      // 「自分の投稿」で絞り込む。
+      // 自分の文書を絞り込む。
       await click(findButton('タグで絞り込む'));
       const go = Array.from(
         document.querySelectorAll<HTMLButtonElement>('ul button[aria-pressed]'),
       ).find((button) => button.textContent?.startsWith('go'));
       await click(go);
       await click(findButton('適用'));
-      // 「すべて」へ移ると、絞り込み付きで取り直す。
-      await click(findButton('すべての公開ドキュメント'));
+      // 全体へ戻すと、絞り込み付きで取り直す。
+      await click(findButton('自分の文書のみ'));
       const last = documentUrls().at(-1);
       expect(last?.searchParams.get('tag')).toBe('go');
       expect(last?.searchParams.has('mine')).toBe(false);
     });
 
-    it('未ログインの「自分の投稿」で絞り込み中のときは、ログインの案内を出し続ける。', async () => {
-      window.history.replaceState(null, '', '/documents?tab=mine&tag=rust');
+    it('未ログインの自分の文書で絞り込み中のときは、ログインの案内を出し続ける。', async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&tag=rust');
       await renderList(null);
       expect(container.textContent).toContain(
         'タグの条件に一致するドキュメントはありません。',
