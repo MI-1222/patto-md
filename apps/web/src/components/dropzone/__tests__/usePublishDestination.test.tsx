@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { FolderDetailResponse, FolderListItem } from '@patto-md/shared';
+import type {
+  FolderCreateResponse,
+  FolderDetailResponse,
+  FolderListItem,
+} from '@patto-md/shared';
 import {
   usePublishDestination,
   type PublishDestinationOptions,
@@ -299,6 +303,62 @@ describe('usePublishDestination 投稿先の状態', () => {
     act(() => state.setTagsText('設計 運用'));
     expect(state.isValid).toBe(true);
     expect(state.tags).toEqual(['設計', '運用']);
+  });
+
+  /** フォルダの作成の応答を作る。 */
+  function createdFolder(
+    id: string,
+    title: string,
+    parentId: string | null = null,
+  ): FolderCreateResponse {
+    return {
+      ...ownedItem(id, `slug-${id}`, title),
+      parentId,
+      depth: parentId ? 1 : 0,
+      isProtected: false,
+      tagLimit: null,
+      ownerUserId: '1',
+      ownerProvider: 'github',
+      aliases: [],
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      url: `/f/slug-${id}`,
+      editToken: 'x'.repeat(43),
+    };
+  }
+
+  it('作成したフォルダを、取り直さずに選択肢へ加えて選ぶ。', async () => {
+    fetchOwnedFolders.mockResolvedValue([ownedItem('f1', 'first', 'い')]);
+    await render(true);
+
+    act(() => state.addCreatedFolder(createdFolder('n1', '新しい', 'f1')));
+
+    expect(fetchOwnedFolders).toHaveBeenCalledTimes(1);
+    expect(state.ownedFolders.map((folder) => folder.label)).toEqual([
+      'い',
+      'い / 新しい',
+    ]);
+    expect(state.selectedFolderId).toBe('n1');
+    expect(state.folderId).toBe('n1');
+    expect(state.isValid).toBe(true);
+  });
+
+  it('自分のフォルダの取得の途中に作ったフォルダも、取得の結果で消さない。', async () => {
+    let resolveFolders: (items: FolderListItem[]) => void = () => {};
+    fetchOwnedFolders.mockReturnValue(
+      new Promise<FolderListItem[]>((resolve) => {
+        resolveFolders = resolve;
+      }),
+    );
+    await render(true);
+    expect(state.ownedStatus).toBe('loading');
+
+    act(() => state.addCreatedFolder(createdFolder('n1', '新しい')));
+    await act(async () => {
+      resolveFolders([ownedItem('f1', 'first', 'い')]);
+    });
+
+    expect(state.ownedFolders.map((folder) => folder.id)).toEqual(['f1', 'n1']);
+    expect(state.folderId).toBe('n1');
   });
 
   it('選んだフォルダを外すと、folderId が空になる。', async () => {

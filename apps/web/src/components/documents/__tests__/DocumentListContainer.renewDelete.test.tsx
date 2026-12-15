@@ -112,7 +112,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     });
   }
 
-  const cardButtons = (label: string) =>
+  const rowButtons = (label: string) =>
     Array.from(
       container.querySelectorAll<HTMLButtonElement>(
         `button[aria-label="${label}"]`,
@@ -127,9 +127,9 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678'), item('other1234567')]);
 
-    expect(cardButtons('再公開')).toHaveLength(1);
-    expect(cardButtons('削除')).toHaveLength(1);
-    expect(cardButtons('再公開')[0].closest('article')?.textContent).toContain(
+    expect(rowButtons('再公開')).toHaveLength(1);
+    expect(rowButtons('削除')).toHaveLength(1);
+    expect(rowButtons('再公開')[0].closest('article')?.textContent).toContain(
       '文書 mine12345678',
     );
   });
@@ -139,18 +139,18 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     saveDocumentTokens('mine12345678', { modifyToken: MODIFY_TOKEN });
     await renderList([item('mine12345678')], null);
 
-    // 一覧の取得に失敗して空になったのではなく、カードは描画されている。
+    // 一覧の取得に失敗して空になったのではなく、行は描画されている。
     expect(container.querySelectorAll('article')).toHaveLength(1);
-    expect(cardButtons('再公開')).toHaveLength(0);
-    expect(cardButtons('削除')).toHaveLength(0);
+    expect(rowButtons('再公開')).toHaveLength(0);
+    expect(rowButtons('削除')).toHaveLength(0);
   });
 
   it('ログイン中の自分の文書の一覧では、タグが分からない文書にも出す。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a'), item('b', { tags: undefined })]);
 
-    expect(cardButtons('再公開')).toHaveLength(2);
-    expect(cardButtons('削除')).toHaveLength(2);
+    expect(rowButtons('再公開')).toHaveLength(2);
+    expect(rowButtons('削除')).toHaveLength(2);
   });
 
   it('「再公開」を押すと、その文書の再公開のモーダルを開き、確定すると再公開して再読み込みする。', async () => {
@@ -160,7 +160,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       .mockImplementation(() => {});
     await renderList([item('a'), item('b')]);
 
-    await act(async () => cardButtons('再公開')[1].click());
+    await act(async () => rowButtons('再公開')[1].click());
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
       '「文書 b」を再公開',
     );
@@ -182,7 +182,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       .mockImplementation(() => {});
     await renderList([item('mine12345678')]);
 
-    await act(async () => cardButtons('削除')[0].click());
+    await act(async () => rowButtons('削除')[0].click());
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
       '「文書 mine12345678」を削除',
     );
@@ -200,7 +200,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
   it('削除の確認を取り消すと、削除せずに閉じる。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a')]);
-    await act(async () => cardButtons('削除')[0].click());
+    await act(async () => rowButtons('削除')[0].click());
 
     await act(async () => modalButton('キャンセル').click());
 
@@ -211,7 +211,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
   it('再公開の確認を取り消すと、再公開せずに閉じる。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a')]);
-    await act(async () => cardButtons('再公開')[0].click());
+    await act(async () => rowButtons('再公開')[0].click());
 
     await act(async () => modalButton('キャンセル').click());
 
@@ -228,14 +228,14 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       item('b', { expiresAt: inDays(2) }),
     ]);
 
-    await act(async () => cardButtons('再公開')[0].click());
+    await act(async () => rowButtons('再公開')[0].click());
     expect(
       container.querySelector<HTMLInputElement>('input[value="30days"]')
         ?.checked,
     ).toBe(true);
     await act(async () => modalButton('キャンセル').click());
 
-    await act(async () => cardButtons('再公開')[1].click());
+    await act(async () => rowButtons('再公開')[1].click());
     expect(
       container.querySelector<HTMLInputElement>('input[value="7days"]')
         ?.checked,
@@ -246,7 +246,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678')]);
 
-    await act(async () => cardButtons('再公開')[0].click());
+    await act(async () => rowButtons('再公開')[0].click());
 
     expect(
       container.querySelector<HTMLInputElement>('input[value="30days"]')
@@ -261,7 +261,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       .spyOn(window.location, 'reload')
       .mockImplementation(() => {});
     await renderList([item('a')]);
-    await act(async () => cardButtons('再公開')[0].click());
+    await act(async () => rowButtons('再公開')[0].click());
 
     await act(async () => modalButton('再公開する').click());
 
@@ -278,7 +278,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       .spyOn(window.location, 'reload')
       .mockImplementation(() => {});
     await renderList([item('mine12345678')]);
-    await act(async () => cardButtons('削除')[0].click());
+    await act(async () => rowButtons('削除')[0].click());
 
     await act(async () => modalButton('削除する').click());
 
@@ -293,7 +293,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
   it('ログイン中の自分の文書の一覧の再公開では「無期限」を選べる。トークンだけで開く一覧では選べない。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a')]);
-    await act(async () => cardButtons('再公開')[0].click());
+    await act(async () => rowButtons('再公開')[0].click());
     expect(container.querySelector('input[value="never"]')).not.toBeNull();
     await act(async () => modalButton('キャンセル').click());
     await act(async () => root.render(<div />));
@@ -301,7 +301,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     window.history.replaceState(null, '', '/documents');
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678')]);
-    await act(async () => cardButtons('再公開')[0].click());
+    await act(async () => rowButtons('再公開')[0].click());
     expect(container.querySelector('input[value="never"]')).toBeNull();
   });
 
@@ -309,7 +309,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     vi.spyOn(window.location, 'reload').mockImplementation(() => {});
     await renderList([item('mine12345678')]);
-    await act(async () => cardButtons('削除')[0].click());
+    await act(async () => rowButtons('削除')[0].click());
 
     expect(getMyDocumentIds()).toContain('mine12345678');
 

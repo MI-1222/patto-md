@@ -12,7 +12,8 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentListItem } from '@patto-md/shared';
 import { strFromU8, unzipSync } from 'fflate';
-import { DocumentCard } from '../DocumentCard';
+import { DocumentRow } from '../DocumentRow';
+import { DocumentList } from '../DocumentList';
 import {
   fetchDocument,
   getApiBaseUrl,
@@ -48,7 +49,7 @@ const sampleDocument: DocumentListItem = {
   attachmentCount: 0,
 };
 
-describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
+describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -120,7 +121,7 @@ describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
     '$name のボタンは、完了前から両方のアイコンを置き、チェックの側を透明にする。',
     async ({ label }) => {
       await act(async () => {
-        root.render(<DocumentCard document={sampleDocument} />);
+        root.render(<DocumentRow document={sampleDocument} />);
       });
 
       const { done, idle } = findIconLayers(findButton(label));
@@ -134,7 +135,7 @@ describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
     '$name が完了すると、同じ要素のまま不透明度を入れ替え、2 秒後に戻す。',
     async ({ label }) => {
       await act(async () => {
-        root.render(<DocumentCard document={sampleDocument} />);
+        root.render(<DocumentRow document={sampleDocument} />);
       });
       const button = findButton(label);
       const { done, idle } = findIconLayers(button);
@@ -190,7 +191,7 @@ describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
     '$name のボタンは、完了の前後とも、隠す側にだけ動きを減らす設定で付かない拡大縮小とぼかしを付ける。',
     async ({ label }) => {
       await act(async () => {
-        root.render(<DocumentCard document={sampleDocument} />);
+        root.render(<DocumentRow document={sampleDocument} />);
       });
       const button = findButton(label);
       const { done, idle } = findIconLayers(button);
@@ -209,7 +210,7 @@ describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
     '$name のボタンは、2 つの層をグリッドの同じセルに重ね、どちらにも遷移を指定する。',
     async ({ label }) => {
       await act(async () => {
-        root.render(<DocumentCard document={sampleDocument} />);
+        root.render(<DocumentRow document={sampleDocument} />);
       });
 
       const { done, idle } = findIconLayers(findButton(label));
@@ -259,7 +260,7 @@ describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
         vi.mocked(fetchDocument).mockRejectedValueOnce(new Error('failed'));
       }
       await act(async () => {
-        root.render(<DocumentCard document={sampleDocument} />);
+        root.render(<DocumentRow document={sampleDocument} />);
       });
       const button = findButton(label);
 
@@ -274,7 +275,7 @@ describe('文書カードの完了のアイコン (`DocumentCard`)', () => {
   );
 });
 
-describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
+describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -315,10 +316,10 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
     container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
       ?.title ?? '';
 
-  /** 文書カードを描画し、指定の `aria-label` のボタンを押す。 */
+  /** 文書の行を描画し、指定の `aria-label` のボタンを押す。 */
   const renderAndClick = async (label: string) => {
     await act(async () => {
-      root.render(<DocumentCard document={VALID_ID_DOCUMENT} isMine />);
+      root.render(<DocumentRow document={VALID_ID_DOCUMENT} isMine />);
     });
     const button = container.querySelector<HTMLButtonElement>(
       `button[aria-label="${label}"]`,
@@ -475,7 +476,7 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
       );
 
       await act(async () => {
-        root.render(<DocumentCard document={attachedDocument} isMine />);
+        root.render(<DocumentRow document={attachedDocument} isMine />);
       });
       await act(async () => {
         container
@@ -520,7 +521,7 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
         ),
       );
       await act(async () => {
-        root.render(<DocumentCard document={attachedDocument} isMine />);
+        root.render(<DocumentRow document={attachedDocument} isMine />);
       });
 
       await act(async () => {
@@ -557,7 +558,7 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
         vi.fn(async () => new Response('', { status: 404 })),
       );
       await act(async () => {
-        root.render(<DocumentCard document={attachedDocument} isMine />);
+        root.render(<DocumentRow document={attachedDocument} isMine />);
       });
 
       await act(async () => {
@@ -587,7 +588,7 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
       async ({ attachmentCount, expected }) => {
         await act(async () => {
           root.render(
-            <DocumentCard
+            <DocumentRow
               document={{ ...VALID_ID_DOCUMENT, attachmentCount }}
               isMine
             />,
@@ -614,7 +615,7 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
   });
 });
 
-describe('文書カードの猶予期間の表示 (`DocumentCard`)', () => {
+describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -638,7 +639,7 @@ describe('文書カードの猶予期間の表示 (`DocumentCard`)', () => {
     ).toISOString();
     await act(async () => {
       root.render(
-        <DocumentCard document={{ ...sampleDocument, expiresAt }} isMine />,
+        <DocumentRow document={{ ...sampleDocument, expiresAt }} isMine />,
       );
     });
   }
@@ -669,7 +670,7 @@ describe('文書カードの猶予期間の表示 (`DocumentCard`)', () => {
   });
 });
 
-describe('文書カードの再公開と削除のボタン (`DocumentCard`)', () => {
+describe('文書の行の再公開と削除のボタン (`DocumentRow`)', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -691,7 +692,7 @@ describe('文書カードの再公開と削除のボタン (`DocumentCard`)', ()
 
   it('コールバックを渡さなければ、ボタンを出さない。', async () => {
     await act(async () => {
-      root.render(<DocumentCard document={sampleDocument} />);
+      root.render(<DocumentRow document={sampleDocument} />);
     });
 
     expect(button('再公開')).toBeNull();
@@ -703,7 +704,7 @@ describe('文書カードの再公開と削除のボタン (`DocumentCard`)', ()
     const onDelete = vi.fn();
     await act(async () => {
       root.render(
-        <DocumentCard
+        <DocumentRow
           document={sampleDocument}
           onRenew={onRenew}
           onDelete={onDelete}
@@ -716,5 +717,92 @@ describe('文書カードの再公開と削除のボタン (`DocumentCard`)', ()
     expect(onDelete).not.toHaveBeenCalled();
     await act(async () => button('削除')!.click());
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('文書を 1 件ずつリストの項目として並べ、列の見出しを支援技術から隠す。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow document={sampleDocument} />
+          <DocumentRow document={{ ...sampleDocument, id: 'def456' }} />
+        </DocumentList>,
+      );
+    });
+
+    expect(container.querySelectorAll('ul > li > article')).toHaveLength(2);
+    const header = container.querySelector('[aria-hidden="true"]');
+    expect(header?.textContent).toContain('タイトル');
+    expect(header?.textContent).toContain('期限');
+    expect(header?.textContent).toContain('操作');
+  });
+
+  it('題名を文書のページへのリンクにし、自分の投稿の印と添付の件数を題名に添える。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow
+            document={{ ...sampleDocument, attachmentCount: 2 }}
+            isMine
+          />
+        </DocumentList>,
+      );
+    });
+
+    const link = container.querySelector('h2 a');
+    expect(link?.getAttribute('href')).toBe('/p/abc123');
+    expect(link?.textContent).toBe('サンプル');
+    expect(container.textContent).toContain('あなたの投稿');
+    expect(container.querySelector('[title="添付画像 2件"]')).not.toBeNull();
+  });
+
+  it('タグは先頭の 3 件と「ほか N 件」に畳む。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow
+            document={{
+              ...sampleDocument,
+              tags: ['設計', '運用', '議事録', '保留', '草稿'],
+            }}
+          />
+        </DocumentList>,
+      );
+    });
+
+    expect(container.textContent).toContain('ほか 2 件');
+    expect(container.textContent).toContain('議事録');
+    expect(container.textContent).not.toContain('保留');
+  });
+
+  it('作成日時の説明に、文書の ID を添える。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow document={sampleDocument} />
+        </DocumentList>,
+      );
+    });
+
+    expect(container.querySelector('time')?.getAttribute('title')).toContain(
+      '#abc123',
+    );
   });
 });

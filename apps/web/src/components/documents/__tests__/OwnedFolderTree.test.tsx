@@ -28,11 +28,13 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
   const onSelect = vi.fn();
   const onToggle = vi.fn();
   const onRetry = vi.fn();
+  const onCreateFolder = vi.fn();
 
   beforeEach(() => {
     onSelect.mockClear();
     onToggle.mockClear();
     onRetry.mockClear();
+    onCreateFolder.mockClear();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -55,6 +57,7 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
           onSelect={onSelect}
           onToggle={onToggle}
           onRetry={onRetry}
+          onCreateFolder={onCreateFolder}
           {...props}
         />,
       );
@@ -147,5 +150,21 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
       button('もう一度読み込む')?.click();
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('「新しいフォルダ」を押すと onCreateFolder を呼ぶ。', async () => {
+    await render({ rows: [row()] });
+    await act(async () => {
+      button('新しいフォルダ')?.click();
+    });
+    expect(onCreateFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('フォルダが無いときと、一覧の読み込みに失敗したときも、「新しいフォルダ」を出す。', async () => {
+    await render();
+    expect(button('新しいフォルダ')).toBeDefined();
+
+    await render({ status: 'error' });
+    expect(button('新しいフォルダ')).toBeDefined();
   });
 });

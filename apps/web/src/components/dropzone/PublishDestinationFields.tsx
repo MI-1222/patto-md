@@ -17,6 +17,11 @@ export interface PublishDestinationFieldsProps {
   noneLabel?: string;
   /** 「フォルダに入れない」の前に置く、追加の選択肢 (「今のまま」など)。 */
   leadingOptions?: readonly { value: string; label: string }[];
+  /**
+   * 「新しいフォルダ」を押したときに呼ぶ。渡した場合だけ、ログイン中にボタンを出す。
+   * 作成した後の選択は、呼び出し側が `destination.addCreatedFolder` で行う。
+   */
+  onCreateFolder?: () => void;
 }
 
 /** 入力欄の共通のスタイル。 */
@@ -27,6 +32,7 @@ const INPUT_CLASS =
  * 公開の画面の、投稿先 (フォルダとタグ) の入力欄。
  *
  * - フォルダ: 自分のフォルダと、指定して加えた投稿先から選ぶ。何も選ばなければ、フォルダに入れない。
+ * - 「新しいフォルダ」: ログイン中に、その場でフォルダを作る (`onCreateFolder` を渡した場合)。
  * - 「ほかのフォルダ」: 投稿を受け付けているフォルダを、URL (または slug) で加える。
  * - タグ: 空白かカンマで区切って入力する。
  * - 投稿を受け付けているフォルダを選んだときは、整理・統合される場合がある旨を案内する。
@@ -38,6 +44,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
   legend = '投稿先 (任意)',
   noneLabel = 'フォルダに入れない',
   leadingOptions = [],
+  onCreateFolder,
 }) => {
   const {
     ownedFolders,
@@ -99,6 +106,15 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
             </optgroup>
           )}
         </select>
+        {isSignedIn && onCreateFolder && (
+          <button
+            type="button"
+            onClick={onCreateFolder}
+            className="rounded-lg border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            ＋ 新しいフォルダ
+          </button>
+        )}
         {isSignedIn && ownedStatus === 'loading' && (
           <span className="text-xs text-neutral-500">読み込み中...</span>
         )}

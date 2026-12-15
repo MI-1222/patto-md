@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { fetchCurrentUser, fetchFolder } from '../../../lib/api/client';
+import { createFolder } from '../../../lib/api/folderAdmin';
 import { DropZoneContainer } from '../DropZoneContainer';
 
 const publishSpy = vi.fn(async () => {});
@@ -32,6 +33,7 @@ vi.mock('../../../lib/api/client', async (importOriginal) => ({
 
 vi.mock('../../../lib/api/folderAdmin', () => ({
   fetchOwnedFolders: vi.fn(async () => []),
+  createFolder: vi.fn(),
 }));
 
 // 公開の処理だけを差し替え、引数を確かめる。
@@ -152,6 +154,84 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
         folderId: 'team-id',
         tags: ['設計', '運用'],
       }),
+    );
+  });
+
+  it('「新しいフォルダ」で作ったフォルダを、選んだファイルを保ったまま投稿先に選び、公開の処理に渡す。', async () => {
+    vi.mocked(fetchCurrentUser).mockResolvedValue({
+      provider: 'github',
+      providerUserId: '1',
+      username: 'tester',
+      avatarUrl: null,
+    });
+    vi.mocked(createFolder).mockResolvedValue({
+      id: 'new-id',
+      slug: 'new-folder',
+      title: '新しいフォルダ',
+      description: null,
+      parentId: null,
+      depth: 0,
+      visibility: 'public',
+      effectiveVisibility: 'public',
+      isProtected: false,
+      acceptSubmissions: false,
+      tagLimit: null,
+      ownerUserId: '1',
+      ownerProvider: 'github',
+      aliases: [],
+      createdAt: '2026-12-15T00:00:00.000Z',
+      updatedAt: '2026-12-15T00:00:00.000Z',
+      url: '/f/new-folder',
+      editToken: 'x'.repeat(43),
+    });
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectMarkdown();
+
+    const openButton = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent === '＋ 新しいフォルダ',
+    );
+    expect(openButton).toBeDefined();
+    await act(async () => {
+      openButton!.click();
+    });
+
+    const titleInput = container.querySelector<HTMLInputElement>(
+      '#folder-create-title-input',
+    );
+    expect(titleInput).not.toBeNull();
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+    await act(async () => {
+      setter.call(titleInput, '新しいフォルダ');
+      titleInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLFormElement>('[role="dialog"] form')!
+        .requestSubmit();
+    });
+
+    expect(createFolder).toHaveBeenCalledWith(
+      expect.objectContaining({ title: '新しいフォルダ' }),
+      expect.any(String),
+    );
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain('doc.md');
+    expect(
+      container.querySelector<HTMLSelectElement>('#destination-folder-select')
+        ?.value,
+    ).toBe('new-id');
+
+    const button = await findPublishButton();
+    await act(async () => {
+      button.click();
+    });
+    expect(publishSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ folderId: 'new-id' }),
     );
   });
 

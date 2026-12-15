@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchCurrentUser } from '../../lib/api/client';
+import { fetchCurrentUser, getApiBaseUrl } from '../../lib/api/client';
 import { useFileDrop } from './useFileDrop';
 import { useMarkdownReconcile } from './useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
@@ -8,12 +8,14 @@ import { SelectedFileList } from './SelectedFileList';
 import { MissingAssetsModal } from './MissingAssetsModal';
 import { PublishDestinationFields } from './PublishDestinationFields';
 import { usePublishDestination } from './usePublishDestination';
+import { FolderCreateModal } from '../folders/FolderCreateModal';
 
 /**
  * 作成画面全体のファイル受付と状態管理を担うコンテナコンポーネント。
  * Reactアイランドとして動作し、ブラウザイベント、AST解析、仮想ファイルマップ突合、
  * およびDirect Uploadとコミット処理のパイプラインを統合管理する。
  * 無期限の公開はログインした利用者に限るため、ログインを確かめられた場合だけ無期限を選べるようにする。
+ * 投稿先のフォルダは、この画面から作れる。作った後はページを移らず、投稿先に加えて選ぶ (選んだファイルを保つため)。
  *
  * @returns 作成画面のUIコンテナ。
  */
@@ -90,6 +92,8 @@ export function DropZoneContainer() {
   }, []);
 
   const destination = usePublishDestination(isSignedIn);
+  /** 投稿先のフォルダの作成のモーダルを開いているか。 */
+  const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
 
   const isReady =
     status === 'ready' &&
@@ -194,6 +198,7 @@ export function DropZoneContainer() {
                 destination={destination}
                 isSignedIn={isSignedIn}
                 disabled={isPublishing}
+                onCreateFolder={() => setIsCreateFolderOpen(true)}
               />
             }
             isDestinationValid={destination.isValid}
@@ -250,6 +255,18 @@ export function DropZoneContainer() {
         onAppendFileInputChange={handleAppendFileInputChange}
         onSelectCandidate={handleSelectCandidate}
       />
+
+      {isCreateFolderOpen && (
+        <FolderCreateModal
+          initialParentId={null}
+          apiBaseUrl={getApiBaseUrl()}
+          onClose={() => setIsCreateFolderOpen(false)}
+          onCreated={(created) => {
+            setIsCreateFolderOpen(false);
+            destination.addCreatedFolder(created);
+          }}
+        />
+      )}
     </div>
   );
 }

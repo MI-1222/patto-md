@@ -12,6 +12,7 @@ import {
   formatRemainingTime,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
+import { foldTags } from '../../lib/documents/tagFold';
 import { getDocumentTokens } from '../../lib/storage';
 import {
   LinkIcon,
@@ -19,6 +20,7 @@ import {
   DownloadIcon,
   CheckIcon,
   ClockIcon,
+  DocumentIcon,
   FolderIcon,
   RenewIcon,
   TrashIcon,
@@ -26,9 +28,9 @@ import {
 } from '../svg/ActionIcons';
 
 /**
- * ドキュメントカードの `props` 定義。
+ * 文書の一覧の 1 行の `props` 定義。
  */
-export interface DocumentCardProps {
+export interface DocumentRowProps {
   /** ドキュメント情報。 */
   document: DocumentListItem;
   /** 閲覧中のブラウザで作成したドキュメントかどうかの真偽値。 */
@@ -125,13 +127,19 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
   </span>
 );
 
+/** 操作のボタンに共通のクラス。 */
+const ACTION_BUTTON_CLASS =
+  'flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50';
+
 /**
- * 公開ドキュメントカードコンポーネント。
+ * 文書の一覧の 1 行。`DocumentList` の中に置く。
  *
- * カード全面を閲覧リンクとし、URLコピー、Markdownコピー、
- * Markdownダウンロードの各アクションボタンを前面(z-10)に配置する。
+ * 行の全面を閲覧のリンクとし、整理、再公開、削除、URL のコピー、Markdown のコピー、
+ * Markdown のダウンロードの各ボタンを前面 (z-10) に置く。
+ * 広い画面では `DocumentList` の列 (題名、タグ、期限、作成、操作) にそろえ、
+ * 狭い画面では、題名の下に期限、作成、操作を折り返して並べる。
  */
-export const DocumentCard: React.FC<DocumentCardProps> = ({
+export const DocumentRow: React.FC<DocumentRowProps> = ({
   document: doc,
   isMine = false,
   onOrganize,
@@ -316,174 +324,188 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
     doc.expiresAt !== null &&
     new Date(doc.expiresAt).getTime() - Date.now() < 1000 * 60 * 60 * 24;
 
+  const { visible: visibleTags, hiddenCount: hiddenTagCount } = foldTags(
+    doc.tags,
+  );
+
   return (
-    <article className="group relative flex flex-col justify-between rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-[background-color,border-color,box-shadow] duration-200 hover:border-blue-500/40 hover:bg-neutral-900/80 hover:shadow-[0_0_20px_-5px_rgba(59,130,246,0.15)]">
-      <div className="space-y-3">
-        {/* 上段: バッジとアクションボタン群(z-10で前面化) */}
-        <div className="relative z-10 flex items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+    <li className="md:col-span-full md:grid md:grid-cols-subgrid">
+      <article className="group relative flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-neutral-800/80 px-3 py-2.5 transition-colors hover:bg-neutral-900/60 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4">
+        {/* 題名: Stretched Link により行の全面が遷移対象 */}
+        <div className="w-full min-w-0 md:w-auto">
+          <div className="flex min-w-0 items-center gap-2">
+            <DocumentIcon className="size-4 shrink-0 text-neutral-500" />
+            <h2 className="min-w-0 truncate text-sm font-semibold text-neutral-100 transition-colors group-hover:text-blue-400">
+              <a
+                href={documentUrl}
+                className="after:absolute after:inset-0 after:z-0 focus:underline focus:outline-none"
+              >
+                {doc.title}
+              </a>
+            </h2>
             {isMine && (
-              <span className="inline-flex items-center rounded-md border border-blue-500/20 bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-400">
+              <span className="inline-flex shrink-0 items-center rounded-md border border-blue-500/20 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
                 あなたの投稿
               </span>
             )}
-            <span
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] ${
-                isExpiringSoon
-                  ? 'border-amber-500/20 bg-amber-500/10 text-amber-300'
-                  : 'border-neutral-700/60 bg-neutral-800/80 text-neutral-300'
-              }`}
-            >
-              <ClockIcon className="size-3 text-neutral-400" />
-              {remaining}
-            </span>
-            {graceNote && (
+            {doc.attachmentCount > 0 && (
               <span
-                className="text-[11px] text-red-300/90"
-                title={describeGracePeriod()}
+                className="flex shrink-0 items-center gap-1 text-[11px] text-neutral-400"
+                title={`添付画像 ${doc.attachmentCount}件`}
               >
-                {graceNote}
+                <PhotoIcon className="size-3.5 text-neutral-400" />
+                <span className="font-mono">{doc.attachmentCount}</span>
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {onOrganize && (
-              <button
-                type="button"
-                onClick={onOrganize}
-                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100"
-                title="フォルダへの移動とタグの付け替え"
-                aria-label="整理"
-              >
-                <FolderIcon className="size-3.5 text-neutral-400" />
-              </button>
-            )}
+          {/* 抜粋 */}
+          {doc.description && (
+            <p className="mt-0.5 truncate pl-6 text-xs text-neutral-400">
+              {doc.description}
+            </p>
+          )}
 
-            {onRenew && (
-              <button
-                type="button"
-                onClick={onRenew}
-                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100"
-                title="有効期限を数え直して再公開"
-                aria-label="再公開"
-              >
-                <RenewIcon className="size-3.5 text-neutral-400" />
-              </button>
-            )}
-
-            {onDelete && (
-              <button
-                type="button"
-                onClick={onDelete}
-                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
-                title="文書を削除"
-                aria-label="削除"
-              >
-                <TrashIcon className="size-3.5 text-neutral-400" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleCopyUrl}
-              className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100"
-              title={urlCopied ? 'コピー完了' : 'URLをコピー'}
-              aria-label="URLをコピー"
+          {fetchNotice && (
+            <p
+              role="alert"
+              className="relative z-10 mt-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
             >
-              <CompletionIcon
-                isDone={urlCopied}
-                idleIcon={<LinkIcon className="size-3.5 text-neutral-400" />}
-              />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyMarkdown}
-              disabled={isCopyingMarkdown}
-              className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50"
-              title={markdownCopied ? 'コピー完了' : 'Markdownをコピー'}
-              aria-label="Markdownをコピー"
-            >
-              <CompletionIcon
-                isDone={markdownCopied}
-                idleIcon={
-                  <MarkdownCopyIcon className="size-3.5 text-neutral-400" />
-                }
-              />
-            </button>
-          </div>
+              {fetchNotice}
+            </p>
+          )}
         </div>
 
-        {/* タイトル: Stretched Link によりカード全面が遷移対象 */}
-        <h2 className="line-clamp-2 text-base font-bold tracking-tight text-neutral-100 transition-colors group-hover:text-blue-400 sm:text-lg">
-          <a
-            href={documentUrl}
-            className="after:absolute after:inset-0 after:z-0 focus:underline focus:outline-none"
-          >
-            {doc.title}
-          </a>
-        </h2>
-
-        {/* 抜粋 */}
-        {doc.description && (
-          <p className="line-clamp-2 text-xs leading-relaxed text-neutral-400">
-            {doc.description}
-          </p>
-        )}
-      </div>
-
-      {fetchNotice && (
-        <p
-          role="alert"
-          className="relative z-10 mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
-        >
-          {fetchNotice}
-        </p>
-      )}
-
-      {/* 下段: メタ情報とダウンロードボタン(z-10) */}
-      <div className="relative z-10 mt-4 flex items-center justify-between border-t border-neutral-800/80 pt-3 text-xs text-neutral-500">
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[10px] text-neutral-600">
-            #{doc.id}
-          </span>
-          <span className="text-neutral-700">•</span>
-          <time
-            dateTime={doc.createdAt}
-            title={new Date(doc.createdAt).toLocaleString('ja-JP')}
-            className="font-mono text-[11px] text-neutral-400"
-          >
-            {formatRelativeTime(doc.createdAt)}
-          </time>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {doc.attachmentCount > 0 && (
+        {/* タグ: 広い画面だけに出す */}
+        <div className="hidden min-w-0 flex-wrap gap-1 lg:flex">
+          {visibleTags.map((tag) => (
             <span
-              className="flex items-center gap-1 text-[11px] text-neutral-400"
-              title={`添付画像 ${doc.attachmentCount}件`}
+              key={tag}
+              className="max-w-full truncate rounded border border-neutral-700 px-1.5 py-0.5 text-[11px] text-neutral-300"
             >
-              <PhotoIcon className="size-3.5 text-neutral-400" />
-              <span className="font-mono">{doc.attachmentCount}</span>
+              {tag}
+            </span>
+          ))}
+          {hiddenTagCount > 0 && (
+            <span className="px-1 py-0.5 text-[11px] text-neutral-500">
+              ほか {hiddenTagCount} 件
             </span>
           )}
+        </div>
+
+        {/* 期限 */}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] whitespace-nowrap ${
+              isExpiringSoon
+                ? 'border-amber-500/20 bg-amber-500/10 text-amber-300'
+                : 'border-neutral-700/60 bg-neutral-800/80 text-neutral-300'
+            }`}
+          >
+            <ClockIcon className="size-3 text-neutral-400" />
+            {remaining}
+          </span>
+          {graceNote && (
+            <span
+              className="text-[11px] text-red-300/90"
+              title={describeGracePeriod()}
+            >
+              {graceNote}
+            </span>
+          )}
+        </div>
+
+        {/* 作成 */}
+        <time
+          dateTime={doc.createdAt}
+          title={`${new Date(doc.createdAt).toLocaleString('ja-JP')} (#${doc.id})`}
+          className="font-mono text-[11px] whitespace-nowrap text-neutral-400"
+        >
+          {formatRelativeTime(doc.createdAt)}
+        </time>
+
+        {/* 操作 (z-10 で、行全面のリンクより前に出す) */}
+        <div className="relative z-10 ml-auto flex items-center justify-end gap-1.5 md:ml-0">
+          {onOrganize && (
+            <button
+              type="button"
+              onClick={onOrganize}
+              className={ACTION_BUTTON_CLASS}
+              title="フォルダへの移動とタグの付け替え"
+              aria-label="整理"
+            >
+              <FolderIcon className="size-3.5 text-neutral-400" />
+            </button>
+          )}
+
+          {onRenew && (
+            <button
+              type="button"
+              onClick={onRenew}
+              className={ACTION_BUTTON_CLASS}
+              title="有効期限を数え直して再公開"
+              aria-label="再公開"
+            >
+              <RenewIcon className="size-3.5 text-neutral-400" />
+            </button>
+          )}
+
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
+              title="文書を削除"
+              aria-label="削除"
+            >
+              <TrashIcon className="size-3.5 text-neutral-400" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCopyUrl}
+            className={ACTION_BUTTON_CLASS}
+            title={urlCopied ? 'コピー完了' : 'URLをコピー'}
+            aria-label="URLをコピー"
+          >
+            <CompletionIcon
+              isDone={urlCopied}
+              idleIcon={<LinkIcon className="size-3.5 text-neutral-400" />}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyMarkdown}
+            disabled={isCopyingMarkdown}
+            className={ACTION_BUTTON_CLASS}
+            title={markdownCopied ? 'コピー完了' : 'Markdownをコピー'}
+            aria-label="Markdownをコピー"
+          >
+            <CompletionIcon
+              isDone={markdownCopied}
+              idleIcon={
+                <MarkdownCopyIcon className="size-3.5 text-neutral-400" />
+              }
+            />
+          </button>
 
           <button
             type="button"
             onClick={handleDownloadMarkdown}
             disabled={isDownloading}
-            className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-400 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-blue-400 disabled:opacity-50"
+            className={ACTION_BUTTON_CLASS}
             title={isDownloaded ? 'ダウンロード完了' : downloadTitle}
             aria-label="Markdownをダウンロード"
           >
             <CompletionIcon
               isDone={isDownloaded}
-              idleIcon={<DownloadIcon className="size-3.5" />}
+              idleIcon={<DownloadIcon className="size-3.5 text-neutral-400" />}
             />
           </button>
         </div>
-      </div>
-    </article>
+      </article>
+    </li>
   );
 };
