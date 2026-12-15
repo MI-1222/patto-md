@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type FC,
 } from 'react';
@@ -109,8 +108,8 @@ const FolderWorkspace: FC<{
     parseTagFilterQuery(initialTag),
   );
   const [isTagModalOpen, setIsTagModalOpen] = useState(false);
-  /** タグの絞り込みのモーダルで、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
-  const hasRemovedTagRef = useRef(false);
+  /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
+  const [hasRemovedTag, setHasRemovedTag] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
@@ -169,7 +168,7 @@ const FolderWorkspace: FC<{
    * 表は、モーダルを閉じたときに、再読み込みして合わせる。
    */
   const handleTagRemoved = useCallback((tag: string) => {
-    hasRemovedTagRef.current = true;
+    setHasRemovedTag(true);
     setTagFilter((current) => {
       const next = removeTagFromFilter(current, tag);
       if (next !== current) {
@@ -187,13 +186,13 @@ const FolderWorkspace: FC<{
     });
   }, []);
 
-  // タグを削除していたら、モーダルがどの経路で閉じても、表のタグを合わせるため、再読み込みする。
+  // タグを削除していたら、モーダルや設定の表示がどの経路で閉じても、表のタグを合わせるため、再読み込みする。
   useEffect(() => {
-    if (!isTagModalOpen && hasRemovedTagRef.current) {
-      hasRemovedTagRef.current = false;
+    if (!isTagModalOpen && view !== 'settings' && hasRemovedTag) {
+      setHasRemovedTag(false);
       window.location.reload();
     }
-  }, [isTagModalOpen]);
+  }, [isTagModalOpen, view, hasRemovedTag]);
 
   /** 表示を切り替え、URL の `view` を合わせる。履歴に積む。 */
   const applyView = useCallback((next: FolderPageView) => {
@@ -333,6 +332,7 @@ const FolderWorkspace: FC<{
                 apiBaseUrl={apiBaseUrl}
                 onSaved={handleSettingsSaved}
                 onDeleted={handleFolderDeleted}
+                onTagRemoved={handleTagRemoved}
               />
             ) : (
               <>

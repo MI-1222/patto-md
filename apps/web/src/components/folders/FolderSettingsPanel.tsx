@@ -28,6 +28,7 @@ import {
   type FolderSettingsValues,
 } from '../../lib/folders/folderSettingsForm';
 import { FOLDER_VISIBILITY_LABELS } from '../../lib/folders/folderView';
+import { FolderTagManager } from './FolderTagManager';
 
 /** フォルダの設定の画面の `props` 定義。 */
 export interface FolderSettingsPanelProps {
@@ -39,6 +40,8 @@ export interface FolderSettingsPanelProps {
   onSaved: (updated: FolderResponse) => void;
   /** 削除に成功したときに呼ぶ。引数は、削除したフォルダの親の slug (最上位だったときは `null`)。 */
   onDeleted: (parentSlug: string | null) => void;
+  /** タグの管理でタグを削除したときに呼ぶ。引数は、削除したタグと、外した文書の件数。 */
+  onTagRemoved?: (tag: string, removedCount: number) => void;
 }
 
 /** 読み込んだフォルダと、親の情報。 */
@@ -88,6 +91,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   apiBaseUrl,
   onSaved,
   onDeleted,
+  onTagRemoved,
 }) => {
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -629,6 +633,14 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           </p>
           {errorText(shownErrors.tagLimit)}
         </div>
+
+        <FolderTagManager
+          slug={slug}
+          title={loaded.original.title}
+          tagLimit={loaded.original.tagLimit}
+          apiBaseUrl={apiBaseUrl}
+          onRemoved={onTagRemoved}
+        />
       </section>
 
       <section

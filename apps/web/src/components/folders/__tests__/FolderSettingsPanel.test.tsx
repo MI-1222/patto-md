@@ -25,7 +25,15 @@ vi.mock('../../../lib/api/folderAdmin', () => ({
   deleteFolder: vi.fn(),
   fetchOwnedFolders: vi.fn(),
   removeFolderAlias: vi.fn(),
+  removeFolderTag: vi.fn(),
   updateFolder: vi.fn(),
+}));
+// タグの管理の件数は、実際の API に接続させず、タグを 1 件 (rust) だけ含む一覧を返す。
+vi.mock('../../../lib/api', () => ({
+  fetchTagCounts: vi.fn(async () => ({
+    data: { items: [{ tag: 'rust', count: 3 }], basis: 'all' },
+    cacheControl: null,
+  })),
 }));
 
 // React 19 の act 環境フラグを有効化。
@@ -154,6 +162,29 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+  });
+
+  it('タグの節に、タグの管理 (使用中の種類と、タグの削除) を出す。', async () => {
+    await render();
+
+    const section = container.querySelector(
+      '#folder-settings-tags',
+    )!.parentElement!;
+    expect(section.textContent).toContain('タグの管理');
+    expect(section.querySelector('[role="progressbar"]')).not.toBeNull();
+    expect(
+      section.querySelector('button[aria-label="タグ「rust」を削除"]'),
+    ).not.toBeNull();
+  });
+
+  it('設定したタグの上限を、タグの管理のメーターに渡す。', async () => {
+    mockedFetchFolder.mockResolvedValue({
+      data: folderResponse({ tagLimit: 5 }),
+    } as never);
+    await render();
+
+    const meter = container.querySelector('[role="progressbar"]')!;
+    expect(meter.getAttribute('aria-valuemax')).toBe('5');
   });
 
   it('今の値を入力欄に出し、変更が無い間は保存と元に戻すを押せない。', async () => {

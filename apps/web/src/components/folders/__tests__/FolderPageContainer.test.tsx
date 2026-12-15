@@ -1054,6 +1054,49 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         json({ items: [], total: 0, page: 1, limit: 50, totalPages: 0 });
     }
 
+    it('設定でタグを削除したら、設定を離れたときに再読み込みして、表のタグを合わせる。', async () => {
+      routeForSettings();
+      routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
+        json({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });
+      routes['/api/folders/r/tags/remove'] = () =>
+        json({ tag: 'rust', removedCount: 3, scope: 'subtree' });
+      const reload = vi
+        .spyOn(window.location, 'reload')
+        .mockImplementation(() => {});
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const buttonByText = (text: string) =>
+        [...container.querySelectorAll('button')].find(
+          (button) => button.textContent === text,
+        )!;
+
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>(
+            'button[aria-label="タグ「rust」を削除"]',
+          )!
+          .click(),
+      );
+      await act(async () => buttonByText('削除する').click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(reload).not.toHaveBeenCalled();
+
+      const documentsTab = [
+        ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+      ].find((element) => element.textContent === '文書');
+      await act(async () => documentsTab?.click());
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      vi.restoreAllMocks();
+    });
+
     it('タブで設定へ切り替えると、設定の画面を出し、URL の view を合わせる。文書へ戻せる。', async () => {
       routeForSettings();
       await render({ initialDetail: ownedDetail() });
