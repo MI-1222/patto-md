@@ -1,0 +1,224 @@
+import type { FC } from 'react';
+import { MAX_TAGS_PER_DOCUMENT } from '@patto-md/shared';
+import { FolderSubmissionNotice } from '../folders/FolderSubmissionNotice';
+import type { PublishDestinationState } from './usePublishDestination';
+
+/** 投稿先の入力欄の `props` 定義。 */
+export interface PublishDestinationFieldsProps {
+  /** 投稿先の状態と操作 (`usePublishDestination` の戻り値)。 */
+  destination: PublishDestinationState;
+  /** ログインしているか。確かめる前は `null`。 */
+  isSignedIn: boolean | null;
+  /** 公開の処理中か。真の間は入力を止める。 */
+  disabled?: boolean;
+  /** 見出し。既定は「投稿先 (任意)」。 */
+  legend?: string;
+  /** 「フォルダに入れない」の選択肢の文言。既定は「フォルダに入れない」。 */
+  noneLabel?: string;
+  /** 「フォルダに入れない」の前に置く、追加の選択肢 (「今のまま」など)。 */
+  leadingOptions?: readonly { value: string; label: string }[];
+}
+
+/** 入力欄の共通のスタイル。 */
+const INPUT_CLASS =
+  'rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+
+/**
+ * 公開の画面の、投稿先 (フォルダとタグ) の入力欄。
+ *
+ * - フォルダ: 自分のフォルダと、指定して加えた投稿先から選ぶ。何も選ばなければ、フォルダに入れない。
+ * - 「ほかのフォルダ」: 投稿を受け付けているフォルダを、URL (または slug) で加える。
+ * - タグ: 空白かカンマで区切って入力する。
+ * - 投稿を受け付けているフォルダを選んだときは、整理・統合される場合がある旨を案内する。
+ */
+export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
+  destination,
+  isSignedIn,
+  disabled = false,
+  legend = '投稿先 (任意)',
+  noneLabel = 'フォルダに入れない',
+  leadingOptions = [],
+}) => {
+  const {
+    ownedFolders,
+    ownedStatus,
+    extraFolder,
+    selectedFolderId,
+    selectedFolder,
+    selectFolder,
+    referenceInput,
+    setReferenceInput,
+    addReference,
+    isResolvingReference,
+    referenceError,
+    tagsText,
+    setTagsText,
+    tagResult,
+  } = destination;
+
+  return (
+    <fieldset
+      className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/40 p-3.5"
+      disabled={disabled}
+    >
+      <legend className="px-1 text-xs font-semibold text-neutral-300">
+        {legend}
+      </legend>
+
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <label
+          htmlFor="destination-folder-select"
+          className="text-xs text-neutral-400"
+        >
+          フォルダ:
+        </label>
+        <select
+          id="destination-folder-select"
+          value={selectedFolderId}
+          onChange={(event) => selectFolder(event.target.value)}
+          className={`${INPUT_CLASS} max-w-full min-w-48`}
+        >
+          {leadingOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+          <option value="">{noneLabel}</option>
+          {ownedFolders.length > 0 && (
+            <optgroup label="自分のフォルダ">
+              {ownedFolders.map((folder) => (
+                <option key={folder.id} value={folder.id}>
+                  {folder.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {extraFolder && (
+            <optgroup label="指定したフォルダ">
+              <option value={extraFolder.id}>{extraFolder.label}</option>
+            </optgroup>
+          )}
+        </select>
+        {isSignedIn && ownedStatus === 'loading' && (
+          <span className="text-xs text-neutral-500">読み込み中...</span>
+        )}
+        {isSignedIn && ownedStatus === 'error' && (
+          <span className="text-xs text-amber-400/90">
+            自分のフォルダを読み込めませんでした。
+          </span>
+        )}
+        {isSignedIn === false && (
+          <span className="text-xs text-neutral-500">
+            ログインすると、自分のフォルダを選べます
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <label
+          htmlFor="destination-reference-input"
+          className="text-xs text-neutral-400"
+        >
+          ほかのフォルダ:
+        </label>
+        <input
+          id="destination-reference-input"
+          type="text"
+          value={referenceInput}
+          onChange={(event) => setReferenceInput(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void addReference();
+            }
+          }}
+          placeholder="フォルダの URL (…/f/名前) または名前"
+          aria-describedby="destination-reference-help"
+          className={`${INPUT_CLASS} w-64 max-w-full`}
+        />
+        <button
+          type="button"
+          onClick={() => void addReference()}
+          disabled={referenceInput.trim() === '' || isResolvingReference}
+          className="rounded-lg border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isResolvingReference ? '確認中...' : '加える'}
+        </button>
+        <p
+          id="destination-reference-help"
+          className="basis-full text-xs text-neutral-500"
+        >
+          投稿を受け付けているフォルダを、URL または名前 (slug) で指定できます。
+        </p>
+        {referenceError && (
+          <p role="alert" className="basis-full text-xs text-red-400">
+            {referenceError.message}
+            {referenceError.unlockSlug && (
+              <>
+                {' '}
+                <a
+                  href={`/f/${encodeURIComponent(referenceError.unlockSlug)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+                >
+                  フォルダのページを開く
+                </a>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+
+      {selectedFolder && (
+        <FolderSubmissionNotice
+          acceptSubmissions={selectedFolder.acceptSubmissions}
+        />
+      )}
+
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <label
+            htmlFor="destination-tags-input"
+            className="text-xs text-neutral-400"
+          >
+            タグ:
+          </label>
+          <input
+            id="destination-tags-input"
+            type="text"
+            value={tagsText}
+            onChange={(event) => setTagsText(event.target.value)}
+            placeholder="空白かカンマで区切る (例: 設計 運用)"
+            aria-invalid={tagResult.error !== null}
+            aria-describedby="destination-tags-help"
+            className={`${INPUT_CLASS} w-72 max-w-full`}
+          />
+        </div>
+        {tagResult.tags.length > 0 && (
+          <ul
+            aria-label="付けるタグ"
+            className="flex flex-wrap gap-1.5 text-xs text-neutral-300"
+          >
+            {tagResult.tags.map((tag) => (
+              <li
+                key={tag}
+                className="rounded-full border border-neutral-700 px-2 py-0.5"
+              >
+                {tag}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p
+          id="destination-tags-help"
+          role={tagResult.error ? 'alert' : undefined}
+          className={`text-xs ${tagResult.error ? 'text-red-400' : 'text-neutral-500'}`}
+        >
+          {tagResult.error ??
+            `1 文書に ${MAX_TAGS_PER_DOCUMENT} 件まで付けられます。`}
+        </p>
+      </div>
+    </fieldset>
+  );
+};

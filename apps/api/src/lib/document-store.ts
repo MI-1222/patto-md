@@ -50,6 +50,10 @@ export interface CreateDocumentInput {
   ownerProvider?: OwnerProvider | null;
   /** 添付ファイル一覧(省略時は空配列)。 */
   attachments?: CreateDocumentAttachmentItem[];
+  /** 所属させるフォルダの ID(省略時は所属しない)。存在の確認と投稿の可否は、呼び出し側が済ませる。 */
+  folderId?: string | null;
+  /** 付けるタグ(省略時は付けない)。検証と正規化の済んだ値を渡す。 */
+  tags?: string[];
   /** 作成日時(ISO 8601、省略時は現在日時)。 */
   createdAt?: string;
 }
@@ -172,6 +176,7 @@ export const MAX_SLUG_COLLISION_RETRIES = 3;
  * @throws {SlugCollisionError} Slug の衝突によりリトライ上限を超過した場合。
  * @throws {DuplicateAttachmentIdError} 添付ファイル ID が重複した場合。
  * @throws {R2KeyInUseError} 他の文書が参照する R2 キーを指定した場合。
+ * @throws フォルダが存在しない場合 (外部キー制約の違反)。呼び出し側で、存在の確認を済ませておく。
  */
 export async function createDocument(
   db: D1Database,
@@ -188,6 +193,8 @@ export async function createDocument(
     ownerUserId = null,
     ownerProvider = null,
     attachments = [],
+    folderId = null,
+    tags = [],
     createdAt: inputCreatedAt,
   } = input;
 
@@ -248,8 +255,9 @@ export async function createDocument(
         owner_provider,
         created_at,
         updated_at,
-        content_size
-      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        content_size,
+        folder_id
+      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE ${keysUnused.sql}`,
       )
       .bind(
@@ -267,6 +275,7 @@ export async function createDocument(
         createdAt,
         updatedAt,
         contentSize,
+        folderId,
         ...keysUnused.params,
       );
 
@@ -296,10 +305,27 @@ export async function createDocument(
         );
     });
 
+    const tagStatements = tags.map((tag) =>
+      db
+        .prepare(
+          `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+        SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
+        WHERE ${keysUnused.sql}`,
+        )
+        .bind(
+          candidateSlug,
+          tag,
+          candidateSlug,
+          createdAt,
+          ...keysUnused.params,
+        ),
+    );
+
     try {
       const [documentResult] = await db.batch([
         documentStatement,
         ...attachmentStatements,
+        ...tagStatements,
       ]);
       if (documentResult?.meta.changes === 0) {
         throw new R2KeyInUseError();

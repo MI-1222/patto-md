@@ -21,6 +21,7 @@ import {
   MODIFY_TOKEN_PATTERN,
 } from '../constants/tokens.ts';
 import { isAllowedImageMimeType } from '../utils/mime.ts';
+import { documentTagsSchema } from './tag.ts';
 
 /**
  * パスコードの入力。前後の空白を除いた値を、設定と照合に使う。
@@ -98,6 +99,12 @@ const documentAttachmentListSchema = z
   )
   .default([]);
 
+/** 文書の所属先のフォルダの ID のスキーマ。 */
+export const documentFolderIdSchema = z
+  .string()
+  .min(1, 'フォルダの ID は必須である。')
+  .max(64, 'フォルダの ID が長すぎる。');
+
 /** ドキュメント確定コミット要求(`POST /api/documents`)のバリデーションスキーマ。 */
 export const documentCommitRequestSchema = z
   .object({
@@ -141,6 +148,12 @@ export const documentCommitRequestSchema = z
         `パスコードは${MAX_PASSCODE_LENGTH}文字以下である必要がある。`,
       )
       .optional(),
+
+    /** 公開先のフォルダの ID(任意)。省くとフォルダに所属しない。 */
+    folderId: documentFolderIdSchema.optional(),
+
+    /** 文書に付けるタグ(任意)。 */
+    tags: documentTagsSchema.optional(),
   })
   .refine(
     (data) => {
@@ -195,6 +208,21 @@ export type DocumentCommitResponse = z.infer<
   typeof documentCommitResponseSchema
 >;
 
+/** 文書の所属先として応答に含める、フォルダの要約のスキーマ。 */
+export const documentFolderSummarySchema = z.object({
+  /** フォルダの ID。 */
+  id: z.string(),
+
+  /** フォルダの正規の slug。 */
+  slug: z.string(),
+
+  /** フォルダの名前。 */
+  title: z.string(),
+});
+
+/** 文書の所属先として応答に含める、フォルダの要約の型。 */
+export type DocumentFolderSummary = z.infer<typeof documentFolderSummarySchema>;
+
 /** ドキュメント詳細閲覧レスポンス(`GET /api/documents/:id`)のスキーマ。 */
 export const documentResponseSchema = z.object({
   /** ドキュメントID(Slug)。 */
@@ -233,6 +261,12 @@ export const documentResponseSchema = z.object({
    */
   expiration: z.enum(EXPIRATION_PRESETS).optional(),
 
+  /**
+   * 猶予の期間が終わる日時(ISO 8601文字列)。
+   * 有効期限を過ぎ、猶予の期間内にある文書を、所有者かフォルダ管理者が取得した場合だけ含める。
+   */
+  graceEndsAt: z.iso.datetime().optional(),
+
   /** 作成日時(ISO 8601文字列)。 */
   createdAt: z.iso.datetime(),
 
@@ -241,6 +275,15 @@ export const documentResponseSchema = z.object({
 
   /** 添付ファイル一覧。 */
   attachments: z.array(documentAttachmentSchema),
+
+  /**
+   * 所属するフォルダ(所属しない場合は `null`)。
+   * 限定公開とパスコード保護のフォルダは、フォルダの URL を知らせないため、成功の応答には含めない (キーを省く)。
+   */
+  folder: documentFolderSummarySchema.nullable().optional(),
+
+  /** 文書に付けられたタグ。 */
+  tags: z.array(z.string()).optional(),
 });
 
 /** ドキュメント詳細閲覧レスポンスの型。 */
@@ -268,6 +311,16 @@ export const documentListItemSchema = z.object({
 
   /** 添付ファイル数。 */
   attachmentCount: z.number().int().nonnegative(),
+
+  /**
+   * 所属するフォルダ(所属しない場合は `null`)。
+   * 所有者向けの一覧 (`mine`) と、フォルダを指定した一覧のほかでは、公開のフォルダだけを含める。
+   * 限定公開とパスコード保護のフォルダに属する文書では、キーを省く。
+   */
+  folder: documentFolderSummarySchema.nullable().optional(),
+
+  /** 文書に付けられたタグ。 */
+  tags: z.array(z.string()).optional(),
 });
 
 /** ドキュメント一覧の単一要素型。 */
@@ -278,17 +331,14 @@ export const documentListResponseSchema = z.object({
   /** ドキュメント一覧。 */
   items: z.array(documentListItemSchema),
 
-  /** 検索条件に合致する総件数。 */
-  total: z.number().int().nonnegative(),
-
   /** 現在のページ番号(1始まり)。 */
   page: z.number().int().positive(),
 
   /** 1ページあたりの最大取得件数。 */
   limit: z.number().int().positive(),
 
-  /** 総ページ数。 */
-  totalPages: z.number().int().nonnegative(),
+  /** 次のページがあるか。総件数は数えない。 */
+  hasNext: z.boolean(),
 });
 
 /** ドキュメント一覧取得レスポンスの型。 */
@@ -379,6 +429,49 @@ export const documentUpdateResponseSchema = z.object({
 /** ドキュメント更新レスポンスの型。 */
 export type DocumentUpdateResponse = z.infer<
   typeof documentUpdateResponseSchema
+>;
+
+/**
+ * 文書の整理要求(`PATCH /api/documents/:id/organize`)のスキーマ。
+ *
+ * フォルダへの移動とタグの付け替えを、本文を送らずに行う。
+ * `folderId` に `null` を指定するとフォルダから外し、`tags` は指定した内容で置き換える。
+ */
+export const documentOrganizeRequestSchema = z
+  .object({
+    /** 移動先のフォルダの ID。`null` でフォルダから外す。 */
+    folderId: documentFolderIdSchema.nullable().optional(),
+
+    /** 付け替え後のタグの全体。空の配列ですべて外す。 */
+    tags: documentTagsSchema.optional(),
+  })
+  .refine((data) => data.folderId !== undefined || data.tags !== undefined, {
+    message: 'folderId または tags のどちらかを指定する必要がある。',
+  });
+
+/** 文書の整理要求の型。 */
+export type DocumentOrganizeRequest = z.infer<
+  typeof documentOrganizeRequestSchema
+>;
+
+/** 文書の整理レスポンス(`PATCH /api/documents/:id/organize`)のスキーマ。 */
+export const documentOrganizeResponseSchema = z.object({
+  /** ドキュメントID(`Slug`)。 */
+  id: z.string(),
+
+  /** 所属するフォルダの ID(所属しない場合は `null`)。 */
+  folderId: z.string().nullable(),
+
+  /** 整理後のタグ。 */
+  tags: z.array(z.string()),
+
+  /** 最終更新日時(ISO 8601文字列)。 */
+  updatedAt: z.iso.datetime(),
+});
+
+/** 文書の整理レスポンスの型。 */
+export type DocumentOrganizeResponse = z.infer<
+  typeof documentOrganizeResponseSchema
 >;
 
 /** ドキュメント再公開・有効期限延長要求(`POST /api/documents/:id/renew`)のスキーマ。 */

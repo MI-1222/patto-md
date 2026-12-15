@@ -1,0 +1,583 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FC,
+} from 'react';
+import type { FolderDetailResponse } from '@patto-md/shared';
+import {
+  ApiError,
+  fetchDocuments,
+  fetchFolder,
+  ProtectedFolderError,
+  type ProtectedFolderSummary,
+} from '../../lib/api/client';
+import {
+  isTagFilterActive,
+  parseTagFilterQuery,
+  removeTagFromFilter,
+  tagFilterToQuery,
+  type TagFilterState,
+} from '../../lib/documents/tagFilter';
+import {
+  buildFolderPath,
+  findFolderPath,
+  parseFolderView,
+  withTagQuery,
+  withViewQuery,
+  type FolderPageView,
+} from '../../lib/folders/folderView';
+import { buildPublishHref } from '../../lib/publish/destination';
+import { TagFilterModal } from '../documents/TagFilterModal';
+import {
+  FolderContentsTable,
+  type FolderContentsTableProps,
+} from './FolderContentsTable';
+import { FolderCreateModal } from './FolderCreateModal';
+import { FolderHeader } from './FolderHeader';
+import { FolderMoveModal } from './FolderMoveModal';
+import { FolderPasscodeForm } from './FolderPasscodeForm';
+import { FolderSettingsPanel } from './FolderSettingsPanel';
+import { FolderSubmissionNotice } from './FolderSubmissionNotice';
+import { FolderToolbar } from './FolderToolbar';
+import {
+  FOLDER_VIEW_PANEL_ID,
+  FolderViewTabs,
+  folderViewTabId,
+} from './FolderViewTabs';
+import { FolderTree } from './FolderTree';
+import {
+  useFolderDocuments,
+  type FolderDocumentsLoader,
+} from './useFolderDocuments';
+import { useFolderOwnership } from './useFolderOwnership';
+import { useFolderTree, type FolderTreeLoaders } from './useFolderTree';
+
+/** フォルダのページの `props` 定義。 */
+export interface FolderPageContainerProps {
+  /** URL で指定されたフォルダの slug(正規の slug)。 */
+  slug: string;
+  /** サーバーで取得できたフォルダの詳細。取得できなかったときは省く。 */
+  initialDetail?: FolderDetailResponse;
+  /** サーバーで、パスコードが必要と分かったフォルダの情報。 */
+  protectedFolder?: ProtectedFolderSummary;
+  /** URL の `tag` パラメータの値。絞り込みの初期値になる。 */
+  initialTag?: string;
+  /** URL の `view` パラメータの値。所有者のときだけ、設定の表示の初期値になる。 */
+  initialView?: string;
+  /** 接続先 API のベース URL。 */
+  apiBaseUrl: string;
+}
+
+/** 選んだフォルダの中身と、階層のツリーを並べる作業の画面。 */
+const FolderWorkspace: FC<{
+  detail: FolderDetailResponse;
+  initialTag: string;
+  initialView: string;
+  apiBaseUrl: string;
+}> = ({ detail, initialTag, initialView, apiBaseUrl }) => {
+  /** 文書の取得。子孫を含めるかは、呼び出しごとに指定する。 */
+  const loadDocuments = useCallback<FolderDocumentsLoader>(
+    async (slug, page, limit, tag, descendants, query) =>
+      (
+        await fetchDocuments({
+          folder: slug,
+          descendants,
+          page,
+          limit,
+          tag,
+          q: query,
+          baseUrl: apiBaseUrl,
+        })
+      ).data,
+    [apiBaseUrl],
+  );
+  const loaders = useMemo<FolderTreeLoaders>(
+    () => ({
+      loadFolder: async (slug) =>
+        (await fetchFolder({ slug, baseUrl: apiBaseUrl })).data,
+      loadDocuments: (slug, page, limit, tag) =>
+        loadDocuments(slug, page, limit, tag, false, ''),
+    }),
+    [apiBaseUrl, loadDocuments],
+  );
+
+  const [selectedId, setSelectedId] = useState(detail.id);
+  const [tagFilter, setTagFilter] = useState<TagFilterState>(() =>
+    parseTagFilterQuery(initialTag),
+  );
+  const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
+  const [hasRemovedTag, setHasRemovedTag] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
+  /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
+  const isOwner = useFolderOwnership(detail, apiBaseUrl);
+  const [requestedView, setRequestedView] = useState<FolderPageView>(() =>
+    parseFolderView(initialView),
+  );
+  /** 設定の表示は所有者だけに出す。所有者でなければ、URL が設定を指していても文書を出す。 */
+  const view: FolderPageView = isOwner ? requestedView : 'documents';
+  /** 絞り込んでいないときと、絞り込み中の、子孫をまとめるかの選択。絞り込みを外すと、前の選択へ戻る。 */
+  const [plainDescendants, setPlainDescendants] = useState(false);
+  const [filteredDescendants, setFilteredDescendants] = useState(true);
+  /** 実行中の題名の検索語。検索していないときは空文字。URL には載せない。 */
+  const [searchQuery, setSearchQuery] = useState('');
+  const tagQuery = tagFilterToQuery(tagFilter);
+  const isFiltered = isTagFilterActive(tagFilter) || searchQuery !== '';
+  const includeDescendants = isFiltered
+    ? filteredDescendants
+    : plainDescendants;
+  /**
+   * 表に、フォルダ別のツリーの読み込みではなく、文書だけの 1 本の一覧を出すか。
+   * 子孫をまとめるときと、題名で検索するとき(子フォルダの行は出さない)が当たる。
+   */
+  const isFlat = includeDescendants || searchQuery !== '';
+
+  const tree = useFolderTree({
+    detail,
+    loaders,
+    tag: tagQuery,
+    alwaysLoadId: isFlat ? undefined : selectedId,
+  });
+
+  const entry = tree.state.entries[selectedId] ?? tree.state.entries[detail.id];
+  const path = findFolderPath(tree.state, entry.folder.id) ?? [entry.folder];
+
+  const { expand } = tree;
+  /** 設定の画面に、保存していない変更があるか。離れる操作の前の確認と、ページを離れるときの確認に使う。 */
+  const settingsDirtyRef = useRef(false);
+  const handleSettingsDirtyChange = useCallback((isDirty: boolean) => {
+    settingsDirtyRef.current = isDirty;
+  }, []);
+  /**
+   * 設定の画面の保存していない変更を、捨ててよいかを確かめる。変更が無ければ、確認せずに真を返す。
+   * 捨てると決めたときは、離れた後に確認が重ならないよう、変更なしとして扱う。
+   */
+  const confirmDiscardSettings = useCallback(() => {
+    if (!settingsDirtyRef.current) return true;
+    if (
+      !window.confirm(
+        '保存していない設定の変更があります。破棄して移動しますか?',
+      )
+    ) {
+      return false;
+    }
+    settingsDirtyRef.current = false;
+    return true;
+  }, []);
+
+  // 閉じる、再読み込みなどでページを離れるときも、保存していない設定の変更を確認させる。
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!settingsDirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  const selectFolder = useCallback(
+    (folderId: string) => {
+      // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
+      if (folderId !== selectedId && !confirmDiscardSettings()) return;
+      setSelectedId(folderId);
+      expand(folderId);
+    },
+    [expand, selectedId, confirmDiscardSettings],
+  );
+
+  /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
+  const applyTagFilter = useCallback((next: TagFilterState) => {
+    setIsTagModalOpen(false);
+    setTagFilter(next);
+    const search = withTagQuery(window.location.search, tagFilterToQuery(next));
+    window.history.pushState(null, '', `${window.location.pathname}${search}`);
+  }, []);
+
+  /**
+   * タグを削除できたときに、絞り込みから、削除したタグを外す。
+   * 絞り込みの式にそのタグが含まれる場合は、式を使えなくなるため、絞り込みを解除する。
+   * 表は、モーダルを閉じたときに、再読み込みして合わせる。
+   */
+  const handleTagRemoved = useCallback((tag: string) => {
+    setHasRemovedTag(true);
+    setTagFilter((current) => {
+      const next = removeTagFromFilter(current, tag);
+      if (next !== current) {
+        const search = withTagQuery(
+          window.location.search,
+          tagFilterToQuery(next),
+        );
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${search}`,
+        );
+      }
+      return next;
+    });
+  }, []);
+
+  // タグを削除していたら、モーダルや設定の表示がどの経路で閉じても、表のタグを合わせるため、再読み込みする。
+  useEffect(() => {
+    if (!isTagModalOpen && view !== 'settings' && hasRemovedTag) {
+      setHasRemovedTag(false);
+      window.location.reload();
+    }
+  }, [isTagModalOpen, view, hasRemovedTag]);
+
+  /** 表示を切り替え、URL の `view` を合わせる。履歴に積む。 */
+  const applyView = useCallback(
+    (next: FolderPageView) => {
+      // 設定の画面から離れると、保存していない変更が消える。
+      if (next !== 'settings' && !confirmDiscardSettings()) return;
+      setRequestedView(next);
+      const search = withViewQuery(window.location.search, next);
+      window.history.pushState(
+        null,
+        '',
+        `${window.location.pathname}${search}`,
+      );
+    },
+    [confirmDiscardSettings],
+  );
+
+  /** 設定を保存できたら、見出しとツリーに反映するため、そのフォルダの設定のページを開き直す。 */
+  const handleSettingsSaved = useCallback((updated: { slug: string }) => {
+    // 保存できたため、開き直すときに、ページを離れる確認を出さない。
+    settingsDirtyRef.current = false;
+    window.location.href = `${buildFolderPath(updated.slug)}${withViewQuery('', 'settings')}`;
+  }, []);
+
+  /** フォルダを削除できたら、親のフォルダのページへ移る。最上位のフォルダだったときは、トップへ移る。 */
+  const handleFolderDeleted = useCallback((parentSlug: string | null) => {
+    // 削除できたため、移るときに、ページを離れる確認を出さない。
+    settingsDirtyRef.current = false;
+    // 今のページを置き換えて移る。
+    window.location.replace(parentSlug ? buildFolderPath(parentSlug) : '/');
+  }, []);
+
+  /** 戻る・進むで URL の `tag` と `view` が変わったら、絞り込みと表示を合わせる。 */
+  useEffect(() => {
+    const handlePopState = () => {
+      setRequestedView(
+        parseFolderView(
+          new URLSearchParams(window.location.search).get('view'),
+        ),
+      );
+      setIsTagModalOpen(false);
+      setTagFilter(
+        parseTagFilterQuery(
+          new URLSearchParams(window.location.search).get('tag') ?? '',
+        ),
+      );
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const flat = useFolderDocuments({
+    enabled: isFlat,
+    slug: entry.folder.slug,
+    tag: tagQuery,
+    query: searchQuery,
+    descendants: includeDescendants,
+    load: loadDocuments,
+  });
+
+  const openDocument = useCallback((documentId: string) => {
+    window.location.href = `/p/${encodeURIComponent(documentId)}`;
+  }, []);
+
+  const folders = isFlat
+    ? []
+    : entry.childIds
+        .map((id) => tree.state.entries[id]?.folder)
+        .filter((folder) => folder !== undefined);
+
+  const hasLoadError =
+    entry.childrenStatus === 'error' || entry.documentsStatus === 'error';
+  const isLoading =
+    entry.childrenStatus === 'idle' ||
+    entry.childrenStatus === 'loading' ||
+    entry.documentsStatus === 'idle' ||
+    entry.documentsStatus === 'loading';
+  const status: FolderContentsTableProps['status'] = hasLoadError
+    ? 'error'
+    : isLoading
+      ? 'loading'
+      : 'loaded';
+
+  /** 表に渡す文書と状態。子孫をまとめるときと検索中は、まとめて取得した一覧を使う。 */
+  const table = isFlat
+    ? {
+        documents: flat.items,
+        status: flat.status,
+        errorMessage: flat.errorMessage,
+        hasMore: flat.hasMore,
+        isLoadingMore: flat.isLoadingMore,
+        moreErrorMessage: flat.moreErrorMessage,
+        onRetry: flat.retry,
+        onLoadMore: flat.loadMore,
+      }
+    : {
+        documents: entry.documents,
+        status,
+        errorMessage: entry.childrenError ?? entry.documentsError,
+        hasMore: entry.hasMoreDocuments,
+        isLoadingMore: entry.isLoadingMore,
+        moreErrorMessage: entry.moreError,
+        onRetry: () => tree.retry(entry.folder.id),
+        onLoadMore: () => tree.loadMore(entry.folder.id),
+      };
+
+  return (
+    <div className="space-y-6">
+      <FolderHeader
+        ancestors={detail.ancestors}
+        path={path}
+        onSelectFolder={selectFolder}
+        manageActions={
+          isOwner
+            ? {
+                onCreateChild: () => setIsCreateModalOpen(true),
+                onMove: () => setIsMoveModalOpen(true),
+              }
+            : undefined
+        }
+      />
+      <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3">
+          <FolderTree
+            rows={tree.rows}
+            selectedFolderId={entry.folder.id}
+            onToggleFolder={tree.toggle}
+            onSelectFolder={selectFolder}
+            onOpenDocument={(document) => openDocument(document.id)}
+            onLoadMore={tree.loadMore}
+            onRetry={tree.retry}
+          />
+          <FolderSubmissionNotice
+            acceptSubmissions={entry.folder.acceptSubmissions}
+            postHref={buildPublishHref(entry.folder.slug)}
+          />
+        </div>
+        <div className="min-w-0 space-y-3">
+          {isOwner && <FolderViewTabs view={view} onChange={applyView} />}
+          <div
+            id={FOLDER_VIEW_PANEL_ID}
+            role={isOwner ? 'tabpanel' : undefined}
+            aria-labelledby={isOwner ? folderViewTabId(view) : undefined}
+            className="space-y-3"
+          >
+            {view === 'settings' ? (
+              <FolderSettingsPanel
+                key={entry.folder.slug}
+                slug={entry.folder.slug}
+                apiBaseUrl={apiBaseUrl}
+                onSaved={handleSettingsSaved}
+                onDeleted={handleFolderDeleted}
+                onTagRemoved={handleTagRemoved}
+                onMove={() => setIsMoveModalOpen(true)}
+                onDirtyChange={handleSettingsDirtyChange}
+              />
+            ) : (
+              <>
+                <FolderToolbar
+                  tagFilter={tagFilter}
+                  onOpenTagFilter={() => setIsTagModalOpen(true)}
+                  onChangeTagFilter={applyTagFilter}
+                  searchQuery={searchQuery}
+                  onSubmitSearch={setSearchQuery}
+                  includeDescendants={includeDescendants}
+                  onChangeIncludeDescendants={
+                    isFiltered ? setFilteredDescendants : setPlainDescendants
+                  }
+                />
+                <FolderContentsTable
+                  folders={folders}
+                  isFiltered={isFiltered}
+                  onSelectFolder={selectFolder}
+                  {...table}
+                />
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+      {isCreateModalOpen && (
+        <FolderCreateModal
+          initialParentId={entry.folder.id}
+          apiBaseUrl={apiBaseUrl}
+          onClose={() => setIsCreateModalOpen(false)}
+          onCreated={(created) => {
+            setIsCreateModalOpen(false);
+            window.location.href = buildFolderPath(created.slug);
+          }}
+        />
+      )}
+      {isMoveModalOpen && (
+        <FolderMoveModal
+          folder={entry.folder}
+          apiBaseUrl={apiBaseUrl}
+          onClose={() => setIsMoveModalOpen(false)}
+          onMoved={() => {
+            setIsMoveModalOpen(false);
+            // 移せたため、開き直すときに、ページを離れる確認を出さない。
+            settingsDirtyRef.current = false;
+            window.location.href = buildFolderPath(entry.folder.slug);
+          }}
+        />
+      )}
+      {isTagModalOpen && (
+        <TagFilterModal
+          initial={tagFilter}
+          scope={{
+            folder: entry.folder.slug,
+            descendants: filteredDescendants,
+          }}
+          apiBaseUrl={apiBaseUrl}
+          onApply={applyTagFilter}
+          onClose={() => setIsTagModalOpen(false)}
+          removal={
+            isOwner
+              ? {
+                  folderSlug: entry.folder.slug,
+                  folderTitle: entry.folder.title,
+                  onRemoved: handleTagRemoved,
+                }
+              : undefined
+          }
+        />
+      )}
+    </div>
+  );
+};
+
+/** フォルダの取得の状態。 */
+type FolderLoadState =
+  | { phase: 'ready'; detail: FolderDetailResponse }
+  | { phase: 'checking' }
+  | {
+      phase: 'locked';
+      folder: ProtectedFolderSummary;
+      /** 照合に成功した後も、保護が解けなかったか。 */
+      afterUnlock: boolean;
+    }
+  | { phase: 'notFound' }
+  | { phase: 'error'; message: string };
+
+/**
+ * フォルダのページの本体。
+ *
+ * サーバーでフォルダを取得できたときは、そのまま作業の画面を描画する。
+ * 取得できなかったとき(パスコードの認証の Cookie が、サーバーに届かない構成を含む)は、
+ * ブラウザから取り直し、それでもパスコードが必要なら、鍵のかかった表示にする。
+ */
+export const FolderPageContainer: FC<FolderPageContainerProps> = ({
+  slug,
+  initialDetail,
+  protectedFolder,
+  initialTag = '',
+  initialView = '',
+  apiBaseUrl,
+}) => {
+  const [loadState, setLoadState] = useState<FolderLoadState>(() =>
+    initialDetail
+      ? { phase: 'ready', detail: initialDetail }
+      : { phase: 'checking' },
+  );
+
+  /**
+   * フォルダを、ブラウザから取得する。
+   *
+   * @param afterUnlock - パスコードの照合に成功した直後の取得か。このとき保護のままなら、認証が保たれなかったことを知らせる。
+   */
+  const load = useCallback(
+    async (afterUnlock = false) => {
+      setLoadState({ phase: 'checking' });
+      try {
+        const { data } = await fetchFolder({ slug, baseUrl: apiBaseUrl });
+        setLoadState({ phase: 'ready', detail: data });
+      } catch (error) {
+        if (error instanceof ProtectedFolderError) {
+          setLoadState({ phase: 'locked', folder: error.folder, afterUnlock });
+        } else if (error instanceof ApiError && error.status === 404) {
+          setLoadState({ phase: 'notFound' });
+        } else {
+          setLoadState({
+            phase: 'error',
+            message:
+              error instanceof Error && error.message
+                ? error.message
+                : 'フォルダの読み込みに失敗しました。',
+          });
+        }
+      }
+    },
+    [slug, apiBaseUrl],
+  );
+
+  useEffect(() => {
+    if (!initialDetail) void load();
+  }, [initialDetail, load]);
+
+  switch (loadState.phase) {
+    case 'ready':
+      return (
+        <FolderWorkspace
+          key={loadState.detail.id}
+          detail={loadState.detail}
+          initialTag={initialTag}
+          initialView={initialView}
+          apiBaseUrl={apiBaseUrl}
+        />
+      );
+    case 'checking':
+      return (
+        <p role="status" className="text-sm text-neutral-400">
+          {protectedFolder
+            ? `${protectedFolder.title} を確認しています。`
+            : 'フォルダを読み込んでいます。'}
+        </p>
+      );
+    case 'locked':
+      return (
+        <FolderPasscodeForm
+          key={loadState.folder.id}
+          title={loadState.folder.title}
+          slug={slug}
+          apiBaseUrl={apiBaseUrl}
+          onUnlocked={() => void load(true)}
+          notice={
+            loadState.afterUnlock
+              ? 'パスコードは一致しましたが、ブラウザが認証の情報を保存できなかった可能性があります。Cookie の設定を確認して、もう一度お試しください。'
+              : null
+          }
+        />
+      );
+    case 'notFound':
+      return (
+        <p role="alert" className="text-sm text-neutral-300">
+          フォルダが見つかりません。
+        </p>
+      );
+    default:
+      return (
+        <div role="alert" className="space-y-2 text-sm text-red-300">
+          <p>{loadState.message}</p>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-neutral-700 px-3 py-1 text-neutral-200 hover:bg-neutral-800"
+          >
+            もう一度読み込む
+          </button>
+        </div>
+      );
+  }
+};

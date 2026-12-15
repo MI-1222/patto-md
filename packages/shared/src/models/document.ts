@@ -53,6 +53,9 @@ export interface DocumentRecord {
   /** パスコード保護時の照合用ハッシュ値。 */
   passcode_hash: string | null;
 
+  /** 所属するフォルダの ID (`null` の場合は、どのフォルダにも属さない)。 */
+  folder_id: string | null;
+
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
 

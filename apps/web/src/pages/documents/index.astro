@@ -12,6 +12,7 @@ import {
   resolveServerApiBaseUrl,
 } from '../../lib/api';
 import { DocumentListContainer } from '../../components/documents';
+import { parseDocumentListUrl } from '../../lib/documents/listUrl';
 import type { DocumentListResponse } from '@patto-md/shared';
 
 /** サーバーサイド実行時に解決されたAPIベースURL。 */
@@ -22,30 +23,40 @@ const fetcher = getFetcher(Astro.locals);
 /** SSR時に取得したドキュメント一覧の初期データ。 */
 let initialData: DocumentListResponse = {
   items: [],
-  total: 0,
   page: 1,
   limit: 12,
-  totalPages: 0,
+  hasNext: false,
 };
 
-try {
-  const result = await fetchDocuments({
-    page: 1,
-    limit: 12,
-    baseUrl: apiBaseUrl,
-    customFetch: fetcher,
-  });
-  initialData = result.data;
+/**
+ * 自分の文書のみの絞り込み(`mine=1`)で開かれたか。
+ *
+ * 自分の文書はクライアントがセッションとローカルの保持 ID から取得するため、SSR では全体の一覧を取得しない。
+ */
+const { mine: initialMine } = parseDocumentListUrl(Astro.url.search);
 
-  if (result.cacheControl) {
-    Astro.response.headers.set('Cache-Control', result.cacheControl);
+if (!initialMine) {
+  try {
+    const result = await fetchDocuments({
+      page: 1,
+      limit: 12,
+      baseUrl: apiBaseUrl,
+      customFetch: fetcher,
+    });
+    initialData = result.data;
+
+    if (result.cacheControl) {
+      Astro.response.headers.set('Cache-Control', result.cacheControl);
+    }
+  } catch (error) {
+    console.error('SSRにおけるドキュメント一覧取得でエラーが発生。', error);
   }
-} catch (error) {
-  console.error('SSRにおけるドキュメント一覧取得でエラーが発生。', error);
 }
 
 /** ページタイトル。 */
-const pageTitle = '公開ドキュメント一覧 - patto-md';
+const pageTitle = initialMine
+  ? 'マイ文書 - patto-md'
+  : '公開ドキュメント一覧 - patto-md';
 /** ページのメタディスクリプション。 */
 const description =
   'patto-md上で公開されているMarkdownドキュメントの一覧です。';
@@ -57,6 +68,7 @@ const description =
       client:load
       initialData={initialData}
       apiBaseUrl={apiBaseUrl}
+      initialMine={initialMine}
     />
   </main>
 </BaseLayout>

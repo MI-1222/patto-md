@@ -7,6 +7,11 @@ import {
 } from '../../lib/api';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
+import {
+  formatGraceNote,
+  formatRemainingTime,
+} from '../../lib/documents/expiry';
+import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { getDocumentTokens } from '../../lib/storage';
 import {
   LinkIcon,
@@ -14,6 +19,9 @@ import {
   DownloadIcon,
   CheckIcon,
   ClockIcon,
+  FolderIcon,
+  RenewIcon,
+  TrashIcon,
   PhotoIcon,
 } from '../svg/ActionIcons';
 
@@ -25,35 +33,21 @@ export interface DocumentCardProps {
   document: DocumentListItem;
   /** 閲覧中のブラウザで作成したドキュメントかどうかの真偽値。 */
   isMine?: boolean;
-}
-
-/**
- * 有効期限までの残り時間を表示用テキストに変換する。
- *
- * @param expiresAt - 有効期限を示すISO 8601形式の日時文字列。
- * @returns 残り時間の文字列表現。
- */
-function formatRemainingTime(expiresAt: string | null): string {
-  if (!expiresAt) {
-    return '無期限';
-  }
-
-  const diffMs = new Date(expiresAt).getTime() - Date.now();
-  if (diffMs <= 0) {
-    return '期限切れ';
-  }
-
-  const diffMinutes = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMinutes / 60);
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffDays > 0) {
-    return `残り ${diffDays}日`;
-  }
-  if (diffHours > 0) {
-    return `残り ${diffHours}時間`;
-  }
-  return `残り ${Math.max(1, diffMinutes)}分`;
+  /**
+   * 「整理」ボタンを押したときのコールバック。
+   * 渡した場合だけ、フォルダへの移動とタグの付け替えのボタンを出す。
+   */
+  onOrganize?: () => void;
+  /**
+   * 「再公開」ボタンを押したときのコールバック。
+   * 渡した場合だけ、有効期限を数え直すボタンを出す。
+   */
+  onRenew?: () => void;
+  /**
+   * 「削除」ボタンを押したときのコールバック。
+   * 渡した場合だけ、削除のボタンを出す。
+   */
+  onDelete?: () => void;
 }
 
 /**
@@ -140,6 +134,9 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
 export const DocumentCard: React.FC<DocumentCardProps> = ({
   document: doc,
   isMine = false,
+  onOrganize,
+  onRenew,
+  onDelete,
 }) => {
   const [urlCopied, setUrlCopied] = useState<boolean>(false);
   const [markdownCopied, setMarkdownCopied] = useState<boolean>(false);
@@ -311,6 +308,10 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
     () => formatRemainingTime(doc.expiresAt),
     [doc.expiresAt],
   );
+  const graceNote = useMemo(
+    () => formatGraceNote(doc.expiresAt),
+    [doc.expiresAt],
+  );
   const isExpiringSoon =
     doc.expiresAt !== null &&
     new Date(doc.expiresAt).getTime() - Date.now() < 1000 * 60 * 60 * 24;
@@ -336,9 +337,53 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
               <ClockIcon className="size-3 text-neutral-400" />
               {remaining}
             </span>
+            {graceNote && (
+              <span
+                className="text-[11px] text-red-300/90"
+                title={describeGracePeriod()}
+              >
+                {graceNote}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
+            {onOrganize && (
+              <button
+                type="button"
+                onClick={onOrganize}
+                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100"
+                title="フォルダへの移動とタグの付け替え"
+                aria-label="整理"
+              >
+                <FolderIcon className="size-3.5 text-neutral-400" />
+              </button>
+            )}
+
+            {onRenew && (
+              <button
+                type="button"
+                onClick={onRenew}
+                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100"
+                title="有効期限を数え直して再公開"
+                aria-label="再公開"
+              >
+                <RenewIcon className="size-3.5 text-neutral-400" />
+              </button>
+            )}
+
+            {onDelete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
+                title="文書を削除"
+                aria-label="削除"
+              >
+                <TrashIcon className="size-3.5 text-neutral-400" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleCopyUrl}

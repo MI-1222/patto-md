@@ -2,18 +2,27 @@ import { Buffer } from 'node:buffer';
 import {
   documentClaimRequestSchema,
   documentCommitRequestSchema,
+  documentFolderSummarySchema,
+  documentListFilterSchema,
+  calculateApproachingCutoff,
+  calculateGraceCutoff,
+  calculateGraceEndsAt,
+  documentOrganizeRequestSchema,
   documentRenewRequestSchema,
   documentReportRequestSchema,
   documentUpdateRequestSchema,
   documentVerifyPasscodeRequestSchema,
   MAX_DOCUMENT_LIST_IDS,
   MAX_SINGLE_FILE_SIZE,
+  MAX_TAGS_PER_DOCUMENT,
   RATE_LIMIT_DOCUMENT_CLAIM_LIMIT,
   RATE_LIMIT_DOCUMENT_CLAIM_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
   RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
   RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
+  RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_RENEW_LIMIT,
   RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_REPORT_LIMIT,
@@ -32,7 +41,9 @@ import {
   type AttachmentRecord,
   type DocumentClaimResponse,
   type DocumentCommitResponse,
+  type DocumentOrganizeResponse,
   type DocumentDeleteResponse,
+  type DocumentFolderSummary,
   type DocumentListItem,
   type DocumentListResponse,
   type DocumentOwnershipResponse,
@@ -46,16 +57,29 @@ import {
   type OwnerProvider,
   SLUG_PATTERN,
   z,
+  type FolderRecord,
 } from '@patto-md/shared';
 
 import { Hono, type Context } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import { calculateDocumentCacheControl } from '../lib/cache.ts';
+import { canAccessExpiredDocument } from '../lib/grace-access.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
 import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
 } from '../lib/expiration-policy.ts';
+import {
+  authorizeFolderAdmin,
+  authorizeFolderPost,
+  hasFolderViewAccess,
+} from '../lib/folder-access.ts';
+import {
+  FOLDER_TAG_LIMIT_MESSAGE,
+  findFolderById,
+  isFolderTagLimitError,
+  isForeignKeyError,
+} from '../lib/folder-store.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -105,6 +129,12 @@ import {
   type DocumentOwner,
   type StorageAddition,
 } from '../lib/storage-quota.ts';
+import {
+  buildTagFilterCondition,
+  splitTagFilterDriver,
+} from '../lib/tag-filter-sql.ts';
+import { buildDocumentScope } from '../lib/document-scope.ts';
+import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
@@ -155,6 +185,8 @@ async function respondIfStorageQuotaExceeded(
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
  * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
+ * フォルダ (`folderId`) を指定する場合は、フォルダの管理者か、投稿を受け付けるフォルダ (保護なら閲覧認証も要る) に限り、
+ * 存在しなければ 404、投稿できなければ 403 または 401 を、R2 の確認より前に返す。
  * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
  */
 documentsRouter.post(
@@ -206,6 +238,8 @@ documentsRouter.post(
       expiration,
       visibility = 'public',
       passcode,
+      folderId: requestedFolderId,
+      tags,
     } = parseResult.data;
 
     // 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とする。
@@ -251,6 +285,31 @@ documentsRouter.post(
       if (sessionUser) {
         ownerUserId = sessionUser.providerUserId;
         ownerProvider = sessionUser.provider;
+      }
+    }
+
+    // 投稿先のフォルダは、R2 の確認より前に確かめる。投稿できない要求で R2 を読ませない。
+    let folderId: string | null = null;
+    if (requestedFolderId) {
+      try {
+        const folder = await findFolderById(c.env.DB, requestedFolderId);
+        if (!folder) {
+          return c.json(
+            { error: { message: 'フォルダが見つかりません。' } },
+            404,
+          );
+        }
+        const postCheck = await authorizeFolderPost(c, folder);
+        if (!postCheck.ok) {
+          return postCheck.response;
+        }
+        folderId = folder.id;
+      } catch (error) {
+        console.error('D1フォルダ参照エラー:', error);
+        return c.json(
+          { error: { message: 'データベースの参照に失敗しました。' } },
+          500,
+        );
       }
     }
 
@@ -437,8 +496,19 @@ documentsRouter.post(
         ownerUserId,
         ownerProvider,
         attachments,
+        folderId,
+        tags,
       });
     } catch (error) {
+      if (isForeignKeyError(error)) {
+        return c.json(
+          { error: { message: 'フォルダが見つかりません。' } },
+          404,
+        );
+      }
+      if (isFolderTagLimitError(error)) {
+        return c.json({ error: { message: FOLDER_TAG_LIMIT_MESSAGE } }, 409);
+      }
       if (
         error instanceof DuplicateAttachmentIdError ||
         error instanceof R2KeyInUseError
@@ -489,6 +559,54 @@ documentsRouter.post(
   },
 );
 
+/** 詳細の取得の問い合わせが、文書の列に加えて返す JSON 文字列の列。 */
+interface DocumentDetailExtras {
+  /** タグの JSON 配列 (タグ順)。 */
+  tags_json: string | null;
+  /** 公開のフォルダの要約の JSON。所属しない場合と、公開でないフォルダの場合は `null`。 */
+  folder_json: string | null;
+}
+
+/**
+ * タグの JSON 配列を、文字列の配列に直す。
+ *
+ * @param value - `json_group_array` が返した JSON 文字列。
+ * @returns タグの配列。読めない場合は空配列。
+ */
+function parseTagsJson(value: string | null | undefined): string[] {
+  if (!value) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((tag): tag is string => typeof tag === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * フォルダの要約の JSON を、オブジェクトに直す。
+ *
+ * @param value - `json_object` が返した JSON 文字列。
+ * @returns フォルダの要約。読めない場合は `null`。
+ */
+function parseFolderJson(
+  value: string | null | undefined,
+): DocumentFolderSummary | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const parsed = documentFolderSummarySchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /** D1のドキュメント一覧クエリが返却するレコード型。 */
 interface DocumentListRow {
   /** ドキュメントID(`slug`)。 */
@@ -505,6 +623,14 @@ interface DocumentListRow {
   created_at: string;
   /** 添付ファイル数。 */
   attachment_count: number;
+  /** 所属するフォルダの ID (所属しない場合は `null`)。 */
+  folder_id: string | null;
+  /** 所属するフォルダの正規の slug。 */
+  folder_slug: string | null;
+  /** 所属するフォルダの名前。 */
+  folder_title: string | null;
+  /** 所属するフォルダの公開範囲。 */
+  folder_visibility: string | null;
 }
 
 /**
@@ -529,9 +655,22 @@ documentsRouter.get(
  * ドキュメント一覧取得エンドポイント。
  *
  * 公開中で有効期限内のドキュメント一覧を新着順でページネーション返却する。
+ * 総件数は数えず、次のページがあるかを `hasNext` で返す (件数に比例する読み取りを避けるため)。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
- * クエリパラメーター `mine=true` または `owner=me` が指定された場合は、ログイン中ユーザーが所有する全ドキュメントを抽出する。
+ * 絞り込みは `mine`、`tag`、`folder` (と、子孫を含める `descendants`)、`q`、`expiry` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
+ * - `mine=true` (旧来の `owner=me` も同じ): ログイン中ユーザーが所有する全ドキュメントを抽出する
+ * - `tag`: タグの式で絞る。タグ 1 件のほか、空白区切りの AND、縦棒の OR、括弧、タグの直前のハイフンの除外を使える
+ *   (`parseTagFilter`)。パスコード保護の文書は、除外の式でも、`mine` を除いて照合させない。
+ *   全体の一覧 (`mine`、`folder`、`ids` を指定しない) で、式が 1 つのタグか、AND の直下にタグを持つ場合は、
+ *   そのタグ (先頭の 1 件) の索引から新しい順に読み、残りの式は読んだ行ごとに確かめる
+ * - `folder`: そのフォルダ (slug または別名) の文書に絞る。存在しないフォルダは空の一覧を返す。
+ *   パスコード保護のフォルダは、フォルダ管理者かフォルダの閲覧認証が無いと 401 を返す (`mine` との併用を除く)。
+ *   フォルダ管理者には、そのフォルダの文書を公開範囲によらず返す
+ * - `expiry`: 有効期限の状態で絞る (`approaching`: 期限が近い、`grace`: 期限切れで猶予の期間内、`never`: 無期限)。`mine` の指定が必要で、無ければ 400 を返す。`approaching` と `grace` は、期限の近い順に並べる。
+ * - `q`: 題名に含まれる文字列で絞る (部分一致、ASCII の英字の大文字と小文字は区別しない)。`folder` か `mine` と一緒に指定しなければ 400 を返す
+ * 各項目には、タグと所属するフォルダを含める。限定公開とパスコード保護のフォルダは、`mine` とフォルダの指定の
+ * 一覧のほかでは、フォルダの slug が手がかりになるため含めない。
  * 概要(`description`)は本文の冒頭を含むため、所有者向けの一覧を除き、パスコード保護ドキュメントの分は `null` にする。
  * 保護ドキュメントを含む応答は、共有キャッシュに保存させない。
  */
@@ -547,66 +686,59 @@ documentsRouter.get('/', async (c) => {
 
   const offset = (page - 1) * limit;
 
-  const isMine =
-    c.req.query('mine') === 'true' || c.req.query('owner') === 'me';
+  const filterResult = documentListFilterSchema.safeParse({
+    // 旧来の `owner=me` は、`mine` と同じ絞り込みとして扱う。
+    mine: c.req.query('owner') === 'me' ? 'true' : c.req.query('mine'),
+    tag: c.req.query('tag'),
+    folder: c.req.query('folder'),
+    descendants: c.req.query('descendants'),
+    q: c.req.query('q'),
+    expiry: c.req.query('expiry'),
+  });
+  if (!filterResult.success) {
+    return c.json(
+      {
+        error: {
+          message: '絞り込みの指定の検証に失敗しました。',
+          details: z.flattenError(filterResult.error),
+        },
+      },
+      400,
+    );
+  }
+  const filter = filterResult.data;
+  const isMine = filter.mine === true;
+  if (filter.q && !isMine && !filter.folder) {
+    // 題名の検索は、範囲を絞らないと全件の走査になるため、フォルダか自分の文書の指定を必須にする。
+    return c.json(
+      {
+        error: {
+          message: '題名の検索には、folder か mine の指定が必要です。',
+        },
+      },
+      400,
+    );
+  }
+
+  if (filter.expiry && !isMine) {
+    // 期限の状態での絞り込みは、管理の用途のため、自分の文書の一覧に限る。
+    return c.json(
+      {
+        error: {
+          message: '有効期限の絞り込みには、mine の指定が必要です。',
+        },
+      },
+      400,
+    );
+  }
 
   let currentUser = null;
   if (isMine) {
-    currentUser = await resolveSessionUser(c);
-    if (!currentUser) {
-      const authHeader = c.req.header('Authorization');
-      const bearer = extractBearerToken(authHeader);
-      if (bearer && isPat(bearer)) {
-        const patUser = await resolvePatAuth(c);
-
-        if (!patUser) {
-          c.header('Cache-Control', 'no-store');
-          return c.json(
-            {
-              error: {
-                message: '無効または有効期限切れのPATトークンです。',
-              },
-            },
-            401,
-          );
-        }
-
-        if (!patUser.scopes.includes('documents:read')) {
-          c.header('Cache-Control', 'no-store');
-          return c.json(
-            {
-              error: {
-                message:
-                  '操作に必要な権限(スコープ: documents:read)がありません。',
-              },
-            },
-            403,
-          );
-        }
-
-        const parsed = parseUserId(patUser.userId);
-        if (parsed) {
-          currentUser = {
-            provider: parsed.provider,
-            providerUserId: parsed.providerUserId,
-            username: patUser.name,
-            avatarUrl: null,
-          };
-        }
-      }
+    const reader = await resolveListReader(c);
+    if (!reader.ok) {
+      return reader.response;
     }
-
-    if (!currentUser) {
-      c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'ログインが必要です。',
-          },
-        },
-        401,
-      );
-    }
+    currentUser = reader.user;
   }
 
   const rawIds = c.req.query('ids');
@@ -635,10 +767,9 @@ documentsRouter.get('/', async (c) => {
     if (targetIds.length === 0) {
       const emptyResponse: DocumentListResponse = {
         items: [],
-        total: 0,
         page,
         limit,
-        totalPages: 0,
+        hasNext: false,
       };
       return c.json(emptyResponse, 200);
     }
@@ -647,31 +778,103 @@ documentsRouter.get('/', async (c) => {
   const nowIso = new Date().toISOString();
 
   try {
-    let whereClause: string;
-    const queryParams: unknown[] = [];
-
-    if (isMine && currentUser) {
-      whereClause =
-        "d.owner_user_id = ? AND d.owner_provider = ? AND d.status != 'deleted'";
-      queryParams.push(currentUser.providerUserId, currentUser.provider);
-    } else {
-      whereClause =
-        "d.status = 'published' AND (d.expires_at IS NULL OR d.expires_at > ?)";
-      queryParams.push(nowIso);
-
-      if (targetIds.length > 0) {
-        // D1 は 1 クエリの bind 変数を 100 個までに制限するため、ID 群は JSON 配列の 1 個にまとめる。
-        whereClause += ' AND d.id IN (SELECT value FROM json_each(?))';
-        queryParams.push(JSON.stringify(targetIds));
-      } else {
-        whereClause += " AND d.visibility = 'public'";
+    // フォルダの指定を、フォルダの記録に解決する。
+    let filterFolder: FolderRecord | null = null;
+    let isFolderAdmin = false;
+    let descendants: { showAll: boolean; includeBoundary: boolean } | null =
+      null;
+    if (filter.folder) {
+      const resolved = await resolveListFolder(c, filter.folder, isMine);
+      if (!resolved.ok) {
+        return resolved.response;
+      }
+      filterFolder = resolved.folder;
+      isFolderAdmin = resolved.isFolderAdmin;
+      if (filter.descendants) {
+        // 自分の文書の一覧は、自分の文書だけを読むため、子孫のフォルダを絞らない。
+        descendants = {
+          showAll: isMine || resolved.isFolderOwner,
+          includeBoundary: resolved.hasViewAccess,
+        };
+      }
+      if (!filterFolder) {
+        // 存在しないフォルダは、エラーにせず空の一覧を返す。
+        c.header('Cache-Control', 'private, no-cache, no-store');
+        const emptyResponse: DocumentListResponse = {
+          items: [],
+          page,
+          limit,
+          hasNext: false,
+        };
+        return c.json(emptyResponse, 200);
       }
     }
 
-    const countQuery = `SELECT COUNT(*) AS total FROM documents d WHERE ${whereClause}`;
-    const countStatement = c.env.DB.prepare(countQuery).bind(...queryParams);
-    const countResult = await countStatement.first<{ total: number }>();
-    const total = countResult?.total ?? 0;
+    const scope = buildDocumentScope({
+      mineUser: isMine ? currentUser : null,
+      targetIds,
+      folder: filterFolder,
+      isFolderAdmin,
+      descendants,
+      titleQuery: filter.q,
+      nowIso,
+    });
+    let whereClause = scope.where;
+    const queryParams: unknown[] = [...scope.params];
+
+    // 有効期限の状態の条件。猶予の期間も過ぎた文書 (実体が消える) は、猶予中に含めない。
+    const nowDate = new Date(nowIso);
+    if (filter.expiry === 'approaching') {
+      whereClause += ' AND d.expires_at > ? AND d.expires_at <= ?';
+      queryParams.push(nowIso, calculateApproachingCutoff(nowDate));
+    } else if (filter.expiry === 'grace') {
+      whereClause += ' AND d.expires_at <= ? AND d.expires_at > ?';
+      queryParams.push(nowIso, calculateGraceCutoff(nowDate));
+    } else if (filter.expiry === 'never') {
+      whereClause += ' AND d.expires_at IS NULL';
+    }
+
+    // タグの条件を除いた条件と束縛値。ページの問い合わせは、駆動タグを使う場合にこれへ別の条件を足す。
+    const baseWhere = whereClause;
+    const baseParams = [...queryParams];
+    if (filter.tag) {
+      const tagCondition = buildTagFilterCondition(filter.tag, 'd.id');
+      whereClause += ` AND ${tagCondition.sql}`;
+      queryParams.push(...tagCondition.params);
+      if (!isMine) {
+        // パスコード保護の文書は一覧でタグを伏せるため、タグの絞り込みでも照合させない。
+        whereClause += " AND d.visibility != 'protected'";
+      }
+    }
+
+    // 全体の公開一覧にタグの式がある場合は、タグの索引から新しい順に読み始める。
+    // 自分の一覧、フォルダの一覧、ID の指定は、それぞれの索引で絞れるため対象にしない。
+    const driverSplit =
+      filter.tag && !isMine && !filterFolder && targetIds.length === 0
+        ? splitTagFilterDriver(filter.tag)
+        : null;
+    let pageFrom = 'documents d';
+    let pageWhere = whereClause;
+    let pageParams = queryParams;
+    // 期限の近い順に並べると、期限接近と猶予中の整理の優先度が分かる。無期限は並べ替えの意味がない。
+    let pageOrder =
+      filter.expiry === 'approaching' || filter.expiry === 'grace'
+        ? 'd.expires_at ASC, d.created_at DESC, d.id'
+        : 'd.created_at DESC, d.id';
+    if (driverSplit) {
+      pageFrom =
+        'document_tags dt CROSS JOIN documents d ON d.id = dt.document_id';
+      pageWhere = `dt.tag = ? AND ${baseWhere}`;
+      pageParams = [driverSplit.driver, ...baseParams];
+      if (driverSplit.rest) {
+        const restCondition = buildTagFilterCondition(driverSplit.rest, 'd.id');
+        pageWhere += ` AND ${restCondition.sql}`;
+        pageParams.push(...restCondition.params);
+      }
+      // 基本の条件が公開のみに絞るため、保護の除外は重ねた確認である。タグの照合の漏れを防ぐ。
+      pageWhere += " AND d.visibility != 'protected'";
+      pageOrder = 'dt.doc_created_at DESC, dt.document_id';
+    }
 
     const listQuery = `
       SELECT
@@ -681,39 +884,84 @@ documentsRouter.get('/', async (c) => {
         d.expires_at,
         d.visibility,
         d.created_at,
-        COUNT(a.id) AS attachment_count
-      FROM documents d
-      LEFT JOIN attachments a ON d.id = a.document_id
-      WHERE ${whereClause}
-      GROUP BY d.id
-      ORDER BY d.created_at DESC
+        d.folder_id,
+        fo.slug AS folder_slug,
+        fo.title AS folder_title,
+        fo.effective_visibility AS folder_visibility,
+        (SELECT COUNT(*) FROM attachments a WHERE a.document_id = d.id) AS attachment_count
+      FROM ${pageFrom}
+      LEFT JOIN folders fo ON fo.id = d.folder_id
+      WHERE ${pageWhere}
+      ORDER BY ${pageOrder}
       LIMIT ? OFFSET ?
     `;
 
     const listStatement = c.env.DB.prepare(listQuery).bind(
-      ...queryParams,
-      limit,
+      ...pageParams,
+      limit + 1,
       offset,
     );
     const listResult = await listStatement.all<DocumentListRow>();
-    const rows = listResult.results ?? [];
+    // 次のページの有無は、1 件多く読んで判定する。総件数は数えない。
+    const fetchedRows = listResult.results ?? [];
+    const hasNext = fetchedRows.length > limit;
+    const rows = hasNext ? fetchedRows.slice(0, limit) : fetchedRows;
 
-    const items: DocumentListItem[] = rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      description:
-        !isMine && row.visibility === 'protected'
-          ? null
-          : (row.description ?? null),
-      expiresAt: row.expires_at,
-      visibility: row.visibility ?? 'public',
-      createdAt: row.created_at,
-      attachmentCount: Number(row.attachment_count || 0),
-    }));
+    // このページの文書のタグを、1 回の問い合わせでまとめて引く。
+    const tagsByDocument = new Map<string, string[]>();
+    if (rows.length > 0) {
+      const tagResult = await c.env.DB.prepare(
+        `SELECT document_id, tag FROM document_tags
+        WHERE document_id IN (SELECT value FROM json_each(?))
+        ORDER BY tag`,
+      )
+        .bind(JSON.stringify(rows.map((row) => row.id)))
+        .all<{ document_id: string; tag: string }>();
+      for (const tagRow of tagResult.results ?? []) {
+        const tags = tagsByDocument.get(tagRow.document_id) ?? [];
+        tags.push(tagRow.tag);
+        tagsByDocument.set(tagRow.document_id, tags);
+      }
+    }
 
-    const totalPages = Math.ceil(total / limit);
+    // 所有者向けの一覧とフォルダを指定した一覧は、フォルダの URL をすでに知る要求に限られる。
+    // それ以外の一覧は、公開のフォルダだけを含める。
+    const revealsFolders = isMine || filterFolder !== null;
+    const items: DocumentListItem[] = rows.map((row) => {
+      const isMaskedProtected = !isMine && row.visibility === 'protected';
+      const item: DocumentListItem = {
+        id: row.id,
+        title: row.title,
+        description: isMaskedProtected ? null : (row.description ?? null),
+        expiresAt: row.expires_at,
+        visibility: row.visibility ?? 'public',
+        createdAt: row.created_at,
+        attachmentCount: Number(row.attachment_count || 0),
+      };
+      if (!isMaskedProtected) {
+        item.tags = tagsByDocument.get(row.id) ?? [];
+      }
+      if (!row.folder_id) {
+        item.folder = null;
+      } else if (
+        row.folder_slug &&
+        row.folder_title &&
+        (revealsFolders || row.folder_visibility === 'public')
+      ) {
+        item.folder = {
+          id: row.folder_id,
+          slug: row.folder_slug,
+          title: row.folder_title,
+        };
+      }
+      return item;
+    });
 
-    if (isMine || items.some((item) => item.visibility === 'protected')) {
+    if (
+      isMine ||
+      filterFolder !== null ||
+      items.some((item) => item.visibility === 'protected')
+    ) {
       c.header('Cache-Control', 'private, no-cache, no-store');
     } else {
       c.header('Cache-Control', 'public, max-age=10, s-maxage=30');
@@ -721,10 +969,9 @@ documentsRouter.get('/', async (c) => {
 
     const responsePayload: DocumentListResponse = {
       items,
-      total,
       page,
       limit,
-      totalPages,
+      hasNext,
     };
 
     return c.json(responsePayload, 200);
@@ -841,6 +1088,12 @@ documentsRouter.get(
  * ドキュメント詳細取得およびコンテンツ配信エンドポイント。
  *
  * 指定された `Slug` に基づき、D1 からメタデータを取得してオンデマンドで有効期限を判定する。
+ * 有効期限を過ぎた文書は、猶予の期間内に限り、所有者 (セッション、`documents:read` の PAT) と
+ * フォルダ管理者にだけ返し、`graceEndsAt` を含める。それ以外には、存在しない文書と同じ 404 を返す。
+ * 猶予の期間内でも、文書自身がパスコード保護の場合は、有効期限内と同じく、文書の認可 (特権トークン、
+ * 閲覧認証、所有者) を要し、フォルダ管理者でも文書のパスコードが要る。
+ * パスコード保護のフォルダに所属する文書は、フォルダの保護を継承し、フォルダの閲覧認証、フォルダ管理者、
+ * 文書の所有者、文書の特権トークンのいずれかを要求する。
  * パスコード保護ドキュメントの場合は特権トークンまたは閲覧認証トークンを検証し、未認可時は
  * 本文実体の取得を遮断して 401 を返却する。認可済みまたは全体公開ドキュメントであれば、
  * R2 から Markdown 本文実体を取得し、残存有効期限に応じた `Cache-Control` ヘッダーを付与して返却する。
@@ -865,8 +1118,9 @@ documentsRouter.get('/:id', async (c) => {
   const nowIso = now.toISOString();
 
   // D1からのメタデータ取得およびオンデマンド有効期限判定(遅延評価)。
-  let doc: DocumentRecord | null = null;
+  let doc: (DocumentRecord & DocumentDetailExtras) | null = null;
   try {
+    // タグと公開のフォルダの要約は、部分問い合わせで同じ 1 回の問い合わせに含める。
     doc = await c.env.DB.prepare(
       `SELECT
         id,
@@ -880,16 +1134,23 @@ documentsRouter.get('/:id', async (c) => {
         owner_provider,
         visibility,
         passcode_hash,
+        folder_id,
         created_at,
-        updated_at
+        updated_at,
+        (SELECT json_group_array(tag) FROM (
+          SELECT tag FROM document_tags WHERE document_id = documents.id ORDER BY tag
+        )) AS tags_json,
+        (SELECT json_object('id', f.id, 'slug', f.slug, 'title', f.title)
+          FROM folders f
+          WHERE f.id = documents.folder_id AND f.effective_visibility = 'public') AS folder_json
       FROM documents
       WHERE id = ?
         AND status = 'published'
         AND (expires_at IS NULL OR expires_at > ?)
       LIMIT 1`,
     )
-      .bind(id, nowIso)
-      .first<DocumentRecord>();
+      .bind(id, calculateGraceCutoff(now))
+      .first<DocumentRecord & DocumentDetailExtras>();
   } catch (error) {
     console.error('D1ドキュメントメタデータ取得エラー:', error);
     return c.json(
@@ -916,6 +1177,136 @@ documentsRouter.get('/:id', async (c) => {
   }
 
   const bearerToken = extractBearerToken(c.req.header('Authorization'));
+
+  // セッションの利用者は、PAT の解決より前に 1 回だけ引く。
+  // PAT の解決 (`resolvePatAuth`) は、結果をセッションの利用者と同じ場所に保存するため、後から引くと、
+  // スコープの足りない PAT の利用者がログイン中の所有者として扱われる。
+  let sessionUserPromise: ReturnType<typeof resolveSessionUser> | undefined;
+  const getSessionUser = () => (sessionUserPromise ??= resolveSessionUser(c));
+
+  // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ返す。
+  // 存在を知らせないよう、ほかの要求には、期限切れや存在しない文書と同じ 404 を返す。
+  const isExpired = doc.expires_at !== null && doc.expires_at <= nowIso;
+  if (isExpired) {
+    let permitted = false;
+    try {
+      permitted = await canAccessExpiredDocument(
+        c,
+        {
+          ownerUserId: doc.owner_user_id,
+          ownerProvider: doc.owner_provider,
+          folderId: doc.folder_id ?? null,
+        },
+        getSessionUser,
+      );
+    } catch (error) {
+      console.error('D1ドキュメント権限確認エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      );
+    }
+    if (!permitted) {
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        { error: { message: 'ドキュメントが見つかりません。' } },
+        404,
+      );
+    }
+  }
+
+  // パスコード保護のフォルダに所属する文書は、フォルダの保護を継承する。
+  // 文書自身の保護とは別に、フォルダの閲覧認証かフォルダ管理者の認証も要る。
+  // 文書の所有者と、文書の特権トークンの持ち主は、フォルダのパスコードなしで読める。
+  let protectedFolder: FolderRecord | null = null;
+  if (doc.folder_id) {
+    try {
+      const folder = await findFolderById(c.env.DB, doc.folder_id);
+      if (!folder) {
+        c.header('Cache-Control', 'no-store');
+        return c.json(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        );
+      }
+      if (folder.effective_visibility === 'protected') {
+        protectedFolder = folder;
+      }
+    } catch (error) {
+      console.error('D1フォルダ参照エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      );
+    }
+  }
+
+  if (protectedFolder) {
+    await getSessionUser();
+    let isFolderAuthorized =
+      (await hasFolderViewAccess(c, protectedFolder)) ||
+      (await authorizeFolderAdmin(c, protectedFolder, 'documents:read')).ok;
+
+    if (!isFolderAuthorized && bearerToken) {
+      const [isEditMatched, isModifyMatched] = await Promise.all([
+        verifyTokenHash(bearerToken, doc.edit_token_hash),
+        verifyTokenHash(bearerToken, doc.modify_token_hash),
+      ]);
+      isFolderAuthorized = isEditMatched || isModifyMatched;
+    }
+
+    if (!isFolderAuthorized && doc.owner_user_id && doc.owner_provider) {
+      const currentUser = await getSessionUser();
+      isFolderAuthorized = Boolean(
+        currentUser &&
+        currentUser.providerUserId === doc.owner_user_id &&
+        currentUser.provider === doc.owner_provider,
+      );
+    }
+
+    if (!isFolderAuthorized && bearerToken && isPat(bearerToken)) {
+      const patUser = await resolvePatAuth(c);
+      isFolderAuthorized = Boolean(
+        patUser &&
+        patUser.scopes.includes('documents:read') &&
+        doc.owner_user_id &&
+        doc.owner_provider &&
+        `${doc.owner_provider}:${doc.owner_user_id}` === patUser.userId,
+      );
+    }
+
+    if (!isFolderAuthorized) {
+      c.header('Cache-Control', 'private, no-cache, no-store');
+      return c.json(
+        {
+          error: {
+            message:
+              'このドキュメントはパスコードで保護されたフォルダにあります。',
+          },
+          document: {
+            id: doc.id,
+            title: '',
+            content: '',
+            visibility: doc.visibility,
+            isProtected: true,
+            status: doc.status,
+            ownerUserId: null,
+            ownerProvider: null,
+            expiresAt: null,
+            createdAt: doc.created_at,
+            updatedAt: doc.updated_at,
+            attachments: [],
+          },
+          folder: {
+            id: protectedFolder.id,
+            slug: protectedFolder.slug,
+            title: protectedFolder.title,
+          },
+        },
+        401,
+      );
+    }
+  }
 
   if (doc.visibility === 'protected') {
     let isAuthorized = false;
@@ -945,7 +1336,7 @@ documentsRouter.get('/:id', async (c) => {
     }
 
     if (!isAuthorized && doc.owner_user_id && doc.owner_provider) {
-      const currentUser = await resolveSessionUser(c);
+      const currentUser = await getSessionUser();
       if (
         currentUser &&
         currentUser.providerUserId === doc.owner_user_id &&
@@ -1060,7 +1451,12 @@ documentsRouter.get('/:id', async (c) => {
   // 残存有効期間に基づくCache-Controlヘッダーの付与。
   // パスコード保護ドキュメント、または認証ヘッダー(PAT / ケイパビリティトークン)が付与されているリクエストは、
   // エッジキャッシュの混入・汚染を防止するため、常に private, no-cache, no-store を強制し、Vary ヘッダーを設定する。
-  if (doc.visibility === 'protected' || bearerToken) {
+  if (
+    doc.visibility === 'protected' ||
+    protectedFolder ||
+    bearerToken ||
+    isExpired
+  ) {
     c.header('Cache-Control', 'private, no-cache, no-store');
     c.header('Vary', 'Accept-Encoding, Authorization');
   } else {
@@ -1089,7 +1485,21 @@ documentsRouter.get('/:id', async (c) => {
       mimeType: attachment.mime_type,
       r2Key: attachment.r2_key,
     })),
+    tags: parseTagsJson(doc.tags_json),
   };
+  if (isExpired && doc.expires_at) {
+    responsePayload.graceEndsAt =
+      calculateGraceEndsAt(doc.expires_at) ?? undefined;
+  }
+  // 限定公開とパスコード保護のフォルダの slug は、フォルダへ入る手がかりになるため、応答に含めない。
+  if (!doc.folder_id) {
+    responsePayload.folder = null;
+  } else {
+    const folderSummary = parseFolderJson(doc.folder_json);
+    if (folderSummary) {
+      responsePayload.folder = folderSummary;
+    }
+  }
 
   return c.json(responsePayload, 200);
 });
@@ -1506,10 +1916,232 @@ documentsRouter.put(
 );
 
 /**
+ * 文書の整理エンドポイント(`PATCH /api/documents/:id/organize`)。
+ *
+ * フォルダへの移動 (`folderId`。`null` でフォルダから外す) と、タグの付け替え (`tags`。指定した内容で置き換える)
+ * を、本文を送らずに行う。文書の `edit` 権限 (特権トークン、所有者のセッションと PAT) の持ち主に加え、
+ * 文書が所属するフォルダの管理者 (オーナーのセッション、フォルダの `edit` トークン、オーナーの PAT) も実行できる。
+ * 移動先のフォルダには、登録と同じく、投稿できる権限 (管理者、または投稿を受け付けるフォルダの閲覧認証) が要る。
+ * 現在と同じフォルダを指定した場合は、投稿の権限を確かめない。
+ * 認可の後に文書の所属が変わった場合は、何も書き込まずに 409 を返す。移動先のフォルダの祖先のタグの種類の上限
+ * (`tag_limit`) を超える移動や、新しい種類のタグの付与も、何も書き込まずに 409 を返す。
+ * 文書が削除された場合や、移動先のフォルダが無い場合は 404 を返す。
+ * 回数は、IP と PAT の利用者の単位で制限する。
+ */
+documentsRouter.patch(
+  '/:id/organize',
+  createRateLimitMiddleware({
+    action: 'document-organize',
+    limit: RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'document-organize-pat-user',
+    limit: RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
+  }),
+  createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
+  async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const authDoc = c.get('authDoc')!;
+    const id = authDoc.id;
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(
+        { error: { message: '不正なJSON形式のリクエスト。' } },
+        400,
+      );
+    }
+    const parseResult = documentOrganizeRequestSchema.safeParse(rawBody);
+    if (!parseResult.success) {
+      return c.json(
+        {
+          error: {
+            message: '整理の指定の検証に失敗しました。',
+            details: z.flattenError(parseResult.error),
+          },
+        },
+        400,
+      );
+    }
+    const { folderId: requestedFolderId, tags } = parseResult.data;
+
+    const currentFolderId = authDoc.folder_id ?? null;
+    let nextFolderId = currentFolderId;
+    if (requestedFolderId !== undefined) {
+      nextFolderId = requestedFolderId;
+      if (requestedFolderId !== null && requestedFolderId !== currentFolderId) {
+        try {
+          const target = await findFolderById(c.env.DB, requestedFolderId);
+          if (!target) {
+            return c.json(
+              { error: { message: 'フォルダが見つかりません。' } },
+              404,
+            );
+          }
+          const postCheck = await authorizeFolderPost(c, target);
+          if (!postCheck.ok) {
+            return postCheck.response;
+          }
+        } catch (error) {
+          console.error('D1フォルダ参照エラー:', error);
+          return c.json(
+            { error: { message: 'データベースの参照に失敗しました。' } },
+            500,
+          );
+        }
+      }
+    }
+
+    const updatedAt = new Date().toISOString();
+    // 認可の根拠にした所属が、書き込みの時点でも変わっていないことを条件にする。
+    // 認可の後に別の要求が文書を移した場合に、その移動を古い値で巻き戻したり、
+    // 権限を失ったフォルダの管理者がタグを変えたりしないためである。
+    const moving = requestedFolderId !== undefined;
+    const guardSql = ' AND folder_id IS ?';
+    const guardBinds = [currentFolderId];
+    const existsGuard = `EXISTS (SELECT 1 FROM documents WHERE id = ? AND status != 'deleted'${guardSql})`;
+
+    // 順序は、タグの削除、文書の更新、タグの追加とする。
+    // 上限の検査は DB のトリガーが行い、文書の所属が変わった後の状態で新しい種類を数える。
+    // 先に外すタグを消しておくことで、移動と同時に付け替える場合に、外すタグが移動先の種類に数えられない。
+    // 指定に残るタグは消さず、すでに付いているタグは追加しない。上限を下げた後も、今のタグを保てるようにするためである。
+    // 追加の条件は、文書が削除されておらず、更新後の所属と、この要求の更新日時になっていることとする。
+    // 文書の更新が認可後の変更で失敗した場合は、この条件も満たさず、タグだけが書き換わらない。
+    // 別の要求が同じミリ秒に同じ移動先へ移した場合は、更新日時で見分けられない。
+    // その場合に備え、1 文書のタグの上限も条件に含める。
+    const statements = [];
+    if (tags !== undefined) {
+      const keepSql =
+        tags.length > 0
+          ? ` AND tag NOT IN (${tags.map(() => '?').join(', ')})`
+          : '';
+      statements.push(
+        c.env.DB.prepare(
+          `DELETE FROM document_tags WHERE document_id = ?${keepSql} AND ${existsGuard}`,
+        ).bind(id, ...tags, id, ...guardBinds),
+      );
+    }
+    statements.push(
+      moving
+        ? c.env.DB.prepare(
+            `UPDATE documents SET folder_id = ?, updated_at = ?
+            WHERE id = ? AND status != 'deleted'${guardSql}`,
+          ).bind(nextFolderId, updatedAt, id, ...guardBinds)
+        : c.env.DB.prepare(
+            `UPDATE documents SET updated_at = ?
+            WHERE id = ? AND status != 'deleted'${guardSql}`,
+          ).bind(updatedAt, id, ...guardBinds),
+    );
+    const updateIndex = statements.length - 1;
+    if (tags !== undefined) {
+      statements.push(
+        ...tags.map((tag) =>
+          c.env.DB.prepare(
+            `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+            SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
+            WHERE EXISTS (
+              SELECT 1 FROM documents
+              WHERE id = ? AND status != 'deleted' AND folder_id IS ? AND updated_at = ?
+            ) AND NOT EXISTS (
+              SELECT 1 FROM document_tags WHERE document_id = ? AND tag = ?
+            ) AND (
+              SELECT COUNT(*) FROM document_tags WHERE document_id = ?
+            ) < ?`,
+          ).bind(
+            id,
+            tag,
+            id,
+            updatedAt,
+            id,
+            nextFolderId,
+            updatedAt,
+            id,
+            tag,
+            id,
+            MAX_TAGS_PER_DOCUMENT,
+          ),
+        ),
+      );
+    }
+
+    try {
+      const results = await c.env.DB.batch(statements);
+      if (results[updateIndex]?.meta.changes === 0) {
+        // 削除済みか、認可の後に所属が変わったかを見分ける。
+        const current = await c.env.DB.prepare(
+          `SELECT 1 AS found FROM documents WHERE id = ? AND status != 'deleted'`,
+        )
+          .bind(id)
+          .first<{ found: number }>();
+        if (current) {
+          return c.json(
+            {
+              error: {
+                message:
+                  '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
+              },
+            },
+            409,
+          );
+        }
+        return c.json(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        );
+      }
+    } catch (error) {
+      if (isForeignKeyError(error)) {
+        return c.json(
+          { error: { message: 'フォルダが見つかりません。' } },
+          404,
+        );
+      }
+      if (isFolderTagLimitError(error)) {
+        return c.json({ error: { message: FOLDER_TAG_LIMIT_MESSAGE } }, 409);
+      }
+      console.error('D1ドキュメント整理エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの更新に失敗しました。' } },
+        500,
+      );
+    }
+
+    let currentTags: string[];
+    try {
+      const { results } = await c.env.DB.prepare(
+        'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+      )
+        .bind(id)
+        .all<{ tag: string }>();
+      currentTags = (results ?? []).map((row) => row.tag);
+    } catch (error) {
+      console.error('D1タグ取得エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      );
+    }
+
+    const payload: DocumentOrganizeResponse = {
+      id,
+      folderId: nextFolderId,
+      tags: currentTags,
+      updatedAt,
+    };
+    return c.json(payload, 200);
+  },
+);
+
+/**
  * ドキュメント削除エンドポイント(`DELETE /api/documents/:id`)。
  *
- * 特権 `edit` トークン保持者のみ実行可能。
+ * 特権 `edit` 権限の持ち主に加え、文書が所属するフォルダの管理者も、投稿された文書を削除できる。
  * 対象レコードを `status = 'deleted'` に更新する論理削除を行い、以降の閲覧・更新を遮断する。
+ * 認可の後に文書の所属が変わった場合は、削除せずに 409 を返す。
  */
 documentsRouter.delete(
   '/:id',
@@ -1518,21 +2150,45 @@ documentsRouter.delete(
     limit: RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
     windowSeconds: RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
   }),
-  createDocumentAuthMiddleware('edit'),
+  createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
     const updatedAt = new Date().toISOString();
 
     try {
-      await c.env.DB.prepare(
+      // 認可の根拠にした所属が変わっていないことを条件にする。
+      // 認可の後に別の要求が文書を移した場合に、元のフォルダの管理者が削除できないようにするためである。
+      const result = await c.env.DB.prepare(
         `UPDATE documents
         SET status = 'deleted',
             updated_at = ?
-        WHERE id = ?`,
+        WHERE id = ? AND folder_id IS ?`,
       )
-        .bind(updatedAt, id)
+        .bind(updatedAt, id, authDoc.folder_id ?? null)
         .run();
+      if (result.meta.changes === 0) {
+        const current = await c.env.DB.prepare(
+          `SELECT 1 AS found FROM documents WHERE id = ? AND status != 'deleted'`,
+        )
+          .bind(id)
+          .first<{ found: number }>();
+        if (current) {
+          return c.json(
+            {
+              error: {
+                message:
+                  '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
+              },
+            },
+            409,
+          );
+        }
+        return c.json(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        );
+      }
     } catch (error) {
       console.error('D1ドキュメント削除エラー:', error);
       return c.json(
@@ -1771,7 +2427,7 @@ documentsRouter.post(
         return respondContentTooLarge();
       }
 
-      // 再公開した文書は公開中として数える。期限切れの文書を戻す場合は、文書数も増える。
+      // 再公開する文書は、集計から除いて、新しい本文と添付の分を足す。猶予の期間も過ぎた文書を戻す場合は、文書数も増える。
       // コピーの前に確かめ、何も書き込まない。
       if (authDoc.owner_user_id && authDoc.owner_provider) {
         const rejected = await respondIfStorageQuotaExceeded(
@@ -1997,24 +2653,28 @@ documentsRouter.post(
     const { passcode } = parseResult.data;
     const nowIso = new Date().toISOString();
 
-    let doc: Pick<
+    type VerifyTarget = Pick<
       DocumentRecord,
-      'id' | 'status' | 'expires_at' | 'visibility' | 'passcode_hash'
-    > | null = null;
+      | 'id'
+      | 'status'
+      | 'expires_at'
+      | 'visibility'
+      | 'passcode_hash'
+      | 'owner_user_id'
+      | 'owner_provider'
+      | 'folder_id'
+    >;
+    let doc: VerifyTarget | null = null;
     try {
       doc = await c.env.DB.prepare(
-        `SELECT id, status, expires_at, visibility, passcode_hash
+        `SELECT id, status, expires_at, visibility, passcode_hash,
+                owner_user_id, owner_provider, folder_id
          FROM documents
          WHERE id = ?
          LIMIT 1`,
       )
         .bind(id)
-        .first<
-          Pick<
-            DocumentRecord,
-            'id' | 'status' | 'expires_at' | 'visibility' | 'passcode_hash'
-          >
-        >();
+        .first<VerifyTarget>();
     } catch (error) {
       console.error('D1パスコード照合クエリエラー:', error);
       return c.json(
@@ -2049,15 +2709,35 @@ documentsRouter.post(
       );
     }
 
+    // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ照合を許す。
+    // 取得 (`GET /:id`) と同じく、ほかの要求には、存在しない文書と同じ 404 を返す。
     if (doc.expires_at && doc.expires_at <= nowIso) {
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメントが見つかりません。',
+      let isPermitted = false;
+      if (doc.expires_at > calculateGraceCutoff(new Date(nowIso))) {
+        try {
+          isPermitted = await canAccessExpiredDocument(c, {
+            ownerUserId: doc.owner_user_id,
+            ownerProvider: doc.owner_provider,
+            folderId: doc.folder_id ?? null,
+          });
+        } catch (error) {
+          console.error('D1ドキュメント権限確認エラー:', error);
+          return c.json(
+            { error: { message: 'データベースの参照に失敗しました。' } },
+            500,
+          );
+        }
+      }
+      if (!isPermitted) {
+        return c.json(
+          {
+            error: {
+              message: 'ドキュメントが見つかりません。',
+            },
           },
-        },
-        404,
-      );
+          404,
+        );
+      }
     }
 
     if (doc.visibility !== 'protected' || !doc.passcode_hash) {

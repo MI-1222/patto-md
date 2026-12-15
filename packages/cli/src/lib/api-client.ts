@@ -1,4 +1,5 @@
 import {
+  folderResolveResponseSchema,
   PRESIGNED_PUT_CONDITION_HEADER,
   PRESIGNED_PUT_CONDITION_VALUE,
   type AuthMeResponse,
@@ -267,6 +268,64 @@ export async function commitDocument(
   }
 
   return (await response.json()) as DocumentCommitResponse;
+}
+
+/**
+ * フォルダの slug (正規の値と別名のどちらでも可) から、フォルダの ID を引く (`GET /api/folders/:slug/resolve`)。
+ *
+ * この API は、フォルダの内容と保護の状態を返さず、認証も要らない。投稿の権限は、登録の要求のときに API が確かめる。
+ *
+ * @param slug - 正規の slug または別名。
+ * @param apiUrl - APIベースURL。
+ * @returns フォルダの ID と、正規の slug (別名で引いた場合も、正規の値)。
+ * @throws {CliApiError} フォルダが無い場合 (404) や、通信に失敗した場合。
+ */
+export async function resolveFolder(
+  slug: string,
+  apiUrl: string,
+): Promise<{ id: string; slug: string }> {
+  const url = `${apiUrl}/api/folders/${encodeURIComponent(slug)}/resolve`;
+
+  let response: Response;
+  try {
+    response = await fetch(url, { method: 'GET' });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliApiError(
+      `フォルダの解決APIへの接続に失敗しました: ${detail}`,
+      0,
+    );
+  }
+
+  if (response.status === 404) {
+    throw new CliApiError(`フォルダが見つかりません: ${slug}`, response.status);
+  }
+  if (!response.ok) {
+    let message = `フォルダの解決に失敗しました(${response.status})。`;
+    try {
+      const errorJson = (await response.json()) as {
+        error?: { message?: string };
+      };
+      if (errorJson.error?.message) {
+        message = errorJson.error.message;
+      }
+    } catch {
+      /* noop */
+    }
+    throw new CliApiError(message, response.status);
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  const parsed = folderResolveResponseSchema.safeParse(data);
+  if (!parsed.success || parsed.data.id === '') {
+    throw new CliApiError('フォルダの解決の応答を解釈できませんでした。', 0);
+  }
+  return { id: parsed.data.id, slug: parsed.data.slug };
 }
 
 /** CLIで扱う認証済みユーザー詳細情報型。 */

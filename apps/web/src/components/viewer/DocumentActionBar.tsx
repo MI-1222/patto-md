@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useRef,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   AuthUser,
   DocumentVisibility,
@@ -24,6 +25,7 @@ import {
   KeyIcon,
   LockIcon,
   UserCheckIcon,
+  FolderIcon,
 } from '../svg/ActionIcons';
 import {
   claimDocument,
@@ -35,11 +37,27 @@ import {
   consumeTokenFromUrlHash,
   getDocumentTokenRole,
   getDocumentTokens,
+  removeDocumentTokens,
   type DocumentTokenRole,
 } from '../../lib/storage';
-import { addMyDocumentId } from '../../lib/storage/myDocuments';
+import { fetchOwnedFolders } from '../../lib/api/folderAdmin';
+import {
+  addMyDocumentId,
+  removeMyDocumentId,
+} from '../../lib/storage/myDocuments';
+import { DocumentDeleteModal } from '../documents/DocumentDeleteModal';
+import { DocumentRenewModal } from '../documents/DocumentRenewModal';
+import {
+  DocumentOrganizeModal,
+  type OrganizeTargetDocument,
+} from '../documents/DocumentOrganizeModal';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
+import {
+  formatGraceNote,
+  formatRemainingTime,
+} from '../../lib/documents/expiry';
+import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
@@ -67,6 +85,13 @@ export interface DocumentActionBarProps {
   ownerUserId?: string | null;
   /** 所有者プロバイダ種別(任意)。 */
   ownerProvider?: OwnerProvider | null;
+  /**
+   * 所属するフォルダ(任意)。所属しない場合は `null`。
+   * 限定公開やパスコード保護のフォルダは応答から省かれるため、分からない場合は省略する。
+   */
+  folder?: { id: string; slug: string; title: string } | null;
+  /** 文書に付けられたタグ(任意)。 */
+  tags?: readonly string[];
   /** 編集ボタン押下時のコールバック(任意)。 */
   onEdit?: () => void;
   /** 有効期限延長ボタン押下時のコールバック(任意)。 */
@@ -88,38 +113,6 @@ type FeedbackTarget =
 
 /** 実行中のダウンロードの種別。 */
 type DownloadKind = 'archive' | 'markdown';
-
-/**
- * 有効期限までの残り時間を表示用テキストに変換する。
- *
- * @param expiresAt - 有効期限を示すISO 8601形式の日時文字列。無期限時は `null`。
- * @returns 残り時間の文字列表現。
- */
-function formatRemainingTime(expiresAt: string | null): string {
-  if (!expiresAt) {
-    return '無期限';
-  }
-
-  const expireTime = new Date(expiresAt).getTime();
-  const nowTime = Date.now();
-  const diffMs = expireTime - nowTime;
-
-  if (diffMs <= 0) {
-    return '期限切れ';
-  }
-
-  const diffMinutes = Math.floor(diffMs / (1000 * 60));
-  const diffHours = Math.floor(diffMinutes / 60);
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffDays > 0) {
-    return `残り ${diffDays}日`;
-  }
-  if (diffHours > 0) {
-    return `残り ${diffHours}時間`;
-  }
-  return `残り ${Math.max(1, diffMinutes)}分`;
-}
 
 /**
  * 作成日時を表示用の日付形式(`YYYY/MM/DD`)に変換する。
@@ -188,6 +181,8 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   visibility,
   ownerUserId,
   ownerProvider,
+  folder,
+  tags,
   onEdit,
   onRenew,
   onDelete,
@@ -214,6 +209,20 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   /** 本文が参照する添付があり、画像を同梱した zip を作れるか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
   const [canDownloadArchive, setCanDownloadArchive] = useState(false);
+
+  /** 整理のモーダルを開いているか。 */
+  const [showOrganize, setShowOrganize] = useState(false);
+  /** 再公開のモーダルを出しているか。 */
+  const [showRenew, setShowRenew] = useState(false);
+  /** 削除のモーダルを出しているか。 */
+  const [showDelete, setShowDelete] = useState(false);
+  /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
+  const [isAuthResolved, setIsAuthResolved] = useState(false);
+  /**
+   * ログイン中のアカウントが、文書の所属先のフォルダの管理者であるか。
+   * 自分のフォルダの一覧に所属先が含まれるときだけ `true` になる。確かめられない場合は `false` のままとする。
+   */
+  const [isFolderAdmin, setIsFolderAdmin] = useState(false);
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
@@ -282,13 +291,17 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         // トークンを持たない端末でも、ログイン中の所有者には編集の権限を与える。
         if (user && !role) {
           const isOwner = await fetchDocumentOwnership(documentId);
-          if (!isCancelled) {
-            setIsSessionOwner(isOwner);
+          if (isCancelled) {
+            return;
           }
+          setIsSessionOwner(isOwner);
         }
       } catch (error) {
         // ログイン状態や所有者を確かめられない場合は、追加の権限を与えず、閲覧のみの表示にする。
         console.warn('ログイン状態または所有者の確認に失敗。', error);
+      }
+      if (!isCancelled) {
+        setIsAuthResolved(true);
       }
     })();
 
@@ -296,6 +309,38 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       isCancelled = true;
     };
   }, [documentId]);
+
+  const folderId = folder?.id;
+  useEffect(() => {
+    // 所有者として整理できる場合は、フォルダの管理者かを確かめる必要が無い。
+    // 所有者の照会が済む前に確かめると、所有者にも余分な取得をしてしまうため、済むまで待つ。
+    if (
+      !isAuthResolved ||
+      !currentUser ||
+      !folderId ||
+      tokenRole === 'edit' ||
+      isSessionOwner
+    ) {
+      setIsFolderAdmin(false);
+      return;
+    }
+    let isCancelled = false;
+    fetchOwnedFolders()
+      .then((items) => {
+        if (!isCancelled) {
+          setIsFolderAdmin(items.some((item) => item.id === folderId));
+        }
+      })
+      .catch((error) => {
+        console.warn('フォルダの管理者かの確認に失敗。', error);
+        if (!isCancelled) {
+          setIsFolderAdmin(false);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [isAuthResolved, currentUser, folderId, tokenRole, isSessionOwner]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -502,18 +547,18 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     if (onRenew) {
       onRenew();
     } else {
-      triggerFeedback('action', '有効期限の延長機能は準備中です。');
+      setShowRenew(true);
     }
-  }, [onRenew, triggerFeedback]);
+  }, [onRenew]);
 
   /** 削除操作のハンドラー。 */
   const handleDelete = useCallback(() => {
     if (onDelete) {
       onDelete();
     } else {
-      triggerFeedback('action', 'ドキュメント削除機能は準備中です。');
+      setShowDelete(true);
     }
-  }, [onDelete, triggerFeedback]);
+  }, [onDelete]);
 
   /** 匿名ドキュメントの所有権をアカウントへ移譲するハンドラー。 */
   const handleClaim = useCallback(async () => {
@@ -552,6 +597,9 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     [expiresAt],
   );
 
+  /** 猶予の期間中の文書に添える、猶予の残りの表示。猶予の期間中でなければ `null`。 */
+  const graceNote = useMemo(() => formatGraceNote(expiresAt), [expiresAt]);
+
   /** 日本語ロケールで整形した公開日文字列。 */
   const formattedCreatedDate = useMemo(
     () => formatDate(createdAt),
@@ -561,6 +609,18 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const isOwner = tokenRole === 'edit';
   const isEditor = tokenRole === 'modify';
   const hasManagementPermission = isOwner || isEditor || isSessionOwner;
+  /** 整理 (所属先とタグの付け替え) ができるか。`edit` トークン、ログイン中の所有者、所属先のフォルダの管理者。 */
+  const canOrganize =
+    tags !== undefined && (isOwner || isSessionOwner || isFolderAdmin);
+  /** 再公開できるか。文書の編集の権限 (`edit` トークン、ログイン中の所有者) が要る。フォルダ管理者はできない。 */
+  const canRenew = isOwner || isSessionOwner;
+  /** 削除できるか。再公開の権限に加え、所属先のフォルダの管理者もできる。 */
+  const canDelete = canRenew || isFolderAdmin;
+  /** 整理の対象として、モーダルに渡す文書。タグが分からない文書は、整理させない。 */
+  const organizeTarget = useMemo<OrganizeTargetDocument | null>(
+    () => (tags === undefined ? null : { id: documentId, title, folder, tags }),
+    [documentId, title, folder, tags],
+  );
 
   return (
     <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
@@ -580,6 +640,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             <ClockIcon className="size-3" />
             <span>{remainingText}</span>
           </div>
+          {graceNote && (
+            <span
+              className="text-xs text-red-300/90"
+              title={describeGracePeriod()}
+            >
+              {graceNote}
+            </span>
+          )}
 
           {visibility === 'protected' && (
             <div
@@ -626,34 +694,68 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isMounted && hasManagementPermission && (
-            <div className="flex items-center gap-1.5 border-r border-neutral-700/60 pr-2">
-              <button
-                type="button"
-                onClick={handleEdit}
-                className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs font-medium text-blue-300 transition-colors hover:border-blue-500/50 hover:bg-blue-500/20 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                title="ドキュメント本文を編集"
-              >
-                <EditIcon className="size-3.5 text-blue-400" />
-                <span>編集</span>
-              </button>
+          {isMounted &&
+            (hasManagementPermission || canOrganize || canDelete) && (
+              <div className="flex items-center gap-1.5 border-r border-neutral-700/60 pr-2">
+                {canOrganize && (
+                  <button
+                    type="button"
+                    onClick={() => setShowOrganize(true)}
+                    className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    title="フォルダへの移動とタグの付け替え"
+                  >
+                    <FolderIcon className="size-3.5 text-neutral-300" />
+                    <span>整理</span>
+                  </button>
+                )}
 
-              {isOwner && (
-                <>
-                  {!claimedOwner && (
+                {hasManagementPermission && (
+                  <button
+                    type="button"
+                    onClick={handleEdit}
+                    className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs font-medium text-blue-300 transition-colors hover:border-blue-500/50 hover:bg-blue-500/20 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    title="ドキュメント本文を編集"
+                  >
+                    <EditIcon className="size-3.5 text-blue-400" />
+                    <span>編集</span>
+                  </button>
+                )}
+
+                {isOwner && (
+                  <>
+                    {!claimedOwner && (
+                      <button
+                        ref={claimButtonRef}
+                        type="button"
+                        onClick={handleClaim}
+                        disabled={isClaiming}
+                        className="inline-flex items-center gap-1 rounded-md border border-purple-500/30 bg-purple-500/10 px-2.5 py-1.5 text-xs font-medium text-purple-300 transition-colors hover:border-purple-500/50 hover:bg-purple-500/20 focus:ring-1 focus:ring-purple-500 focus:outline-none disabled:opacity-50"
+                        title="このドキュメントをアカウントの管理下に保存"
+                      >
+                        <UserCheckIcon className="size-3.5 text-purple-400" />
+                        <span>
+                          {isClaiming ? '保存中...' : 'アカウント保存'}
+                        </span>
+                      </button>
+                    )}
+
                     <button
-                      ref={claimButtonRef}
                       type="button"
-                      onClick={handleClaim}
-                      disabled={isClaiming}
-                      className="inline-flex items-center gap-1 rounded-md border border-purple-500/30 bg-purple-500/10 px-2.5 py-1.5 text-xs font-medium text-purple-300 transition-colors hover:border-purple-500/50 hover:bg-purple-500/20 focus:ring-1 focus:ring-purple-500 focus:outline-none disabled:opacity-50"
-                      title="このドキュメントをアカウントの管理下に保存"
+                      onClick={handleCopyAdminUrl}
+                      className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                      title="管理権限付きURLをコピー(他端末引き継ぎ用)"
                     >
-                      <UserCheckIcon className="size-3.5 text-purple-400" />
-                      <span>{isClaiming ? '保存中...' : 'アカウント保存'}</span>
+                      <KeyIcon className="size-3.5 text-amber-400" />
+                      <SwapLabel
+                        isDone={feedbackTarget === 'admin-url'}
+                        idleLabel="管理URL"
+                        doneLabel="コピー完了"
+                      />
                     </button>
-                  )}
+                  </>
+                )}
 
+                {canRenew && (
                   <button
                     type="button"
                     onClick={handleRenew}
@@ -663,21 +765,9 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                     <RenewIcon className="size-3.5 text-neutral-300" />
                     <span>延長</span>
                   </button>
+                )}
 
-                  <button
-                    type="button"
-                    onClick={handleCopyAdminUrl}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                    title="管理権限付きURLをコピー(他端末引き継ぎ用)"
-                  >
-                    <KeyIcon className="size-3.5 text-amber-400" />
-                    <SwapLabel
-                      isDone={feedbackTarget === 'admin-url'}
-                      idleLabel="管理URL"
-                      doneLabel="コピー完了"
-                    />
-                  </button>
-
+                {canDelete && (
                   <button
                     type="button"
                     onClick={handleDelete}
@@ -687,10 +777,9 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                     <TrashIcon className="size-3.5 text-red-400" />
                     <span>削除</span>
                   </button>
-                </>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
 
           <button
             type="button"
@@ -803,6 +892,53 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         画面全体を覆うため、既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
         自身の背景で画面を覆うため、既定の `::backdrop` の半透明の黒は透明にし、重ねて暗くしない。
       */}
+      {/*
+       * 整理のモーダルは、`document.body` へ描画する。
+       * このバーは `backdrop-filter` を持つため、その中の `fixed` の要素は画面ではなくバーを基準にしてしまう。
+       */}
+      {showOrganize &&
+        organizeTarget &&
+        createPortal(
+          <DocumentOrganizeModal
+            document={organizeTarget}
+            token={getDocumentTokens(documentId)?.editToken ?? null}
+            isSignedIn={isAuthResolved ? currentUser !== null : null}
+            onClose={() => setShowOrganize(false)}
+            onOrganized={() => window.location.reload()}
+          />,
+          document.body,
+        )}
+
+      {/* 再公開と削除のモーダルも、整理と同じ理由で `document.body` へ描画する。 */}
+      {showRenew &&
+        createPortal(
+          <DocumentRenewModal
+            document={{ id: documentId, title, expiresAt }}
+            token={getDocumentTokens(documentId)?.editToken ?? null}
+            // 所有者のいる文書だけ、無期限にできる。
+            allowNever={claimedOwner !== null || isSessionOwner}
+            onClose={() => setShowRenew(false)}
+            onRenewed={() => window.location.reload()}
+          />,
+          document.body,
+        )}
+      {showDelete &&
+        createPortal(
+          <DocumentDeleteModal
+            document={{ id: documentId, title }}
+            token={getDocumentTokens(documentId)?.editToken ?? null}
+            onClose={() => setShowDelete(false)}
+            onDeleted={() => {
+              // 削除した文書の、このブラウザの記録を消す。
+              removeDocumentTokens(documentId);
+              removeMyDocumentId(documentId);
+              // 削除した文書のページを、履歴に残さない。
+              window.location.replace('/documents?mine=1');
+            }}
+          />,
+          document.body,
+        )}
+
       {showLoginModal && (
         <dialog
           ref={loginDialogRef}

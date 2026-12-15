@@ -198,3 +198,74 @@ export function buildPasscodeSetCookieHeader(
   const cookieName = getPasscodeCookieName(docId);
   return `${cookieName}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=Lax`;
 }
+
+/**
+ * フォルダの閲覧認証 `JWT` に載せる対象の識別子を返す。
+ *
+ * 文書の識別子と値が重ならないよう、接頭辞を付ける。
+ * これにより、文書用の閲覧トークンをフォルダへ、フォルダ用のトークンを文書へ流用できない。
+ *
+ * @param folderId - フォルダの ID。
+ * @returns `JWT` の対象の識別子。
+ */
+export function getFolderViewSubject(folderId: string): string {
+  return `folder:${folderId}`;
+}
+
+/**
+ * フォルダ固有のパスコード認証 `Cookie` 名を取得する。
+ *
+ * @param folderId - フォルダの ID。
+ * @returns `Cookie` 名文字列。
+ */
+export function getFolderPasscodeCookieName(folderId: string): string {
+  return `${PASSCODE_AUTH_COOKIE_PREFIX}folder_${folderId}`;
+}
+
+/**
+ * `Cookie` ヘッダー文字列から、指定したフォルダ用の閲覧トークンを抽出する。
+ *
+ * @param cookieHeader - `Cookie` ヘッダー文字列。
+ * @param folderId - フォルダの ID。
+ * @returns 抽出された `JWT` 文字列。存在しない場合は `null`。
+ */
+export function extractFolderViewTokenFromCookie(
+  cookieHeader: string | null | undefined,
+  folderId: string,
+): string | null {
+  if (!cookieHeader || typeof cookieHeader !== 'string') {
+    return null;
+  }
+  const cookieName = getFolderPasscodeCookieName(folderId);
+  for (const cookie of cookieHeader.split(';')) {
+    const [rawKey, ...valParts] = cookie.trim().split('=');
+    if (rawKey === cookieName) {
+      const rawValue = valParts.join('=').trim();
+      if (rawValue.length === 0) {
+        return null;
+      }
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * フォルダのパスコード認証成功時の `Set-Cookie` ヘッダー値を構築する。
+ *
+ * @param folderId - フォルダの ID。
+ * @param token - 閲覧認証 `JWT`。
+ * @param maxAgeSeconds - 有効期間秒数(デフォルト: 24時間)。
+ * @returns `Set-Cookie` ヘッダー文字列。
+ */
+export function buildFolderPasscodeSetCookieHeader(
+  folderId: string,
+  token: string,
+  maxAgeSeconds: number = VIEW_TOKEN_EXPIRATION_SECONDS,
+): string {
+  return `${getFolderPasscodeCookieName(folderId)}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=Lax`;
+}

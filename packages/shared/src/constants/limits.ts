@@ -81,6 +81,46 @@ export const EXPIRATION_SECONDS_MAP: Record<ExpirationPreset, number | null> = {
   never: null,
 };
 
+/**
+ * 有効期限 (`expires_at`) を過ぎた文書を、所有者とフォルダ管理者だけが扱える猶予の日数。
+ *
+ * 一般の閲覧は、有効期限を過ぎた時点で遮断する。R2 の物理削除だけを、この日数だけ遅らせる。
+ */
+export const EXPIRATION_GRACE_PERIOD_DAYS = 7;
+
+/** 猶予の期間を、ミリ秒で表した値。 */
+export const EXPIRATION_GRACE_PERIOD_MS =
+  EXPIRATION_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
+
+/**
+ * 有効期限が近いとみなす日数。
+ *
+ * 有効期限までの残りがこの日数以内の文書を、一覧の絞り込みで期限接近として扱う。
+ */
+export const EXPIRATION_APPROACHING_DAYS = 3;
+
+/** 期限接近とみなす期間を、ミリ秒で表した値。 */
+export const EXPIRATION_APPROACHING_MS =
+  EXPIRATION_APPROACHING_DAYS * 24 * 60 * 60 * 1000;
+
+/**
+ * 有効期限プリセットごとの、R2 のライフサイクルルールが物理削除するまでの日数。
+ *
+ * 有効期限の日数に猶予の日数を足した値である。`never` は削除しない。
+ * 起点は、R2 のオブジェクトを作った (アップロードした) 時点である。有効期限の起点は文書を登録した時点のため、
+ * アップロードから登録までの時間だけ、猶予の終わりより先に削除の対象になりうる。
+ * R2 のライフサイクルルールは、バケットの設定として手作業で適用する。
+ */
+export const R2_LIFECYCLE_DELETE_DAYS_MAP: Record<
+  ExpirationPreset,
+  number | null
+> = {
+  '1day': 1 + EXPIRATION_GRACE_PERIOD_DAYS,
+  '7days': 7 + EXPIRATION_GRACE_PERIOD_DAYS,
+  '30days': 30 + EXPIRATION_GRACE_PERIOD_DAYS,
+  never: null,
+};
+
 /** 有効期限プリセットに対応するR2オブジェクトキーのプレフィックスマッピング。 */
 export const EXPIRATION_R2_PREFIX_MAP: Record<ExpirationPreset, string> = {
   '1day': 'exp-1d/',
@@ -124,6 +164,12 @@ export const RATE_LIMIT_DOCUMENT_UPDATE_LIMIT = 5;
 
 /** ドキュメント更新APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS = 60;
+
+/** ドキュメント整理API (フォルダへの移動とタグの付け替え) のレートリミット上限(1分あたりの最大リクエスト数)。 */
+export const RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT = 30;
+
+/** ドキュメント整理APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS = 60;
 
 /** ドキュメント削除APIのレートリミット上限(1分あたりの最大リクエスト数)。 */
 export const RATE_LIMIT_DOCUMENT_DELETE_LIMIT = 5;
@@ -184,6 +230,12 @@ export const RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS = 60;
  * MCP で保存した本文は、そのまま `update_document` に渡せる大きさになる。
  */
 export const MAX_MCP_CONTENT_BYTES = 1024 * 1024;
+
+/** MCP の一覧の取得 (`list_documents`、`list_folders`) の、1 ページあたりの既定の件数。 */
+export const MCP_LIST_DEFAULT_LIMIT = 20;
+
+/** MCP の一覧の取得の、1 ページあたりの最大件数。 */
+export const MCP_LIST_MAX_LIMIT = 50;
 
 /** 文書の公開状態の選択肢リスト。 */
 export const DOCUMENT_STATUSES = [
@@ -284,3 +336,155 @@ export const RATE_LIMIT_PAT_CREATE_LIMIT = 5;
 
 /** PAT発行APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_PAT_CREATE_WINDOW_SECONDS = 60;
+
+/** フォルダの slug の最小文字数。 */
+export const MIN_FOLDER_SLUG_LENGTH = 3;
+
+/** フォルダの slug の最大文字数。 */
+export const MAX_FOLDER_SLUG_LENGTH = 40;
+
+/**
+ * フォルダの slug の形式。
+ *
+ * 小文字の英数字とハイフンだけを使い、ハイフンは先頭、末尾、連続を許さない。
+ * 長さは `MIN_FOLDER_SLUG_LENGTH` と `MAX_FOLDER_SLUG_LENGTH` で別に検査する。
+ */
+export const FOLDER_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** ランダムに生成するフォルダの slug の既定の文字数。 */
+export const RANDOM_FOLDER_SLUG_LENGTH = 12;
+
+/**
+ * ランダムに生成するフォルダの slug の最小文字数。
+ * 推測されにくさに頼る URL のため、36 種の文字で 8 文字 (約 2.8 兆通り) を下限にする。
+ */
+export const MIN_RANDOM_FOLDER_SLUG_LENGTH = 8;
+
+/**
+ * フォルダの slug として使えない予約語。
+ *
+ * サービスの機能名や、将来の経路と紛らわしい語を含む。
+ * 別名にも同じ制限を適用する。比較は小文字にそろえた後の完全一致で行う。
+ */
+export const RESERVED_FOLDER_SLUGS = [
+  'about',
+  'abuse',
+  'admin',
+  'administrator',
+  'aliases',
+  'all',
+  'api',
+  'assets',
+  'auth',
+  'create',
+  'delete',
+  'docs',
+  'documents',
+  'edit',
+  'explore',
+  'folder',
+  'folders',
+  'health',
+  'help',
+  'index',
+  'login',
+  'logout',
+  'mcp',
+  'migrate',
+  'mine',
+  'new',
+  'null',
+  'oauth',
+  'privacy',
+  'resolve',
+  'root',
+  'search',
+  'settings',
+  'static',
+  'support',
+  'system',
+  'tag',
+  'tags',
+  'terms',
+  'tokens',
+  'undefined',
+  'upload',
+  'user',
+  'users',
+  'www',
+] as const;
+
+/** タグの最大文字数 (正規化の後のコードポイント数)。 */
+export const MAX_TAG_LENGTH = 32;
+
+/** フォルダの公開範囲の選択肢リスト。文書の公開範囲と同じ値を使う。 */
+export const FOLDER_VISIBILITIES = DOCUMENT_VISIBILITIES;
+
+/** 1 つのフォルダに付けられる別名の最大件数。 */
+export const MAX_FOLDER_ALIASES = 5;
+
+/** フォルダの名前の最小文字数。文書のタイトルと同じ値を使う。 */
+export const MIN_FOLDER_TITLE_LENGTH = MIN_TITLE_LENGTH;
+
+/** フォルダの名前の最大文字数。文書のタイトルと同じ値を使う。 */
+export const MAX_FOLDER_TITLE_LENGTH = MAX_TITLE_LENGTH;
+
+/**
+ * 1 つの文書に付けられるタグの最大件数。
+ * 利用者全体や、システム全体で作れるタグの種類の数には、上限を設けない。
+ */
+export const MAX_TAGS_PER_DOCUMENT = 30;
+
+/**
+ * 1 つのフォルダの部分木 (子孫のフォルダを含む) の文書で使えるタグの種類の上限の既定値。
+ * フォルダの管理者は、フォルダごとにこの値より下げられるが、上げられない。DB の列の制約も同じ値を持つ。
+ */
+export const MAX_TAGS_PER_FOLDER = 200;
+
+/** 文書一覧のタイトル検索 (`q`) の最大文字数。前後の空白を除いた後の長さで数える。 */
+export const MAX_DOCUMENT_TITLE_QUERY_LENGTH = 100;
+
+/** タグの件数の一覧で、件数の上限を指定しなかったときの件数。 */
+export const TAG_COUNT_DEFAULT_LIMIT = 50;
+
+/** タグの件数の一覧で、一度に返せるタグの最大件数。 */
+export const MAX_TAG_COUNT_LIMIT = 100;
+
+/**
+ * 全体の公開一覧のタグの件数を数える、新しい公開文書の件数。
+ * 全体の文書を数えると、タグの行の総数に比例して D1 の読み取りが増えるため、最近の文書に限る。
+ */
+export const PUBLIC_TAG_COUNT_RECENT_DOCUMENTS = 500;
+
+/** タグの絞り込みの式の最大文字数 (UTF-16 のコード単位)。 */
+export const MAX_TAG_FILTER_LENGTH = 500;
+
+/**
+ * タグの絞り込みの式に書けるタグの最大数 (同じタグの重複も数える)。
+ * 1 つのタグが 1 つの束縛変数になるため、D1 の 1 クエリの束縛変数の上限 (100 個) に収まる値にする。
+ */
+export const MAX_TAG_FILTER_TERMS = 20;
+
+/** タグの絞り込みの式で、括弧を入れ子にできる最大の深さ。SQL の入れ子の深さを抑える。 */
+export const MAX_TAG_FILTER_DEPTH = 5;
+
+/** フォルダ作成 API のレートリミット上限 (1 分あたりの最大リクエスト数)。 */
+export const RATE_LIMIT_FOLDER_CREATE_LIMIT = 3;
+
+/** フォルダ作成 API のレートリミットウィンドウ秒数 (1 分)。 */
+export const RATE_LIMIT_FOLDER_CREATE_WINDOW_SECONDS = 60;
+
+/** フォルダの更新、削除、別名の操作 API のレートリミット上限 (1 分あたりの最大リクエスト数)。 */
+export const RATE_LIMIT_FOLDER_UPDATE_LIMIT = 10;
+
+/** フォルダの更新、削除、別名の操作 API のレートリミットウィンドウ秒数 (1 分)。 */
+export const RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS = 60;
+
+/** 1 人が所有できるフォルダの最大件数 (階層の子フォルダも含む)。 */
+export const MAX_FOLDERS_PER_OWNER = 100;
+
+/**
+ * フォルダの階層の最大の段数。最上位のフォルダを 1 段として数える。
+ * 最上位の深さが 0 なので、深さは 0 以上 `MAX_FOLDER_DEPTH` 未満になる。
+ */
+export const MAX_FOLDER_DEPTH = 10;

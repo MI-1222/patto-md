@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MyPageContainer } from '../MyPageContainer';
-import type { AuthUser, DocumentListResponse } from '@patto-md/shared';
+import type { AuthUser } from '@patto-md/shared';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -13,14 +13,6 @@ import type { AuthUser, DocumentListResponse } from '@patto-md/shared';
 describe('MyPageContainer 画面コンテナの動作検証', () => {
   let container: HTMLDivElement;
   let root: Root;
-
-  const mockInitialData: DocumentListResponse = {
-    items: [],
-    total: 0,
-    page: 1,
-    limit: 12,
-    totalPages: 0,
-  };
 
   const originalFetch = globalThis.fetch;
 
@@ -56,13 +48,12 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('デフォルトで「マイドキュメント」タブがアクティブになり、ドキュメント管理が表示される。', async () => {
-    window.history.replaceState(null, '', '/my');
+  it('トークン管理だけを表示し、タブとドキュメント一覧は出さない。', async () => {
+    window.history.replaceState(null, '', '/my?tab=tokens');
 
     await act(async () => {
       root.render(
         <MyPageContainer
-          initialData={mockInitialData}
           apiBaseUrl="http://localhost:8787"
           initialUser={null}
         />,
@@ -70,71 +61,29 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     });
 
     expect(container.textContent).toContain('マイページ');
-    expect(container.textContent).toContain('マイドキュメント');
-    expect(container.textContent).toContain('APIトークン (PAT)');
-
-    // マイページ用ドキュメント管理ヘッダーの存在を確認。
-    expect(container.textContent).toContain('作成・投稿したドキュメント');
-  });
-
-  it('「APIトークン (PAT)」タブをクリックするとトークン管理UIに切り替わり、URLパラメータが同期される。', async () => {
-    window.history.replaceState(null, '', '/my');
-
-    await act(async () => {
-      root.render(
-        <MyPageContainer
-          initialData={mockInitialData}
-          apiBaseUrl="http://localhost:8787"
-          initialUser={null}
-        />,
-      );
-    });
-
-    const tokenTabButton = Array.from(
-      container.querySelectorAll('button'),
-    ).find((b) => b.textContent?.includes('APIトークン (PAT)'));
-    expect(tokenTabButton).toBeDefined();
-
-    await act(async () => {
-      tokenTabButton?.click();
-    });
-
-    // PAT管理領域(未認証時の案内)の表示を確認。
     expect(container.textContent).toContain(
       'パーソナルアクセストークン(PAT)の発行・管理',
     );
-    expect(window.location.search).toContain('tab=tokens');
-
-    // 「マイドキュメント」タブをクリックして戻る。
-    const docsTabButton = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent?.includes('マイドキュメント'),
-    );
-    expect(docsTabButton).toBeDefined();
-
-    await act(async () => {
-      docsTabButton?.click();
-    });
-
-    expect(container.textContent).toContain('作成・投稿したドキュメント');
-    expect(window.location.search).not.toContain('tab=tokens');
+    expect(container.textContent).not.toContain('作成・投稿したドキュメント');
+    expect(container.textContent).not.toContain('マイドキュメント');
   });
 
-  it('URLに `?tab=tokens` が含まれている場合、初期マウント時にPAT管理タブがアクティブになる。', async () => {
+  it('マイ文書への導線を、`?mine=1` の文書一覧へのリンクとして表示する。', async () => {
     window.history.replaceState(null, '', '/my?tab=tokens');
 
     await act(async () => {
       root.render(
         <MyPageContainer
-          initialData={mockInitialData}
           apiBaseUrl="http://localhost:8787"
           initialUser={null}
         />,
       );
     });
 
-    expect(container.textContent).toContain(
-      'パーソナルアクセストークン(PAT)の発行・管理',
+    const link = Array.from(container.querySelectorAll('a')).find((a) =>
+      a.textContent?.includes('マイ文書を開く'),
     );
+    expect(link?.getAttribute('href')).toBe('/documents?mine=1');
   });
 
   it('ログイン済みユーザーの場合にPAT設定一覧ヘッダーが表示される。', async () => {
@@ -150,7 +99,6 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     await act(async () => {
       root.render(
         <MyPageContainer
-          initialData={mockInitialData}
           apiBaseUrl="http://localhost:8787"
           initialUser={mockUser}
         />,
@@ -161,7 +109,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
   });
 
   it('initialUser が渡されている場合、マウント時に不要なクライアント側認証API呼び出しが行われない。', async () => {
-    window.history.replaceState(null, '', '/my');
+    window.history.replaceState(null, '', '/my?tab=tokens');
 
     let authMeCallCount = 0;
     globalThis.fetch = vi.fn().mockImplementation((url: string) => {
@@ -178,15 +126,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
         ok: true,
         status: 200,
         headers: new Headers(),
-        json: async () => ({
-          data: {
-            items: [],
-            total: 0,
-            page: 1,
-            limit: 12,
-            totalPages: 0,
-          },
-        }),
+        json: async () => ({ tokens: [] }),
       } as unknown as Response);
     });
 
@@ -200,7 +140,6 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     await act(async () => {
       root.render(
         <MyPageContainer
-          initialData={mockInitialData}
           apiBaseUrl="http://localhost:8787"
           initialUser={mockUser}
         />,

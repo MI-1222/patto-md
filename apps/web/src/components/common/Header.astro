@@ -6,6 +6,7 @@
 import { BrandLogoSvg } from '../svg/BrandLogo';
 import GitHubIconSvg from '../svg/GitHubIcon.astro';
 import OpenInNewSvg from '../svg/OpenInNew.astro';
+import { parseDocumentListUrl } from '../../lib/documents/listUrl';
 
 interface Props {
   className?: string;
@@ -14,6 +15,9 @@ interface Props {
 const { className = '' } = Astro.props;
 const currentPath = Astro.url.pathname;
 const isDocumentsActive = currentPath.startsWith('/documents');
+/** 文書一覧が、自分の文書のみの絞り込み(`mine=1`)で開かれているか。 */
+const isMineActive =
+  isDocumentsActive && parseDocumentListUrl(Astro.url.search).mine;
 ---
 
 <header
@@ -26,18 +30,19 @@ const isDocumentsActive = currentPath.startsWith('/documents');
         class="flex items-center gap-2.5 group transition-opacity hover:opacity-90"
       >
         <BrandLogoSvg className="size-8 motion-safe:transition-transform motion-safe:group-hover:scale-105" />
-        <span class="font-mono text-lg font-bold tracking-tight text-neutral-100">
+        <span class="font-mono text-lg font-bold tracking-tight whitespace-nowrap text-neutral-100">
           patto-md
         </span>
       </a>
     </div>
 
-    <nav class="flex items-center gap-5 text-sm text-neutral-400">
+    <nav class="flex items-center gap-3 text-sm whitespace-nowrap text-neutral-400 sm:gap-5">
       <a
         href="/documents"
+        data-header-nav="all-documents"
         class:list={[
           'text-xs font-mono transition-colors hover:text-neutral-100',
-          isDocumentsActive && Astro.url.searchParams.get('tab') !== 'mine'
+          isDocumentsActive && !isMineActive
             ? 'text-blue-400 font-semibold'
             : 'text-neutral-400',
         ]}
@@ -45,11 +50,20 @@ const isDocumentsActive = currentPath.startsWith('/documents');
         公開一覧
       </a>
       <a
-        href="/my"
+        href="/documents?mine=1"
+        data-header-nav="my-documents"
         class:list={[
           'text-xs font-mono transition-colors hover:text-neutral-100',
-          currentPath.startsWith('/my') ||
-          Astro.url.searchParams.get('tab') === 'mine'
+          isMineActive ? 'text-blue-400 font-semibold' : 'text-neutral-400',
+        ]}
+      >
+        マイ文書
+      </a>
+      <a
+        href="/my?tab=tokens"
+        class:list={[
+          'text-xs font-mono transition-colors hover:text-neutral-100',
+          currentPath.startsWith('/my')
             ? 'text-blue-400 font-semibold'
             : 'text-neutral-400',
         ]}
@@ -64,12 +78,19 @@ const isDocumentsActive = currentPath.startsWith('/documents');
         aria-label="GitHub Repository"
       >
         <GitHubIconSvg class="size-4" />
-        <span class="font-mono text-xs">GitHub</span>
+        <span class="hidden font-mono text-xs sm:inline">GitHub</span>
         <OpenInNewSvg
-          class="size-3 text-neutral-500 transition-colors group-hover/link:text-neutral-300"
+          class="hidden size-3 text-neutral-500 transition-colors group-hover/link:text-neutral-300 sm:block"
           interactive={true}
         />
       </a>
     </nav>
   </div>
 </header>
+
+<script>
+  // 文書一覧は、自分の文書のみの切り替えで `pushState` するため、ヘッダーの強調を URL の変化に追従させる。
+  import { watchHeaderDocumentsNav } from '../../lib/ui/headerNav';
+
+  watchHeaderDocumentsNav(document, window, () => window.location);
+</script>

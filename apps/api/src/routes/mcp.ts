@@ -7,7 +7,7 @@
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
- * 取得(`get_document`)、および認証情報確認(`whoami`)の4つのツールを公開する。
+ * 取得(`get_document`)、文書の一覧(`list_documents`)、タグの一覧(`list_tags`)、フォルダの一覧(`list_folders`)、フォルダの作成と変更(`manage_folder`)、フォルダのタグの削除(`remove_folder_tag`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
  *
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
@@ -16,23 +16,44 @@
 
 import { Buffer } from 'node:buffer';
 import {
+  calculateGraceEndsAt,
+  type FolderRecord,
+  resolveExpiryState,
   MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_FOLDERS_PER_OWNER,
   MAX_MCP_CONTENT_BYTES,
+  MAX_TAG_COUNT_LIMIT,
   MAX_TOTAL_FILE_SIZE,
+  mcpDeleteDocumentSchema,
   mcpGetDocumentSchema,
+  mcpListDocumentsBaseSchema,
+  mcpListDocumentsSchema,
+  mcpListFoldersSchema,
+  mcpListTagsSchema,
+  MCP_LIST_DEFAULT_LIMIT,
+  mcpManageFolderBaseSchema,
+  mcpRemoveFolderTagSchema,
+  mcpManageFolderSchema,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
   mcpUpdateDocumentBaseSchema,
   mcpUpdateDocumentSchema,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
   RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
+  RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_EXCEEDED_MESSAGE,
+  RATE_LIMIT_FOLDER_CREATE_LIMIT,
+  RATE_LIMIT_FOLDER_CREATE_WINDOW_SECONDS,
+  RATE_LIMIT_FOLDER_UPDATE_LIMIT,
+  RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_MCP_REQUEST_LIMIT,
   RATE_LIMIT_MCP_REQUEST_WINDOW_SECONDS,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+  tagCountQuerySchema,
 } from '@patto-md/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
@@ -58,6 +79,43 @@ import {
   type DocumentOwner,
   type StorageAddition,
 } from '../lib/storage-quota.ts';
+import {
+  createFolder,
+  findFolderById,
+  findFolderBySlug,
+  FOLDER_TAG_LIMIT_MESSAGE,
+  FolderDepthError,
+  FolderLimitError,
+  FolderNotFoundError,
+  FolderParentInvalidError,
+  FolderSlugTakenError,
+  FolderStaleError,
+  isFolderTagLimitError,
+  isForeignKeyError,
+  listFolders,
+  removeTagFromFolderDocuments,
+  resolveAccessRoot,
+  updateFolder,
+} from '../lib/folder-store.ts';
+import {
+  buildManagedScope,
+  listManagedDocuments,
+} from '../lib/managed-documents.ts';
+import { countTags } from '../lib/tag-counts.ts';
+import {
+  formatFolder,
+  formatManagedDocument,
+  toSingleLine,
+} from '../lib/mcp-format.ts';
+import { authorizeFolderPost } from '../lib/folder-access.ts';
+import {
+  MANAGE_FOLDER_GUIDANCE,
+  REMOVE_FOLDER_TAG_GUIDANCE,
+  MCP_SERVER_INSTRUCTIONS,
+  PUBLISH_GUIDANCE,
+  UPDATE_GUIDANCE,
+} from '../lib/mcp-guidance.ts';
+import { resolveFrontendOrigin } from '../lib/origin.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -123,6 +181,38 @@ async function confirmContentKey(
 
 /** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
 const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / (1024 * 1024)}MiBまでです。`;
+
+/**
+ * フォルダへの投稿の可否を確かめ、拒否する場合はツールのエラーの文言を返す。
+ *
+ * REST と同じ判定 (`authorizeFolderPost`) を使う。拒否の応答の本文から、文言を取り出す。
+ * パスコード保護のフォルダへ、所有者以外が投稿する場合は、MCP ではパスコードを照合できない。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param folder - 投稿先のフォルダ。
+ * @returns 投稿できる場合は `null`。できない場合は、エラーの文言。
+ */
+async function findFolderPostError(
+  c: Context<AppEnv>,
+  folder: FolderRecord,
+): Promise<string | null> {
+  const check = await authorizeFolderPost(c, folder);
+  if (check.ok) {
+    return null;
+  }
+  let message = 'このフォルダへ投稿する権限がありません。';
+  try {
+    const body = (await check.response.json()) as {
+      error?: { message?: string };
+    };
+    message = body.error?.message ?? message;
+  } catch {
+    // 本文を読めない場合は、既定の文言を使う。
+  }
+  return check.response.status === 401
+    ? `${message} MCP からはパスコードを照合できないため、ブラウザから操作するか、フォルダの所有者に依頼してください。`
+    : message;
+}
 
 mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
 
@@ -257,16 +347,18 @@ mcpRouter.post('/', async (c) => {
     return parsed.errorResponse;
   }
 
-  const server = new McpServer({
-    name: 'patto-md',
-    version: '1.0.0',
-  });
+  const server = new McpServer(
+    {
+      name: 'patto-md',
+      version: '1.0.0',
+    },
+    { instructions: MCP_SERVER_INSTRUCTIONS },
+  );
 
   server.registerTool(
     'publish_document',
     {
-      description:
-        'Markdownドキュメントおよび添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。',
+      description: `Markdownドキュメントおよび添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。folderId でフォルダへ所属させ、tags でタグを付けられます。${PUBLISH_GUIDANCE}`,
       inputSchema: mcpPublishDocumentBaseSchema.shape,
     },
     async (params) => {
@@ -320,11 +412,56 @@ mcpRouter.post('/', async (c) => {
         visibility,
         passcode,
         images = [],
+        folderId: requestedFolderId,
+        tags,
       } = parseResult.data;
 
       const parsedUser = parseUserId(patUser.userId);
       const ownerUserId = parsedUser?.providerUserId ?? null;
       const ownerProvider = parsedUser?.provider ?? null;
+
+      // 投稿先のフォルダは、R2 への保存より前に確かめる。投稿できない要求で、画像を保存しない。
+      let folder: FolderRecord | null = null;
+      if (requestedFolderId) {
+        try {
+          folder = await findFolderById(c.env.DB, requestedFolderId);
+        } catch (error) {
+          console.error('MCP フォルダ参照エラー:', error);
+          return {
+            isError: true,
+            content: [
+              { type: 'text', text: 'フォルダ情報の参照に失敗しました。' },
+            ],
+          };
+        }
+        if (!folder) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+        let postError: string | null;
+        try {
+          postError = await findFolderPostError(c, folder);
+        } catch (error) {
+          console.error('MCP フォルダの投稿権限の確認エラー:', error);
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'フォルダの投稿権限の確認に失敗しました。',
+              },
+            ],
+          };
+        }
+        if (postError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: postError }],
+          };
+        }
+      }
 
       // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる場合に限る。
       if (expiration === 'never' && !ownerUserId) {
@@ -435,6 +572,8 @@ mcpRouter.post('/', async (c) => {
           ownerUserId,
           ownerProvider,
           attachments: attachmentRecords,
+          folderId: folder?.id,
+          tags,
           createdAt,
         });
       } catch (error) {
@@ -452,6 +591,21 @@ mcpRouter.post('/', async (c) => {
                 text: 'ドキュメントIDの採番に失敗しました。時間をおいて再試行してください。',
               },
             ],
+          };
+        }
+
+        // 確認の後にフォルダが削除された場合は、外部キーの違反になる。
+        if (folder && isForeignKeyError(error)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+
+        if (isFolderTagLimitError(error)) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: FOLDER_TAG_LIMIT_MESSAGE }],
           };
         }
 
@@ -483,8 +637,13 @@ mcpRouter.post('/', async (c) => {
               `- タイトル: ${title}`,
               `- 公開URL: ${publicUrl}`,
               `- ドキュメントID: ${createResult.slug}`,
+              `- 更新日時: ${createResult.updatedAt}`,
               `- 公開範囲: ${visibility}`,
               `- 有効期限: ${createResult.expiresAt ?? '無期限'}`,
+              folder
+                ? `- フォルダ: ${toSingleLine(folder.title)} (ID: ${folder.id})`
+                : null,
+              tags && tags.length > 0 ? `- タグ: ${tags.join(', ')}` : null,
               images.length > 0 ? `- 添付画像数: ${images.length}件` : null,
               '',
               'このパーマリンクを共有することでWebブラウザから閲覧可能です。',
@@ -501,8 +660,7 @@ mcpRouter.post('/', async (c) => {
   server.registerTool(
     'update_document',
     {
-      description:
-        '既存のドキュメントの Markdown 本文やタイトル、メタデータを更新します。自身の PAT で作成したドキュメントのみ更新可能です。',
+      description: `既存のドキュメントの Markdown 本文やタイトル、メタデータを更新します。folderId でフォルダを移し、tags でタグを置き換えられます。自分が所有するドキュメントのみ更新可能です。${UPDATE_GUIDANCE}`,
       inputSchema: mcpUpdateDocumentBaseSchema.shape,
     },
     async (params) => {
@@ -556,6 +714,9 @@ mcpRouter.post('/', async (c) => {
         visibility,
         passcode,
         images = [],
+        folderId: requestedFolderId,
+        tags,
+        expectedUpdatedAt,
       } = parseResult.data;
 
       const doc = await c.env.DB.prepare('SELECT * FROM documents WHERE id = ?')
@@ -605,6 +766,62 @@ mcpRouter.post('/', async (c) => {
             },
           ],
         };
+      }
+
+      // 取得の後に他の更新があった場合は、保存より前に断る。現在の更新日時は返さず、取得し直させる。
+      if (
+        expectedUpdatedAt !== undefined &&
+        expectedUpdatedAt !== doc.updated_at
+      ) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'ドキュメントが、取得の後に更新されています。get_document で最新の内容を取得し直し、他の更新を反映してから更新してください。',
+            },
+          ],
+        };
+      }
+
+      // 移動先のフォルダは、R2 への保存より前に確かめる。現在と同じフォルダへは、投稿の権限を確かめない。
+      const currentFolderId = doc.folder_id ?? null;
+      let nextFolderId = currentFolderId;
+      let targetFolder: FolderRecord | null = null;
+      if (requestedFolderId !== undefined) {
+        nextFolderId = requestedFolderId;
+        if (
+          requestedFolderId !== null &&
+          requestedFolderId !== currentFolderId
+        ) {
+          try {
+            targetFolder = await findFolderById(c.env.DB, requestedFolderId);
+            if (!targetFolder) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+              };
+            }
+            const postError = await findFolderPostError(c, targetFolder);
+            if (postError) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: postError }],
+              };
+            }
+          } catch (error) {
+            console.error('MCP フォルダの移動先の確認エラー:', error);
+            return {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'フォルダの移動先の確認に失敗しました。',
+                },
+              ],
+            };
+          }
+        }
       }
 
       const nextTitle = title !== undefined ? title : doc.title;
@@ -766,7 +983,8 @@ mcpRouter.post('/', async (c) => {
 
       // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
       // 有効期限の延長などが付け替えた本文のキーを、古い読み取りで上書きしないためである。
-      // 文書の更新は `updated_at` を変えるため、batch の最後に置く。
+      // 文書の更新は `updated_at` を変えるため、この条件を使う文は文書の更新より前に置く。
+      // 文書の更新より後に置く文 (追加するタグの挿入) は、別の条件を使う。
       const unchanged = {
         sql: `EXISTS (
           SELECT 1 FROM documents
@@ -783,6 +1001,7 @@ mcpRouter.post('/', async (c) => {
           content_size = ?,
           visibility = ?,
           passcode_hash = ?,
+          folder_id = ?,
           updated_at = ?
         WHERE id = ? AND ${unchanged.sql}`,
       ).bind(
@@ -792,6 +1011,7 @@ mcpRouter.post('/', async (c) => {
         contentSize,
         nextVisibility,
         nextPasscodeHash,
+        nextFolderId,
         updatedAt,
         id,
         ...unchanged.params,
@@ -827,13 +1047,62 @@ mcpRouter.post('/', async (c) => {
         );
       });
 
+      // タグは、指定した内容で全体を置き換える。順序は、外すタグの削除、文書の更新、追加するタグの挿入とする。
+      // 上限の検査は DB のトリガーが行い、文書の所属が変わった後の状態で新しい種類を数える。
+      // 外すタグを先に消すため、移動と同時に付け替える場合に、外すタグが移動先の種類に数えられない。
+      // 指定に残るタグは消さず、すでに付いているタグは追加しない。上限を下げた後も、今のタグを保てるようにするためである。
+      // 追加の条件は、この要求が付け替えた本文のキーが文書に入っていること (この更新が済んでいること) とする。
+      const tagDeleteStatements =
+        tags === undefined
+          ? []
+          : [
+              c.env.DB.prepare(
+                `DELETE FROM document_tags WHERE document_id = ?${
+                  tags.length > 0
+                    ? ` AND tag NOT IN (${tags.map(() => '?').join(', ')})`
+                    : ''
+                } AND ${unchanged.sql}`,
+              ).bind(id, ...tags, ...unchanged.params),
+            ];
+      const tagInsertStatements =
+        tags === undefined
+          ? []
+          : tags.map((tag) =>
+              c.env.DB.prepare(
+                `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+                SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
+                WHERE EXISTS (
+                  SELECT 1 FROM documents WHERE id = ? AND content_r2_key = ? AND status = ?
+                ) AND NOT EXISTS (
+                  SELECT 1 FROM document_tags WHERE document_id = ? AND tag = ?
+                )`,
+              ).bind(
+                id,
+                tag,
+                id,
+                updatedAt,
+                id,
+                newContentKey,
+                doc.status,
+                id,
+                tag,
+              ),
+            );
+
       try {
-        const batchResults = await c.env.DB.batch([
+        const statements = [
           ...deleteUnusedStatements,
           ...attachmentStatements,
+          ...tagDeleteStatements,
           updateDocStatement,
-        ]);
-        if (batchResults.at(-1)?.meta.changes === 0) {
+          ...tagInsertStatements,
+        ];
+        const updateIndex =
+          deleteUnusedStatements.length +
+          attachmentStatements.length +
+          tagDeleteStatements.length;
+        const batchResults = await c.env.DB.batch(statements);
+        if (batchResults[updateIndex]?.meta.changes === 0) {
           await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
           return {
             isError: true,
@@ -865,6 +1134,19 @@ mcpRouter.post('/', async (c) => {
           }
         }
         if (committed !== true) {
+          // 確認の後に移動先のフォルダが削除された場合は、外部キーの違反になる。
+          if (targetFolder && isForeignKeyError(error)) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+            };
+          }
+          if (isFolderTagLimitError(error)) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: FOLDER_TAG_LIMIT_MESSAGE }],
+            };
+          }
           return {
             isError: true,
             content: [
@@ -899,8 +1181,22 @@ mcpRouter.post('/', async (c) => {
               `- タイトル: ${nextTitle}`,
               `- 公開URL: ${publicUrl}`,
               `- 更新日時: ${updatedAt}`,
+              requestedFolderId === undefined
+                ? null
+                : requestedFolderId === null
+                  ? currentFolderId === null
+                    ? '- フォルダ: なし (変更なし)'
+                    : '- フォルダ: なし (フォルダから外しました)'
+                  : targetFolder
+                    ? `- フォルダ: ${toSingleLine(targetFolder.title)} (ID: ${targetFolder.id})`
+                    : `- フォルダ: ID ${requestedFolderId} (変更なし)`,
+              tags === undefined
+                ? null
+                : `- タグ: ${tags.length > 0 ? tags.join(', ') : 'なし'}`,
               ...formatImageWarnings(replacement),
-            ].join('\n'),
+            ]
+              .filter((line) => line !== null)
+              .join('\n'),
           },
         ],
       };
@@ -952,13 +1248,110 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
-      if (doc.expires_at && new Date(doc.expires_at).getTime() < Date.now()) {
+      // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダのオーナーだけが取得できる。
+      const expiryState = resolveExpiryState(doc.expires_at, new Date());
+      if (expiryState === 'purged') {
         return {
           isError: true,
           content: [
             { type: 'text', text: 'このドキュメントは有効期限切れです。' },
           ],
         };
+      }
+      if (expiryState === 'grace') {
+        const graceUser = parseUserId(patUser.userId);
+        const isGraceOwner =
+          graceUser !== null &&
+          doc.owner_user_id === graceUser.providerUserId &&
+          doc.owner_provider === graceUser.provider;
+        let isGraceFolderOwner = false;
+        if (!isGraceOwner && graceUser !== null && doc.folder_id) {
+          const graceFolder = await findFolderById(c.env.DB, doc.folder_id);
+          isGraceFolderOwner =
+            graceFolder !== null &&
+            graceFolder.owner_user_id === graceUser.providerUserId &&
+            graceFolder.owner_provider === graceUser.provider;
+        }
+        if (!isGraceOwner && !isGraceFolderOwner) {
+          return {
+            isError: true,
+            content: [
+              { type: 'text', text: 'このドキュメントは有効期限切れです。' },
+            ],
+          };
+        }
+      }
+
+      // パスコード保護のフォルダの文書は、フォルダの保護を継承する。
+      // 文書の所有者かフォルダの所有者でなければ、フォルダのパスコードを指定する。
+      // 文書自身も保護されている場合は、同じパスコードが両方に一致する必要がある。
+      /** 応答に含めるフォルダ。限定公開とパスコード保護のフォルダの slug は手がかりになるため、所有者以外には含めない。 */
+      let revealedFolder: FolderRecord | null = null;
+      if (doc.folder_id) {
+        const folder = await findFolderById(c.env.DB, doc.folder_id);
+        if (!folder) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'ドキュメントが見つかりません。' }],
+          };
+        }
+        const folderUser = parseUserId(patUser.userId);
+        const isDocumentOwner =
+          folderUser &&
+          doc.owner_user_id === folderUser.providerUserId &&
+          doc.owner_provider === folderUser.provider;
+        const isFolderOwner =
+          folderUser &&
+          folder.owner_user_id === folderUser.providerUserId &&
+          folder.owner_provider === folderUser.provider;
+        if (
+          folder.effective_visibility === 'public' ||
+          isDocumentOwner ||
+          isFolderOwner
+        ) {
+          revealedFolder = folder;
+        }
+        if (folder.effective_visibility === 'protected') {
+          // パスコードは、保護を継承する場合も、境界のフォルダのものを照合する。
+          const accessRoot = await resolveAccessRoot(c.env.DB, folder);
+          if (!isDocumentOwner && !isFolderOwner) {
+            if (!passcode) {
+              return {
+                isError: true,
+                content: [
+                  {
+                    type: 'text',
+                    text: 'このドキュメントはパスコードで保護されたフォルダにあります。フォルダのパスコードを指定してください。',
+                  },
+                ],
+              };
+            }
+            const { allowed } = await checkRateLimit({
+              action: 'mcp-verify-passcode',
+              key: `${patUser.userId}:folder:${accessRoot?.id ?? folder.id}`,
+              limit: RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
+              windowSeconds: RATE_LIMIT_VERIFY_PASSCODE_WINDOW_SECONDS,
+              executionCtx: safelyGetExecutionCtx(c) as
+                ExecutionContext | undefined,
+            });
+            if (!allowed) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+              };
+            }
+            if (
+              !(await verifyPasscode(passcode, accessRoot?.passcode_hash || ''))
+            ) {
+              return {
+                isError: true,
+                content: [
+                  { type: 'text', text: 'パスコードが正しくありません。' },
+                ],
+              };
+            }
+          }
+        }
       }
 
       if (doc.visibility === 'protected') {
@@ -1072,12 +1465,25 @@ mcpRouter.post('/', async (c) => {
 
       const publicUrl = resolvePublicUrl(c.req.url, c.env.FRONTEND_ORIGIN, id);
 
+      /** 文書のタグ (タグ順)。読み取りに失敗した場合は、タグを応答に含めない。 */
+      let documentTags: string[] | null = null;
+      try {
+        const tagResult = await c.env.DB.prepare(
+          'SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag',
+        )
+          .bind(id)
+          .all<{ tag: string }>();
+        documentTags = (tagResult.results ?? []).map((row) => row.tag);
+      } catch (error) {
+        console.error('MCP タグの取得エラー:', error);
+      }
+
       return {
         content: [
           {
             type: 'text',
             text: [
-              `# ${doc.title}`,
+              `# ${toSingleLine(doc.title)}`,
               '',
               `- ドキュメントID: ${doc.id}`,
               `- 公開URL: ${publicUrl}`,
@@ -1087,7 +1493,18 @@ mcpRouter.post('/', async (c) => {
               doc.expires_at
                 ? `- 有効期限: ${doc.expires_at}`
                 : '- 有効期限: 無期限',
-              doc.description ? `- 概要: ${doc.description}` : null,
+              expiryState === 'grace' && doc.expires_at
+                ? `- 猶予期間: 有効期限切れのため一般には公開されていません。${calculateGraceEndsAt(doc.expires_at)} までに再公開しないと、実体が削除されます`
+                : null,
+              revealedFolder
+                ? `- フォルダ: ${toSingleLine(revealedFolder.title)} (slug: ${revealedFolder.slug}, ID: ${revealedFolder.id})`
+                : null,
+              documentTags && documentTags.length > 0
+                ? `- タグ: ${documentTags.join(', ')}`
+                : null,
+              doc.description
+                ? `- 概要: ${toSingleLine(doc.description)}`
+                : null,
               attachmentList.length > 0
                 ? `- 添付ファイル数: ${attachmentList.length}件`
                 : null,
@@ -1101,6 +1518,816 @@ mcpRouter.post('/', async (c) => {
           },
         ],
       };
+    },
+  );
+
+  server.registerTool(
+    'list_documents',
+    {
+      description:
+        '自分が管理する文書の一覧を取得します。folder を省くと自分が所有する文書、folder に自分が所有するフォルダを指定するとそのフォルダの全文書(他の利用者の投稿を含む)を返します。tag(タグ 1 件、または空白区切りの AND、縦棒の OR、括弧、ハイフンの除外の式。例: (設計 | 運用) mcp -古い)と expiry(approaching: 期限が近い、grace: 期限切れで猶予期間中、never: 無期限)で絞り込めます。有効期限を過ぎて猶予期間内の文書も含みます。本文は get_document で取得してください。',
+      inputSchema: mcpListDocumentsBaseSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:read')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:read)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = mcpListDocumentsSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const {
+        folder: folderRef,
+        descendants,
+        tag,
+        expiry,
+        page = 1,
+        limit = MCP_LIST_DEFAULT_LIMIT,
+      } = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '文書の一覧には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+      const owner = {
+        ownerProvider: requester.provider,
+        ownerUserId: requester.providerUserId,
+      };
+
+      try {
+        // フォルダの指定は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
+        let folderId: string | undefined;
+        let folderPath: string | undefined;
+        if (folderRef) {
+          const lookup = await findFolderBySlug(c.env.DB, folderRef);
+          if (
+            !lookup ||
+            lookup.folder.owner_user_id !== owner.ownerUserId ||
+            lookup.folder.owner_provider !== owner.ownerProvider
+          ) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'フォルダが見つからないか、フォルダの所有者ではありません。',
+                },
+              ],
+            };
+          }
+          folderId = lookup.folder.id;
+          folderPath = descendants ? lookup.folder.path : undefined;
+        }
+
+        const now = new Date();
+        const result = await listManagedDocuments(c.env.DB, {
+          owner,
+          folderId,
+          folderPath,
+          tag,
+          expiry,
+          page,
+          limit,
+          now,
+        });
+        const totalPages = Math.max(1, Math.ceil(result.total / limit));
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `該当: ${result.total}件 (ページ ${page} / ${totalPages}、1 ページ ${limit}件)`,
+                page > totalPages ? '指定のページは範囲外です。' : '',
+                result.rows.length === 0
+                  ? ''
+                  : result.rows
+                      .map((row) =>
+                        formatManagedDocument(row, {
+                          publicUrl: resolvePublicUrl(
+                            c.req.url,
+                            c.env.FRONTEND_ORIGIN,
+                            row.id,
+                          ),
+                          isOwnedByRequester:
+                            row.owner_user_id === owner.ownerUserId &&
+                            row.owner_provider === owner.ownerProvider,
+                          tags: result.tagsByDocument.get(row.id) ?? [],
+                          now,
+                        }),
+                      )
+                      .join('\n'),
+              ]
+                .filter((line) => line !== '')
+                .join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP 文書一覧の取得エラー:', error);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: '文書一覧の取得に失敗しました。' }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_folders',
+    {
+      description:
+        '自分が所有するフォルダの一覧を取得します。公開範囲、投稿の受け付け、公開中の文書数を含みます。publish_document と update_document の folderId には、ここで確かめたフォルダの ID を指定します。',
+      inputSchema: mcpListFoldersSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:read')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:read)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = mcpListFoldersSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { page = 1, limit = MCP_LIST_DEFAULT_LIMIT } = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'フォルダの一覧には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+
+      try {
+        const { rows, total } = await listFolders(
+          c.env.DB,
+          {
+            owner: {
+              ownerProvider: requester.provider,
+              ownerUserId: requester.providerUserId,
+            },
+            page,
+            limit,
+          },
+          new Date(),
+        );
+        const origin = resolveFrontendOrigin(c.req.url, c.env.FRONTEND_ORIGIN);
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `該当: ${total}件 (ページ ${page} / ${totalPages}、1 ページ ${limit}件)`,
+                page > totalPages ? '指定のページは範囲外です。' : '',
+                ...rows.map((row) => formatFolder(row, origin)),
+              ]
+                .filter((line) => line !== '')
+                .join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP フォルダ一覧の取得エラー:', error);
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: 'フォルダ一覧の取得に失敗しました。' },
+          ],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_tags',
+    {
+      description:
+        '自分が管理する文書に付いているタグと、そのタグを持つ文書の件数を、件数の多い順に取得します。タグを付ける前に、既存のタグを確かめて、表記の揺れ(大文字小文字、全角半角、言い換え)を増やさないために使います。folder を省くと自分の文書、folder に自分が所有するフォルダを指定するとそのフォルダの全文書(他の利用者の投稿を含む)のタグを返します。q でタグの先頭の文字列(前方一致)、limit で返す件数を指定できます。有効期限を過ぎて猶予期間内の文書も数えます。',
+      inputSchema: mcpListTagsSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:read')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:read)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = tagCountQuerySchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { folder: folderRef, descendants, q, limit } = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'タグの一覧には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+      const owner = {
+        ownerProvider: requester.provider,
+        ownerUserId: requester.providerUserId,
+      };
+
+      try {
+        // フォルダの指定は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
+        let folderId: string | undefined;
+        let folderPath: string | undefined;
+        if (folderRef) {
+          const lookup = await findFolderBySlug(c.env.DB, folderRef);
+          if (
+            !lookup ||
+            lookup.folder.owner_user_id !== owner.ownerUserId ||
+            lookup.folder.owner_provider !== owner.ownerProvider
+          ) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'フォルダが見つからないか、フォルダの所有者ではありません。',
+                },
+              ],
+            };
+          }
+          folderId = lookup.folder.id;
+          folderPath = descendants ? lookup.folder.path : undefined;
+        }
+
+        const items = await countTags(c.env.DB, {
+          scope: buildManagedScope({
+            owner,
+            folderId,
+            folderPath,
+            now: new Date(),
+          }),
+          recentLimit: null,
+          excludeProtected: false,
+          prefix: q,
+          limit,
+        });
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `タグ: ${items.length}件 (文書の件数の多い順)`,
+                items.length >= limit
+                  ? `返すタグの上限 (${limit}件) に達しました。${
+                      limit < MAX_TAG_COUNT_LIMIT
+                        ? 'q で絞るか、limit を増やしてください。'
+                        : 'q で絞ってください。'
+                    }`
+                  : '',
+                ...items.map((item) => `- ${item.tag} (${item.count})`),
+              ]
+                .filter((line) => line !== '')
+                .join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP タグ一覧の取得エラー:', error);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'タグ一覧の取得に失敗しました。' }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'manage_folder',
+    {
+      description: `フォルダを作成するか、自分が所有するフォルダの名前と説明を変更します。${MANAGE_FOLDER_GUIDANCE}`,
+      inputSchema: mcpManageFolderBaseSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:write')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:write)がありません。',
+            },
+          ],
+        };
+      }
+
+      const parseResult = mcpManageFolderSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const input = parseResult.data;
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'フォルダの管理には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+      const owner = {
+        ownerProvider: requester.provider,
+        ownerUserId: requester.providerUserId,
+      };
+
+      // 回数は、REST と同じ値で利用者ごとに数える。作成と変更で、数える対象を分ける。
+      const isCreate = input.action === 'create';
+      const { allowed } = await checkRateLimit({
+        action: isCreate ? 'mcp-create-folder' : 'mcp-update-folder',
+        key: patUser.userId,
+        limit: isCreate
+          ? RATE_LIMIT_FOLDER_CREATE_LIMIT
+          : RATE_LIMIT_FOLDER_UPDATE_LIMIT,
+        windowSeconds: isCreate
+          ? RATE_LIMIT_FOLDER_CREATE_WINDOW_SECONDS
+          : RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+        };
+      }
+
+      const origin = resolveFrontendOrigin(c.req.url, c.env.FRONTEND_ORIGIN);
+
+      try {
+        if (input.action === 'create') {
+          // 親は、自分が所有するフォルダに限る。存在しない場合と所有者でない場合は区別しない。
+          let parent: FolderRecord | undefined;
+          if (input.parentId) {
+            const found = await findFolderById(c.env.DB, input.parentId);
+            if (
+              !found ||
+              found.owner_provider !== owner.ownerProvider ||
+              found.owner_user_id !== owner.ownerUserId
+            ) {
+              return {
+                isError: true,
+                content: [
+                  { type: 'text', text: '親のフォルダが見つかりません。' },
+                ],
+              };
+            }
+            parent = found;
+          }
+          // 管理用トークンは、AI に渡さない。所有者のアカウントで管理できる。
+          const { folder } = await createFolder(c.env.DB, {
+            title: input.title ?? '',
+            description: input.description ?? null,
+            visibility: input.visibility ?? 'unlisted',
+            acceptSubmissions: false,
+            owner,
+            parent,
+          });
+          return {
+            content: [
+              {
+                type: 'text',
+                text: [
+                  'フォルダを作成しました。',
+                  '',
+                  formatFolder({ ...folder, document_count: 0 }, origin),
+                  '',
+                  'このフォルダへは、publish_document と update_document の folderId にこの ID を指定して、文書を入れられます。',
+                ].join('\n'),
+              },
+            ],
+          };
+        }
+
+        const folder = await findFolderById(c.env.DB, input.folderId ?? '');
+        // 存在しない場合と、他の利用者のフォルダの場合は、区別しない。
+        if (
+          !folder ||
+          folder.owner_provider !== owner.ownerProvider ||
+          folder.owner_user_id !== owner.ownerUserId
+        ) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+        const updated = await updateFolder(c.env.DB, folder, {
+          title: input.title,
+          description: input.description,
+        });
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                'フォルダを更新しました。',
+                '',
+                formatFolder(updated, origin),
+              ].join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        if (error instanceof FolderLimitError) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `作成できるフォルダは ${MAX_FOLDERS_PER_OWNER} 件までです。MCP からフォルダは削除できないため、人間に整理を依頼してください。`,
+              },
+            ],
+          };
+        }
+        if (error instanceof FolderDepthError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: error.message }],
+          };
+        }
+        if (error instanceof FolderParentInvalidError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: '親のフォルダが見つかりません。' }],
+          };
+        }
+        if (error instanceof FolderNotFoundError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+        if (error instanceof FolderStaleError) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'フォルダが別の操作で変更されました。list_folders で最新の状態を確かめてから、やり直してください。',
+              },
+            ],
+          };
+        }
+        console.error(
+          error instanceof FolderSlugTakenError
+            ? 'MCP フォルダの URL の発行エラー:'
+            : 'MCP フォルダの管理エラー:',
+          error,
+        );
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'フォルダの操作に失敗しました。' }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'delete_document',
+    {
+      description:
+        '文書を削除します(論理削除。公開URLでは閲覧できなくなり、元に戻せません)。削除できるのは、自分が所有する文書と、自分が所有するフォルダに所属する文書です。冗長な文書の統合や整理の後で、元の文書を削除するときに使います。人間の利用者が削除を明示的に承認した場合に限り、confirm に true を指定してください。',
+      inputSchema: mcpDeleteDocumentSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:delete')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:delete)がありません。',
+            },
+          ],
+        };
+      }
+
+      const { allowed } = await checkRateLimit({
+        action: 'mcp-delete-document',
+        key: patUser.userId,
+        limit: RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
+        windowSeconds: RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+        };
+      }
+
+      const parseResult = mcpDeleteDocumentSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { id } = parseResult.data;
+
+      try {
+        const doc = await c.env.DB.prepare(
+          'SELECT id, title, owner_user_id, owner_provider, folder_id, status FROM documents WHERE id = ?',
+        )
+          .bind(id)
+          .first<{
+            id: string;
+            title: string;
+            owner_user_id: string | null;
+            owner_provider: string | null;
+            folder_id: string | null;
+            status: string;
+          }>();
+        if (!doc || doc.status === 'deleted') {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'ドキュメントが見つかりません。' }],
+          };
+        }
+
+        // 文書の所有者か、文書が所属するフォルダの所有者だけが削除できる。
+        const requester = parseUserId(patUser.userId);
+        let isAuthorized =
+          requester !== null &&
+          doc.owner_user_id === requester.providerUserId &&
+          doc.owner_provider === requester.provider;
+        if (!isAuthorized && requester !== null && doc.folder_id) {
+          const folder = await findFolderById(c.env.DB, doc.folder_id);
+          isAuthorized =
+            folder !== null &&
+            folder.owner_user_id === requester.providerUserId &&
+            folder.owner_provider === requester.provider;
+        }
+        if (!isAuthorized) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'このドキュメントの削除権限がありません(文書の所有者でもフォルダの所有者でもありません)。',
+              },
+            ],
+          };
+        }
+
+        // 認可の根拠にした所属が、書き込みの時点でも変わっていないことを条件にする。
+        // 認可の後に別の要求が文書を移した場合に、元のフォルダの所有者が削除しないためである。
+        const result = await c.env.DB.prepare(
+          `UPDATE documents
+          SET status = 'deleted', updated_at = ?
+          WHERE id = ? AND status != 'deleted' AND folder_id IS ?`,
+        )
+          .bind(new Date().toISOString(), id, doc.folder_id)
+          .run();
+        if (result.meta.changes === 0) {
+          // 削除済みか、認可の後に所属が変わったかを見分ける。
+          const current = await c.env.DB.prepare(
+            "SELECT 1 AS found FROM documents WHERE id = ? AND status != 'deleted'",
+          )
+            .bind(id)
+            .first<{ found: number }>();
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: current
+                  ? '他の操作と競合したため、削除を中止しました。内容を確認して、再度お試しください。'
+                  : 'ドキュメントが見つかりません。',
+              },
+            ],
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                'ドキュメントを削除しました。',
+                '',
+                `- タイトル: ${toSingleLine(doc.title)}`,
+                `- ドキュメントID: ${doc.id}`,
+                '',
+                '公開URLでは閲覧できなくなりました。この操作は元に戻せません。',
+              ].join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP 文書の削除エラー:', error);
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: 'ドキュメントの削除に失敗しました。' },
+          ],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
+    'remove_folder_tag',
+    {
+      description: REMOVE_FOLDER_TAG_GUIDANCE,
+      inputSchema: mcpRemoveFolderTagSchema.shape,
+    },
+    async (params) => {
+      if (!patUser.scopes.includes('documents:write')) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '操作に必要な権限(スコープ: documents:write)がありません。',
+            },
+          ],
+        };
+      }
+
+      const requester = parseUserId(patUser.userId);
+      if (!requester) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'フォルダの管理には、OAuth のアカウントに紐づく PAT が必要です。',
+            },
+          ],
+        };
+      }
+
+      const { allowed } = await checkRateLimit({
+        action: 'mcp-remove-folder-tag',
+        key: patUser.userId,
+        limit: RATE_LIMIT_FOLDER_UPDATE_LIMIT,
+        windowSeconds: RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
+        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
+      });
+      if (!allowed) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: RATE_LIMIT_EXCEEDED_MESSAGE }],
+        };
+      }
+
+      const parseResult = mcpRemoveFolderTagSchema.safeParse(params);
+      if (!parseResult.success) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text:
+                parseResult.error.issues[0]?.message ??
+                '入力パラメータの検証に失敗しました。',
+            },
+          ],
+        };
+      }
+      const { folderId, tag } = parseResult.data;
+
+      try {
+        const folder = await findFolderById(c.env.DB, folderId);
+        // 存在しない場合と、他の利用者のフォルダの場合は、区別しない。
+        if (
+          !folder ||
+          folder.owner_provider !== requester.provider ||
+          folder.owner_user_id !== requester.providerUserId
+        ) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: 'フォルダが見つかりません。' }],
+          };
+        }
+
+        const removedCount = await removeTagFromFolderDocuments(
+          c.env.DB,
+          folder,
+          tag,
+          true,
+        );
+        return {
+          content: [
+            {
+              type: 'text',
+              text: [
+                `タグ「${tag}」を、フォルダ「${toSingleLine(folder.title)}」と子孫のフォルダの文書から外しました。`,
+                '',
+                `- 外した文書の件数: ${removedCount}`,
+                '',
+                'この操作は元に戻せません。',
+              ].join('\n'),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error('MCP フォルダのタグの削除エラー:', error);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'タグの削除に失敗しました。' }],
+        };
+      }
     },
   );
 

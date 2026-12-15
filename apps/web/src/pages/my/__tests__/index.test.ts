@@ -108,7 +108,7 @@ const renderMyPage = async (user: unknown) => {
   const container = await AstroContainer.create({ renderers });
   const apiBinding = createApiBinding(user);
   const html = await container.renderToString(MyPage, {
-    request: new Request('https://web.example.test/my', {
+    request: new Request('https://web.example.test/my?tab=tokens', {
       headers: { cookie: REQUEST_COOKIE },
     }),
     locals: {
@@ -118,7 +118,46 @@ const renderMyPage = async (user: unknown) => {
   return { props: extractContainerProps(html), apiBinding };
 };
 
+/**
+ * 指定のクエリで `/my` を描画し、転送の応答を返す。
+ *
+ * @param search - `/my` のクエリ。先頭の `?` を含める。
+ * @returns 描画の応答。
+ */
+const renderMyPageResponse = async (search: string): Promise<Response> => {
+  const renderers = await loadRenderers([getContainerRenderer()]);
+  const container = await AstroContainer.create({ renderers });
+  return container.renderToResponse(MyPage, {
+    request: new Request(`https://web.example.test/my${search}`),
+    locals: {
+      runtime: { env: { API: createApiBinding(null) } },
+    } as App.Locals,
+  });
+};
+
 describe('マイページ (/my) の SSR', () => {
+  it('tab の無い旧 /my は、mine=1 の文書一覧へ恒久的に転送する。', async () => {
+    const response = await renderMyPageResponse('');
+
+    expect(response.status).toBe(301);
+    expect(response.headers.get('Location')).toBe('/documents?mine=1');
+  });
+
+  it('旧 /my の page と tag は、転送先へ引き継ぐ。', async () => {
+    const response = await renderMyPageResponse('?page=2&tag=rust');
+
+    expect(response.status).toBe(301);
+    expect(response.headers.get('Location')).toBe(
+      '/documents?mine=1&page=2&tag=rust',
+    );
+  });
+
+  it('tab=tokens の /my は、転送せずに描画する。', async () => {
+    const response = await renderMyPageResponse('?tab=tokens');
+
+    expect(response.status).toBe(200);
+  });
+
   it('SSR でセッションを確認できない場合、initialUser を未ログインと確定せずに渡す。', async () => {
     const { props, apiBinding } = await renderMyPage(null);
 

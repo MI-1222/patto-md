@@ -113,6 +113,8 @@ function createMockD1Database(
 ) {
   const tokenStore = [...tokens];
   const docStore = [...initialDocs];
+  /** フォルダの記録。`folder_id` を持つ文書の保護の継承の検査に使う。 */
+  const folderStore: Array<Record<string, unknown>> = [];
   const attachmentStore: Array<{
     id: string;
     document_id: string;
@@ -186,6 +188,7 @@ function createMockD1Database(
   return {
     _tokenStore: tokenStore,
     _docStore: docStore,
+    _folderStore: folderStore,
     _attachmentStore: attachmentStore,
     _state: state,
 
@@ -210,6 +213,13 @@ function createMockD1Database(
           ) {
             const hash = boundParams[0] as string;
             const found = tokenStore.find((t) => t.token_hash === hash);
+            return (found as unknown as T) ?? null;
+          }
+
+          // フォルダ取得クエリ。
+          if (sqlNormalized.includes('FROM folders WHERE id = ?')) {
+            const id = boundParams[0] as string;
+            const found = folderStore.find((f) => f.id === id);
             return (found as unknown as T) ?? null;
           }
 
@@ -534,7 +544,118 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(json.result.serverInfo.name, 'patto-md');
   });
 
-  test('`tools/list` リクエストで `publish_document`, `update_document`, `get_document`, `whoami` が返却されること。', async () => {
+  test('`initialize` の応答に、運用規律の指示が含まれること。', async () => {
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0' },
+        },
+      }),
+    });
+
+    const json = (await res.json()) as { result: { instructions?: string } };
+    const instructions = json.result.instructions ?? '';
+    assert.match(instructions, /原則として有効期限付き/);
+    assert.match(instructions, /無期限の文書を update_document で更新する前に/);
+    assert.match(instructions, /delete_document は元に戻せません/);
+    assert.match(instructions, /原本は、patto-md ではなく、ローカルの Git/);
+    assert.match(
+      instructions,
+      /猶予の期間\(7 日\)内に限り、所有者とフォルダの所有者が取得できます/,
+    );
+    assert.match(instructions, /削除は、期限に関係なく/);
+    assert.match(
+      instructions,
+      /フォルダは、人間が必要と認めた場合に manage_folder で作成/,
+    );
+    assert.match(
+      instructions,
+      /manage_folder でできるのは、作成\(parentId で子フォルダも作れます\)と、名前と説明の変更だけ/,
+    );
+    assert.match(instructions, /作成と変更の前に、名前、説明、公開範囲/);
+    assert.match(instructions, /更新案の元にした取得の「更新日時」/);
+    assert.match(instructions, /expectedUpdatedAt に指定/);
+    assert.match(instructions, /手元の原稿から更新する場合/);
+    assert.match(
+      instructions,
+      /指定しない更新は、取得の後の更新を検知せず、上書き/,
+    );
+    assert.match(
+      instructions,
+      /人間が内容を承認して無期限にした後に、元の文書を削除/,
+    );
+    assert.match(
+      instructions,
+      /画像を images で渡し直して公開してから、元を削除/,
+    );
+    assert.match(instructions, /無期限で公開し直します/);
+    assert.match(
+      instructions,
+      /他の利用者のフォルダの ID は、その利用者から受け取ります/,
+    );
+    assert.match(instructions, /期限の延長\(再公開\)は、MCP にはありません/);
+  });
+
+  test('`tools/list` の説明に、運用規律が含まれること。', async () => {
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+
+    const json = (await res.json()) as {
+      result: { tools: Array<{ name: string; description: string }> };
+    };
+    const descriptionOf = (name: string) =>
+      json.result.tools.find((tool) => tool.name === name)?.description ?? '';
+    assert.match(descriptionOf('publish_document'), /原則として有効期限付き/);
+    assert.match(
+      descriptionOf('publish_document'),
+      /無期限\(never\)は、人間が/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /人間に確認するか、更新案を下書きとして提示/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /更新案の元にした取得の「更新日時」を expectedUpdatedAt に指定/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /拒否されたら、取得し直して他の更新を反映し/,
+    );
+    assert.match(
+      descriptionOf('update_document'),
+      /自分が所有するドキュメントのみ/,
+    );
+    assert.match(descriptionOf('manage_folder'), /公開範囲の既定が unlisted/);
+    assert.match(
+      descriptionOf('manage_folder'),
+      /公開範囲の変更、パスコード保護、投稿の受け付け、URL\(slug\)と別名の変更、移動、削除はできません/,
+    );
+    assert.match(
+      descriptionOf('manage_folder'),
+      /名前、説明、公開範囲\(public は公開の一覧に載り、MCP からは戻せません\)を人間に確認/,
+    );
+    assert.match(descriptionOf('delete_document'), /元に戻せません/);
+    assert.match(descriptionOf('delete_document'), /confirm に true/);
+  });
+
+  test('`tools/list` リクエストで `publish_document`, `update_document`, `get_document`, `list_documents`, `list_folders`, `manage_folder`, `delete_document`, `whoami` が返却されること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',
       headers: {
@@ -557,6 +678,11 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(toolNames.includes('publish_document'), true);
     assert.strictEqual(toolNames.includes('update_document'), true);
     assert.strictEqual(toolNames.includes('get_document'), true);
+    assert.strictEqual(toolNames.includes('list_documents'), true);
+    assert.strictEqual(toolNames.includes('list_folders'), true);
+    assert.strictEqual(toolNames.includes('manage_folder'), true);
+    assert.strictEqual(toolNames.includes('remove_folder_tag'), true);
+    assert.strictEqual(toolNames.includes('delete_document'), true);
     assert.strictEqual(toolNames.includes('whoami'), true);
   });
 
@@ -1119,6 +1245,303 @@ describe('MCP get_document ツール', () => {
       json.result.content[0].text.includes('秘密情報です。'),
       true,
     );
+  });
+
+  describe('有効期限を過ぎた文書の猶予の期間', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const DOC_GRACE_ID = 'slugGrace001';
+    const DOC_PURGED_ID = 'slugPurged01';
+
+    /** 指定の PAT で get_document を呼び、結果を返す。 */
+    const callGetDocument = async (pat: string, id: string) => {
+      const res = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${pat}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 50,
+          method: 'tools/call',
+          params: { name: 'get_document', arguments: { id } },
+        }),
+      });
+      assert.strictEqual(res.status, 200);
+      return (await res.json()) as {
+        result: {
+          content: Array<{ type: string; text: string }>;
+          isError?: boolean;
+        };
+      };
+    };
+
+    test('セットアップ。', async () => {
+      for (const [id, expiredDaysAgo] of [
+        [DOC_GRACE_ID, 1],
+        [DOC_PURGED_ID, 30],
+      ] as const) {
+        mockDb._docStore.push({
+          id,
+          title: '期限切れの文書',
+          description: null,
+          content_r2_key: `exp-7d/uploads/uuid-${id}/content.md`,
+          status: 'published',
+          expires_at: new Date(
+            Date.now() - expiredDaysAgo * DAY_MS,
+          ).toISOString(),
+          edit_token_hash: null,
+          modify_token_hash: null,
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '123456',
+          owner_provider: 'github',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        await mockR2.put(
+          `exp-7d/uploads/uuid-${id}/content.md`,
+          '# 期限切れの本文',
+        );
+      }
+    });
+
+    test('猶予の期間内の文書は、所有者の PAT で取得でき、猶予の案内を含む。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, DOC_GRACE_ID);
+      assert.notStrictEqual(json.result.isError, true);
+      const text = json.result.content[0].text;
+      assert.strictEqual(text.includes('期限切れの本文'), true);
+      assert.strictEqual(text.includes('猶予期間'), true);
+    });
+
+    test('有効期限内の文書の応答は、猶予の案内を含まない。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, DOC_PUBLIC_ID);
+      assert.notStrictEqual(json.result.isError, true);
+      assert.strictEqual(
+        json.result.content[0].text.includes('猶予期間'),
+        false,
+      );
+    });
+
+    test('フォルダのオーナーの PAT は、所属する猶予内の文書を取得でき、他人がオーナーのフォルダでは取得できない。', async () => {
+      mockDb._folderStore.push(
+        {
+          id: 'folder-grace',
+          slug: 'slug-folder-grace',
+          title: 'フォルダ folder-grace',
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '999999',
+          owner_provider: 'github',
+        },
+        {
+          id: 'folder-grace-other',
+          slug: 'slug-folder-grace-other',
+          title: 'フォルダ folder-grace-other',
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '777777',
+          owner_provider: 'github',
+        },
+      );
+      const docInFolder = mockDb._docStore.find((d) => d.id === DOC_GRACE_ID);
+      assert.ok(docInFolder);
+      try {
+        docInFolder.folder_id = 'folder-grace';
+        const owned = await callGetDocument(
+          TEST_VALID_PAT_USER_B,
+          DOC_GRACE_ID,
+        );
+        assert.notStrictEqual(owned.result.isError, true);
+        assert.strictEqual(
+          owned.result.content[0].text.includes('猶予期間'),
+          true,
+        );
+
+        docInFolder.folder_id = 'folder-grace-other';
+        const foreign = await callGetDocument(
+          TEST_VALID_PAT_USER_B,
+          DOC_GRACE_ID,
+        );
+        assert.strictEqual(foreign.result.isError, true);
+      } finally {
+        docInFolder.folder_id = null;
+      }
+    });
+
+    test('猶予の期間内の文書は、所有者でない PAT では有効期限切れの扱い。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, DOC_GRACE_ID);
+      assert.strictEqual(json.result.isError, true);
+      assert.strictEqual(
+        json.result.content[0].text.includes('有効期限切れ'),
+        true,
+      );
+    });
+
+    test('猶予の期間も過ぎた文書は、所有者の PAT でも有効期限切れの扱い。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, DOC_PURGED_ID);
+      assert.strictEqual(json.result.isError, true);
+      assert.strictEqual(
+        json.result.content[0].text.includes('有効期限切れ'),
+        true,
+      );
+    });
+  });
+
+  describe('パスコード保護のフォルダの文書', () => {
+    const DOC_IN_FOLDER_ID = 'slugInFldr01';
+    const DOC_IN_PUBLIC_FOLDER_ID = 'slugInPubF01';
+    const DOC_IN_B_FOLDER_ID = 'slugInBFldr1';
+
+    /** 指定の利用者の PAT で get_document を呼ぶ。 */
+    const callGetDocument = async (
+      pat: string,
+      args: Record<string, unknown>,
+    ) => {
+      const res = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${pat}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 40,
+          method: 'tools/call',
+          params: { name: 'get_document', arguments: args },
+        }),
+      });
+      assert.strictEqual(res.status, 200);
+      return (await res.json()) as {
+        result: {
+          content: Array<{ type: string; text: string }>;
+          isError?: boolean;
+        };
+      };
+    };
+
+    test('セットアップ。', async () => {
+      const folderPasscodeHash = await hashPasscode('folderPass123');
+      mockDb._folderStore.push(
+        {
+          id: 'folder-protected',
+          slug: 'slug-folder-protected',
+          title: 'フォルダ folder-protected',
+          visibility: 'protected',
+          effective_visibility: 'protected',
+          access_root_id: 'folder-protected',
+          passcode_hash: folderPasscodeHash,
+          owner_user_id: '555555',
+          owner_provider: 'github',
+        },
+        {
+          id: 'folder-owned-by-b',
+          slug: 'slug-folder-owned-by-b',
+          title: 'フォルダ folder-owned-by-b',
+          visibility: 'protected',
+          effective_visibility: 'protected',
+          access_root_id: 'folder-owned-by-b',
+          passcode_hash: folderPasscodeHash,
+          owner_user_id: '999999',
+          owner_provider: 'github',
+        },
+        {
+          id: 'folder-public',
+          slug: 'slug-folder-public',
+          title: 'フォルダ folder-public',
+          visibility: 'public',
+          effective_visibility: 'public',
+          access_root_id: null,
+          passcode_hash: null,
+          owner_user_id: '555555',
+          owner_provider: 'github',
+        },
+      );
+      for (const [id, folderId, key] of [
+        [
+          DOC_IN_FOLDER_ID,
+          'folder-protected',
+          'exp-7d/uploads/uuid-fld/content.md',
+        ],
+        [
+          DOC_IN_PUBLIC_FOLDER_ID,
+          'folder-public',
+          'exp-7d/uploads/uuid-pfld/content.md',
+        ],
+        [
+          DOC_IN_B_FOLDER_ID,
+          'folder-owned-by-b',
+          'exp-7d/uploads/uuid-bfld/content.md',
+        ],
+      ] as const) {
+        mockDb._docStore.push({
+          id,
+          title: 'フォルダの文書',
+          description: null,
+          content_r2_key: key,
+          status: 'published',
+          expires_at: null,
+          edit_token_hash: null,
+          modify_token_hash: null,
+          visibility: 'public',
+          passcode_hash: null,
+          owner_user_id: '123456',
+          owner_provider: 'github',
+          folder_id: folderId,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+        await mockR2.put(key, '# フォルダ内の本文\n内部情報です。');
+      }
+    });
+
+    test('文書の所有者は、フォルダのパスコードなしで取得できること。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_ALL, {
+        id: DOC_IN_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, undefined);
+      assert.ok(json.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('第三者は、フォルダのパスコードが無いと取得できないこと。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, true);
+      assert.ok(json.result.content[0].text.includes('フォルダ'));
+      assert.ok(!json.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('第三者は、誤ったパスコードでは取得できず、正しいフォルダのパスコードで取得できること。', async () => {
+      const wrong = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_FOLDER_ID,
+        passcode: 'wrong-pass',
+      });
+      assert.strictEqual(wrong.result.isError, true);
+      assert.ok(!wrong.result.content[0].text.includes('内部情報です。'));
+
+      const right = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_FOLDER_ID,
+        passcode: 'folderPass123',
+      });
+      assert.strictEqual(right.result.isError, undefined);
+      assert.ok(right.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('フォルダの所有者は、文書の所有者でなくても、パスコードなしで取得できること。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_B_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, undefined);
+      assert.ok(json.result.content[0].text.includes('内部情報です。'));
+    });
+
+    test('公開のフォルダの文書は、パスコードなしで取得できること。', async () => {
+      const json = await callGetDocument(TEST_VALID_PAT_USER_B, {
+        id: DOC_IN_PUBLIC_FOLDER_ID,
+      });
+      assert.strictEqual(json.result.isError, undefined);
+    });
   });
 
   test('凍結ドキュメントの取得が拒絶されること。', async () => {

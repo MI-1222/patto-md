@@ -41,7 +41,7 @@ export async function runLogin(
     try {
       console.log('patto-md へのログインを開始します。');
       console.log(
-        'パーソナルアクセストークン(PAT)は Web画面のマイページ(/my)から発行できます。',
+        'パーソナルアクセストークン(PAT)は Web画面のマイページ(/my?tab=tokens)から発行できます。',
       );
       const answer = await rl.question('PAT (pmd_pat_...): ');
       token = answer.trim();

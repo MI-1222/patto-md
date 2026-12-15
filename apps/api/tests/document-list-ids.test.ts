@@ -93,8 +93,8 @@ describe('ids を指定した一覧の件数の境界', () => {
 
     assert.equal(response.status, 200);
     const body = (await response.json()) as DocumentListResponse;
-    assert.equal(body.total, 100);
-    assert.equal(body.totalPages, 2);
+    assert.equal(body.hasNext, false);
+    assert.equal(body.page, 2);
     assert.deepEqual(
       body.items.map((item) => item.id),
       ids.slice(0, 50).reverse(),
@@ -124,7 +124,8 @@ describe('ids を指定した一覧の件数の境界', () => {
 
     assert.equal(response.status, 200);
     const body = (await response.json()) as DocumentListResponse;
-    assert.equal(body.total, 100);
+    assert.equal(body.items.length, 50);
+    assert.equal(body.hasNext, true);
   });
 
   test('重複を除いて 100 件以内の ids は上限を超えないものとして扱うことを確認。', async () => {
@@ -136,6 +137,7 @@ describe('ids を指定した一覧の件数の境界', () => {
 
     assert.equal(response.status, 200);
     const body = (await response.json()) as DocumentListResponse;
-    assert.equal(body.total, 100);
+    assert.equal(body.items.length, 50);
+    assert.equal(body.hasNext, true);
   });
 });

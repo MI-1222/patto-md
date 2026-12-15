@@ -1,0 +1,71 @@
+import {
+  EXPIRATION_SECONDS_MAP,
+  type ExpirationPreset,
+} from '@patto-md/shared';
+
+/** 再公開で選べる期間を、短い順に並べたもの。 */
+const PRESETS_BY_LENGTH: readonly ExpirationPreset[] = [
+  '1day',
+  '7days',
+  '30days',
+  'never',
+];
+
+/**
+ * 今の有効期限が切れるまでの残りの時間 (ミリ秒)。
+ *
+ * @param expiresAt - 今の有効期限 (ISO 8601 文字列)。無期限なら `null`。
+ * @param now - 現在の時刻。
+ * @returns 残りの時間。無期限なら `Infinity`。期限を過ぎていれば 0 以下。
+ */
+function getRemainingMs(expiresAt: string | null, now: Date): number {
+  if (expiresAt === null) return Number.POSITIVE_INFINITY;
+  const expiresAtMs = new Date(expiresAt).getTime();
+  return Number.isNaN(expiresAtMs) ? 0 : expiresAtMs - now.getTime();
+}
+
+/**
+ * 再公開の期間が、今の有効期限より短くなるかを判定する。
+ *
+ * 期限を過ぎた文書 (猶予の期間内) は、短くなるとはみなさない。
+ *
+ * @param preset - 選んだ期間。
+ * @param expiresAt - 今の有効期限 (ISO 8601 文字列)。無期限なら `null`。
+ * @param now - 現在の時刻。
+ * @returns 今の有効期限より短くなるなら `true`。
+ */
+export function isRenewShorter(
+  preset: ExpirationPreset,
+  expiresAt: string | null,
+  now: Date = new Date(),
+): boolean {
+  const seconds = EXPIRATION_SECONDS_MAP[preset];
+  if (seconds === null) return false;
+  return seconds * 1000 < getRemainingMs(expiresAt, now);
+}
+
+/**
+ * 再公開の初期の選択を決める。
+ *
+ * 今の有効期限を縮めないよう、残りの時間以上になる、最も短い期間を選ぶ。
+ * 期限を過ぎた文書と、既定の期間 (7 日間) で足りる文書は、7 日間にする。
+ * 無期限は、選べるときだけ選ぶ。選べないときは、選べる最も長い期間にする。
+ *
+ * @param expiresAt - 今の有効期限 (ISO 8601 文字列)。無期限なら `null`。
+ * @param allowNever - 「無期限」を選べるか。
+ * @param now - 現在の時刻。
+ * @returns 初期の選択。
+ */
+export function pickDefaultRenewPreset(
+  expiresAt: string | null,
+  allowNever: boolean,
+  now: Date = new Date(),
+): ExpirationPreset {
+  const candidates = PRESETS_BY_LENGTH.filter(
+    (preset) => allowNever || preset !== 'never',
+  );
+  const fitting = candidates.find(
+    (preset) => preset !== '1day' && !isRenewShorter(preset, expiresAt, now),
+  );
+  return fitting ?? candidates[candidates.length - 1];
+}

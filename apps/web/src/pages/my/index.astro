@@ -2,8 +2,9 @@
 /**
  * マイページ画面のエントリーポイント。
  *
- * ログイン中ユーザーが所有するドキュメント一覧、ローカルドキュメント統合、
- * および外部連携用パーソナルアクセストークン(PAT)の発行・管理を提供する。
+ * 外部連携用パーソナルアクセストークン(PAT)の発行・管理を提供する。
+ * 自分の文書の一覧は文書一覧画面(`/documents?mine=1`)へ移ったため、
+ * トークン管理(`tab=tokens`)以外へのアクセスは、旧来のリンクとブックマークを壊さないよう転送する。
  */
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import {
@@ -11,8 +12,15 @@ import {
   getFetcher,
   resolveServerApiBaseUrl,
 } from '../../lib/api';
+import { buildLegacyMyRedirect } from '../../lib/documents/listUrl';
 import { MyPageContainer } from '../../components/my';
-import type { AuthUser, DocumentListResponse } from '@patto-md/shared';
+import type { AuthUser } from '@patto-md/shared';
+
+/** 旧 `/my`(マイドキュメント)へのアクセスの転送先。転送しないなら `null`。 */
+const redirectTo = buildLegacyMyRedirect(Astro.url.search);
+if (redirectTo) {
+  return Astro.redirect(redirectTo, 301);
+}
 
 /** サーバーサイド実行時に解決されたAPIベースURL。 */
 const apiBaseUrl = resolveServerApiBaseUrl(Astro.locals);
@@ -35,33 +43,17 @@ try {
   console.error('SSRにおけるユーザー認証セッション解決でエラーが発生。', error);
 }
 
-/**
- * マイページの初期ドキュメントデータ。
- *
- * マイページではマイドキュメント(`mine`)の表示が基本であり、
- * クライアント側でローカルストレージの保持IDおよびセッションCookieを用いてオンデマンド取得(CSR)を行う。
- * SSR時に全公開ドキュメントを取得しない構成とすることで、D1読み取りクォータと処理レイテンシを保護する。
- */
-const initialData: DocumentListResponse = {
-  items: [],
-  total: 0,
-  page: 1,
-  limit: 12,
-  totalPages: 0,
-};
-
 /** ページタイトル。 */
 const pageTitle = 'マイページ - patto-md';
 /** ページのメタディスクリプション。 */
 const description =
-  'patto-mdのマイページです。作成したMarkdownドキュメントの管理やAPIトークン(PAT)の設定を行えます。';
+  'patto-mdのマイページです。外部連携用のAPIトークン(PAT)の発行・管理を行えます。';
 ---
 
 <BaseLayout title={pageTitle} description={description}>
   <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
     <MyPageContainer
       client:load
-      initialData={initialData}
       apiBaseUrl={apiBaseUrl}
       initialUser={initialUser}
     />

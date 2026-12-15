@@ -1,0 +1,189 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { fetchCurrentUser, fetchFolder } from '../../../lib/api/client';
+import { DropZoneContainer } from '../DropZoneContainer';
+
+const publishSpy = vi.fn(async () => {});
+
+/** 検証済みのトークンを、描画の直後に渡す Turnstile の代役。 */
+vi.mock('../../turnstile', async () => {
+  const react = await import('react');
+  return {
+    TurnstileWidget: ({
+      onSuccess,
+    }: {
+      onSuccess?: (token: string) => void;
+    }) => {
+      react.useEffect(() => {
+        onSuccess?.('token');
+      }, []);
+      return null;
+    },
+  };
+});
+
+vi.mock('../../../lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/api/client')>()),
+  fetchCurrentUser: vi.fn(async () => null),
+  fetchFolder: vi.fn(),
+}));
+
+vi.mock('../../../lib/api/folderAdmin', () => ({
+  fetchOwnedFolders: vi.fn(async () => []),
+}));
+
+// 公開の処理だけを差し替え、引数を確かめる。
+vi.mock('../useDocumentPublish', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('../useDocumentPublish')>();
+  return {
+    ...original,
+    useDocumentPublish: () => ({
+      ...original.useDocumentPublish(),
+      publish: publishSpy,
+    }),
+  };
+});
+
+// React 19 の act 環境フラグを有効化。
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    publishSpy.mockClear();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    vi.mocked(fetchCurrentUser).mockResolvedValue(null);
+    vi.mocked(fetchFolder).mockReset();
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:x');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.history.replaceState({}, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  /** Markdown を 1 つ選ぶ。 */
+  async function selectMarkdown() {
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Markdownまたは添付ファイルを選択"]',
+    );
+    const file = new File(['# 題名\n\n本文。\n'], 'doc.md', {
+      type: 'text/markdown',
+    });
+    Object.defineProperty(file, 'webkitRelativePath', { value: 'doc.md' });
+    Object.defineProperty(input!, 'files', {
+      configurable: true,
+      value: [file],
+    });
+    await act(async () => {
+      input!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+
+  /** 公開のボタンを返す。押せるようになるまで待つ。 */
+  async function findPublishButton() {
+    await vi.waitFor(() => {
+      const button = Array.from(container.querySelectorAll('button')).find(
+        (candidate) => candidate.textContent?.includes('Web公開する'),
+      );
+      expect(button).toBeDefined();
+      expect(button!.disabled).toBe(false);
+    });
+    return Array.from(container.querySelectorAll('button')).find((candidate) =>
+      candidate.textContent?.includes('Web公開する'),
+    )!;
+  }
+
+  /** タグの入力欄に文字列を入れる。 */
+  async function typeTags(value: string) {
+    const input = container.querySelector<HTMLInputElement>(
+      '#destination-tags-input',
+    );
+    expect(input).not.toBeNull();
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+    await act(async () => {
+      setter.call(input, value);
+      input!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('引き継いだフォルダと、入力したタグを、公開の処理に渡す。', async () => {
+    window.history.replaceState({}, '', '/?folder=team-notes');
+    vi.mocked(fetchFolder).mockResolvedValue({
+      data: {
+        id: 'team-id',
+        slug: 'team-notes',
+        title: 'チームのメモ',
+        acceptSubmissions: true,
+      },
+      cacheControl: null,
+    } as Awaited<ReturnType<typeof fetchFolder>>);
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectMarkdown();
+    await typeTags('設計 運用');
+
+    const button = await findPublishButton();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(publishSpy).toHaveBeenCalledTimes(1);
+    expect(publishSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        folderId: 'team-id',
+        tags: ['設計', '運用'],
+      }),
+    );
+  });
+
+  it('投稿先を指定しないとき、フォルダは渡さず、タグは空にする。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectMarkdown();
+
+    const button = await findPublishButton();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(publishSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ folderId: undefined, tags: [] }),
+    );
+  });
+
+  it('タグの入力が誤りの間は、公開のボタンを押せない。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectMarkdown();
+    await findPublishButton();
+
+    await typeTags('-古い');
+
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.includes('Web公開する'),
+    );
+    expect(button?.disabled).toBe(true);
+    expect(container.textContent).toContain('使えないタグがあります');
+  });
+});

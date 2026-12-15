@@ -59,6 +59,10 @@ export interface ExecutePublishPipelineParams {
   allowIncompletePublish?: boolean;
   /** Cloudflare Turnstile ボット検証トークン。 */
   turnstileToken?: string;
+  /** 投稿先のフォルダの ID。省くとフォルダに所属させない。 */
+  folderId?: string;
+  /** 文書に付けるタグ。省く、または空ならタグを付けない。 */
+  tags?: readonly string[];
   /** 接続先APIベースURL。 */
   baseUrl?: string;
   /** 進捗コールバックハンドラー。 */
@@ -108,6 +112,8 @@ export async function executePublishPipeline(
     passcode,
     allowIncompletePublish = false,
     turnstileToken,
+    folderId,
+    tags,
     baseUrl,
     onProgress,
   } = params;
@@ -374,6 +380,8 @@ export async function executePublishPipeline(
       expiration,
       visibility,
       passcode: visibility === 'protected' ? passcode : undefined,
+      folderId: folderId || undefined,
+      tags: tags && tags.length > 0 ? [...tags] : undefined,
     },
     baseUrl,
   );

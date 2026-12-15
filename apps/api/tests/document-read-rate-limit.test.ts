@@ -13,6 +13,7 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents.ts';
+import { tagsRouter } from '../src/routes/tags.ts';
 import type { AppEnv } from '../src/types.ts';
 
 /** 形式が正しく、存在しない文書の ID。 */
@@ -121,6 +122,64 @@ describe('文書の閲覧と一覧のレート制限', () => {
       assert.strictEqual(view.status, 404, `閲覧 ${count + 1} 回目`);
       const list = await get('', null);
       assert.notStrictEqual(list.status, 429, `一覧 ${count + 1} 回目`);
+    }
+  });
+});
+
+describe('タグの件数のレート制限', () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  /** 文書の一覧とタグの件数の両方を呼べるクライアントを返す。 */
+  function createTagClient() {
+    testNumber += 1;
+    const app = new Hono<AppEnv>();
+    app.route('/api/documents', documentsRouter);
+    app.route('/api/tags', tagsRouter);
+    const ip = `203.0.113.${testNumber}`;
+    const request = (path: string, clientIp: string | null = ip) =>
+      app.request(
+        path,
+        { headers: clientIp ? { 'cf-connecting-ip': clientIp } : {} },
+        { DB: emptyDb } as unknown as AppEnv['Bindings'],
+      );
+    return { request, ip };
+  }
+
+  test('上限までは通し、超えた要求を 429 で拒否。', async () => {
+    mock.method(console, 'error', () => {});
+    const { request } = createTagClient();
+
+    for (let count = 0; count < RATE_LIMIT_DOCUMENT_LIST_LIMIT; count++) {
+      const res = await request('/api/tags');
+      assert.notStrictEqual(res.status, 429, `${count + 1} 回目`);
+    }
+
+    const rejected = await request('/api/tags');
+    assert.strictEqual(rejected.status, 429);
+    assert.ok(rejected.headers.get('Retry-After'));
+  });
+
+  test('文書の一覧とは、別々に数える。', async () => {
+    mock.method(console, 'error', () => {});
+    const { request } = createTagClient();
+
+    for (let count = 0; count < RATE_LIMIT_DOCUMENT_LIST_LIMIT + 1; count++) {
+      await request('/api/tags');
+    }
+
+    const list = await request('/api/documents');
+    assert.notStrictEqual(list.status, 429);
+  });
+
+  test('cf-connecting-ip の無い要求 (Web の SSR) は、数えない。', async () => {
+    mock.method(console, 'error', () => {});
+    const { request } = createTagClient();
+
+    for (let count = 0; count < RATE_LIMIT_DOCUMENT_LIST_LIMIT + 5; count++) {
+      const res = await request('/api/tags', null);
+      assert.notStrictEqual(res.status, 429, `${count + 1} 回目`);
     }
   });
 });

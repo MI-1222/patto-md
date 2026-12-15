@@ -81,6 +81,34 @@ describe('patto-md CLI 引数解析 (src/index.ts)', () => {
     expect(parsed.options.root).toBe('.');
   });
 
+  it('--folder と --tag が、publish と省略形の両方で正しくパースされること。', () => {
+    const cli = createCli();
+    const named = cli.parse(
+      [
+        'node',
+        'patto-md',
+        'publish',
+        'doc.md',
+        '--folder',
+        'team-notes',
+        '--tag',
+        '設計',
+        '--tag',
+        '運用,メモ',
+      ],
+      { run: false },
+    );
+    expect(named.options.folder).toBe('team-notes');
+    expect(named.options.tag).toEqual(['設計', '運用,メモ']);
+
+    const shorthand = cli.parse(
+      ['node', 'patto-md', 'doc.md', '-f', 'team-notes', '--tag', '設計'],
+      { run: false },
+    );
+    expect(shorthand.options.folder).toBe('team-notes');
+    expect(shorthand.options.tag).toBe('設計');
+  });
+
   it('login サブコマンドのオプションが正しくパースされること。', () => {
     const cli = createCli();
     const parsed = cli.parse(

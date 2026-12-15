@@ -9,10 +9,26 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
+import {
+  AUTH_SESSION_COOKIE_NAME,
+  generateCapabilityToken,
+  generatePat,
+  hashPat,
+  hashToken,
+} from '@patto-md/shared';
+import { hashPasscode } from '../src/lib/passcode.ts';
+import { createSessionToken } from '../src/lib/session.ts';
+import {
+  buildFolderPasscodeSetCookieHeader,
+  createViewToken,
+  getFolderViewSubject,
+  resolveViewTokenSecret,
+} from '../src/lib/view-token.ts';
 import { SERVABLE_ASSET_SQL } from '../src/lib/asset-access.ts';
 import { calculateAssetCacheControl } from '../src/lib/cache.ts';
 import app from '../src/index.ts';
 import type { AppBindings } from '../src/types.ts';
+import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
 /** 配信対象の R2 キーの例。 */
 const ASSET_KEY = 'exp-7d/uploads/uuid-1/file';
@@ -38,6 +54,8 @@ interface SeedDocument {
   attachmentKeys?: string[];
   /** 本文のキー。 */
   contentKey?: string;
+  /** 所属するフォルダの ID。 */
+  folderId?: string;
 }
 
 /** テスト用の D1 と R2 を持つ環境。 */
@@ -83,12 +101,17 @@ function createTestEnv(
           }
           return sqlite.prepare(query).get(...params) ?? null;
         },
+        async run() {
+          sqlite.prepare(query).run(...params);
+          return { success: true, meta: { changes: 1 } };
+        },
       };
     },
   } as unknown as D1Database;
 
   const env = {
     DB: db,
+    JWT_SECRET: 'test-jwt-secret',
     BUCKET: {
       get: async (key: string) => {
         bucketReads.push(key);
@@ -107,8 +130,8 @@ function createTestEnv(
     const id = document.id ?? `doc-${documentNumber}`;
     sqlite
       .prepare(
-        `INSERT INTO documents (id, title, content_r2_key, status, expires_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO documents (id, title, content_r2_key, status, expires_at, folder_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -116,6 +139,7 @@ function createTestEnv(
         document.contentKey ?? CONTENT_KEY,
         document.status ?? 'published',
         document.expiresAt ?? null,
+        document.folderId ?? null,
       );
     for (const [index, key] of (document.attachmentKeys ?? []).entries()) {
       sqlite
@@ -368,5 +392,336 @@ describe('アセットのキャッシュ指定 (`calculateAssetCacheControl`)', 
       calculateAssetCacheControl(after(11), now),
       'public, max-age=11',
     );
+  });
+});
+
+describe('フォルダに所属する文書のアセット配信', () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  /** 検査用の合言葉。 */
+  const PASSCODE = 'abcd1234';
+
+  /** フォルダを登録して、その ID とパスコードのハッシュ、編集用トークンを返す。 */
+  async function seedFolder(
+    sqlite: DatabaseSync,
+    id: string,
+    visibility: 'public' | 'unlisted' | 'protected',
+  ) {
+    const passcodeHash =
+      visibility === 'protected' ? await hashPasscode(PASSCODE) : null;
+    const editToken = generateCapabilityToken('edit');
+    insertTopLevelFolder(sqlite, {
+      id,
+      slug: `folder-${id}`,
+      title: 'フォルダ',
+      visibility,
+      passcodeHash,
+      ownerUserId: 'owner-a',
+      ownerProvider: 'github',
+      editTokenHash: await hashToken(editToken),
+    });
+    return { passcodeHash: passcodeHash ?? '', editToken };
+  }
+
+  /** 保護のフォルダ内の文書の添付を用意する。 */
+  async function setup(visibility: 'public' | 'unlisted' | 'protected') {
+    const testEnv = createTestEnv('image/png');
+    const folder = await seedFolder(testEnv.sqlite, 'folder-1', visibility);
+    testEnv.seed({ attachmentKeys: [ASSET_KEY], folderId: 'folder-1' });
+    return { ...testEnv, folder };
+  }
+
+  /** 閲覧トークンを作る。 */
+  async function viewToken(
+    env: AppBindings,
+    folderId: string,
+    passcodeHash: string,
+    subject = getFolderViewSubject(folderId),
+  ) {
+    return (
+      await createViewToken(subject, resolveViewTokenSecret(env, passcodeHash))
+    ).token;
+  }
+
+  test('公開と限定公開のフォルダの添付は、認証なしで、共有キャッシュ可で配信すること。', async () => {
+    for (const visibility of ['public', 'unlisted'] as const) {
+      const { env } = await setup(visibility);
+      const res = await app.request(`/api/assets/${ASSET_KEY}`, {}, env);
+      assert.strictEqual(res.status, 200, visibility);
+      assert.strictEqual(res.headers.get('Cache-Control'), ASSET_CACHE_CONTROL);
+    }
+  });
+
+  test('保護のフォルダの添付は、認証がなければ R2 を読まずに 401 を返すこと。', async () => {
+    const { env, bucketReads } = await setup('protected');
+    const res = await app.request(`/api/assets/${ASSET_KEY}`, {}, env);
+    assert.strictEqual(res.status, 401);
+    assert.strictEqual(res.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepStrictEqual(bucketReads, []);
+  });
+
+  test('保護の親の下の子フォルダの添付は、親の閲覧トークンで配信し、認証が無ければ 401 を返すこと。', async () => {
+    const testEnv = createTestEnv('image/png');
+    const parent = await seedFolder(testEnv.sqlite, 'folder-1', 'protected');
+    testEnv.sqlite
+      .prepare(
+        `INSERT INTO folders
+           (id, slug, title, parent_id, path, depth, visibility, effective_visibility,
+            access_root_id, owner_user_id, owner_provider)
+         SELECT 'folder-child', 'folder-child', '子', id, path || 'folder-child/', 1,
+           'public', 'protected', id, owner_user_id, owner_provider
+         FROM folders WHERE id = 'folder-1'`,
+      )
+      .run();
+    testEnv.seed({ attachmentKeys: [ASSET_KEY], folderId: 'folder-child' });
+
+    const denied = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      {},
+      testEnv.env,
+    );
+    assert.strictEqual(denied.status, 401);
+    assert.deepStrictEqual(testEnv.bucketReads, []);
+
+    const token = await viewToken(testEnv.env, 'folder-1', parent.passcodeHash);
+    const cookie = buildFolderPasscodeSetCookieHeader('folder-1', token).split(
+      ';',
+    )[0];
+    const allowed = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      { headers: { Cookie: cookie } },
+      testEnv.env,
+    );
+    assert.strictEqual(allowed.status, 200);
+  });
+
+  test('保護のフォルダの添付は、閲覧トークンの Cookie と Bearer で配信し、private にすること。', async () => {
+    const { env, folder } = await setup('protected');
+    const token = await viewToken(env, 'folder-1', folder.passcodeHash);
+    const cookie = buildFolderPasscodeSetCookieHeader('folder-1', token).split(
+      ';',
+    )[0];
+    for (const headers of [
+      { Cookie: cookie },
+      { Authorization: `Bearer ${token}` },
+    ]) {
+      const res = await app.request(
+        `/api/assets/${ASSET_KEY}`,
+        { headers },
+        env,
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(
+        res.headers.get('Cache-Control'),
+        'private, max-age=60',
+      );
+    }
+  });
+
+  test('保護のフォルダの添付は、他の対象や署名の違う閲覧トークンを拒否すること。', async () => {
+    const { env, folder } = await setup('protected');
+    const forged = [
+      await viewToken(env, 'folder-1', folder.passcodeHash, 'folder-1'),
+      await viewToken(env, 'folder-1', folder.passcodeHash, 'folder:other'),
+      await viewToken(env, 'folder-1', 'another-hash'),
+    ];
+    for (const token of forged) {
+      const res = await app.request(
+        `/api/assets/${ASSET_KEY}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        env,
+      );
+      assert.strictEqual(res.status, 401);
+    }
+  });
+
+  test('保護のフォルダの添付は、管理用トークンと所有者のセッションで配信すること。', async () => {
+    const { env, folder } = await setup('protected');
+    const { token } = await createSessionToken(
+      {
+        provider: 'github',
+        providerUserId: 'owner-a',
+        username: 'owner-a',
+        avatarUrl: null,
+      },
+      'test-jwt-secret',
+    );
+    for (const headers of [
+      { Authorization: `Bearer ${folder.editToken}` },
+      { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` },
+    ]) {
+      const res = await app.request(
+        `/api/assets/${ASSET_KEY}`,
+        { headers },
+        env,
+      );
+      assert.strictEqual(res.status, 200);
+    }
+  });
+
+  test('保護のフォルダの添付は、所有者でないセッションを拒否すること。', async () => {
+    const { env } = await setup('protected');
+    const { token } = await createSessionToken(
+      {
+        provider: 'github',
+        providerUserId: 'stranger',
+        username: 'stranger',
+        avatarUrl: null,
+      },
+      'test-jwt-secret',
+    );
+    const res = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      { headers: { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` } },
+      env,
+    );
+    assert.strictEqual(res.status, 401);
+  });
+
+  test('保護のフォルダの添付は、所有者の PAT で配信し、他の利用者とスコープ不足の PAT を拒否すること。', async () => {
+    const { env, sqlite } = await setup('protected');
+    const issue = async (userId: string, scopes: string[]) => {
+      const pat = generatePat();
+      sqlite
+        .prepare(
+          `INSERT INTO user_api_tokens
+             (id, user_id, name, token_hash, token_last4, scopes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          crypto.randomUUID(),
+          userId,
+          'テスト',
+          await hashPat(pat),
+          pat.slice(-4),
+          JSON.stringify(scopes),
+          new Date().toISOString(),
+        );
+      return pat;
+    };
+    const cases: Array<[string, number]> = [
+      [await issue('github:owner-a', ['documents:read']), 200],
+      [await issue('github:owner-a', ['documents:write']), 401],
+      [await issue('github:stranger', ['documents:read']), 401],
+    ];
+    for (const [pat, status] of cases) {
+      const res = await app.request(
+        `/api/assets/${ASSET_KEY}`,
+        { headers: { Authorization: `Bearer ${pat}` } },
+        env,
+      );
+      assert.strictEqual(res.status, status);
+    }
+  });
+
+  test('保護のフォルダの添付は、文書の期限が近い場合、キャッシュの時間を切り詰めること。', async () => {
+    const testEnv = createTestEnv('image/png');
+    const folder = await seedFolder(testEnv.sqlite, 'folder-1', 'protected');
+    const soon = (seconds: number) =>
+      new Date(Date.now() + seconds * 1000).toISOString();
+    const token = await viewToken(testEnv.env, 'folder-1', folder.passcodeHash);
+    const keys = [
+      ['exp-7d/uploads/uuid-a/file', 30, /^private, max-age=(\d+)$/],
+      ['exp-7d/uploads/uuid-b/file', 3, /^private, no-cache$/],
+    ] as const;
+    for (const [key, seconds, pattern] of keys) {
+      testEnv.seed({
+        attachmentKeys: [key],
+        folderId: 'folder-1',
+        expiresAt: soon(seconds),
+      });
+      const res = await app.request(
+        `/api/assets/${key}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+        testEnv.env,
+      );
+      assert.strictEqual(res.status, 200);
+      const cacheControl = res.headers.get('Cache-Control') ?? '';
+      assert.match(cacheControl, pattern);
+      const maxAge = /max-age=(\d+)/.exec(cacheControl);
+      if (maxAge) {
+        assert.ok(Number(maxAge[1]) <= seconds, cacheControl);
+      }
+    }
+  });
+
+  test('保護のフォルダの添付は、文書の所有者のセッションと PAT で配信すること。', async () => {
+    const { env, sqlite } = await setup('protected');
+    sqlite.exec(
+      "UPDATE documents SET owner_user_id = 'doc-owner', owner_provider = 'github'",
+    );
+    const { token } = await createSessionToken(
+      {
+        provider: 'github',
+        providerUserId: 'doc-owner',
+        username: 'doc-owner',
+        avatarUrl: null,
+      },
+      'test-jwt-secret',
+    );
+    const pat = generatePat();
+    sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        'github:doc-owner',
+        'テスト',
+        await hashPat(pat),
+        pat.slice(-4),
+        JSON.stringify(['documents:read']),
+        new Date().toISOString(),
+      );
+    for (const headers of [
+      { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` },
+      { Authorization: `Bearer ${pat}` },
+    ]) {
+      const res = await app.request(
+        `/api/assets/${ASSET_KEY}`,
+        { headers },
+        env,
+      );
+      assert.strictEqual(res.status, 200);
+    }
+
+    // documents:read を持たない所有者の PAT は拒否する。
+    const writeOnlyPat = generatePat();
+    sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        'github:doc-owner',
+        'テスト',
+        await hashPat(writeOnlyPat),
+        writeOnlyPat.slice(-4),
+        JSON.stringify(['documents:write']),
+        new Date().toISOString(),
+      );
+    const denied = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      { headers: { Authorization: `Bearer ${writeOnlyPat}` } },
+      env,
+    );
+    assert.strictEqual(denied.status, 401);
+  });
+
+  test('保護のフォルダの添付は、他のフォルダの管理用トークンを拒否すること。', async () => {
+    const { env, sqlite } = await setup('protected');
+    const other = await seedFolder(sqlite, 'folder-2', 'protected');
+    const res = await app.request(
+      `/api/assets/${ASSET_KEY}`,
+      { headers: { Authorization: `Bearer ${other.editToken}` } },
+      env,
+    );
+    assert.strictEqual(res.status, 401);
   });
 });

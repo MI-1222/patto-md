@@ -3,6 +3,8 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { documentsRouter } from './routes/documents.ts';
 import { uploadRouter } from './routes/upload.ts';
+import { foldersRouter } from './routes/folders.ts';
+import { tagsRouter } from './routes/tags.ts';
 import { assetsRouter } from './routes/assets.ts';
 import { authRouter } from './routes/auth.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
@@ -26,7 +28,7 @@ app.use(
   cors({
     origin: (origin, c) =>
       resolveAllowedOrigin(origin, c.req.url, c.env.FRONTEND_ORIGIN),
-    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
     allowHeaders: [
       'Content-Type',
@@ -97,6 +99,12 @@ app.route('/api/upload', uploadRouter);
 
 /** ドキュメント関連APIサブルーターのマウント。 */
 app.route('/api/documents', documentsRouter);
+
+/** フォルダ関連APIサブルーターのマウント。 */
+app.route('/api/folders', foldersRouter);
+
+/** タグの件数のAPIサブルーターのマウント。 */
+app.route('/api/tags', tagsRouter);
 
 /** アセット配信関連APIサブルーターのマウント。 */
 app.route('/api/assets', assetsRouter);

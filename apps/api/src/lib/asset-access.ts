@@ -2,34 +2,45 @@
  * アセットの配信の可否を、D1 の文書の状態から判定する。
  */
 
+import { calculateGraceCutoff } from '@patto-md/shared';
+
 /** 配信できるアセットの情報。 */
 export interface ServableAsset {
   /** アセットを参照する文書の有効期限 (ISO 8601形式)。無期限の場合は `null`。 */
   expiresAt: string | null;
+  /** アセットを参照する文書が所属するフォルダの ID。所属しない場合は `null`。 */
+  folderId: string | null;
+  /** 文書の所有者のユーザー識別子。所有者がいない場合は `null`。 */
+  ownerUserId: string | null;
+  /** 文書の所有者の認証プロバイダ。所有者がいない場合は `null`。 */
+  ownerProvider: string | null;
 }
 
 /** 配信の可否を引く SQL。実行計画の検査からも参照する。 */
-export const SERVABLE_ASSET_SQL = `SELECT d.expires_at
+export const SERVABLE_ASSET_SQL = `SELECT d.expires_at, d.folder_id, d.owner_user_id, d.owner_provider
   FROM attachments a
   JOIN documents d ON d.id = a.document_id
   WHERE a.r2_key = ?
     AND d.status = 'published'
     AND (d.expires_at IS NULL OR d.expires_at > ?)
+  ORDER BY (d.expires_at IS NULL) DESC, d.expires_at DESC
   LIMIT 1`;
 
 /**
  * R2 のキーが、配信してよいアセットかを D1 で確かめる。
  *
- * 配信できるのは、公開中 (`published`) で期限内の文書に添付として登録されたキーだけである。
- * 未登録のオブジェクト、削除・凍結・期限切れの文書の添付、文書の本文のキーは対象外とする。
- * 同じキーは、登録時の検査で複数の文書に登録できない。重複がある場合は、1 つでも配信できる文書があれば配信し、
- * 有効期限はそのうちのいずれかの文書の値になる。
+ * 引く対象は、公開中 (`published`) で、期限内か猶予の期間内の文書に添付として登録されたキーである。
+ * 未登録のオブジェクト、削除・凍結の文書の添付、猶予も過ぎた文書の添付、文書の本文のキーは対象外とする。
+ * 有効期限を過ぎた文書 (`expiresAt` が現在以前) の添付を配信してよいかは、呼び出し側が所有者かどうかで判定する。
+ * 文書がフォルダに所属する場合は、そのフォルダの ID も返す。保護のフォルダの認可は、呼び出し側が行う。
+ * 同じキーは、登録時の検査で複数の文書に登録できない。重複がある場合は、無期限、期限の遅い順に選ぶ。
+ * 期限内の文書があれば、猶予の期間内の文書より先に選び、一般の利用者への配信を妨げない。
  *
  * 照会は `attachments(r2_key)` の索引と `documents` の主キーだけで引くため、読む行数はキー 1 件あたり数行に収まる。
  *
  * @param db - D1 データベース。
  * @param key - 検証済みの R2 オブジェクトキー。
- * @param now - 有効期限の判定に使う現在日時。
+ * @param now - 猶予の期間の判定に使う現在日時。
  * @returns 配信できる場合はアセットの情報。配信できない場合は `null`。
  */
 export async function findServableAsset(
@@ -39,8 +50,20 @@ export async function findServableAsset(
 ): Promise<ServableAsset | null> {
   const row = await db
     .prepare(SERVABLE_ASSET_SQL)
-    .bind(key, now.toISOString())
-    .first<{ expires_at: string | null }>();
+    .bind(key, calculateGraceCutoff(now))
+    .first<{
+      expires_at: string | null;
+      folder_id: string | null;
+      owner_user_id: string | null;
+      owner_provider: string | null;
+    }>();
 
-  return row ? { expiresAt: row.expires_at } : null;
+  return row
+    ? {
+        expiresAt: row.expires_at,
+        folderId: row.folder_id ?? null,
+        ownerUserId: row.owner_user_id ?? null,
+        ownerProvider: row.owner_provider ?? null,
+      }
+    : null;
 }
