@@ -34,11 +34,6 @@ export interface PublishDestinationOptions {
   readQuery?: boolean;
   /** 最初に選んでおくフォルダの ID。既定は空文字列 (フォルダに入れない)。 */
   initialFolderId?: string;
-  /**
-   * 最初から選択肢に含めておく、自分のフォルダ以外の投稿先 (今の所属先など)。
-   * 自分のフォルダと同じ ID のときは、自分のフォルダの選択肢を使う。
-   */
-  initialFolder?: DestinationFolder;
   /** タグの入力欄の最初の文字列。 */
   initialTagsText?: string;
 }
@@ -127,14 +122,13 @@ export function usePublishDestination(
   const {
     readQuery = true,
     initialFolderId = '',
-    initialFolder,
     initialTagsText = '',
   } = options;
   const [ownedFolders, setOwnedFolders] = useState<DestinationFolder[]>([]);
   const [ownedStatus, setOwnedStatus] =
     useState<OwnedFoldersLoadStatus>('idle');
   const [extraFolder, setExtraFolder] = useState<DestinationFolder | null>(
-    initialFolder ?? null,
+    null,
   );
   const [selectedFolderId, setSelectedFolderId] = useState(initialFolderId);
   const [referenceInput, setReferenceInputState] = useState('');

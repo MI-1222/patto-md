@@ -322,46 +322,15 @@ describe('usePublishDestination 投稿先の状態', () => {
       expect(state.selectedFolderId).toBe('');
     });
 
-    it('最初の選択、選択肢に含める投稿先、タグの文字列を、設定どおりに始める。', async () => {
-      const current = {
-        id: 'cur',
-        slug: 'cur',
-        title: '今の所属先',
-        label: '今の所属先',
-        isOwned: false,
-        acceptSubmissions: false,
-      };
-
+    it('最初の選択とタグの文字列を、設定どおりに始める。', async () => {
       await render(false, {
         readQuery: false,
         initialFolderId: 'cur',
-        initialFolder: current,
         initialTagsText: '設計 運用',
       });
 
-      expect(state.extraFolder).toEqual(current);
-      expect(state.folderId).toBe('cur');
+      expect(state.selectedFolderId).toBe('cur');
       expect(state.tags).toEqual(['設計', '運用']);
-    });
-
-    it('最初の投稿先が自分のフォルダと同じなら、「指定したフォルダ」に重ねて出さない。', async () => {
-      fetchOwnedFolders.mockResolvedValue([ownedItem('f1', 'first', 'い')]);
-
-      await render(true, {
-        readQuery: false,
-        initialFolderId: 'f1',
-        initialFolder: {
-          id: 'f1',
-          slug: 'first',
-          title: 'い',
-          label: 'い',
-          isOwned: false,
-          acceptSubmissions: false,
-        },
-      });
-
-      expect(state.extraFolder).toBeNull();
-      expect(state.selectedFolder?.isOwned).toBe(true);
     });
 
     it('選択肢に無い値 (「今のまま」の印) を選んでも、フォルダは選ばれない。', async () => {
