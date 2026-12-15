@@ -1073,3 +1073,75 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
     ).toBe(true);
   });
 });
+
+describe('文書の行の所属フォルダ (`DocumentRow`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  /** 所属フォルダへのリンクを返す。 */
+  const folderLink = () =>
+    container.querySelector<HTMLAnchorElement>('a[href^="/f/"]');
+
+  it('所属するフォルダがあれば、フォルダのページへのリンクを、行の全面のリンクより前に出す。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={{
+            ...sampleDocument,
+            description: '本文の冒頭',
+            folder: { id: 'f1', slug: 'minutes 1', title: '議事録' },
+          }}
+        />,
+      );
+    });
+
+    const link = folderLink();
+    expect(link?.getAttribute('href')).toBe('/f/minutes%201');
+    expect(link?.textContent).toBe('議事録');
+    expect(link?.classList.contains('relative')).toBe(true);
+    expect(link?.classList.contains('z-10')).toBe(true);
+    expect(container.textContent).toContain('本文の冒頭');
+  });
+
+  it('説明文が無い文書でも、フォルダのリンクを出す。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={{
+            ...sampleDocument,
+            folder: { id: 'f1', slug: 'minutes', title: '議事録' },
+          }}
+        />,
+      );
+    });
+
+    expect(folderLink()?.getAttribute('href')).toBe('/f/minutes');
+  });
+
+  it('フォルダに属さない文書と、フォルダを含まない応答の文書には、リンクを出さない。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow document={{ ...sampleDocument, folder: null }} />,
+      );
+    });
+    expect(folderLink()).toBeNull();
+
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    expect(folderLink()).toBeNull();
+  });
+});

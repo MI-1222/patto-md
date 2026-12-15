@@ -51,7 +51,12 @@ import {
   downloadDocumentsArchive,
 } from '../../lib/documents/bulkDownload';
 import { saveBlob } from '../../lib/download/saveBlob';
-import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
+import {
+  FilterIcon,
+  FolderIcon,
+  SearchIcon,
+  UserCheckIcon,
+} from '../svg/ActionIcons';
 import { FolderCreateModal } from '../folders/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { BulkActionBar } from './BulkActionBar';
@@ -1114,6 +1119,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               >
                 子孫のフォルダも含める
               </button>
+              <a
+                href={buildFolderPath(folderScope.folder)}
+                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2.5 py-1 text-neutral-300 transition-colors hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
+              >
+                <FolderIcon className="size-3.5 text-neutral-500" />
+                フォルダのページを開く
+              </a>
             </div>
           )}
 

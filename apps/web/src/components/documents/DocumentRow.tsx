@@ -9,6 +9,7 @@ import {
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { foldTags } from '../../lib/documents/tagFold';
+import { buildFolderPath } from '../../lib/folders/folderView';
 import {
   LinkIcon,
   MarkdownCopyIcon,
@@ -402,11 +403,25 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
             )}
           </div>
 
-          {/* 抜粋 */}
-          {doc.description && (
-            <p className="mt-0.5 truncate pl-6 text-xs text-neutral-400">
-              {doc.description}
-            </p>
+          {/* 抜粋と所属フォルダ (フォルダは広い画面でホバーかフォーカスのときだけ出し、行の全面のリンクより前に置く) */}
+          {(doc.description || doc.folder) && (
+            <div className="mt-0.5 flex min-w-0 items-center gap-2 pl-6 text-xs">
+              {doc.description && (
+                <p className="min-w-0 flex-1 truncate text-neutral-400">
+                  {doc.description}
+                </p>
+              )}
+              {doc.folder && (
+                <a
+                  href={buildFolderPath(doc.folder.slug)}
+                  title={`フォルダ「${doc.folder.title}」のページを開く`}
+                  className="relative z-10 ml-auto inline-flex max-w-48 shrink-0 items-center gap-1 rounded text-neutral-500 transition-opacity hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within:opacity-100 lg:[@media(hover:hover)]:group-hover:opacity-100"
+                >
+                  <FolderIcon className="size-3 shrink-0" />
+                  <span className="truncate">{doc.folder.title}</span>
+                </a>
+              )}
+            </div>
           )}
 
           {fetchNotice && (
