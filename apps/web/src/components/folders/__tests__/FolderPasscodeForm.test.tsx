@@ -134,6 +134,39 @@ describe('フォルダのパスコードの入力欄(`FolderPasscodeForm`)', () 
     expect(input().disabled).toBe(false);
   });
 
+  it('保護が解かれたフォルダは 400 で返るため、エラーを出さず、取り直しのために通知する。', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: { message: 'このフォルダはパスコードで保護されていません。' },
+        }),
+        { status: 400 },
+      ),
+    );
+    render();
+    typeInto(input(), 'abcd');
+    await act(async () => {
+      submit().click();
+    });
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(input().disabled).toBe(false);
+  });
+
+  it('400 以外の失敗は、通知しない。', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: '回数超過' } }), {
+        status: 429,
+      }),
+    );
+    render();
+    typeInto(input(), 'abcd');
+    await act(async () => {
+      submit().click();
+    });
+    expect(onUnlocked).not.toHaveBeenCalled();
+  });
+
   it('接続に失敗したときも、理由を出す。', async () => {
     fetchMock.mockRejectedValue(new Error('offline'));
     render();

@@ -46,6 +46,13 @@ export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
       setIsVerifying(false);
       onUnlocked();
     } catch (error) {
+      if (error instanceof ApiError && error.status === 400) {
+        // 照合の対象のフォルダが、すでに保護されていない。入力の誤りは送信前に除いているため、
+        // 取り直して、公開された中身を表示する(まだ保護のままなら、認証が保たれなかった旨の案内を出す)。
+        setIsVerifying(false);
+        onUnlocked();
+        return;
+      }
       setErrorMessage(
         error instanceof ApiError && error.message
           ? error.message
