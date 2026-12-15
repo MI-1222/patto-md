@@ -49,7 +49,8 @@ import {
 import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { FolderCreateModal } from '../folders/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
-import { DocumentCard } from './DocumentCard';
+import { DocumentList, DocumentListSkeleton } from './DocumentList';
+import { DocumentRow } from './DocumentRow';
 import { DocumentDeleteModal } from './DocumentDeleteModal';
 import { DocumentOrganizeModal } from './DocumentOrganizeModal';
 import { DocumentRenewModal } from './DocumentRenewModal';
@@ -1104,30 +1105,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           )}
 
           {isLoading ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-              {Array.from({ length: 6 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="flex flex-col justify-between rounded-xl border border-neutral-800/80 bg-neutral-900/30 p-5"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="h-5 w-20 animate-pulse rounded bg-neutral-800" />
-                      <div className="h-6 w-14 animate-pulse rounded-lg bg-neutral-800/60" />
-                    </div>
-                    <div className="h-5 w-3/4 animate-pulse rounded bg-neutral-800" />
-                    <div className="space-y-1.5 pt-1">
-                      <div className="h-3 w-full animate-pulse rounded bg-neutral-800/50" />
-                      <div className="h-3 w-2/3 animate-pulse rounded bg-neutral-800/50" />
-                    </div>
-                  </div>
-                  <div className="mt-4 flex items-center justify-between border-t border-neutral-800/60 pt-3">
-                    <div className="h-3 w-16 animate-pulse rounded bg-neutral-800/50" />
-                    <div className="h-3 w-10 animate-pulse rounded bg-neutral-800/50" />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <DocumentListSkeleton />
           ) : isDataStale ? null : items.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
               <p className="text-sm font-medium text-neutral-300">
@@ -1236,9 +1214,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+            <DocumentList>
               {filteredItems.map((doc) => (
-                <DocumentCard
+                <DocumentRow
                   key={doc.id}
                   document={doc}
                   isMine={myDocumentIds.includes(doc.id)}
@@ -1262,7 +1240,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   }
                 />
               ))}
-            </div>
+            </DocumentList>
           )}
 
           {(currentPage > 1 || hasNext) && !isLoading && !isDataStale && (
