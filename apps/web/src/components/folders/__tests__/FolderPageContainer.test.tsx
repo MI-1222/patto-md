@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { FolderDetailResponse } from '@patto-md/shared';
 import { FolderPageContainer } from '../FolderPageContainer';
+import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -852,6 +853,143 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         json({ error: { message: '未認証' } }, 401);
       await render({ initialDetail: ownedDetail() });
       expect(manageLabels()).toEqual([]);
+    });
+
+    describe('タグの削除', () => {
+      /** タグの件数の取得の応答を用意する。 */
+      function routeTagCounts() {
+        routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+          json(documents([]));
+        routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
+          json({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });
+      }
+
+      /** 「タグで絞り込む」を押して、モーダルを開く。 */
+      async function openTagModal() {
+        const open = [...container.querySelectorAll('button')].find(
+          (button) =>
+            button.getAttribute('aria-label')?.startsWith('タグで絞り込む') ||
+            button.textContent?.includes('タグで絞り込む'),
+        );
+        await act(async () => open?.click());
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+
+      const deleteButton = () =>
+        container.querySelector('button[aria-label="タグ「rust」を削除"]');
+
+      beforeEach(() => {
+        // 範囲ごとに覚えた候補が、前のテストの結果を持ち込まないようにする。
+        clearTagCandidates();
+        if (!HTMLDialogElement.prototype.showModal) {
+          HTMLDialogElement.prototype.showModal = function () {
+            this.setAttribute('open', '');
+          };
+        }
+      });
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
+
+      it('所有者には、タグの絞り込みのモーダルに、タグの削除を出す。', async () => {
+        routeTagCounts();
+        routes['/api/auth/me'] = () =>
+          json({ user: { provider: 'github', providerUserId: '42' } });
+        await render({ initialDetail: ownedDetail() });
+
+        await openTagModal();
+
+        expect(deleteButton()).not.toBeNull();
+      });
+
+      /** タグ rust を削除し、確認まで済ませる。 */
+      async function removeRust() {
+        routes['/api/folders/r/tags/remove'] = () =>
+          json({ tag: 'rust', removedCount: 3, scope: 'subtree' });
+        await act(async () => (deleteButton() as HTMLElement).click());
+        const confirmButton = [...container.querySelectorAll('button')].find(
+          (button) => button.textContent === '削除する',
+        )!;
+        await act(async () => confirmButton.click());
+        await act(async () => {
+          await Promise.resolve();
+        });
+      }
+
+      it('タグを削除したら、モーダルを閉じたときに再読み込みする。', async () => {
+        routeTagCounts();
+        routes['/api/auth/me'] = () =>
+          json({ user: { provider: 'github', providerUserId: '42' } });
+        const reload = vi
+          .spyOn(window.location, 'reload')
+          .mockImplementation(() => {});
+        await render({ initialDetail: ownedDetail() });
+        await openTagModal();
+        await removeRust();
+        expect(reload).not.toHaveBeenCalled();
+
+        const close = container.querySelector<HTMLButtonElement>(
+          'dialog button[aria-label="閉じる"]',
+        )!;
+        await act(async () => close.click());
+        // happy-dom の `<dialog>` は、`close()` で `close` イベントを送らない版がある。
+        await act(async () => {
+          container.querySelector('dialog')?.dispatchEvent(new Event('close'));
+        });
+
+        expect(reload).toHaveBeenCalledTimes(1);
+      });
+
+      it('タグを削除していなければ、モーダルを閉じても再読み込みしない。', async () => {
+        routeTagCounts();
+        routes['/api/auth/me'] = () =>
+          json({ user: { provider: 'github', providerUserId: '42' } });
+        const reload = vi
+          .spyOn(window.location, 'reload')
+          .mockImplementation(() => {});
+        await render({ initialDetail: ownedDetail() });
+        await openTagModal();
+
+        await act(async () => {
+          container.querySelector('dialog')?.dispatchEvent(new Event('close'));
+        });
+
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it('絞り込み中のタグを削除したら、URL の tag からも外す。', async () => {
+        routeTagCounts();
+        routes['/api/auth/me'] = () =>
+          json({ user: { provider: 'github', providerUserId: '42' } });
+        routes[
+          '/api/documents?page=1&limit=10&folder=r&tag=rust&descendants=true'
+        ] = () => json(documents([]));
+        window.history.pushState(null, '', '/f/r?tag=rust&x=1');
+        vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+        await render({ initialDetail: ownedDetail(), initialTag: 'rust' });
+        await openTagModal();
+
+        await removeRust();
+
+        expect(window.location.search).toBe('?x=1');
+      });
+
+      it('所有者でないときは、タグの削除を出さない。', async () => {
+        routeTagCounts();
+        routes['/api/auth/me'] = () =>
+          json({ user: { provider: 'github', providerUserId: '99' } });
+        await render({ initialDetail: ownedDetail() });
+
+        await openTagModal();
+
+        expect(
+          container.querySelector('ul button[aria-pressed]'),
+        ).not.toBeNull();
+        expect(deleteButton()).toBeNull();
+      });
     });
 
     it('ボタンを押すと、選んでいるフォルダを親にした作成モーダルを開く。', async () => {

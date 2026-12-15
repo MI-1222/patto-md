@@ -16,6 +16,7 @@ import {
   type TagCountResponse,
 } from '@patto-md/shared';
 import { fetchTagCounts } from '../../lib/api';
+import { removeFolderTag } from '../../lib/api/folderAdmin';
 import {
   EMPTY_TAG_FILTER,
   canAddTagChip,
@@ -26,6 +27,7 @@ import {
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
 import {
+  clearTagCandidates,
   getTagCandidates,
   type TagCandidateScope,
 } from '../../lib/documents/tagCandidateCache';
@@ -42,6 +44,21 @@ export interface TagFilterModalProps {
   onApply: (next: TagFilterState) => void;
   /** 適用せずに閉じたときに呼ぶ。 */
   onClose: () => void;
+  /**
+   * 各タグの「削除」を出すための設定。省略した場合は、削除を出さない。
+   * フォルダの所有者が、フォルダを範囲にしたときだけ渡す。
+   */
+  removal?: TagRemovalOptions;
+}
+
+/** タグの削除の設定。 */
+export interface TagRemovalOptions {
+  /** タグを削除するフォルダの slug。 */
+  folderSlug: string;
+  /** タグを削除するフォルダの名前。確認の文に示す。 */
+  folderTitle: string;
+  /** タグを削除したときに呼ぶ。件数の再取得は、このモーダルが行う。 */
+  onRemoved: (tag: string, removedCount: number) => void;
 }
 
 /** モーダルのタブ。 */
@@ -72,7 +89,12 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
   apiBaseUrl,
   onApply,
   onClose,
+  removal,
 }) => {
+  /** 削除の確認を求めているタグ。 */
+  const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [removalError, setRemovalError] = useState<string | null>(null);
   const [tab, setTab] = useState<ModalTab>(
     initial.expression.trim() ? 'expression' : 'select',
   );
@@ -89,6 +111,11 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
   });
 
   const dialogRef = useRef<HTMLDialogElement>(null);
+  /** 削除の確認の「取り消す」。確認を出したときにフォーカスを移す。 */
+  const cancelRemovalRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (pendingRemoval !== null) cancelRemovalRef.current?.focus();
+  }, [pendingRemoval]);
   /** 押下を始めた対象が `<dialog>` 自身(カードの外側)だったか。 */
   const pressStartedOnBackdropRef = useRef(false);
 
@@ -139,6 +166,31 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     }
     return matched;
   }, [candidates, search, sortOrder]);
+
+  /** 確認したタグを、フォルダと子孫のすべての文書から外す。 */
+  const handleConfirmRemoval = async () => {
+    if (!removal || pendingRemoval === null || isRemoving) return;
+    const tag = pendingRemoval;
+    setIsRemoving(true);
+    setRemovalError(null);
+    try {
+      const result = await removeFolderTag(removal.folderSlug, tag, apiBaseUrl);
+      // 選んでいたタグが消えるため、選択から外す。候補は、取り直す。
+      setChips((current) => current.filter((chip) => chip !== tag));
+      setPendingRemoval(null);
+      clearTagCandidates();
+      loadCandidates();
+      removal.onRemoved(tag, result.removedCount);
+    } catch (error) {
+      setRemovalError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'タグの削除に失敗しました。',
+      );
+    } finally {
+      setIsRemoving(false);
+    }
+  };
 
   /** 式の検査結果。式のタブで、入力中に更新する。 */
   const expressionCheck = useMemo(
@@ -203,7 +255,8 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
   const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
     if (
       event.target === event.currentTarget &&
-      pressStartedOnBackdropRef.current
+      pressStartedOnBackdropRef.current &&
+      !isRemoving
     ) {
       event.currentTarget.close();
     }
@@ -225,6 +278,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
       ref={dialogRef}
       aria-labelledby={TITLE_ID}
       onClose={onClose}
+      // 削除の通信中は、Esc でも閉じない。閉じると、削除の結果を呼び出し側へ伝えられなくなる。
+      onCancel={(event) => {
+        if (isRemoving) event.preventDefault();
+      }}
       onClick={handleDialogClick}
       onMouseDown={handleDialogMouseDown}
       className="m-auto w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-0 text-neutral-100 shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
@@ -237,7 +294,8 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            className="pb-3 text-neutral-400 hover:text-neutral-200"
+            disabled={isRemoving}
+            className="pb-3 text-neutral-400 hover:text-neutral-200 disabled:opacity-40"
             aria-label="閉じる"
           >
             ✕
@@ -347,6 +405,43 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                       件で数えています。
                     </p>
                   )}
+                  {removal && pendingRemoval !== null && (
+                    <div
+                      role="alertdialog"
+                      aria-label="タグの削除の確認"
+                      className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200"
+                    >
+                      <p>
+                        タグ「{pendingRemoval}」を、フォルダ「
+                        {removal.folderTitle}
+                        」と、その子フォルダのすべての文書から外します。元に戻せません。
+                      </p>
+                      {removalError && (
+                        <p role="alert" className="text-red-300">
+                          {removalError}
+                        </p>
+                      )}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          ref={cancelRemovalRef}
+                          type="button"
+                          onClick={() => setPendingRemoval(null)}
+                          disabled={isRemoving}
+                          className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+                        >
+                          取り消す
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleConfirmRemoval}
+                          disabled={isRemoving}
+                          className="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                        >
+                          {isRemoving ? '削除しています...' : '削除する'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {visibleCandidates.length === 0 ? (
                     <p className="text-xs text-neutral-500">
                       {candidates.data.items.length === 0
@@ -360,7 +455,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                         const disabled =
                           !selected && !canAddTagChip(chips, item.tag);
                         return (
-                          <li key={item.tag}>
+                          <li key={item.tag} className="flex items-stretch">
                             <button
                               type="button"
                               aria-pressed={selected}
@@ -368,7 +463,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                               onClick={() =>
                                 setChips(toggleTagChip(chips, item.tag))
                               }
-                              className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
+                              className={`flex min-w-0 flex-1 items-center justify-between gap-3 px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
                                 selected
                                   ? 'bg-blue-500/10 text-blue-300'
                                   : 'text-neutral-200 hover:bg-neutral-800/60'
@@ -379,6 +474,20 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                                 {item.count}
                               </span>
                             </button>
+                            {removal && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPendingRemoval(item.tag);
+                                  setRemovalError(null);
+                                }}
+                                disabled={isRemoving}
+                                aria-label={`タグ「${item.tag}」を削除`}
+                                className="shrink-0 px-2.5 text-[11px] text-neutral-500 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40"
+                              >
+                                削除
+                              </button>
+                            )}
                           </li>
                         );
                       })}

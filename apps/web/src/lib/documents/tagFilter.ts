@@ -36,6 +36,34 @@ export function isTagFilterActive(state: TagFilterState): boolean {
 }
 
 /**
+ * 絞り込みの状態から、削除したタグを外す。
+ *
+ * - チップの絞り込み: そのチップだけを外す。他のチップは残す。
+ * - 式の絞り込み: 式の項にそのタグがあれば、式を使えなくなるため、絞り込みを解除する。
+ *
+ * 変わらないときは、同じ状態の参照を返す。
+ *
+ * @param state - 絞り込みの状態。
+ * @param tag - 削除したタグ。
+ * @returns 削除したタグを外した、絞り込みの状態。
+ */
+export function removeTagFromFilter(
+  state: TagFilterState,
+  tag: string,
+): TagFilterState {
+  const expression = state.expression.trim();
+  if (expression !== '') {
+    const terms = expression
+      .split(/[\s()|]+/u)
+      .map((term) => term.replace(/^-/u, ''))
+      .filter((term) => term !== '');
+    return terms.includes(tag) ? EMPTY_TAG_FILTER : state;
+  }
+  if (!state.chips.includes(tag)) return state;
+  return { chips: state.chips.filter((chip) => chip !== tag), expression: '' };
+}
+
+/**
  * 絞り込みの状態を、API と URL の `tag` に渡す式にする。
  *
  * @param state - 絞り込みの状態。

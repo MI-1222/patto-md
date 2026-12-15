@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FC,
+} from 'react';
 import type { FolderDetailResponse } from '@patto-md/shared';
 import {
   ApiError,
@@ -10,6 +17,7 @@ import {
 import {
   isTagFilterActive,
   parseTagFilterQuery,
+  removeTagFromFilter,
   tagFilterToQuery,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
@@ -101,6 +109,8 @@ const FolderWorkspace: FC<{
     parseTagFilterQuery(initialTag),
   );
   const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  /** タグの絞り込みのモーダルで、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
+  const hasRemovedTagRef = useRef(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
@@ -152,6 +162,38 @@ const FolderWorkspace: FC<{
     const search = withTagQuery(window.location.search, tagFilterToQuery(next));
     window.history.pushState(null, '', `${window.location.pathname}${search}`);
   }, []);
+
+  /**
+   * タグを削除できたときに、絞り込みから、削除したタグを外す。
+   * 絞り込みの式にそのタグが含まれる場合は、式を使えなくなるため、絞り込みを解除する。
+   * 表は、モーダルを閉じたときに、再読み込みして合わせる。
+   */
+  const handleTagRemoved = useCallback((tag: string) => {
+    hasRemovedTagRef.current = true;
+    setTagFilter((current) => {
+      const next = removeTagFromFilter(current, tag);
+      if (next !== current) {
+        const search = withTagQuery(
+          window.location.search,
+          tagFilterToQuery(next),
+        );
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${search}`,
+        );
+      }
+      return next;
+    });
+  }, []);
+
+  // タグを削除していたら、モーダルがどの経路で閉じても、表のタグを合わせるため、再読み込みする。
+  useEffect(() => {
+    if (!isTagModalOpen && hasRemovedTagRef.current) {
+      hasRemovedTagRef.current = false;
+      window.location.reload();
+    }
+  }, [isTagModalOpen]);
 
   /** 表示を切り替え、URL の `view` を合わせる。履歴に積む。 */
   const applyView = useCallback((next: FolderPageView) => {
@@ -348,6 +390,15 @@ const FolderWorkspace: FC<{
           apiBaseUrl={apiBaseUrl}
           onApply={applyTagFilter}
           onClose={() => setIsTagModalOpen(false)}
+          removal={
+            isOwner
+              ? {
+                  folderSlug: entry.folder.slug,
+                  folderTitle: entry.folder.title,
+                  onRemoved: handleTagRemoved,
+                }
+              : undefined
+          }
         />
       )}
     </div>

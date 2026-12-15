@@ -12,6 +12,7 @@ import {
   errorColumn,
   isTagFilterActive,
   parseTagFilterQuery,
+  removeTagFromFilter,
   tagFilterToQuery,
   toggleTagChip,
 } from '../tagFilter';
@@ -236,6 +237,44 @@ describe('タグの絞り込みの状態(src/lib/documents/tagFilter.ts)', () =>
 
     it('位置が式の長さを超える場合は、式の全体の桁数にする。', () => {
       expect(errorColumn('ab', 10)).toBe(2);
+    });
+  });
+
+  describe('removeTagFromFilter', () => {
+    it('チップの絞り込みから、削除したタグのチップだけを外す。', () => {
+      expect(
+        removeTagFromFilter({ chips: ['rust', 'go'], expression: '' }, 'rust'),
+      ).toEqual({ chips: ['go'], expression: '' });
+    });
+
+    it('最後のチップを外したら、絞り込みは空になる。', () => {
+      expect(
+        isTagFilterActive(
+          removeTagFromFilter({ chips: ['rust'], expression: '' }, 'rust'),
+        ),
+      ).toBe(false);
+    });
+
+    it('チップに無いタグなら、同じ状態を返す。', () => {
+      const state = { chips: ['go'], expression: '' };
+      expect(removeTagFromFilter(state, 'rust')).toBe(state);
+    });
+
+    it('式の項に、削除したタグがあれば、絞り込みを解除する。', () => {
+      expect(
+        removeTagFromFilter(
+          { chips: [], expression: '(rust | go) -draft' },
+          'rust',
+        ),
+      ).toEqual(EMPTY_TAG_FILTER);
+      expect(
+        removeTagFromFilter({ chips: [], expression: 'go -draft' }, 'draft'),
+      ).toEqual(EMPTY_TAG_FILTER);
+    });
+
+    it('式に、削除したタグを含む別のタグがあるだけなら、そのままにする。', () => {
+      const state = { chips: [], expression: 'rust-lang | go' };
+      expect(removeTagFromFilter(state, 'rust')).toBe(state);
     });
   });
 });
