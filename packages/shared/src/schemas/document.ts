@@ -556,8 +556,11 @@ export const documentProtectedInfoSchema = z.object({
   /** ドキュメントのタイトル。 */
   title: z.string(),
 
-  /** 公開範囲(`protected`)。 */
-  visibility: z.literal('protected'),
+  /**
+   * 文書自身の公開範囲。
+   * 文書自身の保護が原因なら `protected` で、パスコード保護のフォルダが原因なら文書の設定のまま (`public` など) である。
+   */
+  visibility: z.enum(DOCUMENT_VISIBILITIES),
 
   /** 保護状態フラグ(`true`)。 */
   isProtected: z.literal(true),
@@ -586,6 +589,31 @@ export const documentProtectedInfoSchema = z.object({
 
 /** 保護ドキュメントの未認証時情報の型。 */
 export type DocumentProtectedInfo = z.infer<typeof documentProtectedInfoSchema>;
+
+/**
+ * 閲覧の認証が無い要求への 401 の応答(`GET /api/documents/:id`)のスキーマ。
+ *
+ * 原因がパスコード保護のフォルダの場合だけ、`document` と並べて `folder` を含める。
+ * 呼び出し側は `folder` の有無で、フォルダのパスコードと文書のパスコードのどちらを求めるかを決める。
+ */
+export const documentProtectedResponseSchema = z.object({
+  /** エラーの情報。 */
+  error: z.object({
+    /** 利用者へ示すメッセージ。 */
+    message: z.string(),
+  }),
+
+  /** 本文と添付を伏せた文書の情報。 */
+  document: documentProtectedInfoSchema,
+
+  /** 原因のフォルダ(パスコード保護のフォルダが原因の場合に限る)。 */
+  folder: documentFolderSummarySchema.optional(),
+});
+
+/** 閲覧の認証が無い要求への 401 の応答の型。 */
+export type DocumentProtectedResponse = z.infer<
+  typeof documentProtectedResponseSchema
+>;
 
 /** ドキュメント所有権移譲要求(`POST /api/documents/:id/claim`)のスキーマ。 */
 export const documentClaimRequestSchema = z.object({

@@ -19,6 +19,7 @@ import { renderMarkdown } from '../../../lib/markdown';
 import { resolveDocumentOgp } from '../../../lib/ogp';
 import {
   DocumentActionBar,
+  FolderUnlockCard,
   PasscodeUnlockCard,
   ReportModal,
 } from '../../../components/viewer';
@@ -56,7 +57,7 @@ try {
   });
 }
 
-const { document: doc, cacheControl } = docData;
+const { document: doc, cacheControl, protectedFolder } = docData;
 
 if (cacheControl) {
   Astro.response.headers.set('Cache-Control', cacheControl);
@@ -94,7 +95,22 @@ if (!isProtected && doc.content) {
 >
   {isProtected ? (
     <div>
-      <PasscodeUnlockCard client:load documentId={doc.id} title={doc.title} />
+      {
+        /* 原因がパスコード保護のフォルダなら、求めるのは文書ではなくフォルダのパスコードである。 */
+        protectedFolder ? (
+          <FolderUnlockCard
+            client:load
+            folderSlug={protectedFolder.slug}
+            folderTitle={protectedFolder.title}
+          />
+        ) : (
+          <PasscodeUnlockCard
+            client:load
+            documentId={doc.id}
+            title={doc.title}
+          />
+        )
+      }
       <div class="mt-4">
         <ReportModal client:idle documentId={doc.id} />
       </div>

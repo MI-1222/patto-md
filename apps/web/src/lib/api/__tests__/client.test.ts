@@ -578,6 +578,87 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
   });
 
+  describe('`fetchDocument` のフォルダの保護', () => {
+    /** パスコード保護のフォルダが原因の 401 の応答。`folder` は `document` と並ぶ。 */
+    const folderProtectedResponse = {
+      ok: false,
+      status: 401,
+      headers: new Headers(),
+      json: async () => ({
+        error: {
+          message:
+            'このドキュメントはパスコードで保護されたフォルダにあります。',
+        },
+        document: {
+          id: 'FolderDoc123',
+          title: '',
+          content: '',
+          visibility: 'public',
+          isProtected: true,
+          status: 'published',
+          expiresAt: null,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          attachments: [],
+        },
+        folder: { id: 'folder-1', slug: 'secret', title: '秘密の場所' },
+      }),
+    } as unknown as Response;
+
+    it('`allowMasked` を指定すると、原因のフォルダを `protectedFolder` として返却する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(folderProtectedResponse);
+
+      const result = await fetchDocument(
+        'FolderDoc123',
+        'http://localhost:8787',
+        undefined,
+        { allowMasked: true },
+      );
+
+      expect(result.document.isProtected).toBe(true);
+      expect(result.protectedFolder).toEqual({
+        id: 'folder-1',
+        slug: 'secret',
+        title: '秘密の場所',
+      });
+    });
+
+    it('文書自身の保護が原因の 401 は、`protectedFolder` を持たない。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+        json: async () => ({
+          error: {
+            message: 'このドキュメントはパスコードで保護されています。',
+          },
+          document: { id: 'ProtDoc12345', content: '', isProtected: true },
+        }),
+      } as unknown as Response);
+
+      const result = await fetchDocument(
+        'ProtDoc12345',
+        'http://localhost:8787',
+        undefined,
+        { allowMasked: true },
+      );
+
+      expect(result.protectedFolder).toBeUndefined();
+    });
+
+    it('`allowMasked` を指定しない場合の `ProtectedDocumentError` も、原因のフォルダを持つ。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(folderProtectedResponse);
+
+      const error = await fetchDocument(
+        'FolderDoc123',
+        'http://localhost:8787',
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProtectedDocumentError);
+      expect((error as ProtectedDocumentError).folder?.slug).toBe('secret');
+    });
+  });
+
   describe('`verifyPasscode`', () => {
     it('正常時にパスコード照合APIへ `POST` し、トークンレスポンスを取得する。', async () => {
       const mockResponse = {

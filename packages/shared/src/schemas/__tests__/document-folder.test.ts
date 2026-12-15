@@ -6,6 +6,7 @@ import {
   documentListItemSchema,
   documentOrganizeRequestSchema,
   documentOrganizeResponseSchema,
+  documentProtectedResponseSchema,
   documentResponseSchema,
 } from '../document.ts';
 
@@ -177,5 +178,55 @@ describe('一覧の項目のフォルダとタグ', () => {
     expect(
       documentListItemSchema.safeParse({ ...BASE_ITEM, tags: [1] }).success,
     ).toBe(false);
+  });
+});
+
+describe('documentProtectedResponseSchema 保護された文書の 401 の応答', () => {
+  /** 本文を伏せた文書。 */
+  const maskedDocument = {
+    id: 'AbCdEf123456',
+    title: '',
+    content: '',
+    visibility: 'public',
+    isProtected: true,
+    status: 'published',
+    ownerUserId: null,
+    ownerProvider: null,
+    expiresAt: null,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    attachments: [],
+  };
+
+  it('パスコード保護のフォルダが原因の応答は、フォルダの要約を持ち、文書の公開範囲が protected でなくても検証に成功。', () => {
+    const result = documentProtectedResponseSchema.parse({
+      error: {
+        message: 'このドキュメントはパスコードで保護されたフォルダにあります。',
+      },
+      document: maskedDocument,
+      folder: { id: 'folder-1', slug: 'secret', title: '秘密の場所' },
+    });
+    expect(result.folder).toEqual({
+      id: 'folder-1',
+      slug: 'secret',
+      title: '秘密の場所',
+    });
+  });
+
+  it('文書自身の保護が原因の応答は、フォルダを持たなくても検証に成功。', () => {
+    const result = documentProtectedResponseSchema.parse({
+      error: { message: 'このドキュメントはパスコードで保護されています。' },
+      document: { ...maskedDocument, visibility: 'protected', title: '資料' },
+    });
+    expect(result.folder).toBeUndefined();
+  });
+
+  it('フォルダの slug が無い応答の検証に失敗。', () => {
+    const result = documentProtectedResponseSchema.safeParse({
+      error: { message: '保護' },
+      document: maskedDocument,
+      folder: { id: 'folder-1', title: '秘密の場所' },
+    });
+    expect(result.success).toBe(false);
   });
 });

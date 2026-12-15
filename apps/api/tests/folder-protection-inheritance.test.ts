@@ -11,6 +11,7 @@ import test, { describe } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
   type DocumentListResponse,
+  documentProtectedResponseSchema,
   generateCapabilityToken,
   generatePat,
   hashPat,
@@ -88,8 +89,9 @@ function createApi() {
       .prepare(
         `INSERT INTO documents
            (id, title, description, visibility, passcode_hash, content_r2_key,
-            owner_user_id, owner_provider, edit_token_hash, modify_token_hash, folder_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'github', ?, ?, ?, ?)`,
+            owner_user_id, owner_provider, edit_token_hash, modify_token_hash, folder_id,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'github', ?, ?, ?, ?, ?)`,
       )
       .run(
         document.id,
@@ -102,6 +104,7 @@ function createApi() {
         document.editTokenHash ?? null,
         document.modifyTokenHash ?? null,
         document.folderId ?? null,
+        new Date(Date.UTC(2026, 0, 1)).toISOString(),
         new Date(Date.UTC(2026, 0, 1)).toISOString(),
       );
   };
@@ -186,6 +189,10 @@ describe('保護のフォルダの文書の取得 (GET /api/documents/:id)', () 
     assert.equal(body.document.title, '');
     assert.equal(body.document.content, '');
     assert.equal(body.folder.slug, 'slug-f1');
+    // 共有のスキーマが、実際の応答の形と食い違わないことを確かめる。
+    const parsed = documentProtectedResponseSchema.safeParse(body);
+    assert.equal(parsed.success, true);
+    assert.equal(parsed.data?.folder?.slug, 'slug-f1');
     assert.deepEqual(api.bucketReads, []);
   });
 
