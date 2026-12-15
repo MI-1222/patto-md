@@ -1,9 +1,11 @@
 import {
+  folderSlugSchema,
   folderTagLimitSchema,
   folderTitleSchema,
   MAX_DESCRIPTION_LENGTH,
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
+  normalizeFolderSlug,
   type FolderUpdateRequest,
   type FolderVisibility,
 } from '@patto-md/shared';
@@ -16,6 +18,8 @@ const TAG_LIMIT_PATTERN = /^-?\d+(?:\.\d+)?$/;
 export interface FolderSettingsOriginal {
   /** フォルダの名前。 */
   title: string;
+  /** 正規の URL の slug。 */
+  slug: string;
   /** フォルダの説明。無ければ `null`。 */
   description: string | null;
   /** 自分に設定した公開範囲。 */
@@ -30,6 +34,8 @@ export interface FolderSettingsOriginal {
 export interface FolderSettingsValues {
   /** フォルダの名前。 */
   title: string;
+  /** 正規の URL の slug。 */
+  slug: string;
   /** フォルダの説明。空なら説明を消す。 */
   description: string;
   /** 自分に設定する公開範囲。 */
@@ -66,6 +72,7 @@ export function toSettingsValues(
 ): FolderSettingsValues {
   return {
     title: original.title,
+    slug: original.slug,
     description: original.description ?? '',
     visibility: original.visibility,
     passcode: '',
@@ -77,6 +84,7 @@ export function toSettingsValues(
 /**
  * 設定の入力を検証し、今の値から変わった項目だけの更新の要求を作る。
  *
+ * URL の slug は、API と同じ共有のスキーマで検査する。変えると、古い slug は API が別名として残す。
  * 公開範囲を保護へ変えるときは、パスコードが必須になる。保護のままでパスコードを入力したときは、
  * パスコードだけを送る (公開範囲は送らない)。保護から外すときは、パスコードを送らない。
  *
@@ -96,6 +104,16 @@ export function buildFolderUpdate(
     errors.title = title.error.issues[0]?.message;
   } else if (title.data !== original.title) {
     request.title = title.data;
+  }
+
+  // 変えていない URL は、検査し直さない。あとから予約語が増えても、今の URL で保存できるようにする。
+  if (normalizeFolderSlug(values.slug) !== original.slug) {
+    const slug = folderSlugSchema.safeParse(values.slug);
+    if (!slug.success) {
+      errors.slug = slug.error.issues[0]?.message;
+    } else {
+      request.slug = slug.data;
+    }
   }
 
   const description = values.description.trim();

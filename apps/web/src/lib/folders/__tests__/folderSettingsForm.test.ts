@@ -20,6 +20,7 @@ function original(
 ): FolderSettingsOriginal {
   return {
     title: '勉強会',
+    slug: 'study-group',
     description: '週に一度の記録。',
     visibility: 'public',
     acceptSubmissions: false,
@@ -40,6 +41,7 @@ describe('設定の入力値の初期化(`toSettingsValues`)', () => {
   it('説明が無いときは空文字、タグの上限が既定のときは空文字にして、パスコードは空にする。', () => {
     expect(toSettingsValues(original({ description: null }))).toEqual({
       title: '勉強会',
+      slug: 'study-group',
       description: '',
       visibility: 'public',
       passcode: '',
@@ -101,6 +103,34 @@ describe('設定の更新の要求(`buildFolderUpdate`)', () => {
     expect(buildFolderUpdate(none, values(none, { description: ' ' }))).toEqual(
       { ok: true, request: null },
     );
+  });
+
+  it('URL を変えると、正規化した slug を送る。変えていなければ送らない。', () => {
+    const base = original();
+    expect(
+      buildFolderUpdate(base, values(base, { slug: ' Reading-Club ' })),
+    ).toEqual({ ok: true, request: { slug: 'reading-club' } });
+    expect(
+      buildFolderUpdate(base, values(base, { slug: 'STUDY-GROUP' })),
+    ).toEqual({ ok: true, request: null });
+  });
+
+  it('変えていない URL は、予約語や短い URL であっても、検査し直さない。', () => {
+    for (const slug of ['api', 'ab']) {
+      const base = original({ slug });
+      expect(buildFolderUpdate(base, values(base))).toEqual({
+        ok: true,
+        request: null,
+      });
+    }
+  });
+
+  it('URL が空、短すぎる、形式が違う、予約語のときは、URL の誤りにする。', () => {
+    const base = original();
+    for (const slug of ['', 'ab', 'bad_slug', '-bad', 'api']) {
+      const result = buildFolderUpdate(base, values(base, { slug }));
+      expect(!result.ok && Object.keys(result.errors)).toEqual(['slug']);
+    }
   });
 
   it('今の説明の前後に空白があっても、そのまま保存し直すときは変更とみなさない。', () => {

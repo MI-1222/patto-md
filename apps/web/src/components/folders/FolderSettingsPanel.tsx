@@ -1,15 +1,23 @@
 import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
 import {
   FOLDER_VISIBILITIES,
+  generateRandomFolderSlug,
   MAX_DESCRIPTION_LENGTH,
+  MAX_FOLDER_ALIASES,
   MAX_FOLDER_TITLE_LENGTH,
   MAX_TAGS_PER_FOLDER,
+  folderSlugSchema,
   type FolderListItem,
   type FolderResponse,
   type FolderVisibility,
 } from '@patto-md/shared';
 import { fetchFolder } from '../../lib/api/client';
-import { fetchOwnedFolders, updateFolder } from '../../lib/api/folderAdmin';
+import {
+  addFolderAlias,
+  fetchOwnedFolders,
+  removeFolderAlias,
+  updateFolder,
+} from '../../lib/api/folderAdmin';
 import { describeEffectiveVisibility } from '../../lib/folders/folderManage';
 import {
   buildFolderUpdate,
@@ -54,6 +62,7 @@ const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
 function toOriginal(folder: FolderResponse): FolderSettingsOriginal {
   return {
     title: folder.title,
+    slug: folder.slug,
     description: folder.description,
     visibility: folder.visibility,
     acceptSubmissions: folder.acceptSubmissions,
@@ -80,12 +89,20 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  /** 別名の一覧。追加と削除は、保存バーを通さず、その場で反映する。 */
+  const [aliases, setAliases] = useState<string[]>([]);
+  const [aliasInput, setAliasInput] = useState('');
+  const [aliasError, setAliasError] = useState<string | null>(null);
+  const [isAliasBusy, setIsAliasBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     // 別のフォルダへ切り替わったときは、前のフォルダの値を編集できないように消す。
     setLoaded(null);
     setValues(null);
+    setAliases([]);
+    setAliasInput('');
+    setAliasError(null);
     setShownErrors({});
     setSubmitError(null);
     setSavedNotice(false);
@@ -110,6 +127,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             : null,
         });
         setValues(toSettingsValues(original));
+        setAliases(data.aliases);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -188,9 +206,64 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     const original = toOriginal(updated);
     setLoaded((current) => (current ? { ...current, original } : current));
     setValues(toSettingsValues(original));
+    setAliases(updated.aliases);
     setSavedNotice(true);
     setIsSaving(false);
     onSaved(updated);
+  };
+
+  /**
+   * 別名を追加する。入力は共有のスキーマで検査し、成功したら一覧を更新する。
+   */
+  const handleAddAlias = async () => {
+    if (
+      isAliasBusy ||
+      aliasInput.trim() === '' ||
+      aliases.length >= MAX_FOLDER_ALIASES
+    ) {
+      return;
+    }
+    const checked = folderSlugSchema.safeParse(aliasInput);
+    if (!checked.success) {
+      setAliasError(checked.error.issues[0]?.message ?? null);
+      return;
+    }
+    setAliasError(null);
+    setIsAliasBusy(true);
+    try {
+      const updated = await addFolderAlias(slug, checked.data, apiBaseUrl);
+      setAliases(updated.aliases);
+      setAliasInput('');
+    } catch (error) {
+      setAliasError(
+        error instanceof Error && error.message
+          ? error.message
+          : '別名の追加に失敗しました。',
+      );
+    }
+    setIsAliasBusy(false);
+  };
+
+  /**
+   * 別名を削除する。成功したら一覧を更新する。
+   *
+   * @param alias - 削除する別名。
+   */
+  const handleRemoveAlias = async (alias: string) => {
+    if (isAliasBusy) return;
+    setAliasError(null);
+    setIsAliasBusy(true);
+    try {
+      const updated = await removeFolderAlias(slug, alias, apiBaseUrl);
+      setAliases(updated.aliases);
+    } catch (error) {
+      setAliasError(
+        error instanceof Error && error.message
+          ? error.message
+          : '別名の削除に失敗しました。',
+      );
+    }
+    setIsAliasBusy(false);
   };
 
   if (loadError !== null) {
@@ -278,6 +351,116 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             className={inputClass}
           />
           {errorText(shownErrors.description)}
+        </div>
+      </section>
+
+      <section aria-labelledby="folder-settings-url" className={sectionClass}>
+        <h2
+          id="folder-settings-url"
+          className="text-sm font-semibold text-neutral-100"
+        >
+          URL と別名
+        </h2>
+        <div>
+          <label
+            htmlFor="folder-settings-slug"
+            className="block text-xs font-semibold text-neutral-300"
+          >
+            URL
+          </label>
+          <div className="mt-1.5 flex items-center gap-2">
+            <span className="text-sm text-neutral-500">/f/</span>
+            <input
+              id="folder-settings-slug"
+              type="text"
+              value={values.slug}
+              onChange={(event) => edit({ slug: event.target.value }, 'slug')}
+              disabled={isSaving}
+              aria-invalid={shownErrors.slug ? true : undefined}
+              className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => edit({ slug: generateRandomFolderSlug() }, 'slug')}
+              disabled={isSaving}
+              className="shrink-0 rounded border border-neutral-700 px-2.5 py-2 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+            >
+              ランダム生成
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-neutral-500">
+            URL を変えても、今の URL は別名として残ります。
+          </p>
+          {errorText(shownErrors.slug)}
+        </div>
+        <div>
+          <p className="text-xs font-semibold text-neutral-300">
+            別名 ({aliases.length} / {MAX_FOLDER_ALIASES})
+          </p>
+          {aliases.length > 0 && (
+            <ul className="mt-1.5 space-y-1">
+              {aliases.map((alias) => (
+                <li
+                  key={alias}
+                  className="flex items-center justify-between gap-2 rounded border border-neutral-800 px-2 py-1 text-sm text-neutral-200"
+                >
+                  <span className="min-w-0 truncate">/f/{alias}</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveAlias(alias)}
+                    disabled={isAliasBusy}
+                    aria-label={`別名 ${alias} を削除`}
+                    className="shrink-0 text-xs text-red-300 hover:text-red-200 disabled:opacity-50"
+                  >
+                    削除
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-2 flex items-center gap-2">
+            <label htmlFor="folder-settings-alias" className="sr-only">
+              追加する別名
+            </label>
+            <input
+              id="folder-settings-alias"
+              type="text"
+              value={aliasInput}
+              onChange={(event) => {
+                setAliasInput(event.target.value);
+                setAliasError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  void handleAddAlias();
+                }
+              }}
+              placeholder="追加する別名"
+              disabled={isAliasBusy}
+              aria-invalid={aliasError ? true : undefined}
+              className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void handleAddAlias()}
+              disabled={
+                isAliasBusy ||
+                aliasInput.trim() === '' ||
+                aliases.length >= MAX_FOLDER_ALIASES
+              }
+              className="shrink-0 rounded border border-neutral-700 px-2.5 py-2 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+            >
+              追加
+            </button>
+          </div>
+          {aliases.length >= MAX_FOLDER_ALIASES && (
+            <p className="mt-1 text-xs text-neutral-500">
+              別名は {MAX_FOLDER_ALIASES}{' '}
+              件までです。追加するには、別名を削除してください。
+            </p>
+          )}
+          {errorText(aliasError ?? undefined)}
         </div>
       </section>
 

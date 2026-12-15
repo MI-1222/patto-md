@@ -4,7 +4,12 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { FolderListItem, FolderResponse } from '@patto-md/shared';
 import { ApiError, fetchFolder } from '../../../lib/api/client';
-import { fetchOwnedFolders, updateFolder } from '../../../lib/api/folderAdmin';
+import {
+  addFolderAlias,
+  fetchOwnedFolders,
+  removeFolderAlias,
+  updateFolder,
+} from '../../../lib/api/folderAdmin';
 import {
   FolderSettingsPanel,
   type FolderSettingsPanelProps,
@@ -15,7 +20,9 @@ vi.mock('../../../lib/api/client', async (importOriginal) => ({
   fetchFolder: vi.fn(),
 }));
 vi.mock('../../../lib/api/folderAdmin', () => ({
+  addFolderAlias: vi.fn(),
   fetchOwnedFolders: vi.fn(),
+  removeFolderAlias: vi.fn(),
   updateFolder: vi.fn(),
 }));
 
@@ -27,6 +34,8 @@ vi.mock('../../../lib/api/folderAdmin', () => ({
 const mockedFetchFolder = vi.mocked(fetchFolder);
 const mockedFetchOwnedFolders = vi.mocked(fetchOwnedFolders);
 const mockedUpdateFolder = vi.mocked(updateFolder);
+const mockedAddAlias = vi.mocked(addFolderAlias);
+const mockedRemoveAlias = vi.mocked(removeFolderAlias);
 
 /** テスト用のフォルダの応答。 */
 function folderResponse(
@@ -124,6 +133,8 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     mockedFetchFolder.mockReset();
     mockedFetchOwnedFolders.mockReset();
     mockedUpdateFolder.mockReset();
+    mockedAddAlias.mockReset();
+    mockedRemoveAlias.mockReset();
     mockedFetchFolder.mockResolvedValue({
       data: folderResponse(),
     } as never);
@@ -307,6 +318,144 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
       slug: 'other',
       baseUrl: 'http://api.test',
     });
+  });
+
+  it('URL を変えて保存すると、slug を送る。ランダム生成で形式に合う URL が入る。', async () => {
+    mockedUpdateFolder.mockResolvedValue(folderResponse({ slug: 'renamed' }));
+    await render();
+    expect(find<HTMLInputElement>('#folder-settings-slug').value).toBe('notes');
+    await type('#folder-settings-slug', 'Renamed');
+    await submit();
+    expect(mockedUpdateFolder).toHaveBeenCalledWith(
+      'notes',
+      { slug: 'renamed' },
+      'http://api.test',
+    );
+    await act(async () => button('ランダム生成').click());
+    expect(
+      /^[a-z0-9]+$/.test(find<HTMLInputElement>('#folder-settings-slug').value),
+    ).toBe(true);
+    expect(container.textContent).toContain('保存していない変更があります。');
+  });
+
+  it('URL が予約語のときは、誤りを出して保存を呼ばない。', async () => {
+    await render();
+    await type('#folder-settings-slug', 'api');
+    await submit();
+    expect(container.textContent).toContain('予約されているため');
+    expect(mockedUpdateFolder).not.toHaveBeenCalled();
+  });
+
+  it('別名の一覧と件数を出し、別名を追加すると、一覧を更新して入力を空にする。', async () => {
+    mockedFetchFolder.mockResolvedValue({
+      data: folderResponse({ aliases: ['old-notes'] }),
+    } as never);
+    mockedAddAlias.mockResolvedValue(
+      folderResponse({ aliases: ['old-notes', 'memo'] }),
+    );
+    await render();
+    expect(container.textContent).toContain('別名 (1 / 5)');
+    expect(container.textContent).toContain('/f/old-notes');
+    await type('#folder-settings-alias', ' Memo ');
+    await act(async () => button('追加').click());
+    expect(mockedAddAlias).toHaveBeenCalledWith(
+      'notes',
+      'memo',
+      'http://api.test',
+    );
+    expect(container.textContent).toContain('別名 (2 / 5)');
+    expect(find<HTMLInputElement>('#folder-settings-alias').value).toBe('');
+    expect(container.textContent).toContain('変更はありません。');
+  });
+
+  it('不正な別名は、通信せずに誤りを出し、入力を直すと誤りを消す。失敗は理由を出す。', async () => {
+    await render();
+    await type('#folder-settings-alias', 'Bad_Alias');
+    await act(async () => button('追加').click());
+    expect(container.textContent).toContain('小文字の英数字とハイフンだけ');
+    expect(mockedAddAlias).not.toHaveBeenCalled();
+    mockedAddAlias.mockRejectedValue(
+      new ApiError('別名は 5 件までです。', 400),
+    );
+    await type('#folder-settings-alias', 'memo');
+    expect(container.textContent).not.toContain('小文字の英数字とハイフンだけ');
+    await act(async () => button('追加').click());
+    expect(container.textContent).toContain('別名は 5 件までです。');
+    expect(find<HTMLInputElement>('#folder-settings-alias').value).toBe('memo');
+  });
+
+  it('別名が上限に達していると、追加を押せず、案内を出す。', async () => {
+    mockedFetchFolder.mockResolvedValue({
+      data: folderResponse({ aliases: ['a-1', 'a-2', 'a-3', 'a-4', 'a-5'] }),
+    } as never);
+    await render();
+    await type('#folder-settings-alias', 'memo');
+    expect(button('追加').disabled).toBe(true);
+    expect(container.textContent).toContain('別名は 5 件までです。');
+    await act(async () => {
+      find('#folder-settings-alias').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+    expect(mockedAddAlias).not.toHaveBeenCalled();
+  });
+
+  it('Enter で別名を追加する。空の入力と、日本語の変換中の Enter では追加しない。', async () => {
+    mockedAddAlias.mockResolvedValue(folderResponse({ aliases: ['memo'] }));
+    await render();
+    const press = async (init: KeyboardEventInit) =>
+      act(async () => {
+        find('#folder-settings-alias').dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            bubbles: true,
+            ...init,
+          }),
+        );
+      });
+    await press({});
+    expect(mockedAddAlias).not.toHaveBeenCalled();
+    await type('#folder-settings-alias', 'memo');
+    await press({ isComposing: true });
+    expect(mockedAddAlias).not.toHaveBeenCalled();
+    await press({});
+    expect(mockedAddAlias).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateFolder).not.toHaveBeenCalled();
+  });
+
+  it('別名の操作中は、追加も削除も重ねて実行しない。', async () => {
+    mockedFetchFolder.mockResolvedValue({
+      data: folderResponse({ aliases: ['old-notes'] }),
+    } as never);
+    mockedAddAlias.mockReturnValue(new Promise(() => {}));
+    await render();
+    await type('#folder-settings-alias', 'memo');
+    await act(async () => button('追加').click());
+    await act(async () => button('追加').click());
+    expect(mockedAddAlias).toHaveBeenCalledTimes(1);
+    await act(async () => button('削除').click());
+    expect(mockedRemoveAlias).not.toHaveBeenCalled();
+  });
+
+  it('別名を削除すると、一覧を更新する。失敗したときは理由を出して一覧を保つ。', async () => {
+    mockedFetchFolder.mockResolvedValue({
+      data: folderResponse({ aliases: ['old-notes', 'memo'] }),
+    } as never);
+    mockedRemoveAlias
+      .mockRejectedValueOnce(new ApiError('削除に失敗。', 500))
+      .mockResolvedValueOnce(folderResponse({ aliases: ['memo'] }));
+    await render();
+    await act(async () => button('削除').click());
+    expect(container.textContent).toContain('削除に失敗。');
+    expect(container.textContent).toContain('別名 (2 / 5)');
+    await act(async () => button('削除').click());
+    expect(mockedRemoveAlias).toHaveBeenLastCalledWith(
+      'notes',
+      'old-notes',
+      'http://api.test',
+    );
+    expect(container.textContent).toContain('別名 (1 / 5)');
+    expect(container.textContent).not.toContain('/f/old-notes');
   });
 
   it('保存中は、二重に保存しない。', async () => {
