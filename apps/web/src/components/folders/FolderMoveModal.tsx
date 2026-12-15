@@ -40,7 +40,7 @@ const TONE_CLASSES: Record<MovePlanDescription['tone'], string> = {
  * フォルダを別の親の下へ移すモーダル。
  *
  * 移動先は、自分のフォルダの一覧から作る。自分と子孫、深さの上限を超える移動先は、理由を添えて選べなくする。
- * 公開範囲が緩む移動は、影響の確認 (チェック) を済ませないと実行できない。
+ * 公開範囲が緩む移動と、閲覧に要るパスコードが変わる移動は、影響の確認 (チェック) を済ませないと実行できない。
  * API が確認を求めたときは、API が返した件数で同じ確認を出す。
  */
 export const FolderMoveModal: FC<FolderMoveModalProps> = ({
@@ -57,7 +57,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
     string | null | undefined
   >(undefined);
   const [isConfirmed, setIsConfirmed] = useState(false);
-  /** 計算では緩まないと見たのに、API が確認を求めたときの、緩むフォルダの数。 */
+  /** 計算では確認が要らないと見たのに、API が確認を求めたときの、確認が要るフォルダの数。 */
   const [serverLoosenedCount, setServerLoosenedCount] = useState<number | null>(
     null,
   );
@@ -267,7 +267,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
                   className={`rounded-lg border px-3 py-2 text-xs ${TONE_CLASSES.warning}`}
                 >
                   移動すると、{serverLoosenedCount}{' '}
-                  件のフォルダの公開範囲が、今より緩くなります。内容を確認してから、もう一度実行してください。
+                  件のフォルダの公開範囲が緩むか、閲覧に要るパスコードが変わります。内容を確認してから、もう一度実行してください。
                 </div>
               )}
 

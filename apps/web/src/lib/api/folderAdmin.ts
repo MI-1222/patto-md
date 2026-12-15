@@ -25,12 +25,12 @@ const OWNED_FOLDERS_PAGE_SIZE = 50;
 const MAX_OWNED_FOLDER_PAGES = 10;
 
 /**
- * 実効の公開範囲が緩む移動に、確認が要るときのエラー。
+ * 実効の公開範囲が緩む移動と、閲覧に要るパスコードが変わる移動に、確認が要るときのエラー。
  *
- * `loosenedCount` は、公開範囲が緩むフォルダの数。確認を取ってから `confirm: true` で再度呼ぶ。
+ * `loosenedCount` は、確認が要るフォルダの数 (公開範囲が緩むフォルダと、パスコードが変わるフォルダの合計)。確認を取ってから `confirm: true` で再度呼ぶ。
  */
 export class FolderConfirmRequiredError extends ApiError {
-  /** 実効の公開範囲が緩むフォルダの数。 */
+  /** 確認が要るフォルダの数。 */
   readonly loosenedCount: number;
 
   constructor(message: string, loosenedCount: number, details?: unknown) {
@@ -189,10 +189,10 @@ export function updateFolder(
  * フォルダを、部分木ごと別の親の下 (または最上位) へ移す。
  *
  * @param slug - 対象のフォルダの slug。
- * @param input - 新しい親の ID (`null` で最上位) と、公開範囲が緩むことの確認。
+ * @param input - 新しい親の ID (`null` で最上位) と、公開範囲が緩むか閲覧に要るパスコードが変わることの確認。
  * @param baseUrl - 接続先 API のベース URL。
  * @returns 移動後のフォルダ。
- * @throws {FolderConfirmRequiredError} 公開範囲が緩み、確認が要るとき。
+ * @throws {FolderConfirmRequiredError} 公開範囲が緩むか、閲覧に要るパスコードが変わり、確認が要るとき。
  */
 export function moveFolder(
   slug: string,

@@ -166,6 +166,7 @@ describe('移動の見込み(`planMove`)', () => {
       kind: 'changed',
       loosened: 0,
       tightened: 0,
+      boundaryChanged: 0,
     });
   });
 
@@ -189,12 +190,14 @@ describe('移動の見込み(`planMove`)', () => {
       kind: 'changed',
       loosened: 2,
       tightened: 0,
+      boundaryChanged: 0,
     });
     expect(planMove(folders, 'c', null)).toEqual({
       ok: true,
       kind: 'changed',
       loosened: 2,
       tightened: 0,
+      boundaryChanged: 0,
     });
   });
 
@@ -209,6 +212,7 @@ describe('移動の見込み(`planMove`)', () => {
       kind: 'changed',
       loosened: 0,
       tightened: 2,
+      boundaryChanged: 0,
     });
   });
 
@@ -226,6 +230,7 @@ describe('移動の見込み(`planMove`)', () => {
       kind: 'changed',
       loosened: 1,
       tightened: 0,
+      boundaryChanged: 0,
     });
   });
 
@@ -243,7 +248,127 @@ describe('移動の見込み(`planMove`)', () => {
       kind: 'changed',
       loosened: 0,
       tightened: 0,
+      boundaryChanged: 0,
     });
+  });
+
+  it('別々の保護の親の間の移動は、公開範囲が保護のままでも、境界が変わる数を数える。', () => {
+    const folders = [
+      folder('p1', null, { visibility: 'protected' }),
+      folder('p2', null, { visibility: 'protected' }),
+      folder('c', 'p1', {
+        depth: 1,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+      folder('g', 'c', {
+        depth: 2,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+    ];
+    expect(planMove(folders, 'c', 'p2')).toEqual({
+      ok: true,
+      kind: 'changed',
+      loosened: 0,
+      tightened: 0,
+      boundaryChanged: 2,
+    });
+  });
+
+  it('自分のパスコードを持つ保護のフォルダは、別の保護の親の下へ移しても、境界が変わらない。', () => {
+    const folders = [
+      folder('p1', null, { visibility: 'protected' }),
+      folder('p2', null, { visibility: 'protected' }),
+      folder('own', 'p1', {
+        depth: 1,
+        visibility: 'protected',
+        effectiveVisibility: 'protected',
+      }),
+    ];
+    expect(planMove(folders, 'own', 'p2')).toMatchObject({
+      boundaryChanged: 0,
+    });
+  });
+
+  it('部分木の中に自分のパスコードを持つ子孫がいても、その子孫と配下は数えない。', () => {
+    const folders = [
+      folder('p1', null, { visibility: 'protected' }),
+      folder('p2', null, { visibility: 'protected' }),
+      folder('x', 'p1', {
+        depth: 1,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+      folder('inner', 'x', {
+        depth: 2,
+        visibility: 'protected',
+        effectiveVisibility: 'protected',
+      }),
+      folder('leaf', 'inner', {
+        depth: 3,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+    ];
+    expect(planMove(folders, 'x', 'p2')).toMatchObject({ boundaryChanged: 1 });
+  });
+
+  it('保護でないフォルダを挟んで継承していた境界が、別の保護へ変わる移動も数える。', () => {
+    const folders = [
+      folder('p1', null, { visibility: 'protected' }),
+      folder('p2', null, { visibility: 'protected' }),
+      folder('x', 'p1', {
+        depth: 1,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+      folder('a', 'x', {
+        depth: 2,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+      folder('y', 'p2', {
+        depth: 1,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+    ];
+    expect(planMove(folders, 'a', 'y')).toMatchObject({ boundaryChanged: 1 });
+  });
+
+  it('保護の外にあるフォルダから、保護の下へ入れる移動は、境界が変わる数に入れない。', () => {
+    const folders = [
+      folder('open', null),
+      folder('p', null, { visibility: 'protected' }),
+      folder('q', 'p', {
+        depth: 1,
+        visibility: 'protected',
+        effectiveVisibility: 'protected',
+      }),
+      folder('a', 'open', { depth: 1 }),
+    ];
+    expect(planMove(folders, 'a', 'q')).toMatchObject({
+      boundaryChanged: 0,
+      tightened: 1,
+    });
+  });
+
+  it('同じ保護の親の下での付け替えは、境界が変わらない。', () => {
+    const folders = [
+      folder('p', null, { visibility: 'protected' }),
+      folder('x', 'p', {
+        depth: 1,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+      folder('y', 'p', {
+        depth: 1,
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      }),
+    ];
+    expect(planMove(folders, 'x', 'y')).toMatchObject({ boundaryChanged: 0 });
   });
 
   it('部分木の下端が深さの上限の手前に収まる移動は、成功する。', () => {
@@ -259,6 +384,7 @@ describe('移動の見込み(`planMove`)', () => {
       kind: 'changed',
       loosened: 0,
       tightened: 0,
+      boundaryChanged: 0,
     });
   });
 
@@ -413,6 +539,7 @@ describe('移動の見込みの説明(`describeMovePlan`)', () => {
       kind: 'changed',
       loosened: 3,
       tightened: 0,
+      boundaryChanged: 0,
     });
     expect(description).toMatchObject({
       tone: 'warning',
@@ -430,8 +557,39 @@ describe('移動の見込みの説明(`describeMovePlan`)', () => {
         kind: 'changed',
         loosened: 1,
         tightened: 2,
+        boundaryChanged: 0,
       }).requiresConfirm,
     ).toBe(true);
+  });
+
+  it('境界が変わるだけのときも、件数を添えた警告を出し、影響の確認を要する。', () => {
+    const description = describeMovePlan({
+      ok: true,
+      kind: 'changed',
+      loosened: 0,
+      tightened: 0,
+      boundaryChanged: 2,
+    });
+    expect(description).toMatchObject({
+      tone: 'warning',
+      requiresConfirm: true,
+      canMove: true,
+    });
+    expect(description.message).toContain('2 件');
+    expect(description.message).toContain('パスコード');
+    expect(description.message).not.toContain('緩く');
+  });
+
+  it('緩むのに加えて境界も変わるときは、両方を説明する。', () => {
+    const message = describeMovePlan({
+      ok: true,
+      kind: 'changed',
+      loosened: 1,
+      tightened: 0,
+      boundaryChanged: 1,
+    }).message;
+    expect(message).toContain('緩く');
+    expect(message).toContain('パスコード');
   });
 
   it('厳しくなるだけのときは、件数を知らせ、確認は要しない。', () => {
@@ -440,6 +598,7 @@ describe('移動の見込みの説明(`describeMovePlan`)', () => {
       kind: 'changed',
       loosened: 0,
       tightened: 2,
+      boundaryChanged: 0,
     });
     expect(description).toMatchObject({
       tone: 'info',
@@ -457,6 +616,7 @@ describe('移動の見込みの説明(`describeMovePlan`)', () => {
         kind: 'changed',
         loosened: 0,
         tightened: 0,
+        boundaryChanged: 0,
       }),
     ).toEqual({
       tone: 'info',

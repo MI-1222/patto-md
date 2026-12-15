@@ -6,6 +6,7 @@
  */
 import {
   computeFolderPlacement,
+  findBoundaryChangedFolders,
   findLoosenedFolders,
   MAX_FOLDER_DEPTH,
   mostRestrictiveVisibility,
@@ -152,10 +153,44 @@ export function describeParentOptionReason(reason: ParentOptionReason): string {
   }
 }
 
+/**
+ * フォルダの、閲覧に要るパスコードの境界を求める。自分を含めて最も近い、保護のフォルダの ID。
+ *
+ * 自分の一覧には境界が無いため、親をたどって求める (API の配置の計算と同じ規則)。
+ *
+ * @param byId - ID からフォルダへの表。
+ * @param folderId - 調べるフォルダの ID。
+ * @returns 境界のフォルダの ID。保護のフォルダの下になければ `null`。
+ */
+function findAccessRootId(
+  byId: ReadonlyMap<string, FolderListItem>,
+  folderId: string,
+): string | null {
+  const visited = new Set<string>();
+  let currentId: string | null = folderId;
+  while (currentId !== null && !visited.has(currentId)) {
+    visited.add(currentId);
+    const current = byId.get(currentId);
+    if (!current) return null;
+    if (current.visibility === 'protected') return current.id;
+    currentId = current.parentId;
+  }
+  return null;
+}
+
 /** 移動の見込み。 */
 export type MovePlan =
   | { ok: true; kind: 'same' }
-  | { ok: true; kind: 'changed'; loosened: number; tightened: number }
+  | {
+      ok: true;
+      kind: 'changed';
+      /** 実効の公開範囲が緩むフォルダの数。 */
+      loosened: number;
+      /** 実効の公開範囲が厳しくなるフォルダの数。 */
+      tightened: number;
+      /** 閲覧に要るパスコードが、別の保護のフォルダへ付け替わるフォルダの数。 */
+      boundaryChanged: number;
+    }
   | { ok: false; reason: 'cycle' | 'depth' | 'missing' };
 
 /**
@@ -242,13 +277,20 @@ export function planMove(
   }
 
   const loosened = findLoosenedFolders(folders, planned.placements).length;
+  const boundaryChanged = findBoundaryChangedFolders(
+    folders.map((folder) => ({
+      id: folder.id,
+      accessRootId: findAccessRootId(byId, folder.id),
+    })),
+    planned.placements,
+  ).length;
   const tightened = planned.placements.filter((placement) => {
     const before = byId.get(placement.id)?.effectiveVisibility;
     return (
       before !== undefined && isStricter(placement.effectiveVisibility, before)
     );
   }).length;
-  return { ok: true, kind: 'changed', loosened, tightened };
+  return { ok: true, kind: 'changed', loosened, tightened, boundaryChanged };
 }
 
 /** 移動の見込みの、画面に出す説明。 */
@@ -289,10 +331,19 @@ export function describeMovePlan(plan: MovePlan): MovePlanDescription {
       canMove: false,
     };
   }
+  const boundaryMessage = `移動すると、${plan.boundaryChanged} 件のフォルダで、閲覧に要るパスコードが、今の親のものから移動先のもの(別のパスコード)に変わります。今のパスコードで見られる人は見られなくなり、移動先のパスコードを知る人が見られるようになります。`;
   if (plan.loosened > 0) {
     return {
       tone: 'warning',
-      message: `移動すると、${plan.loosened} 件のフォルダの公開範囲が、今より緩くなります。今まで親の公開範囲で制限されていた中身が、より多くの人に見えるようになります。`,
+      message: `移動すると、${plan.loosened} 件のフォルダの公開範囲が、今より緩くなります。今まで親の公開範囲で制限されていた中身が、より多くの人に見えるようになります。${plan.boundaryChanged > 0 ? boundaryMessage : ''}`,
+      requiresConfirm: true,
+      canMove: true,
+    };
+  }
+  if (plan.boundaryChanged > 0) {
+    return {
+      tone: 'warning',
+      message: boundaryMessage,
       requiresConfirm: true,
       canMove: true,
     };

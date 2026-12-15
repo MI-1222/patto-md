@@ -50,9 +50,10 @@ function folder(
 
 /**
  * 階層:
- *   p (保護) ─ m (移すフォルダ。保護を引き継ぐ) ─ m1
+ *   p (保護) ┬ m (移すフォルダ。保護を引き継ぐ) ─ m1
+ *            └ sib (m の兄弟。同じ保護を引き継ぐ)
  *   top (公開)
- *   guard (保護)
+ *   guard (別のパスコードの保護)
  */
 function sampleFolders(): FolderListItem[] {
   return [
@@ -64,6 +65,11 @@ function sampleFolders(): FolderListItem[] {
     }),
     folder('m1', 'm', {
       depth: 2,
+      visibility: 'public',
+      effectiveVisibility: 'protected',
+    }),
+    folder('sib', 'p', {
+      depth: 1,
       visibility: 'public',
       effectiveVisibility: 'protected',
     }),
@@ -162,7 +168,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
   it('公開範囲が変わらない移動先では、案内を出し、確認なしで実行できる。', async () => {
     mockedMoveFolder.mockResolvedValue({} as never);
     await render();
-    await choose('guard');
+    await choose('sib');
     expect(container.textContent).toContain(
       '移動しても、公開範囲は変わりません。',
     );
@@ -175,10 +181,32 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     });
     expect(mockedMoveFolder).toHaveBeenCalledWith(
       'slug-m',
-      { parentId: 'guard' },
+      { parentId: 'sib' },
       'http://api.test',
     );
     expect(props.onMoved).toHaveBeenCalledTimes(1);
+  });
+
+  it('別のパスコードの保護のフォルダへ移すときは、公開範囲が保護のままでも、警告を出し、影響の確認を要する。', async () => {
+    mockedMoveFolder.mockResolvedValue({} as never);
+    await render();
+    await choose('guard');
+
+    expect(container.textContent).toContain(
+      '2 件のフォルダで、閲覧に要るパスコードが',
+    );
+    expect(button('移動').disabled).toBe(true);
+    await toggleConfirm();
+    await act(async () => {
+      find('form').dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(mockedMoveFolder).toHaveBeenCalledWith(
+      'slug-m',
+      { parentId: 'guard', confirm: true },
+      'http://api.test',
+    );
   });
 
   it('緩む移動先では、警告を出し、影響の確認を済ませるまで実行できず、確認付きで送る。', async () => {
@@ -250,7 +278,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
   it('移動に失敗したときは、競合に備えて、一覧を取り直す。', async () => {
     mockedMoveFolder.mockRejectedValue(new ApiError('競合しました。', 409));
     await render();
-    await choose('guard');
+    await choose('sib');
     await act(async () => {
       find('form').dispatchEvent(
         new Event('submit', { bubbles: true, cancelable: true }),
@@ -264,14 +292,14 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
       .mockRejectedValueOnce(new FolderConfirmRequiredError('確認が必要。', 4))
       .mockResolvedValueOnce({} as never);
     await render();
-    await choose('guard');
+    await choose('sib');
     await act(async () => {
       find('form').dispatchEvent(
         new Event('submit', { bubbles: true, cancelable: true }),
       );
     });
     expect(container.textContent).toContain(
-      '4 件のフォルダの公開範囲が、今より緩く',
+      '4 件のフォルダの公開範囲が緩むか、閲覧に要るパスコードが変わります',
     );
     expect(props.onMoved).not.toHaveBeenCalled();
     expect(button('移動').disabled).toBe(true);
@@ -283,7 +311,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     });
     expect(mockedMoveFolder).toHaveBeenLastCalledWith(
       'slug-m',
-      { parentId: 'guard', confirm: true },
+      { parentId: 'sib', confirm: true },
       'http://api.test',
     );
     expect(props.onMoved).toHaveBeenCalledTimes(1);
@@ -294,7 +322,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
       .mockRejectedValueOnce(new FolderConfirmRequiredError('確認が必要。', 4))
       .mockRejectedValueOnce(new ApiError('移動に失敗しました。', 500));
     await render();
-    await choose('guard');
+    await choose('sib');
     const submit = async () =>
       act(async () => {
         find('form').dispatchEvent(
@@ -304,7 +332,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     await submit();
     expect(container.textContent).toContain('4 件のフォルダ');
     await choose('p');
-    await choose('guard');
+    await choose('sib');
     expect(container.textContent).not.toContain('4 件のフォルダ');
     await submit();
     expect(container.textContent).toContain('移動に失敗しました。');
@@ -317,7 +345,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     await act(async () => find('[role="dialog"]').click());
     expect(props.onClose).toHaveBeenCalledTimes(1);
     mockedMoveFolder.mockReturnValue(new Promise(() => {}));
-    await choose('guard');
+    await choose('sib');
     await act(async () => {
       find('form').dispatchEvent(
         new Event('submit', { bubbles: true, cancelable: true }),
@@ -333,14 +361,14 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
       new ApiError('深さの上限を超えます。', 400),
     );
     await render();
-    await choose('guard');
+    await choose('sib');
     await act(async () => {
       find('form').dispatchEvent(
         new Event('submit', { bubbles: true, cancelable: true }),
       );
     });
     expect(container.textContent).toContain('深さの上限を超えます。');
-    expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('guard');
+    expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('sib');
     expect(button('移動').disabled).toBe(false);
     expect(props.onMoved).not.toHaveBeenCalled();
   });
@@ -383,7 +411,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     expect(props.onClose).toHaveBeenCalledTimes(2);
 
     mockedMoveFolder.mockReturnValue(new Promise(() => {}));
-    await choose('guard');
+    await choose('sib');
     await act(async () => {
       find('form').dispatchEvent(
         new Event('submit', { bubbles: true, cancelable: true }),
