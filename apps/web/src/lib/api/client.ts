@@ -11,6 +11,7 @@ import {
   type DocumentClaimResponse,
   type DocumentCommitRequest,
   type DocumentCommitResponse,
+  type DocumentExpiryFilter,
   type DocumentListResponse,
   type DocumentReportRequest,
   type DocumentReportResponse,
@@ -554,6 +555,11 @@ export interface FetchDocumentsParams {
   /** `folder` の子孫のフォルダの文書も含めるかどうか。`folder` を指定しない場合は無視される。 */
   descendants?: boolean;
   /**
+   * 有効期限の状態で絞る。`approaching` は期限が近いもの、`grace` は期限を過ぎて猶予の期間内にあるもの。
+   * API が `mine` との併用だけを受け付けるため、`mine` でなければ送らない。
+   */
+  expiry?: Exclude<DocumentExpiryFilter, 'never'>;
+  /**
    * 題名に含まれる文字列で絞る(部分一致)。
    *
    * API が `folder` か `mine` との併用だけを受け付けるため、どちらも指定しない場合は送らない。
@@ -591,6 +597,7 @@ export async function fetchDocuments(
     tag,
     folder,
     descendants,
+    expiry,
     q,
     baseUrl = getApiBaseUrl(),
     customFetch = fetch,
@@ -618,6 +625,9 @@ export async function fetchDocuments(
     if (descendants) {
       query.set('descendants', 'true');
     }
+  }
+  if (expiry && mine) {
+    query.set('expiry', expiry);
   }
   const trimmedQuery = q?.trim();
   if (trimmedQuery && (mine || folder)) {

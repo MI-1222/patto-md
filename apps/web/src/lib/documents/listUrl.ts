@@ -1,4 +1,8 @@
+import type { DocumentExpiryFilter } from '@patto-md/shared';
 import { parseTagFilterQuery, tagFilterToQuery } from './tagFilter';
+
+/** 一覧で絞り込める有効期限の状態。絞り込まないなら空文字列。 */
+export type DocumentListExpiry = '' | Exclude<DocumentExpiryFilter, 'never'>;
 
 /** 文書一覧の URL に載せる状態。 */
 export interface DocumentListUrlState {
@@ -15,6 +19,11 @@ export interface DocumentListUrlState {
   folder: string;
   /** `folder` の子孫のフォルダの文書も含めるか。`folder` が空のときは常に `false`。 */
   descendants: boolean;
+  /**
+   * 有効期限の状態での絞り込み。絞り込まないなら空。
+   * 自分の文書のみ(`mine`)のときだけ有効で、そうでなければ空になる。
+   */
+  expiry: DocumentListExpiry;
 }
 
 /** 自分の文書への転送先のパス。 */
@@ -25,7 +34,7 @@ const MY_DOCUMENTS_PATH = '/documents';
  *
  * 自分の文書のみの指定は `mine=1` か `mine=true` で表す。
  * 旧形式の `tab=mine` も同じ意味として受け取り、既存のリンクとブックマークを壊さない。
- * フォルダの絞り込み(`folder`、`descendants`)は、自分の文書のみのときだけ解釈する。
+ * フォルダの絞り込み(`folder`、`descendants`)と有効期限の絞り込み(`expiry`)は、自分の文書のみのときだけ解釈する。
  *
  * @param search - `location.search` 相当の文字列。先頭の `?` は省略できる。
  * @returns 解釈した状態。不正な値は既定値に置き換える。
@@ -42,7 +51,12 @@ export function parseDocumentListUrl(search: string): DocumentListUrlState {
   const descendantsParam = params.get('descendants');
   const descendants =
     folder !== '' && (descendantsParam === '1' || descendantsParam === 'true');
-  return { mine, page, tag, folder, descendants };
+  const expiryParam = params.get('expiry');
+  const expiry: DocumentListExpiry =
+    mine && (expiryParam === 'approaching' || expiryParam === 'grace')
+      ? expiryParam
+      : '';
+  return { mine, page, tag, folder, descendants, expiry };
 }
 
 /**
@@ -86,6 +100,11 @@ export function applyDocumentListState(
   } else {
     params.delete('descendants');
   }
+  if (state.mine && state.expiry) {
+    params.set('expiry', state.expiry);
+  } else {
+    params.delete('expiry');
+  }
   return params;
 }
 
@@ -107,6 +126,7 @@ export function buildLegacyMyRedirect(search: string): string | null {
     tag,
     folder: '',
     descendants: false,
+    expiry: '',
   });
   return `${MY_DOCUMENTS_PATH}?${params.toString()}`;
 }

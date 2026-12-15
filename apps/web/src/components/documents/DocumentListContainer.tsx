@@ -6,10 +6,12 @@ import React, {
   useMemo,
   useTransition,
 } from 'react';
-import type {
-  AuthUser,
-  DocumentListItem,
-  DocumentListResponse,
+import {
+  EXPIRATION_APPROACHING_DAYS,
+  EXPIRATION_GRACE_PERIOD_DAYS,
+  type AuthUser,
+  type DocumentListItem,
+  type DocumentListResponse,
 } from '@patto-md/shared';
 import {
   claimDocument,
@@ -31,6 +33,7 @@ import {
 import {
   applyDocumentListState,
   parseDocumentListUrl,
+  type DocumentListExpiry,
 } from '../../lib/documents/listUrl';
 import {
   buildOwnedFolderRows,
@@ -66,15 +69,43 @@ export interface DocumentListContainerProps {
 }
 
 /** 自分の文書のフォルダでの絞り込み。 */
-interface FolderScope {
+interface FolderTarget {
   /** 絞り込むフォルダの slug。絞り込まないなら空。 */
   folder: string;
   /** 子孫のフォルダの文書も含めるか。 */
   descendants: boolean;
 }
 
-/** フォルダで絞り込まない状態。 */
-const NO_FOLDER_SCOPE: FolderScope = { folder: '', descendants: false };
+/** 自分の文書の絞り込み(フォルダと有効期限の状態)。 */
+interface FolderScope extends FolderTarget {
+  /** 有効期限の状態での絞り込み。絞り込まないなら空。 */
+  expiry: DocumentListExpiry;
+}
+
+/** フォルダにも有効期限の状態にも絞り込まない状態。 */
+const NO_FOLDER_SCOPE: FolderScope = {
+  folder: '',
+  descendants: false,
+  expiry: '',
+};
+
+/** 有効期限の状態の絞り込みの選択肢。 */
+const EXPIRY_OPTIONS: ReadonlyArray<{
+  value: Exclude<DocumentListExpiry, ''>;
+  label: string;
+  hint: string;
+}> = [
+  {
+    value: 'approaching',
+    label: '期限が近い',
+    hint: `有効期限まで ${EXPIRATION_APPROACHING_DAYS} 日以内の文書`,
+  },
+  {
+    value: 'grace',
+    label: '猶予中',
+    hint: `有効期限を過ぎて ${EXPIRATION_GRACE_PERIOD_DAYS} 日以内の文書。再公開すると回収できます。`,
+  },
+];
 
 /**
  * 一覧を取得したときの絞り込みを表す鍵を作る。いまの絞り込みと違えば、取り直す。
@@ -84,7 +115,7 @@ const NO_FOLDER_SCOPE: FolderScope = { folder: '', descendants: false };
  * @returns 絞り込みを区別する文字列。
  */
 function makeListKey(tag: string, scope: FolderScope): string {
-  return `${tag}\u0000${scope.folder}\u0000${scope.folder && scope.descendants ? 'tree' : 'self'}`;
+  return `${tag}\u0000${scope.folder}\u0000${scope.folder && scope.descendants ? 'tree' : 'self'}\u0000${scope.expiry}`;
 }
 
 /**
@@ -113,6 +144,7 @@ function syncUrlState(
       tag: tagQuery,
       folder: scope.folder,
       descendants: scope.descendants,
+      expiry: scope.expiry,
     },
   );
   const queryString = params.toString();
@@ -271,6 +303,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               tag,
               folder: scope.folder || undefined,
               descendants: scope.descendants,
+              expiry: scope.expiry || undefined,
               baseUrl: apiBaseUrl,
             });
             if (!isLatest()) return;
@@ -431,6 +464,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     const targetScope: FolderScope = {
       folder: parsed.folder,
       descendants: parsed.descendants,
+      expiry: parsed.expiry,
     };
 
     // 旧形式の `tab` は、履歴を増やさず `mine` の形へ書き換える。
@@ -490,6 +524,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       const targetScope: FolderScope = {
         folder: parsed.folder,
         descendants: parsed.descendants,
+        expiry: parsed.expiry,
       };
 
       setActiveTab(targetTab);
@@ -627,16 +662,16 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   );
 
   /**
-   * フォルダでの絞り込みを変える。1 ページ目へ戻り、URL の `folder`、`descendants` を更新して、一覧を取り直す。
+   * 自分の文書の絞り込みを入れ替える。1 ページ目へ戻り、URL を更新して、一覧を取り直す。
    *
-   * @param next - 新しい絞り込み。`folder` が空なら、フォルダで絞り込まない。
+   * @param scope - 新しい絞り込み。今と同じなら何もしない。
    */
-  const handleFolderScopeChange = useCallback(
-    (next: FolderScope) => {
-      const scope: FolderScope = next.folder ? next : NO_FOLDER_SCOPE;
+  const applyScope = useCallback(
+    (scope: FolderScope) => {
       if (
         scope.folder === folderScope.folder &&
-        scope.descendants === folderScope.descendants
+        scope.descendants === folderScope.descendants &&
+        scope.expiry === folderScope.expiry
       ) {
         return;
       }
@@ -648,6 +683,39 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       });
     },
     [activeTab, folderScope, myDocumentIds, tagQuery, loadDocuments],
+  );
+
+  /**
+   * フォルダでの絞り込みを変える。1 ページ目へ戻り、URL の `folder`、`descendants` を更新して、一覧を取り直す。
+   *
+   * 有効期限の状態での絞り込みは、そのまま引き継ぐ。
+   *
+   * @param next - 新しい絞り込み。`folder` が空なら、フォルダで絞り込まない。
+   */
+  const handleFolderScopeChange = useCallback(
+    (next: FolderTarget) => {
+      applyScope({
+        folder: next.folder,
+        descendants: next.folder ? next.descendants : false,
+        expiry: folderScope.expiry,
+      });
+    },
+    [applyScope, folderScope.expiry],
+  );
+
+  /**
+   * 有効期限の状態での絞り込みを変える。同じ値を選ぶと解除する。フォルダでの絞り込みは引き継ぐ。
+   *
+   * @param next - 選んだ状態。
+   */
+  const handleExpiryChange = useCallback(
+    (next: Exclude<DocumentListExpiry, ''>) => {
+      applyScope({
+        ...folderScope,
+        expiry: folderScope.expiry === next ? '' : next,
+      });
+    },
+    [applyScope, folderScope],
   );
 
   /** 自分のフォルダの一覧を、ログイン中の自分の文書のときだけ 1 回取得する。 */
@@ -695,6 +763,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const showFolderTree = activeTab === 'mine' && !!currentUser;
   /** フォルダで絞り込んでいるか。未ログインでは、フォルダを使わず取得するため絞り込みにならない。 */
   const isFolderActive = showFolderTree && folderScope.folder !== '';
+  const isExpiryActive = showFolderTree && folderScope.expiry !== '';
 
   /** 現在選択中のタブに応じたドキュメントレスポンスデータ。 */
   const currentData = activeTab === 'all' ? allData : mineData;
@@ -791,6 +860,24 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               >
                 自分の文書のみ
               </button>
+              {showFolderTree &&
+                EXPIRY_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => handleExpiryChange(option.value)}
+                    disabled={isLoading}
+                    aria-pressed={folderScope.expiry === option.value}
+                    title={option.hint}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait ${
+                      folderScope.expiry === option.value
+                        ? 'border-amber-500/50 bg-amber-500/10 text-amber-300'
+                        : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
             </div>
 
             <div className="flex flex-1 items-center gap-2 sm:max-w-sm">
@@ -837,7 +924,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 <span>フォルダ: {selectedFolderTitle}</span>
                 <button
                   type="button"
-                  onClick={() => handleFolderScopeChange(NO_FOLDER_SCOPE)}
+                  onClick={() =>
+                    handleFolderScopeChange({ folder: '', descendants: false })
+                  }
                   aria-label="フォルダの絞り込みを解除"
                   className="rounded px-1 text-blue-300/80 hover:text-blue-100"
                 >
@@ -1012,16 +1101,32 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               <p className="text-sm font-medium text-neutral-300">
                 {isTagActive
                   ? 'タグの条件に一致するドキュメントはありません。'
-                  : isFolderActive
-                    ? 'このフォルダには、表示できるドキュメントがありません。'
-                    : activeTab === 'mine'
-                      ? 'このブラウザから公開されたドキュメントはありません。'
-                      : '現在公開されているドキュメントはありません。'}
+                  : isExpiryActive && folderScope.expiry === 'approaching'
+                    ? '期限が近いドキュメントはありません。'
+                    : isExpiryActive && folderScope.expiry === 'grace'
+                      ? '猶予期間中のドキュメントはありません。'
+                      : isFolderActive
+                        ? 'このフォルダには、表示できるドキュメントがありません。'
+                        : activeTab === 'mine'
+                          ? 'このブラウザから公開されたドキュメントはありません。'
+                          : '現在公開されているドキュメントはありません。'}
               </p>
               {isTagActive ? (
                 <button
                   type="button"
                   onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
+                  className="mt-3 text-xs text-blue-400 hover:underline"
+                >
+                  絞り込みを解除
+                </button>
+              ) : isExpiryActive ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleExpiryChange(
+                      folderScope.expiry as Exclude<DocumentListExpiry, ''>,
+                    )
+                  }
                   className="mt-3 text-xs text-blue-400 hover:underline"
                 >
                   絞り込みを解除
@@ -1039,7 +1144,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                     : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
                 </p>
               )}
-              {activeTab === 'mine' && !isFolderActive && (
+              {activeTab === 'mine' && !isFolderActive && !isExpiryActive && (
                 <>
                   <p className="mt-1 text-xs text-neutral-500">
                     {currentUser
@@ -1072,7 +1177,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   )}
                 </>
               )}
-              {!isTagActive && !isFolderActive && (
+              {!isTagActive && !isFolderActive && !isExpiryActive && (
                 <a
                   href="/"
                   className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"

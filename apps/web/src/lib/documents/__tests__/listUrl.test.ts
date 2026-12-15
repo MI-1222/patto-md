@@ -14,6 +14,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         tag: '',
         folder: '',
         descendants: false,
+        expiry: '',
       });
     });
 
@@ -59,6 +60,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         tag: '',
         folder: '',
         descendants: false,
+        expiry: '',
       });
       expect(params.toString()).toBe('mine=1');
     });
@@ -70,6 +72,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         tag: '',
         folder: '',
         descendants: false,
+        expiry: '',
       });
       expect(params.toString()).toBe('');
     });
@@ -81,6 +84,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         tag: '',
         folder: '',
         descendants: false,
+        expiry: '',
       });
       expect(params.toString()).toBe('');
     });
@@ -88,7 +92,14 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
     it('page が 2 以上のときだけ page を付け、tag が空なら tag を消す。', () => {
       const params = applyDocumentListState(
         new URLSearchParams('page=4&tag=rust'),
-        { mine: false, page: 2, tag: '', folder: '', descendants: false },
+        {
+          mine: false,
+          page: 2,
+          tag: '',
+          folder: '',
+          descendants: false,
+          expiry: '',
+        },
       );
       expect(params.toString()).toBe('page=2');
     });
@@ -101,6 +112,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         tag: 'rust',
         folder: '',
         descendants: false,
+        expiry: '',
       });
       expect(params.get('utm')).toBe('x');
       expect(params.get('tag')).toBe('rust');
@@ -134,6 +146,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         tag: '',
         folder: 'notes',
         descendants: true,
+        expiry: '',
       });
       expect(applied.toString()).toBe('mine=1&folder=notes&descendants=1');
 
@@ -143,6 +156,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         tag: '',
         folder: '',
         descendants: true,
+        expiry: '',
       });
       expect(cleared.toString()).toBe('mine=1');
     });
@@ -156,6 +170,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
           tag: '',
           folder: 'notes',
           descendants: true,
+          expiry: '',
         },
       );
       expect(params.toString()).toBe('');
@@ -179,6 +194,55 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
 
     it('tab=tokens の /my は、転送しない。', () => {
       expect(buildLegacyMyRedirect('?tab=tokens')).toBeNull();
+    });
+  });
+
+  describe('有効期限の絞り込み', () => {
+    it.each(['approaching', 'grace'] as const)(
+      '自分の文書のみのとき、expiry=%s を解釈する。',
+      (expiry) => {
+        expect(parseDocumentListUrl(`?mine=1&expiry=${expiry}`).expiry).toBe(
+          expiry,
+        );
+      },
+    );
+
+    it('自分の文書のみでなければ、expiry は無視する。', () => {
+      expect(parseDocumentListUrl('?expiry=grace').expiry).toBe('');
+    });
+
+    it('未知の値は無視する。', () => {
+      expect(parseDocumentListUrl('?mine=1&expiry=never').expiry).toBe('');
+    });
+
+    it('自分の文書のみのときだけ expiry を付け、空なら消す。', () => {
+      const base = {
+        page: 1,
+        tag: '',
+        folder: '',
+        descendants: false,
+      } as const;
+      expect(
+        applyDocumentListState(new URLSearchParams(), {
+          ...base,
+          mine: true,
+          expiry: 'grace',
+        }).toString(),
+      ).toBe('mine=1&expiry=grace');
+      expect(
+        applyDocumentListState(new URLSearchParams('expiry=grace'), {
+          ...base,
+          mine: true,
+          expiry: '',
+        }).toString(),
+      ).toBe('mine=1');
+      expect(
+        applyDocumentListState(new URLSearchParams('expiry=grace'), {
+          ...base,
+          mine: false,
+          expiry: 'grace',
+        }).toString(),
+      ).toBe('');
     });
   });
 });

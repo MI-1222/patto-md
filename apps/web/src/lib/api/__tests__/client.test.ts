@@ -1102,6 +1102,45 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       expect(requestedUrl.searchParams.get('tag')).toBe('rust 議事録');
     });
 
+    it('mine と expiry を指定すると、expiry をクエリへ付ける。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+      } as unknown as Response);
+
+      await fetchDocuments({
+        mine: true,
+        expiry: 'grace',
+        baseUrl: 'http://localhost:8787',
+      });
+
+      const requestedUrl = new URL(
+        vi.mocked(globalThis.fetch).mock.calls[0][0] as string,
+      );
+      expect(requestedUrl.searchParams.get('expiry')).toBe('grace');
+    });
+
+    it('mine でない expiry は、API が受け付けないため、クエリへ付けない。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+      } as unknown as Response);
+
+      await fetchDocuments({
+        expiry: 'grace',
+        baseUrl: 'http://localhost:8787',
+      });
+
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'http://localhost:8787/api/documents',
+        { method: 'GET' },
+      );
+    });
+
     it('folder を指定しない descendants は、クエリへ付けず、credentials も付与しない。', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
