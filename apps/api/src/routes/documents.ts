@@ -63,17 +63,14 @@ import {
 import { Hono, type Context } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
 import { calculateDocumentCacheControl } from '../lib/cache.ts';
+import { resolveDocumentViewAccess } from '../lib/document-view-access.ts';
 import { canAccessExpiredDocument } from '../lib/grace-access.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
 import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
 } from '../lib/expiration-policy.ts';
-import {
-  authorizeFolderAdmin,
-  authorizeFolderPost,
-  hasFolderViewAccess,
-} from '../lib/folder-access.ts';
+import { authorizeFolderPost } from '../lib/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
   findFolderById,
@@ -128,10 +125,8 @@ import {
 import {
   buildPasscodeSetCookieHeader,
   createViewToken,
-  extractViewTokenFromCookie,
   resolveJwtSecret,
   resolveViewTokenSecret,
-  verifyViewToken,
 } from '../lib/view-token.ts';
 import {
   checkOwnerStorageQuota,
@@ -1124,7 +1119,6 @@ documentsRouter.get('/:id', async (c) => {
   }
 
   const now = new Date();
-  const nowIso = now.toISOString();
 
   // D1からのメタデータ取得およびオンデマンド有効期限判定(遅延評価)。
   let doc: (DocumentRecord & DocumentDetailExtras) | null = null;
@@ -1185,215 +1179,79 @@ documentsRouter.get('/:id', async (c) => {
     );
   }
 
-  const bearerToken = extractBearerToken(c.req.header('Authorization'));
-
-  // セッションの利用者は、PAT の解決より前に 1 回だけ引く。
-  // PAT の解決 (`resolvePatAuth`) は、結果をセッションの利用者と同じ場所に保存するため、後から引くと、
-  // スコープの足りない PAT の利用者がログイン中の所有者として扱われる。
-  let sessionUserPromise: ReturnType<typeof resolveSessionUser> | undefined;
-  const getSessionUser = () => (sessionUserPromise ??= resolveSessionUser(c));
-
-  // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ返す。
-  // 存在を知らせないよう、ほかの要求には、期限切れや存在しない文書と同じ 404 を返す。
-  const isExpired = doc.expires_at !== null && doc.expires_at <= nowIso;
-  if (isExpired) {
-    let permitted = false;
-    try {
-      permitted = await canAccessExpiredDocument(
-        c,
-        {
+  // 有効期限、フォルダの保護の継承、文書自身の保護の順に、閲覧できる要求かを確かめる。
+  const access = await resolveDocumentViewAccess(c, doc, now);
+  if (access.status === 'lookup-error') {
+    return c.json(
+      { error: { message: 'データベースの参照に失敗しました。' } },
+      500,
+    );
+  }
+  if (access.status === 'not-found') {
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      { error: { message: 'ドキュメントが見つかりません。' } },
+      404,
+    );
+  }
+  if (access.status === 'folder-protected') {
+    const { folder } = access;
+    c.header('Cache-Control', 'private, no-cache, no-store');
+    return c.json(
+      {
+        error: {
+          message:
+            'このドキュメントはパスコードで保護されたフォルダにあります。',
+        },
+        document: {
+          id: doc.id,
+          title: '',
+          content: '',
+          visibility: doc.visibility,
+          isProtected: true,
+          status: doc.status,
+          ownerUserId: null,
+          ownerProvider: null,
+          expiresAt: null,
+          createdAt: doc.created_at,
+          updatedAt: doc.updated_at,
+          attachments: [],
+        },
+        folder: {
+          id: folder.id,
+          slug: folder.slug,
+          title: folder.title,
+        },
+      },
+      401,
+    );
+  }
+  if (access.status === 'document-protected') {
+    c.header('Cache-Control', 'private, no-cache, no-store');
+    return c.json(
+      {
+        error: {
+          message: 'このドキュメントはパスコードで保護されています。',
+        },
+        document: {
+          id: doc.id,
+          title: doc.title,
+          content: '',
+          visibility: doc.visibility,
+          isProtected: true,
+          status: doc.status,
           ownerUserId: doc.owner_user_id,
           ownerProvider: doc.owner_provider,
-          folderId: doc.folder_id ?? null,
+          expiresAt: doc.expires_at,
+          createdAt: doc.created_at,
+          updatedAt: doc.updated_at,
+          attachments: [],
         },
-        getSessionUser,
-      );
-    } catch (error) {
-      console.error('D1ドキュメント権限確認エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
-    }
-    if (!permitted) {
-      c.header('Cache-Control', 'no-store');
-      return c.json(
-        { error: { message: 'ドキュメントが見つかりません。' } },
-        404,
-      );
-    }
+      },
+      401,
+    );
   }
-
-  // パスコード保護のフォルダに所属する文書は、フォルダの保護を継承する。
-  // 文書自身の保護とは別に、フォルダの閲覧認証かフォルダ管理者の認証も要る。
-  // 文書の所有者と、文書の特権トークンの持ち主は、フォルダのパスコードなしで読める。
-  let protectedFolder: FolderRecord | null = null;
-  if (doc.folder_id) {
-    try {
-      const folder = await findFolderById(c.env.DB, doc.folder_id);
-      if (!folder) {
-        c.header('Cache-Control', 'no-store');
-        return c.json(
-          { error: { message: 'ドキュメントが見つかりません。' } },
-          404,
-        );
-      }
-      if (folder.effective_visibility === 'protected') {
-        protectedFolder = folder;
-      }
-    } catch (error) {
-      console.error('D1フォルダ参照エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
-    }
-  }
-
-  if (protectedFolder) {
-    await getSessionUser();
-    let isFolderAuthorized =
-      (await hasFolderViewAccess(c, protectedFolder)) ||
-      (await authorizeFolderAdmin(c, protectedFolder, 'documents:read')).ok;
-
-    if (!isFolderAuthorized && bearerToken) {
-      const [isEditMatched, isModifyMatched] = await Promise.all([
-        verifyTokenHash(bearerToken, doc.edit_token_hash),
-        verifyTokenHash(bearerToken, doc.modify_token_hash),
-      ]);
-      isFolderAuthorized = isEditMatched || isModifyMatched;
-    }
-
-    if (!isFolderAuthorized && doc.owner_user_id && doc.owner_provider) {
-      const currentUser = await getSessionUser();
-      isFolderAuthorized = Boolean(
-        currentUser &&
-        currentUser.providerUserId === doc.owner_user_id &&
-        currentUser.provider === doc.owner_provider,
-      );
-    }
-
-    if (!isFolderAuthorized && bearerToken && isPat(bearerToken)) {
-      const patUser = await resolvePatAuth(c);
-      isFolderAuthorized = Boolean(
-        patUser &&
-        patUser.scopes.includes('documents:read') &&
-        doc.owner_user_id &&
-        doc.owner_provider &&
-        `${doc.owner_provider}:${doc.owner_user_id}` === patUser.userId,
-      );
-    }
-
-    if (!isFolderAuthorized) {
-      c.header('Cache-Control', 'private, no-cache, no-store');
-      return c.json(
-        {
-          error: {
-            message:
-              'このドキュメントはパスコードで保護されたフォルダにあります。',
-          },
-          document: {
-            id: doc.id,
-            title: '',
-            content: '',
-            visibility: doc.visibility,
-            isProtected: true,
-            status: doc.status,
-            ownerUserId: null,
-            ownerProvider: null,
-            expiresAt: null,
-            createdAt: doc.created_at,
-            updatedAt: doc.updated_at,
-            attachments: [],
-          },
-          folder: {
-            id: protectedFolder.id,
-            slug: protectedFolder.slug,
-            title: protectedFolder.title,
-          },
-        },
-        401,
-      );
-    }
-  }
-
-  if (doc.visibility === 'protected') {
-    let isAuthorized = false;
-
-    if (bearerToken) {
-      const [isEditMatched, isModifyMatched] = await Promise.all([
-        verifyTokenHash(bearerToken, doc.edit_token_hash),
-        verifyTokenHash(bearerToken, doc.modify_token_hash),
-      ]);
-      if (isEditMatched || isModifyMatched) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized && doc.passcode_hash) {
-      const secret = resolveViewTokenSecret(c.env, doc.passcode_hash);
-      const cookieHeader = c.req.header('Cookie');
-      const cookieToken = extractViewTokenFromCookie(cookieHeader, doc.id);
-      if (cookieToken && (await verifyViewToken(cookieToken, doc.id, secret))) {
-        isAuthorized = true;
-      } else if (
-        bearerToken &&
-        (await verifyViewToken(bearerToken, doc.id, secret))
-      ) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized && doc.owner_user_id && doc.owner_provider) {
-      const currentUser = await getSessionUser();
-      if (
-        currentUser &&
-        currentUser.providerUserId === doc.owner_user_id &&
-        currentUser.provider === doc.owner_provider
-      ) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized && bearerToken && isPat(bearerToken)) {
-      const patUser = await resolvePatAuth(c);
-      if (
-        patUser &&
-        patUser.scopes.includes('documents:read') &&
-        doc.owner_user_id &&
-        doc.owner_provider &&
-        `${doc.owner_provider}:${doc.owner_user_id}` === patUser.userId
-      ) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized) {
-      c.header('Cache-Control', 'private, no-cache, no-store');
-      return c.json(
-        {
-          error: {
-            message: 'このドキュメントはパスコードで保護されています。',
-          },
-          document: {
-            id: doc.id,
-            title: doc.title,
-            content: '',
-            visibility: doc.visibility,
-            isProtected: true,
-            status: doc.status,
-            ownerUserId: doc.owner_user_id,
-            ownerProvider: doc.owner_provider,
-            expiresAt: doc.expires_at,
-            createdAt: doc.created_at,
-            updatedAt: doc.updated_at,
-            attachments: [],
-          },
-        },
-        401,
-      );
-    }
-  }
+  const { isExpired, protectedFolder, bearerToken } = access;
 
   // 紐づく添付ファイル一覧の取得。
   let attachments: AttachmentRecord[] = [];
