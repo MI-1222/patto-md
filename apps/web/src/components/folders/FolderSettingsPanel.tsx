@@ -47,6 +47,11 @@ export interface FolderSettingsPanelProps {
   onTagRemoved?: (tag: string, removedCount: number) => void;
   /** 「場所」の節の「別のフォルダへ移す」を押したときに呼ぶ。省くとボタンを出さない。 */
   onMove?: () => void;
+  /**
+   * 保存していない変更の有無が変わったときに呼ぶ。取り外されるときは `false` で呼ぶ。
+   * 離れる操作の前の確認に使う。再描画のたびに呼び直さないよう、安定した関数を渡すこと。
+   */
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 /** 読み込んだフォルダと、親の情報。 */
@@ -100,6 +105,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   onDeleted,
   onTagRemoved,
   onMove,
+  onDirtyChange,
 }) => {
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -174,6 +180,12 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     [loaded, values],
   );
   const isDirty = result !== null && (!result.ok || result.request !== null);
+
+  // 保存していない変更の有無を、親へ知らせる。取り外されるときは、変更なしとして知らせる。
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   /**
    * 入力値を更新する。直した項目の誤りの表示と、保存の完了の表示は消す。

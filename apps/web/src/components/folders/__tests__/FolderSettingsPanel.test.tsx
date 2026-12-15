@@ -245,6 +245,30 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     });
   });
 
+  describe('保存していない変更の通知', () => {
+    it('入力を変えると変更ありを、元へ戻すと変更なしを知らせる。', async () => {
+      const onDirtyChange = vi.fn();
+      await render({ onDirtyChange });
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+      await type('#folder-settings-title', '読書会');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+      await type('#folder-settings-title', '勉強会');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('取り外されるときは、変更なしとして知らせる。', async () => {
+      const onDirtyChange = vi.fn();
+      await render({ onDirtyChange });
+      await type('#folder-settings-title', '読書会');
+
+      await act(async () => root.render(<div />));
+
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+  });
+
   it('設定したタグの上限を、タグの管理のメーターに渡す。', async () => {
     mockedFetchFolder.mockResolvedValue({
       data: folderResponse({ tagLimit: 5 }),

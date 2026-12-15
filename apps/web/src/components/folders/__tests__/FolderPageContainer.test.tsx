@@ -1212,6 +1212,224 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       ).toBe('子 a');
     });
 
+    describe('保存していない設定の変更', () => {
+      /** 設定の画面を開き、題名を書き換えて、保存していない変更を作る。 */
+      async function openDirtySettings() {
+        routeForSettings();
+        routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+          json(documents([]));
+        await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        const input = container.querySelector<HTMLInputElement>(
+          '#folder-settings-title',
+        );
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        await act(async () => {
+          setter?.call(input, '書き換え中');
+          input?.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+
+      const documentsTab = () =>
+        [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+          (element) => element.textContent === '文書',
+        );
+
+      /** 閉じる操作の確認 (`beforeunload`) が、打ち消されるかを返す。 */
+      function isUnloadPrevented(): boolean {
+        const event = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      }
+
+      /** `window.confirm` を、指定の答えを返す関数に差し替える (happy-dom には無い)。 */
+      function stubConfirm(answer: boolean) {
+        const confirm = vi.fn(() => answer);
+        window.confirm = confirm as unknown as typeof window.confirm;
+        return confirm;
+      }
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+        delete (window as { confirm?: unknown }).confirm;
+      });
+
+      it('変更したまま別のタブへ切り替えようとすると、確認し、取り消すと設定のままにする。', async () => {
+        await openDirtySettings();
+        const confirm = stubConfirm(false);
+
+        await act(async () => documentsTab()?.click());
+
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(
+          container.querySelector<HTMLInputElement>('#folder-settings-title')
+            ?.value,
+        ).toBe('書き換え中');
+        expect(container.querySelector('form[role="search"]')).toBeNull();
+      });
+
+      it('確認で破棄を選ぶと、切り替える。', async () => {
+        await openDirtySettings();
+        stubConfirm(true);
+
+        await act(async () => documentsTab()?.click());
+
+        expect(container.querySelector('#folder-settings-title')).toBeNull();
+      });
+
+      it('変更が無ければ、確認せずに切り替える。', async () => {
+        routeForSettings();
+        await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        const confirm = stubConfirm(false);
+
+        await act(async () => documentsTab()?.click());
+
+        expect(confirm).not.toHaveBeenCalled();
+        expect(container.querySelector('#folder-settings-title')).toBeNull();
+      });
+
+      /** 子フォルダ a を持つ、設定の画面を開き、題名を書き換える。 */
+      async function openDirtySettingsWithChild() {
+        const detail = {
+          ...ownedDetail(),
+          children: [child('a', 'r')],
+        } as FolderDetailResponse;
+        routeForSettings();
+        routes['/api/folders/r'] = () => json(detail);
+        routes['/api/folders/a'] = () =>
+          json({
+            ...ownedDetail(),
+            id: 'a',
+            slug: 'a',
+            title: '子 a',
+            parentId: 'r',
+            depth: 1,
+          });
+        routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+          json(documents(['d2']));
+        await render({ initialDetail: detail, initialView: 'settings' });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        const input = container.querySelector<HTMLInputElement>(
+          '#folder-settings-title',
+        );
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        await act(async () => {
+          setter?.call(input, '書き換え中');
+          input?.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+
+      const selectChildInTree = async () => {
+        const target = container.querySelector<HTMLElement>(
+          '[role="tree"] [data-tree-key="f:a"]',
+        );
+        expect(target).not.toBeNull();
+        await act(async () => target?.click());
+        await act(async () => {
+          await Promise.resolve();
+        });
+      };
+
+      it('変更したまま、ツリーで別のフォルダを選ぼうとすると確認し、取り消せば移らない。', async () => {
+        await openDirtySettingsWithChild();
+        const confirm = stubConfirm(false);
+
+        await selectChildInTree();
+
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+        expect(
+          container.querySelector<HTMLInputElement>('#folder-settings-title')
+            ?.value,
+        ).toBe('書き換え中');
+      });
+
+      it('確認で破棄を選ぶと、別のフォルダへ移る。', async () => {
+        await openDirtySettingsWithChild();
+        const confirm = stubConfirm(true);
+
+        await selectChildInTree();
+
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(container.querySelector('h1')?.textContent).toBe('子 a');
+      });
+
+      it('変更したまま、選択中のフォルダを押しても、設定は作り直されないため確認しない。', async () => {
+        await openDirtySettingsWithChild();
+        const confirm = stubConfirm(false);
+        await act(async () =>
+          container
+            .querySelector<HTMLElement>('[role="tree"] [data-tree-key="f:r"]')
+            ?.click(),
+        );
+
+        expect(confirm).not.toHaveBeenCalled();
+      });
+
+      it('変更したままフォルダを削除できたら、移るときにページを離れる確認を出さない。', async () => {
+        await openDirtySettings();
+        expect(isUnloadPrevented()).toBe(true);
+        const click = async (label: string) =>
+          act(async () =>
+            [...container.querySelectorAll('button')]
+              .find((button) => button.textContent === label)
+              ?.click(),
+          );
+
+        await click('このフォルダを削除');
+        await click('削除する');
+        await act(async () => {
+          for (let i = 0; i < 10; i += 1) await Promise.resolve();
+        });
+
+        expect(window.location.pathname).toBe('/');
+        expect(isUnloadPrevented()).toBe(false);
+      });
+
+      it('変更したままページを離れようとすると、確認させる。変更が無ければ、させない。', async () => {
+        routeForSettings();
+        await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(isUnloadPrevented()).toBe(false);
+
+        const input = container.querySelector<HTMLInputElement>(
+          '#folder-settings-title',
+        );
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        await act(async () => {
+          setter?.call(input, '書き換え中');
+          input?.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        expect(isUnloadPrevented()).toBe(true);
+      });
+
+      it('設定の画面を離れたら、ページを離れる確認は出さない。', async () => {
+        await openDirtySettings();
+        stubConfirm(true);
+        await act(async () => documentsTab()?.click());
+
+        expect(isUnloadPrevented()).toBe(false);
+      });
+    });
+
     it('内容の領域を、選んでいるタブに関連付ける。', async () => {
       routeForSettings();
       await render({ initialDetail: ownedDetail() });

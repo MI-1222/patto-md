@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FC,
+} from 'react';
 import type { FolderDetailResponse } from '@patto-md/shared';
 import {
   ApiError,
@@ -140,12 +147,47 @@ const FolderWorkspace: FC<{
   const path = findFolderPath(tree.state, entry.folder.id) ?? [entry.folder];
 
   const { expand } = tree;
+  /** 設定の画面に、保存していない変更があるか。離れる操作の前の確認と、ページを離れるときの確認に使う。 */
+  const settingsDirtyRef = useRef(false);
+  const handleSettingsDirtyChange = useCallback((isDirty: boolean) => {
+    settingsDirtyRef.current = isDirty;
+  }, []);
+  /**
+   * 設定の画面の保存していない変更を、捨ててよいかを確かめる。変更が無ければ、確認せずに真を返す。
+   * 捨てると決めたときは、離れた後に確認が重ならないよう、変更なしとして扱う。
+   */
+  const confirmDiscardSettings = useCallback(() => {
+    if (!settingsDirtyRef.current) return true;
+    if (
+      !window.confirm(
+        '保存していない設定の変更があります。破棄して移動しますか?',
+      )
+    ) {
+      return false;
+    }
+    settingsDirtyRef.current = false;
+    return true;
+  }, []);
+
+  // 閉じる、再読み込みなどでページを離れるときも、保存していない設定の変更を確認させる。
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!settingsDirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
   const selectFolder = useCallback(
     (folderId: string) => {
+      // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
+      if (folderId !== selectedId && !confirmDiscardSettings()) return;
       setSelectedId(folderId);
       expand(folderId);
     },
-    [expand],
+    [expand, selectedId, confirmDiscardSettings],
   );
 
   /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
@@ -189,19 +231,32 @@ const FolderWorkspace: FC<{
   }, [isTagModalOpen, view, hasRemovedTag]);
 
   /** 表示を切り替え、URL の `view` を合わせる。履歴に積む。 */
-  const applyView = useCallback((next: FolderPageView) => {
-    setRequestedView(next);
-    const search = withViewQuery(window.location.search, next);
-    window.history.pushState(null, '', `${window.location.pathname}${search}`);
-  }, []);
+  const applyView = useCallback(
+    (next: FolderPageView) => {
+      // 設定の画面から離れると、保存していない変更が消える。
+      if (next !== 'settings' && !confirmDiscardSettings()) return;
+      setRequestedView(next);
+      const search = withViewQuery(window.location.search, next);
+      window.history.pushState(
+        null,
+        '',
+        `${window.location.pathname}${search}`,
+      );
+    },
+    [confirmDiscardSettings],
+  );
 
   /** 設定を保存できたら、見出しとツリーに反映するため、そのフォルダの設定のページを開き直す。 */
   const handleSettingsSaved = useCallback((updated: { slug: string }) => {
+    // 保存できたため、開き直すときに、ページを離れる確認を出さない。
+    settingsDirtyRef.current = false;
     window.location.href = `${buildFolderPath(updated.slug)}${withViewQuery('', 'settings')}`;
   }, []);
 
   /** フォルダを削除できたら、親のフォルダのページへ移る。最上位のフォルダだったときは、トップへ移る。 */
   const handleFolderDeleted = useCallback((parentSlug: string | null) => {
+    // 削除できたため、移るときに、ページを離れる確認を出さない。
+    settingsDirtyRef.current = false;
     // 今のページを置き換えて移る。
     window.location.replace(parentSlug ? buildFolderPath(parentSlug) : '/');
   }, []);
@@ -328,6 +383,7 @@ const FolderWorkspace: FC<{
                 onDeleted={handleFolderDeleted}
                 onTagRemoved={handleTagRemoved}
                 onMove={() => setIsMoveModalOpen(true)}
+                onDirtyChange={handleSettingsDirtyChange}
               />
             ) : (
               <>
@@ -371,6 +427,8 @@ const FolderWorkspace: FC<{
           onClose={() => setIsMoveModalOpen(false)}
           onMoved={() => {
             setIsMoveModalOpen(false);
+            // 移せたため、開き直すときに、ページを離れる確認を出さない。
+            settingsDirtyRef.current = false;
             window.location.href = buildFolderPath(entry.folder.slug);
           }}
         />
