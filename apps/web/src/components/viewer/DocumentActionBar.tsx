@@ -27,12 +27,11 @@ import {
   UserCheckIcon,
   FolderIcon,
 } from '../svg/ActionIcons';
+import { claimDocument, getApiBaseUrl } from '../../lib/api/client';
 import {
-  claimDocument,
-  fetchCurrentUser,
-  fetchDocumentOwnership,
-  getApiBaseUrl,
-} from '../../lib/api/client';
+  fetchCurrentUserShared,
+  fetchDocumentOwnershipShared,
+} from '../../lib/viewer/sharedSessionRequests';
 import {
   consumeTokenFromUrlHash,
   getDocumentTokenRole,
@@ -283,14 +282,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     let isCancelled = false;
     void (async () => {
       try {
-        const user = await fetchCurrentUser();
+        const user = await fetchCurrentUserShared();
         if (isCancelled) {
           return;
         }
         setCurrentUser(user);
         // トークンを持たない端末でも、ログイン中の所有者には編集の権限を与える。
         if (user && !role) {
-          const isOwner = await fetchDocumentOwnership(documentId);
+          const isOwner = await fetchDocumentOwnershipShared(documentId);
           if (isCancelled) {
             return;
           }

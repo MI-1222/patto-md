@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { fetchCurrentUser, fetchDocumentOwnership } from '../api/client';
 import {
   consumeTokenFromUrlHash,
   getDocumentTokenRole,
   getDocumentTokens,
 } from '../storage';
+import {
+  fetchCurrentUserShared,
+  fetchDocumentOwnershipShared,
+} from './sharedSessionRequests';
 
 /** 文書の編集の権限の判定結果。 */
 export interface DocumentEditAccess {
@@ -21,6 +24,7 @@ export interface DocumentEditAccess {
  *
  * URL のハッシュのトークンは、取り込みが済んでいない場合に備えて、ここでも取り込む。
  * 保持するトークンで判定でき、ログインの確認や所有者の照会に失敗した場合は、権限を与えない。
+ * ログインの確認と所有者の照会は、同じページの他の island と同時に進行している要求を共有する。
  *
  * @param documentId - 文書の ID。
  * @returns 判定結果。
@@ -47,9 +51,9 @@ export function useDocumentEditAccess(documentId: string): DocumentEditAccess {
     void (async () => {
       let isOwner = false;
       try {
-        const user = await fetchCurrentUser();
+        const user = await fetchCurrentUserShared();
         if (user) {
-          isOwner = await fetchDocumentOwnership(documentId);
+          isOwner = await fetchDocumentOwnershipShared(documentId);
         }
       } catch (error) {
         console.warn('ログイン状態または所有者の確認に失敗。', error);
