@@ -237,6 +237,18 @@ export const MCP_LIST_DEFAULT_LIMIT = 20;
 /** MCP の一覧の取得の、1 ページあたりの最大件数。 */
 export const MCP_LIST_MAX_LIMIT = 50;
 
+/** 1 つの文書に保持するリビジョンの最大件数。超えた分は、古い版から削除する。 */
+export const MAX_DOCUMENT_REVISIONS = 30;
+
+/** リビジョンを作った更新の経路の選択肢リスト。REST API (Web と CLI を含む) と MCP を区別する。 */
+export const DOCUMENT_REVISION_SOURCES = ['api', 'mcp'] as const;
+
+/**
+ * リビジョンを作った更新の実行者の種別の選択肢リスト。
+ * 利用者の識別子は公開せず、利用者か、トークンだけで更新した者かを区別する。
+ */
+export const DOCUMENT_REVISION_ACTOR_KINDS = ['user', 'token'] as const;
+
 /** 文書の公開状態の選択肢リスト。 */
 export const DOCUMENT_STATUSES = [
   'published',
