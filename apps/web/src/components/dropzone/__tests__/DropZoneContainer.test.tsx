@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { AuthUser } from '@patto-md/shared';
-import { ApiError, fetchCurrentUser } from '../../../lib/api/client';
+import {
+  ApiError,
+  fetchCurrentUser,
+  fetchFolder,
+} from '../../../lib/api/client';
 import { DropZoneContainer } from '../DropZoneContainer';
 
 vi.mock('../../turnstile', () => ({
@@ -14,6 +18,12 @@ vi.mock('../../turnstile', () => ({
 vi.mock('../../../lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../lib/api/client')>()),
   fetchCurrentUser: vi.fn(async () => null),
+  fetchFolder: vi.fn(),
+}));
+
+// 自分のフォルダの取得は、実際の API に接続させず、空の一覧を返す。
+vi.mock('../../../lib/api/folderAdmin', () => ({
+  fetchOwnedFolders: vi.fn(async () => []),
 }));
 
 // React 19 の act 環境フラグを有効化。
@@ -732,5 +742,74 @@ describe('DropZoneContainer 無期限の選択肢', () => {
     expect(await expirationValuesAfterSelect()).not.toContain('never');
     expect(fetchCurrentUser).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain('無期限はログインすると選べます');
+  });
+});
+
+describe('DropZoneContainer フォルダのページから引き継いだ投稿先', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    vi.mocked(fetchFolder).mockReset();
+    vi.mocked(fetchCurrentUser).mockResolvedValue(null);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('URL の folder が投稿を受け付けるフォルダのとき、ファイルを選ぶ前に投稿先を示す。', async () => {
+    window.history.replaceState({}, '', '/?folder=team-notes');
+    vi.mocked(fetchFolder).mockResolvedValue({
+      data: {
+        id: 'team-id',
+        slug: 'team-notes',
+        title: 'チームのメモ',
+        acceptSubmissions: true,
+      },
+      cacheControl: null,
+    } as Awaited<ReturnType<typeof fetchFolder>>);
+
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+
+    expect(container.textContent).toContain('投稿先のフォルダ: チームのメモ');
+  });
+
+  it('URL の folder が投稿を受け付けていないとき、理由を示す。', async () => {
+    window.history.replaceState({}, '', '/?folder=closed');
+    vi.mocked(fetchFolder).mockResolvedValue({
+      data: {
+        id: 'closed-id',
+        slug: 'closed',
+        title: '閉じたフォルダ',
+        acceptSubmissions: false,
+      },
+      cacheControl: null,
+    } as Awaited<ReturnType<typeof fetchFolder>>);
+
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+
+    expect(container.textContent).not.toContain('投稿先のフォルダ:');
+    expect(container.textContent).toContain('投稿を受け付けていません');
+  });
+
+  it('folder の指定が無いとき、投稿先の案内を出さない。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+
+    expect(container.textContent).not.toContain('投稿先のフォルダ:');
+    expect(fetchFolder).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, type ReactNode } from 'react';
 import type { Root } from 'mdast';
 import {
   MAX_PASSCODE_LENGTH,
@@ -123,6 +123,18 @@ interface SelectedFileListProps {
    * 省略 (`undefined`) はログインを確かめる前で、無期限も案内も出さない。
    */
   canSelectNeverExpiration?: boolean;
+  /**
+   * 公開の操作の上に置く、投稿先 (フォルダとタグ) の入力欄。
+   * 省略した場合は、何も出さない。
+   */
+  destinationFields?: ReactNode;
+  /**
+   * 投稿先の指定が、公開してよい状態か。偽の間は公開できない。
+   * 省略した場合は、真として扱う。
+   */
+  isDestinationValid?: boolean;
+  /** 投稿先の確認の途中か。真の間は、公開できない理由を「確認中」と示す。 */
+  isDestinationPending?: boolean;
   /** 公開実行時のコールバック関数。 */
   onPublishClick?: (options: {
     expiration: ExpirationPreset;
@@ -159,6 +171,9 @@ export function SelectedFileList({
   progressPercent = 0,
   publishErrorMessage = null,
   canSelectNeverExpiration,
+  destinationFields,
+  isDestinationValid = true,
+  isDestinationPending = false,
   onPublishClick,
 }: SelectedFileListProps) {
   const { markdownFile, otherMarkdownFiles, assetFiles, totalSize } =
@@ -267,7 +282,11 @@ export function SelectedFileList({
     (reconciliation.isComplete || allowIncompletePublish);
 
   /** ボット検証トークンを含めた最終的な公開可否判定。 */
-  const canPublish = isFilesReady && Boolean(turnstileToken) && isPasscodeValid;
+  const canPublish =
+    isFilesReady &&
+    Boolean(turnstileToken) &&
+    isPasscodeValid &&
+    isDestinationValid;
 
   /**
    * 公開処理を実行する。
@@ -740,6 +759,8 @@ export function SelectedFileList({
         </div>
       )}
 
+      {destinationFields}
+
       <div className="flex justify-center border-t border-neutral-800/60 pt-4">
         <TurnstileWidget
           ref={turnstileRef}
@@ -785,9 +806,13 @@ export function SelectedFileList({
                     ? 'ファイルエラーを解消してください。'
                     : !isPasscodeValid
                       ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
-                      : isFilesReady && !turnstileToken
-                        ? 'ボット検証(認証)を行っています...'
-                        : 'ファイルを解決中...'}
+                      : !isDestinationValid
+                        ? isDestinationPending
+                          ? '投稿先のフォルダを確認しています...'
+                          : '投稿先の入力を直してください。'
+                        : isFilesReady && !turnstileToken
+                          ? 'ボット検証(認証)を行っています...'
+                          : 'ファイルを解決中...'}
             </p>
           ) : (
             <p className="text-xs text-emerald-400">

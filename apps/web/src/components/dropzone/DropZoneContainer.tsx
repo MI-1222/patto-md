@@ -6,6 +6,8 @@ import { useDocumentPublish } from './useDocumentPublish';
 import { DropZone } from './DropZone';
 import { SelectedFileList } from './SelectedFileList';
 import { MissingAssetsModal } from './MissingAssetsModal';
+import { PublishDestinationFields } from './PublishDestinationFields';
+import { usePublishDestination } from './usePublishDestination';
 
 /**
  * 作成画面全体のファイル受付と状態管理を担うコンテナコンポーネント。
@@ -87,6 +89,8 @@ export function DropZoneContainer() {
     };
   }, []);
 
+  const destination = usePublishDestination(isSignedIn);
+
   const isReady =
     status === 'ready' &&
     (parsedFiles.markdownFile !== null || parsedFiles.assetFiles.size > 0);
@@ -137,6 +141,28 @@ export function DropZoneContainer() {
 
   return (
     <div className="w-full">
+      {!isReady &&
+        (destination.selectedFolder || destination.referenceError) && (
+          <div
+            className="mb-4 space-y-1 text-center text-xs"
+            aria-live="polite"
+          >
+            {destination.selectedFolder && (
+              <p className="text-emerald-300">
+                投稿先のフォルダ: {destination.selectedFolder.label}
+                <span className="text-neutral-500">
+                  {' '}
+                  (ファイルを選ぶと変更できます)
+                </span>
+              </p>
+            )}
+            {destination.referenceError && (
+              <p className="text-red-400">
+                {destination.referenceError.message}
+              </p>
+            )}
+          </div>
+        )}
       {!isReady ? (
         <DropZone
           status={status}
@@ -163,6 +189,15 @@ export function DropZoneContainer() {
             progressPercent={progressPercent}
             publishErrorMessage={publishErrorMessage}
             canSelectNeverExpiration={isSignedIn ?? undefined}
+            destinationFields={
+              <PublishDestinationFields
+                destination={destination}
+                isSignedIn={isSignedIn}
+                disabled={isPublishing}
+              />
+            }
+            isDestinationValid={destination.isValid}
+            isDestinationPending={destination.isPending}
             onOpenMissingModal={() => setIsMissingModalOpen(true)}
             onClearCandidateSelection={handleClearCandidateSelection}
             onRemoveAsset={handleRemoveAsset}
@@ -185,6 +220,8 @@ export function DropZoneContainer() {
                 passcode,
                 allowIncompletePublish,
                 turnstileToken,
+                folderId: destination.folderId,
+                tags: destination.tags,
               });
             }}
           />
