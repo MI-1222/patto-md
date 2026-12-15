@@ -1097,6 +1097,28 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       vi.restoreAllMocks();
     });
 
+    it('設定の「場所」から「別のフォルダへ移す」を押すと、移動のモーダルを開く。', async () => {
+      routeForSettings();
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const button = [...container.querySelectorAll('button')].find(
+        (element) => element.textContent === '別のフォルダへ移す',
+      )!;
+
+      await act(async () => button.click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // 作成のモーダルではなく、移動のモーダルが開く。
+      expect(container.querySelector('[role="dialog"], dialog')).not.toBeNull();
+      expect(container.querySelector('#folder-move-title')?.textContent).toBe(
+        '「フォルダ r」を移動',
+      );
+    });
+
     it('タブで設定へ切り替えると、設定の画面を出し、URL の view を合わせる。文書へ戻せる。', async () => {
       routeForSettings();
       await render({ initialDetail: ownedDetail() });

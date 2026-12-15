@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type FC,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
 import type { FolderDetailResponse } from '@patto-md/shared';
 import {
   ApiError,
@@ -333,6 +327,7 @@ const FolderWorkspace: FC<{
                 onSaved={handleSettingsSaved}
                 onDeleted={handleFolderDeleted}
                 onTagRemoved={handleTagRemoved}
+                onMove={() => setIsMoveModalOpen(true)}
               />
             ) : (
               <>

@@ -27,7 +27,10 @@ import {
   type FolderSettingsOriginal,
   type FolderSettingsValues,
 } from '../../lib/folders/folderSettingsForm';
-import { FOLDER_VISIBILITY_LABELS } from '../../lib/folders/folderView';
+import {
+  buildFolderPath,
+  FOLDER_VISIBILITY_LABELS,
+} from '../../lib/folders/folderView';
 import { FolderTagManager } from './FolderTagManager';
 
 /** フォルダの設定の画面の `props` 定義。 */
@@ -42,13 +45,17 @@ export interface FolderSettingsPanelProps {
   onDeleted: (parentSlug: string | null) => void;
   /** タグの管理でタグを削除したときに呼ぶ。引数は、削除したタグと、外した文書の件数。 */
   onTagRemoved?: (tag: string, removedCount: number) => void;
+  /** 「場所」の節の「別のフォルダへ移す」を押したときに呼ぶ。省くとボタンを出さない。 */
+  onMove?: () => void;
 }
 
 /** 読み込んだフォルダと、親の情報。 */
 interface LoadedSettings {
   /** 今のフォルダの値。 */
   original: FolderSettingsOriginal;
-  /** 親の名前と実効の公開範囲。最上位は `null`。 */
+  /** 親のフォルダがあるか。親が自分のフォルダでなく `parent` を引けないときも真になる。 */
+  hasParent: boolean;
+  /** 親の名前と実効の公開範囲。最上位と、親が自分のフォルダでないときは `null`。 */
   parent: {
     slug: string;
     title: string;
@@ -92,6 +99,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   onSaved,
   onDeleted,
   onTagRemoved,
+  onMove,
 }) => {
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -135,6 +143,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         const original = toOriginal(data);
         setLoaded({
           original,
+          hasParent: data.parentId !== null,
           parent: parentItem
             ? {
                 slug: parentItem.slug,
@@ -341,6 +350,57 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <section
+        aria-labelledby="folder-settings-location"
+        className={sectionClass}
+      >
+        <h2
+          id="folder-settings-location"
+          className="text-sm font-semibold text-neutral-100"
+        >
+          場所
+        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 text-sm text-neutral-300">
+            {loaded.parent ? (
+              <>
+                親のフォルダ:{' '}
+                <a
+                  href={buildFolderPath(loaded.parent.slug)}
+                  className="text-blue-400 hover:underline"
+                >
+                  {loaded.parent.title}
+                </a>
+                <span className="ml-2 text-xs text-neutral-500">
+                  実効の公開範囲:{' '}
+                  {FOLDER_VISIBILITY_LABELS[loaded.parent.effectiveVisibility]}
+                </span>
+              </>
+            ) : loaded.hasParent ? (
+              '親のフォルダの下にあります。'
+            ) : (
+              '最上位のフォルダです。親のフォルダはありません。'
+            )}
+          </p>
+          {onMove && (
+            <button
+              type="button"
+              onClick={onMove}
+              disabled={isSaving || isDeleting}
+              className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+            >
+              別のフォルダへ移す
+            </button>
+          )}
+        </div>
+        {onMove && (
+          <p className="text-xs text-neutral-500">
+            移しても URL
+            は変わりません。階層上の位置と、実効の公開範囲が変わる場合があります。保存していない変更は、移した後に破棄されます。
+          </p>
+        )}
+      </section>
+
       <section aria-labelledby="folder-settings-basic" className={sectionClass}>
         <h2
           id="folder-settings-basic"

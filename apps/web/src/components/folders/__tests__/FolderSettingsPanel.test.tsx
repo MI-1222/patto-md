@@ -80,7 +80,7 @@ const OWNED = [
     slug: 'parent-slug',
     title: '親フォルダ',
     effectiveVisibility: 'unlisted',
-    visibility: 'unlisted',
+    visibility: 'public',
     parentId: null,
   },
 ] as unknown as FolderListItem[];
@@ -175,6 +175,74 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     expect(
       section.querySelector('button[aria-label="タグ「rust」を削除"]'),
     ).not.toBeNull();
+  });
+
+  describe('場所の節', () => {
+    const locationSection = () =>
+      container.querySelector('#folder-settings-location')!.parentElement!;
+
+    it('親のフォルダの名前、リンク、実効の公開範囲を示す。', async () => {
+      await render();
+
+      const link = locationSection().querySelector('a')!;
+      expect(link.textContent).toBe('親フォルダ');
+      expect(link.getAttribute('href')).toBe('/f/parent-slug');
+      expect(locationSection().textContent).toContain(
+        '実効の公開範囲: 限定公開',
+      );
+    });
+
+    it('最上位のフォルダは、親が無い旨を示す。', async () => {
+      mockedFetchFolder.mockResolvedValue({
+        data: folderResponse({ parentId: null }),
+      } as never);
+      await render();
+
+      expect(locationSection().textContent).toContain('最上位のフォルダです。');
+      expect(locationSection().querySelector('a')).toBeNull();
+    });
+
+    it('親が自分のフォルダでないときは、親の名前を出さず、親の下にある旨を示す。', async () => {
+      mockedFetchOwnedFolders.mockResolvedValue([]);
+      await render();
+
+      expect(locationSection().textContent).toContain(
+        '親のフォルダの下にあります。',
+      );
+      expect(locationSection().querySelector('a')).toBeNull();
+    });
+
+    it('「別のフォルダへ移す」を押すと、移動の入口を呼ぶ。変更中でも、設定のフォームは送信しない。', async () => {
+      const onMove = vi.fn();
+      await render({ onMove });
+      await type('#folder-settings-title', '読書会');
+      const button = [...locationSection().querySelectorAll('button')].find(
+        (element) => element.textContent === '別のフォルダへ移す',
+      )!;
+
+      await act(async () => button.click());
+
+      expect(onMove).toHaveBeenCalledTimes(1);
+      expect(mockedUpdateFolder).not.toHaveBeenCalled();
+    });
+
+    it('移動の入口があるときは、URL が変わらない旨と、未保存の変更が破棄される旨を示す。', async () => {
+      await render({ onMove: vi.fn() });
+
+      expect(locationSection().textContent).toContain(
+        '移しても URL は変わりません。',
+      );
+      expect(locationSection().textContent).toContain(
+        '保存していない変更は、移した後に破棄されます。',
+      );
+    });
+
+    it('移動の入口が渡されないときは、ボタンも注記も出さない。', async () => {
+      await render();
+
+      expect(locationSection().querySelector('button')).toBeNull();
+      expect(locationSection().textContent).not.toContain('移しても');
+    });
   });
 
   it('設定したタグの上限を、タグの管理のメーターに渡す。', async () => {
