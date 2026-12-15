@@ -570,6 +570,17 @@ const code = 123;
     expect(description).toContain('インラインの code も含まれます');
   });
 
+  it('バッククォートを含む行内コードを、区切りの長さに沿って内容だけに置き換える。', () => {
+    // 3 個で囲んだ行内コードは、コードブロックとして丸ごと消えてはならない。
+    expect(
+      extractDescription('``` `code-a` と `code-b` について ```'),
+    ).toBe('`code-a` と `code-b` について');
+    // 2 個で囲んだ行内コードは、区切りのバッククォートを残してはならない。
+    expect(
+      extractDescription('# 題\n\n`` `code-a` と `code-b` について ``'),
+    ).toBe('題 `code-a` と `code-b` について');
+  });
+
   it('maxLengthを超える場合は省略記号(...)を付加する。', () => {
     const markdown = 'あ'.repeat(150);
     const result = extractDescription(markdown, 100);
