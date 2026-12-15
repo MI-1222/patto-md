@@ -238,6 +238,20 @@ describe('フォルダの見出し(`FolderHeader`)', () => {
     }
   });
 
+  it('渡した操作のボタンだけを出す。', () => {
+    render({ manageActions: { onCreateChild: vi.fn() } });
+    expect(
+      [
+        ...container.querySelectorAll('[aria-label="フォルダの管理"] button'),
+      ].map((button) => button.textContent),
+    ).toEqual(['子フォルダを作成']);
+  });
+
+  it('操作を 1 つも渡さないときは、管理のグループを出さない。', () => {
+    render({ manageActions: {} });
+    expect(container.querySelector('[aria-label="フォルダの管理"]')).toBeNull();
+  });
+
   it('経路が空なら、何も描画しない。', () => {
     render({ path: [] });
     expect(container.innerHTML).toBe('');

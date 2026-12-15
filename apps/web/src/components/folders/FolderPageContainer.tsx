@@ -13,12 +13,17 @@ import {
   tagFilterToQuery,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
-import { findFolderPath, withTagQuery } from '../../lib/folders/folderView';
+import {
+  buildFolderPath,
+  findFolderPath,
+  withTagQuery,
+} from '../../lib/folders/folderView';
 import { TagFilterModal } from '../documents/TagFilterModal';
 import {
   FolderContentsTable,
   type FolderContentsTableProps,
 } from './FolderContentsTable';
+import { FolderCreateModal } from './FolderCreateModal';
 import { FolderHeader } from './FolderHeader';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
 import { FolderSubmissionNotice } from './FolderSubmissionNotice';
@@ -28,6 +33,7 @@ import {
   useFolderDocuments,
   type FolderDocumentsLoader,
 } from './useFolderDocuments';
+import { useFolderOwnership } from './useFolderOwnership';
 import { useFolderTree, type FolderTreeLoaders } from './useFolderTree';
 
 /** フォルダのページの `props` 定義。 */
@@ -81,6 +87,9 @@ const FolderWorkspace: FC<{
     parseTagFilterQuery(initialTag),
   );
   const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
+  const isOwner = useFolderOwnership(detail, apiBaseUrl);
   /** 絞り込んでいないときと、絞り込み中の、子孫をまとめるかの選択。絞り込みを外すと、前の選択へ戻る。 */
   const [plainDescendants, setPlainDescendants] = useState(false);
   const [filteredDescendants, setFilteredDescendants] = useState(true);
@@ -199,6 +208,11 @@ const FolderWorkspace: FC<{
         ancestors={detail.ancestors}
         path={path}
         onSelectFolder={selectFolder}
+        manageActions={
+          isOwner
+            ? { onCreateChild: () => setIsCreateModalOpen(true) }
+            : undefined
+        }
       />
       <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
@@ -235,6 +249,17 @@ const FolderWorkspace: FC<{
           />
         </div>
       </div>
+      {isCreateModalOpen && (
+        <FolderCreateModal
+          initialParentId={entry.folder.id}
+          apiBaseUrl={apiBaseUrl}
+          onClose={() => setIsCreateModalOpen(false)}
+          onCreated={(created) => {
+            setIsCreateModalOpen(false);
+            window.location.href = buildFolderPath(created.slug);
+          }}
+        />
+      )}
       {isTagModalOpen && (
         <TagFilterModal
           initial={tagFilter}

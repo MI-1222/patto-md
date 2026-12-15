@@ -747,4 +747,176 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       true,
     );
   });
+
+  describe('所有者向けの管理の操作', () => {
+    /** 所有者の付いたフォルダの詳細。 */
+    function ownedDetail() {
+      return {
+        ...detailOf('r'),
+        ownerUserId: '42',
+        ownerProvider: 'github',
+      } as FolderDetailResponse;
+    }
+
+    /** 管理のボタンの文言の並び。 */
+    function manageLabels(): string[] {
+      return [
+        ...container.querySelectorAll('[aria-label="フォルダの管理"] button'),
+      ].map((button) => button.textContent ?? '');
+    }
+
+    it('ログイン中のユーザーが所有者なら、子フォルダを作成するボタンを出す。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '42' } });
+      await render({ initialDetail: ownedDetail() });
+      expect(manageLabels()).toEqual(['子フォルダを作成']);
+    });
+
+    it('所有者ではないユーザーと、未ログインのときは、ボタンを出さない。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '99' } });
+      await render({ initialDetail: ownedDetail() });
+      expect(fetchMock.mock.calls.map((call) => String(call[0]))).toContain(
+        `${API}/api/auth/me`,
+      );
+      expect(manageLabels()).toEqual([]);
+
+      act(() => root.unmount());
+      root = createRoot(container);
+      routes['/api/auth/me'] = () =>
+        json({ error: { message: '未認証' } }, 401);
+      await render({ initialDetail: ownedDetail() });
+      expect(manageLabels()).toEqual([]);
+    });
+
+    it('ボタンを押すと、選んでいるフォルダを親にした作成モーダルを開く。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/folders/a'] = () =>
+        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+      routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        json({
+          items: [
+            { ...child('r', 'x'), parentId: null, depth: 0 },
+            child('a', 'r'),
+          ],
+          total: 2,
+          page: 1,
+          limit: 50,
+          totalPages: 1,
+        });
+      await render({
+        initialDetail: {
+          ...ownedDetail(),
+          children: [child('a', 'r')],
+        } as FolderDetailResponse,
+      });
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>('[role="tree"] [data-tree-key="f:a"]')
+          ?.click(),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="フォルダの管理"] button',
+          )
+          ?.click(),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+      expect(
+        container.querySelector<HTMLSelectElement>('#folder-create-parent')
+          ?.value,
+      ).toBe('a');
+    });
+
+    it('作成モーダルをキャンセルすると、閉じる。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        json({ items: [], total: 0, page: 1, limit: 50, totalPages: 0 });
+      await render({ initialDetail: ownedDetail() });
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="フォルダの管理"] button',
+          )
+          ?.click(),
+      );
+      expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+      const cancel = [...container.querySelectorAll('button')].find(
+        (button) => button.textContent === 'キャンセル',
+      );
+      await act(async () => cancel?.click());
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('作成に成功すると、モーダルを閉じて、作ったフォルダのページへ移動する。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        json({ items: [], total: 0, page: 1, limit: 50, totalPages: 0 });
+      routes['/api/folders'] = () =>
+        json({ ...detailOf('n'), slug: 'new-slug' }, 201);
+      await render({ initialDetail: ownedDetail() });
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="フォルダの管理"] button',
+          )
+          ?.click(),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const input = container.querySelector<HTMLInputElement>(
+        '#folder-create-title-input',
+      );
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      await act(async () => {
+        setter?.call(input, '新しい');
+        input?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        container
+          .querySelector('[role="dialog"] form')
+          ?.dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+      await act(async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+      expect(window.location.pathname).toBe('/f/new-slug');
+      const post = fetchMock.mock.calls.find(
+        (call) => (call[1] as RequestInit | undefined)?.method === 'POST',
+      );
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({
+        title: '新しい',
+        visibility: 'public',
+      });
+    });
+  });
 });

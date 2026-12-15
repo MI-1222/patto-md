@@ -32,7 +32,7 @@ export function useFolderOwnership(
 
   useEffect(() => {
     let cancelled = false;
-    if (ownerUserId === null || ownerProvider === null) return;
+    if (!ownerUserId || !ownerProvider) return;
     fetchCurrentUser(apiBaseUrl)
       .then((user) => {
         if (cancelled) return;

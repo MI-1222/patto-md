@@ -20,14 +20,14 @@ export interface FolderHeaderProps {
   manageActions?: FolderManageActions;
 }
 
-/** 選んでいるフォルダに対する、所有者向けの管理の操作。 */
+/** 選んでいるフォルダに対する、所有者向けの管理の操作。渡した操作のボタンだけを出す。 */
 export interface FolderManageActions {
   /** 選んでいるフォルダの下に、子フォルダを作る画面を開く。 */
-  onCreateChild: () => void;
+  onCreateChild?: () => void;
   /** 選んでいるフォルダを、別の親の下へ移す画面を開く。 */
-  onMove: () => void;
+  onMove?: () => void;
   /** 選んでいるフォルダの設定を開く。 */
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -39,11 +39,14 @@ export interface FolderManageActions {
 function manageButtons(
   actions: FolderManageActions,
 ): { label: string; onClick: () => void }[] {
-  return [
+  const buttons: { label: string; onClick: (() => void) | undefined }[] = [
     { label: '子フォルダを作成', onClick: actions.onCreateChild },
     { label: '移動', onClick: actions.onMove },
     { label: '設定', onClick: actions.onOpenSettings },
   ];
+  return buttons.flatMap(({ label, onClick }) =>
+    onClick ? [{ label, onClick }] : [],
+  );
 }
 
 /** コピー完了の表示を保つ時間(ミリ秒)。 */
@@ -171,7 +174,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
           {copyState === 'failed' && 'コピーに失敗しました。'}
         </span>
       </div>
-      {manageActions && (
+      {manageActions && manageButtons(manageActions).length > 0 && (
         <div
           role="group"
           aria-label="フォルダの管理"
