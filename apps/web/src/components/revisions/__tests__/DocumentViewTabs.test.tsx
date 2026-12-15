@@ -17,6 +17,13 @@ vi.mock('../../../lib/api/client', async (importOriginal) => ({
     fetchDocumentOwnership(...args),
   getApiBaseUrl: () => 'https://api.example.test',
 }));
+/** 数式の収め直しが呼ばれた時点での、本文の `hidden` の値。 */
+const bodyHiddenAtRefit: boolean[] = [];
+vi.mock('../../../lib/math/renderer', () => ({
+  refitDisplayMathForPrint: (doc: Document) => {
+    bodyHiddenAtRefit.push(doc.getElementById('document-body')?.hidden ?? true);
+  },
+}));
 vi.mock('../../../lib/api/revisions', () => ({
   fetchRevisionList: (...args: unknown[]) => fetchRevisionList(...args),
   fetchRevision: vi.fn(),
@@ -51,6 +58,7 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
       items: [],
     });
     updateRevisionSettings.mockReset();
+    bodyHiddenAtRefit.length = 0;
   });
 
   afterEach(async () => {
@@ -115,6 +123,61 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
       tabs[0].click();
     });
     expect(body.hidden).toBe(false);
+  });
+
+  it('変更履歴のタブで印刷すると、印刷の間だけ本文を表示し、印刷の後に隠し直すことに成功。', async () => {
+    await render(true);
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async () => {
+      tabs[1].click();
+    });
+    expect(body.hidden).toBe(true);
+
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(body.hidden).toBe(false);
+
+    window.dispatchEvent(new Event('afterprint'));
+    expect(body.hidden).toBe(true);
+  });
+
+  it('変更履歴のタブで印刷すると、本文を表示した後に、数式を紙面の幅へ収め直す。', async () => {
+    await render(true);
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async () => {
+      tabs[1].click();
+    });
+
+    window.dispatchEvent(new Event('beforeprint'));
+
+    // 本文が隠れたままだと、数式の幅を測れず、収め直せない。
+    expect(bodyHiddenAtRefit).toEqual([false]);
+  });
+
+  it('本文のタブでの印刷の前後で、本文は表示されたままである。', async () => {
+    await render(true);
+
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(body.hidden).toBe(false);
+    window.dispatchEvent(new Event('afterprint'));
+
+    expect(body.hidden).toBe(false);
+  });
+
+  it('アンマウントした後は、印刷の前後のイベントで本文の表示を変えない。', async () => {
+    await render(true);
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async () => {
+      tabs[1].click();
+    });
+    await act(async () => {
+      root.unmount();
+    });
+    expect(body.hidden).toBe(false);
+
+    window.dispatchEvent(new Event('afterprint'));
+
+    expect(body.hidden).toBe(false);
+    root = createRoot(container);
   });
 
   it('編集の権限を持つ所有者には、履歴を保存していない文書でも、設定のボタンとタブを出すことに成功。', async () => {

@@ -12,7 +12,7 @@ export const LINE_LINK_TOAST_TRANSITION_MS = 300;
  * 遷移の対象は不透明度と移動に絞る。すべてのプロパティを対象にすると、意図しないプロパティの変化まで補間されるためである。
  */
 const BASE_CLASS_NAME =
-  'pointer-events-none fixed right-6 bottom-6 z-50 flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900/95 px-4 py-2.5 text-xs font-medium text-emerald-400 shadow-2xl backdrop-blur-md transition-[opacity,translate] duration-300';
+  'pointer-events-none fixed right-6 bottom-6 z-50 flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900/95 px-4 py-2.5 text-xs font-medium text-emerald-400 shadow-2xl backdrop-blur-md transition-[opacity,translate] duration-300 print:hidden';
 
 /** 隠している間のクラス。移動は動きを減らす設定では行わず、不透明度の変化だけにする。 */
 const HIDDEN_CLASS_NAMES = ['opacity-0', 'motion-safe:translate-y-2'];

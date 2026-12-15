@@ -116,16 +116,16 @@ if (!isProtected && doc.content) {
       </div>
     </div>
   ) : (
-    <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
-      <div class="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40 shadow-2xl backdrop-blur-sm">
-        <header class="border-b border-neutral-800 p-6 sm:p-8">
+    <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12 print:p-0">
+      <div class="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40 shadow-2xl backdrop-blur-sm print:overflow-visible print:rounded-none print:border-0 print:bg-transparent print:shadow-none print:backdrop-blur-none">
+        <header class="border-b border-neutral-800 p-6 sm:p-8 print:border-0 print:px-0 print:pt-0 print:pb-4">
           {
             /* 所属フォルダへの入口。限定公開とパスコード保護のフォルダは、API が folder を省くため出ない。 */
             doc.folder && (
               <a
                 href={buildFolderPath(doc.folder.slug)}
                 title="このフォルダのページを開く"
-                class="mb-3 inline-flex max-w-full items-center gap-1.5 rounded text-xs text-neutral-400 transition-colors hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
+                class="mb-3 inline-flex max-w-full items-center gap-1.5 rounded text-xs text-neutral-400 print:hidden transition-colors hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
               >
                 <FolderIcon className="size-3.5 shrink-0 text-neutral-500" />
                 <span class="truncate">{doc.folder.title}</span>
@@ -163,7 +163,7 @@ if (!isProtected && doc.content) {
           bodyContainerId="document-body"
         />
 
-        <div id="document-body" class="px-4 py-6 sm:px-8 sm:py-10">
+        <div id="document-body" class="px-4 py-6 sm:px-8 sm:py-10 print:p-0">
           <!-- eslint-disable-next-line astro/no-set-html-directive -->
           <article
             class="prose prose-invert max-w-none pl-3.5 sm:pl-6 text-neutral-200 [&>h1:first-child]:hidden prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-img:rounded-lg prose-table:overflow-x-auto"
@@ -171,7 +171,7 @@ if (!isProtected && doc.content) {
           />
         </div>
 
-        <footer class="border-t border-neutral-800/60 bg-neutral-950/20 px-6 py-4 sm:px-8">
+        <footer class="border-t border-neutral-800/60 bg-neutral-950/20 px-6 py-4 sm:px-8 print:hidden">
           <ReportModal client:idle documentId={doc.id} />
         </footer>
       </div>

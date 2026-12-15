@@ -374,7 +374,7 @@ export async function renderMermaidElement(
   /** 上部操作ツールバー要素。 */
   const toolbar = document.createElement('div');
   toolbar.className =
-    'flex items-center justify-between border-b border-neutral-800/80 bg-neutral-900/60 px-4 py-2 text-xs text-neutral-400 select-none';
+    'flex items-center justify-between border-b border-neutral-800/80 bg-neutral-900/60 px-4 py-2 text-xs text-neutral-400 select-none print:hidden';
 
   /** 状態またはダイアグラム種別を示すバッジ領域。 */
   const leftBadge = document.createElement('div');
@@ -447,13 +447,14 @@ export async function renderMermaidElement(
     /** エラー詳細メッセージ表示領域。 */
     const errorNotice = document.createElement('div');
     errorNotice.className =
-      'border-b border-rose-900/40 bg-rose-950/20 px-4 py-2 font-mono text-xs text-rose-300';
+      'border-b border-rose-900/40 bg-rose-950/20 px-4 py-2 font-mono text-xs text-rose-300 print:bg-transparent print:text-rose-800';
     errorNotice.textContent = error || 'ダイアグラムを描画できませんでした。';
     container.appendChild(errorNotice);
 
     /** フォールバック用の原本コードコンテナ。 */
     const rawContainer = document.createElement('div');
-    rawContainer.className = 'p-4 overflow-x-auto bg-neutral-950/80';
+    rawContainer.className =
+      'p-4 overflow-x-auto bg-neutral-950/80 print:bg-transparent';
     const pre = document.createElement('pre');
     pre.className = 'font-mono text-xs text-neutral-300';
     pre.textContent = trimmed;
@@ -468,7 +469,8 @@ export async function renderMermaidElement(
 
     /** トグル表示用の原本コードコンテナ要素。 */
     const codeArea = document.createElement('div');
-    codeArea.className = 'hidden p-4 overflow-x-auto bg-neutral-950/80';
+    codeArea.className =
+      'hidden p-4 overflow-x-auto bg-neutral-950/80 print:bg-transparent';
     const pre = document.createElement('pre');
     pre.className = 'font-mono text-xs text-neutral-300';
     pre.textContent = trimmed;

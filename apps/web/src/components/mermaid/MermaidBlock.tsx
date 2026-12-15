@@ -77,7 +77,7 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
       className="mermaid-block relative my-6 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950/70 backdrop-blur-sm"
       data-mermaid-rendered={svg || error ? 'true' : 'false'}
     >
-      <div className="flex items-center justify-between border-b border-neutral-800/80 bg-neutral-900/60 px-4 py-2 text-xs text-neutral-400 select-none">
+      <div className="flex items-center justify-between border-b border-neutral-800/80 bg-neutral-900/60 px-4 py-2 text-xs text-neutral-400 select-none print:hidden">
         <div className="flex items-center gap-2">
           {error ? (
             <span className="inline-flex items-center gap-1.5 rounded border border-rose-800/60 bg-rose-950/80 px-2 py-0.5 text-[11px] font-medium text-rose-400">

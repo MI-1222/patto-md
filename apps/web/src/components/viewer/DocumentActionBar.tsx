@@ -60,6 +60,7 @@ import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
+import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
 
 /** 通知を表示しておく時間 (ミリ秒)。 */
 const FEEDBACK_DISPLAY_MS = 2000;
@@ -532,6 +533,16 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     window.open(blobUrl, '_blank', 'noopener,noreferrer');
   }, [rawMarkdown]);
 
+  /** 印刷のダイアログを開く。「PDF として保存」を選べば、閲覧ページの見た目の PDF になる。 */
+  const handlePrint = useCallback(() => {
+    try {
+      printDocumentAsPdf(window, title);
+    } catch (error) {
+      console.error('印刷に失敗。', error);
+      triggerFeedback('action', '印刷を開けませんでした。');
+    }
+  }, [title, triggerFeedback]);
+
   /** 編集操作のハンドラー。 */
   const handleEdit = useCallback(() => {
     if (onEdit) {
@@ -622,7 +633,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   );
 
   return (
-    <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
+    <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-2.5 text-xs text-neutral-400">
           <span>公開日: {formattedCreatedDate}</span>
@@ -866,6 +877,15 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               idleLabel=".md保存"
               doneLabel="保存完了"
             />
+          </button>
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            title="印刷、またはPDFとして保存"
+          >
+            <DownloadIcon className="size-3.5 text-neutral-400" />
+            <span>印刷 / PDF</span>
           </button>
         </div>
       </div>
