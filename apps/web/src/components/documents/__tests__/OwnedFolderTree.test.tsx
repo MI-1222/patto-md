@@ -85,7 +85,7 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
   });
 
   it('件数には、一覧の件数と合わない場合がある理由を、ホバーの説明として添える。', async () => {
-    await render({ rows: [row()], selectedSlug: null });
+    await render({ rows: [row()], selectedSlug: undefined });
 
     const count = [...container.querySelectorAll('span[title]')].find(
       (element) => element.textContent === '3',
