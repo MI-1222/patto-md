@@ -25,11 +25,11 @@ import {
   isTagFilterActive,
   parseTagFilterQuery,
   tagFilterToQuery,
-  toggleTagChip,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
 import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { DocumentCard } from './DocumentCard';
+import { TagFilterChips } from './TagFilterChips';
 import { TagFilterModal } from './TagFilterModal';
 
 /** タブ種別の定義。 */
@@ -632,44 +632,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         </div>
       </div>
 
-      {isTagActive && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {tagFilter.expression.trim() ? (
-            <button
-              type="button"
-              onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
-              aria-label={`式 ${tagFilter.expression} を外す`}
-              className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300 hover:bg-blue-500/20"
-            >
-              {tagFilter.expression} ✕
-            </button>
-          ) : (
-            tagFilter.chips.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() =>
-                  handleTagFilterApply({
-                    chips: toggleTagChip(tagFilter.chips, chip),
-                    expression: '',
-                  })
-                }
-                aria-label={`タグ ${chip} を外す`}
-                className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
-              >
-                {chip} ✕
-              </button>
-            ))
-          )}
-          <button
-            type="button"
-            onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
-            className="px-1.5 text-xs text-neutral-400 hover:text-neutral-200"
-          >
-            絞り込みを解除
-          </button>
-        </div>
-      )}
+      <TagFilterChips filter={tagFilter} onChange={handleTagFilterApply} />
 
       {isTagModalOpen && (
         <TagFilterModal
