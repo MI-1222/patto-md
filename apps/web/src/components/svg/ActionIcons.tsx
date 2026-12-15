@@ -447,3 +447,79 @@ export const ChevronRightIcon: FC<SVGProps<SVGSVGElement>> = ({
     <path d="M8.03,22L6.25,20.23L14.48,12L6.25,3.77L8.03,2l10,10l-10,10Z" />
   </svg>
 );
+
+/**
+ * 履歴 (時計の矢印) 用SVGアイコン。
+ */
+export const HistoryIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    aria-hidden="true"
+    {...props}
+  >
+    <path d="M12,21q-3.45,0-6.01-2.29Q3.43,16.43 3.05,13H5.1q0.35,2.6 2.31,4.3T12,19q2.93,0 4.96-2.04Q19,14.93 19,12q0-2.93-2.04-4.96T12,5Q10.28,5 8.78,5.8T6.25,8H9v2H3V4H5V6.35q1.28-1.6 3.11-2.47T12,3q1.88,0 3.51,0.71t2.85,1.93t1.93,2.85T21,12t-0.71,3.51t-1.93,2.85t-2.85,1.93T12,21Zm2.8-4.8L11,12.4V7h2v4.6l3.2,3.2l-1.4,1.4Z" />
+  </svg>
+);
+
+/**
+ * 履歴の無効 (斜線入りの時計の矢印) 用SVGアイコン。
+ */
+export const HistoryOffIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    aria-hidden="true"
+    {...props}
+  >
+    <path d="M19.63,16.77l-1.45-1.45q0.4-0.72 0.61-1.57T19,12q0-2.93-2.04-4.96T12,5q-0.88,0-1.71,0.21Q9.45,5.43 8.7,5.85L7.23,4.38Q8.3,3.72 9.51,3.36T12,3q1.88,0 3.51,0.71t2.85,1.93t1.93,2.85T21,12q0,1.32-0.36,2.53t-1.01,2.25ZM13,10.15l-2-2V7h2v3.15ZM19.8,22.6l-3-3q-1.05,0.65-2.25,1.02T12,21q-3.45,0-6.01-2.29Q3.43,16.43 3.05,13H5.1q0.35,2.6 2.31,4.3T12,19q0.93,0 1.76-0.21t1.59-0.64L7.2,10H3V5.8L1.4,4.2L2.8,2.8L21.2,21.2l-1.4,1.4Z" />
+  </svg>
+);
+
+/**
+ * 差分 (2 枚の文書と加減) 用SVGアイコン。
+ */
+export const DifferenceIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    aria-hidden="true"
+    {...props}
+  >
+    <path d="M12.5,11h2V9h2V7h-2V5h-2V7h-2V9h2v2Zm-2,4h6V13h-6v2ZM8,19q-0.82,0-1.41-0.59T6,17V3Q6,2.17 6.59,1.59T8,1h7l6,6V17q0,0.82-0.59,1.41T19,19H8Zm0-2H19V8L14,3H8V17ZM4,23q-0.82,0-1.41-0.59T2,21V7H4V21H15v2H4Zm4-6V3V8v9Z" />
+  </svg>
+);
+
+/**
+ * 履歴の削除 (×印入りの時計の矢印) 用SVGアイコン。
+ */
+export const DeleteHistoryIcon: FC<SVGProps<SVGSVGElement>> = ({
+  className = 'w-4 h-4',
+  ...props
+}) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    className={className}
+    aria-hidden="true"
+    {...props}
+  >
+    <path d="M16.4,21L15,19.6l2.1-2.1L15,15.4L16.4,14l2.1,2.1L20.6,14L22,15.4l-2.07,2.1L22,19.6L20.6,21l-2.1-2.07L16.4,21ZM12,21q-3.45,0-6.01-2.29Q3.43,16.43 3.05,13H5.1q0.35,2.6 2.31,4.3T12,19q0.28,0 0.51-0.01T13,18.93v2.02q-0.25,0.03-0.49,0.04T12,21ZM3,10V4H5V6.35q1.28-1.6 3.11-2.47T12,3q3.75,0 6.38,2.63T21,12H19q0-2.93-2.04-4.96T12,5Q10.28,5 8.78,5.8T6.25,8H9v2H3Zm10.35,4.75L11,12.4V7h2v4.6L14.4,13l-1.05,1.75Z" />
+  </svg>
+);
