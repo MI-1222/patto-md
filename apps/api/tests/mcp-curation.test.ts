@@ -233,6 +233,8 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
       title?: string;
       provider?: 'github' | 'discord';
       attachments?: number;
+      /** 履歴の保存の設定。省くと無効。 */
+      revisionsEnabled?: boolean;
     } = {},
   ) => {
     const owner = options.owner === undefined ? 'user-a' : options.owner;
@@ -241,8 +243,8 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
         `INSERT INTO documents
            (id, title, description, content_r2_key, owner_user_id, owner_provider,
             edit_token_hash, modify_token_hash, folder_id, expires_at,
-            visibility, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            visibility, status, created_at, revisions_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -258,6 +260,7 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
         options.visibility ?? 'public',
         options.status ?? 'published',
         options.createdAt ?? new Date().toISOString(),
+        options.revisionsEnabled ? 1 : 0,
       );
     for (let index = 0; index < (options.attachments ?? 0); index++) {
       sqlite
@@ -3466,8 +3469,11 @@ describe('MCP update_document のリビジョンの退避', () => {
       created_by_provider: string | null;
       created_via: string;
     }>;
-  const seed = async (api: Api) => {
-    await api.seedDocument('docrevis0001', { title: '旧題名' });
+  const seed = async (api: Api, revisionsEnabled = true) => {
+    await api.seedDocument('docrevis0001', {
+      title: '旧題名',
+      revisionsEnabled,
+    });
     api.bucket.store.set('exp-7d/uploads/docrevis0001/content.md', '# 旧本文');
   };
 
@@ -3530,6 +3536,21 @@ describe('MCP update_document のリビジョンの退避', () => {
     const result = await update(api, pat, '# 新本文');
 
     assert.strictEqual(result.isError, true);
+    assert.strictEqual(revisionsOf(api).length, 0);
+    assert.deepStrictEqual(
+      [...api.bucket.store.keys()].filter((key) => key.includes('/revisions/')),
+      [],
+    );
+  });
+
+  test('履歴の保存が無効な文書は、更新に成功しても、リビジョンを作らない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api, false);
+
+    const result = await update(api, pat, '# 新本文');
+
+    assert.strictEqual(result.isError, false, result.text);
     assert.strictEqual(revisionsOf(api).length, 0);
     assert.deepStrictEqual(
       [...api.bucket.store.keys()].filter((key) => key.includes('/revisions/')),

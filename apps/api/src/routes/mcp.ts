@@ -992,12 +992,11 @@ mcpRouter.post('/', async (c) => {
       // 文書が更新されない場合は、リビジョンも追加しない。
       let revision: PreparedRevision | null = null;
       try {
-        revision = await prepareRevision(
-          c.env.DB,
-          c.env.BUCKET,
-          doc,
-          expectedPrefix,
-        );
+        // 履歴の保存が無効な文書は、置き換える版を残さない。
+        revision =
+          doc.revisions_enabled === 1
+            ? await prepareRevision(c.env.DB, c.env.BUCKET, doc, expectedPrefix)
+            : null;
       } catch (error) {
         console.error('MCP 更新前の版の退避エラー:', error);
         await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
@@ -1207,13 +1206,13 @@ mcpRouter.post('/', async (c) => {
         }
       }
 
-      // 上限を超えて D1 から外れた古い版の本文を削除する。失敗は応答に影響しない。
+      // 上限を超えて D1 から外れた古い版の本文と、確定の直前に履歴が無効になって参照されなくなった退避の本文を削除する。
+      // どのリビジョンも参照しないキーだけが削除される。失敗は応答に影響しない。
       if (revision) {
-        await discardRevisionObjects(
-          c.env.DB,
-          c.env.BUCKET,
-          revision.purgedR2Keys,
-        );
+        await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+          revision.contentR2Key,
+          ...revision.purgedR2Keys,
+        ]);
       }
 
       // 更新は D1 で確定しているため、旧本文の削除の失敗は記録に留める。

@@ -135,6 +135,7 @@ function createApi() {
   const publish = async (
     expiration: ExpirationPreset = '7days',
     body = '# 初版',
+    revisionsEnabled = true,
   ) => {
     const prefix = expiration === '30days' ? 'exp-30d/' : 'exp-7d/';
     const contentKey = `${prefix}uploads/${crypto.randomUUID()}/content.md`;
@@ -150,10 +151,11 @@ function createApi() {
     // 無期限への再公開は所有者のいる文書に限るため、所有者を付けておく。
     sqlite
       .prepare(
-        `UPDATE documents SET owner_provider = 'github', owner_user_id = 'owner'
+        `UPDATE documents
+         SET owner_provider = 'github', owner_user_id = 'owner', revisions_enabled = ?
          WHERE id = ?`,
       )
-      .run(id);
+      .run(revisionsEnabled ? 1 : 0, id);
     const headers = { Authorization: `Bearer ${editToken}` };
 
     /** 新しい本文を置いて更新する。 */
@@ -253,6 +255,39 @@ describe('更新でのリビジョンの退避', () => {
     assert.match(
       api.revisionsOf(id)[0].content_r2_key,
       /^exp-30d\/revisions\//,
+    );
+  });
+
+  test('履歴の保存が無効な文書は、更新に成功しても、リビジョンと退避の本文を作らない。', async () => {
+    const api = createApi();
+    const { id, update } = await api.publish('7days', '# 初版の本文', false);
+
+    const res = await update('二版の題名', '# 二版の本文');
+
+    assert.equal(res.status, 200);
+    assert.equal(api.revisionsOf(id).length, 0);
+    assert.deepEqual(
+      [...api.objects.keys()].filter((key) => key.includes('/revisions/')),
+      [],
+    );
+  });
+
+  test('退避の準備の後に履歴が無効になった場合は、更新に成功し、リビジョンの行と退避の本文を残さない。', async () => {
+    const api = createApi();
+    const { id, update } = await api.publish();
+    api.hooks.beforeHead = () => {
+      api.sqlite
+        .prepare('UPDATE documents SET revisions_enabled = 0 WHERE id = ?')
+        .run(id);
+    };
+
+    const res = await update('二版', '# 二');
+
+    assert.equal(res.status, 200);
+    assert.equal(api.revisionsOf(id).length, 0);
+    assert.deepEqual(
+      [...api.objects.keys()].filter((key) => key.includes('/revisions/')),
+      [],
     );
   });
 

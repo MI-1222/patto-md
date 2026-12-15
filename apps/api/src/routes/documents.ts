@@ -2138,12 +2138,16 @@ documentsRouter.put(
     let revision: PreparedRevision | null = null;
     let revisionStatements: D1PreparedStatement[] = [];
     try {
-      revision = await prepareRevision(
-        c.env.DB,
-        c.env.BUCKET,
-        authDoc,
-        expectedPrefix,
-      );
+      // 履歴の保存が無効な文書は、置き換える版を残さない。
+      revision =
+        authDoc.revisions_enabled === 1
+          ? await prepareRevision(
+              c.env.DB,
+              c.env.BUCKET,
+              authDoc,
+              expectedPrefix,
+            )
+          : null;
       if (revision) {
         revisionStatements = buildRevisionStatements(c.env.DB, revision, {
           documentId: id,
@@ -2250,13 +2254,13 @@ documentsRouter.put(
       );
     }
 
-    // 上限を超えて D1 から外れた古い版の本文を削除する。失敗は応答に影響しない。
+    // 上限を超えて D1 から外れた古い版の本文と、確定の直前に履歴が無効になって参照されなくなった退避の本文を削除する。
+    // どのリビジョンも参照しないキーだけが削除される。失敗は応答に影響しない。
     if (revision) {
-      await discardRevisionObjects(
-        c.env.DB,
-        c.env.BUCKET,
-        revision.purgedR2Keys,
-      );
+      await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+        revision.contentR2Key,
+        ...revision.purgedR2Keys,
+      ]);
     }
 
     c.header('Cache-Control', 'no-store');

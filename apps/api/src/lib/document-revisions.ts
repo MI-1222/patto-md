@@ -204,10 +204,20 @@ export async function prepareRevision(
 }
 
 /**
+ * 文書で履歴の保存が有効なことを表す条件。`?` には文書 ID を束縛する。
+ *
+ * 退避の準備の後に設定が無効へ変わった場合に、履歴を削除した文書へ行が加わらないようにする。
+ */
+const REVISIONS_ENABLED_SQL = `EXISTS (
+  SELECT 1 FROM documents WHERE id = ? AND revisions_enabled = 1
+)`;
+
+/**
  * リビジョンの追加と、上限を超えた古い版の削除を行う D1 の文を作る。
  *
  * 文書の更新と同じバッチの、文書の更新より前に置く。
- * `guard` が偽の場合は、どちらの文も行を変更しない。
+ * `guard` が偽の場合と、文書の履歴の保存が無効な場合は、どちらの文も行を変更しない。
+ * 呼び出し側は、文書の読み取りで履歴の保存が有効な場合に限って、退避の準備をする。
  *
  * @param db - D1 データベース。
  * @param prepared - `prepareRevision` が返したリビジョン。
@@ -245,7 +255,7 @@ export function buildRevisionStatements(
           created_by_provider,
           created_via
         ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE ${guard.sql}`,
+        WHERE ${guard.sql} AND ${REVISIONS_ENABLED_SQL}`,
       )
       .bind(
         prepared.id,
@@ -258,16 +268,19 @@ export function buildRevisionStatements(
         actor?.provider ?? null,
         via,
         ...guard.params,
+        documentId,
       ),
     db
       .prepare(
         `DELETE FROM document_revisions
-        WHERE document_id = ? AND revision_number <= ? AND ${guard.sql}`,
+        WHERE document_id = ? AND revision_number <= ? AND ${guard.sql}
+          AND ${REVISIONS_ENABLED_SQL}`,
       )
       .bind(
         documentId,
         prepared.revisionNumber - MAX_DOCUMENT_REVISIONS,
         ...guard.params,
+        documentId,
       ),
   ];
 }
@@ -275,7 +288,8 @@ export function buildRevisionStatements(
 /**
  * どのリビジョンも参照していない R2 キーだけを削除する。
  *
- * 確定の失敗で残ったコピーや、上限を超えて D1 から外れた古い版に使う。
+ * 確定の失敗で残ったコピー、確定の直前に履歴が無効になって行が入らなかったコピー、
+ * 上限を超えて D1 から外れた古い版に使う。
  * 参照を確かめられない場合は、削除せずに残す。失敗は記録に留め、呼び出し側へ送出しない。
  *
  * @param db - D1 データベース。
