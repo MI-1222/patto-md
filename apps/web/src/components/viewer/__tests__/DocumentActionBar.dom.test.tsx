@@ -1063,3 +1063,73 @@ describe('DocumentActionBar のダウンロード', () => {
     expect(findButtonByTitle(MARKDOWN_TITLE)?.disabled).toBe(false);
   });
 });
+
+describe('DocumentActionBar 期限切れの後の猶予の表示', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(null, { status: 401 })),
+    );
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  /** 指定の日数だけ現在から離れた有効期限で、部品を描画する。負の値は期限切れ。 */
+  async function renderWithExpiryOffsetDays(days: number) {
+    const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          title="見出し"
+          rawMarkdown="# 見出し"
+          attachments={[]}
+          expiresAt={expiresAt}
+          createdAt="2026-12-01T00:00:00.000Z"
+        />,
+      );
+    });
+  }
+
+  /** 猶予の表示の要素を返す。無ければ `undefined`。 */
+  function findGraceNote() {
+    return Array.from(container.querySelectorAll('span')).find((span) =>
+      span.textContent?.startsWith('猶予期間中'),
+    );
+  }
+
+  it('期限を過ぎて猶予の期間中なら、残りの日数と、期限の後の扱いの説明を出す。', async () => {
+    await renderWithExpiryOffsetDays(-1.5);
+
+    const note = findGraceNote();
+    expect(note?.textContent).toBe('猶予期間中 (残り 5日)');
+    expect(note?.getAttribute('title')).toContain('7 日間');
+    expect(note?.getAttribute('title')).toContain('37 日後');
+  });
+
+  it('期限の前の文書には、猶予の表示を出さない。', async () => {
+    await renderWithExpiryOffsetDays(3);
+
+    expect(findGraceNote()).toBeUndefined();
+  });
+
+  it('猶予の終わりを過ぎた文書には、猶予の表示を出さない。', async () => {
+    await renderWithExpiryOffsetDays(-10);
+
+    expect(findGraceNote()).toBeUndefined();
+  });
+});

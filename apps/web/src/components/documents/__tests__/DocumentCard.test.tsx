@@ -613,3 +613,58 @@ describe('文書カードの Markdown の取得 (`DocumentCard`)', () => {
     });
   });
 });
+
+describe('文書カードの猶予期間の表示 (`DocumentCard`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  /** 有効期限が、現在から指定の日数だけ後 (負なら前) の文書を描画する。 */
+  async function renderWithExpiry(daysFromNow: number) {
+    const expiresAt = new Date(
+      Date.now() + daysFromNow * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    await act(async () => {
+      root.render(
+        <DocumentCard document={{ ...sampleDocument, expiresAt }} isMine />,
+      );
+    });
+  }
+
+  it('期限を過ぎて猶予の期間内の文書に、期限切れと猶予の残りを示す。', async () => {
+    // 日数の境目の揺れを避けるため、期限から 1.5 日後 (猶予の残りは 5.5 日) にする。
+    await renderWithExpiry(-1.5);
+
+    expect(container.textContent).toContain('期限切れ');
+    expect(container.textContent).toContain('猶予期間中 (残り 5日)');
+    const note = Array.from(container.querySelectorAll('span')).find((span) =>
+      span.textContent?.startsWith('猶予期間中'),
+    );
+    expect(note?.getAttribute('title')).toContain('37 日後');
+  });
+
+  it('猶予の期間も過ぎた文書には、猶予の表示を出さない。', async () => {
+    await renderWithExpiry(-8);
+
+    expect(container.textContent).toContain('期限切れ');
+    expect(container.textContent).not.toContain('猶予期間中');
+  });
+
+  it('有効期限の内の文書には、猶予の表示を出さない。', async () => {
+    await renderWithExpiry(2);
+
+    expect(container.textContent).not.toContain('猶予期間中');
+  });
+});

@@ -3,6 +3,7 @@
  *
  * 現在時刻を引数で受け取れるため、テストでは固定の時刻を使える。
  */
+import { calculateGraceEndsAt, resolveExpiryState } from '@patto-md/shared';
 
 /** 期限が近いとみなす残り時間(ミリ秒)。24 時間。 */
 export const EXPIRING_SOON_MS = 24 * 60 * 60 * 1000;
@@ -47,4 +48,24 @@ export function isExpiringSoon(
   if (!expiresAt) return false;
   const diffMs = new Date(expiresAt).getTime() - now;
   return diffMs > 0 && diffMs < EXPIRING_SOON_MS;
+}
+
+/**
+ * 猶予の期間内の文書に添える、猶予の残りの表示を返す。
+ *
+ * 有効期限を過ぎた後も、猶予の期間内は、所有者とフォルダ管理者が回収できる。有効期限の内の文書、
+ * 無期限の文書、猶予の期間も過ぎた文書には、表示は無い。
+ *
+ * @param expiresAt - 有効期限(ISO 8601 形式)。無期限は `null`。
+ * @param now - 現在時刻(ミリ秒)。既定は現在。
+ * @returns `猶予期間中 (残り N日)` の形の文字列。猶予の期間内でなければ `null`。
+ */
+export function formatGraceNote(
+  expiresAt: string | null,
+  now: number = Date.now(),
+): string | null {
+  if (resolveExpiryState(expiresAt, new Date(now)) !== 'grace') return null;
+  const graceEndsAt = calculateGraceEndsAt(expiresAt as string);
+  if (graceEndsAt === null) return null;
+  return `猶予期間中 (${formatRemainingTime(graceEndsAt, now)})`;
 }

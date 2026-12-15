@@ -7,7 +7,11 @@ import {
 } from '../../lib/api';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
-import { formatRemainingTime } from '../../lib/documents/expiry';
+import {
+  formatGraceNote,
+  formatRemainingTime,
+} from '../../lib/documents/expiry';
+import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { getDocumentTokens } from '../../lib/storage';
 import {
   LinkIcon,
@@ -283,6 +287,10 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
     () => formatRemainingTime(doc.expiresAt),
     [doc.expiresAt],
   );
+  const graceNote = useMemo(
+    () => formatGraceNote(doc.expiresAt),
+    [doc.expiresAt],
+  );
   const isExpiringSoon =
     doc.expiresAt !== null &&
     new Date(doc.expiresAt).getTime() - Date.now() < 1000 * 60 * 60 * 24;
@@ -308,6 +316,14 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
               <ClockIcon className="size-3 text-neutral-400" />
               {remaining}
             </span>
+            {graceNote && (
+              <span
+                className="text-[11px] text-red-300/90"
+                title={describeGracePeriod()}
+              >
+                {graceNote}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">

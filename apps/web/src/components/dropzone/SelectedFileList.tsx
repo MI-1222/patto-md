@@ -26,6 +26,10 @@ import type {
   ReconciliationResult,
   ResolvedAsset,
 } from '../../lib/markdown';
+import {
+  describeDeletionSchedule,
+  describeGracePeriodSummary,
+} from '../../lib/documents/gracePeriod';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { assessPublishFiles } from '../../lib/api/publishFiles';
 
@@ -946,6 +950,14 @@ export function SelectedFileList({
             )}
           </button>
         </div>
+
+        <details className="rounded-lg border border-neutral-800 bg-neutral-900/40 px-3 py-2 text-xs text-neutral-400">
+          <summary className="cursor-pointer text-neutral-300 select-none">
+            期限を過ぎた後の扱い
+          </summary>
+          <p className="mt-2 leading-relaxed">{describeGracePeriodSummary()}</p>
+          <p className="mt-1 leading-relaxed">{describeDeletionSchedule()}</p>
+        </details>
       </div>
     </div>
   );

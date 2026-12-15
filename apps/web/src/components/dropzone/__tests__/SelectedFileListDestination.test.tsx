@@ -144,4 +144,18 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
 
     expect(findPublishButton()?.disabled).toBe(true);
   });
+
+  it('期限を過ぎた後の扱い (猶予の日数と、物理削除の時期) を、公開の操作の近くに示す。', async () => {
+    await renderWithDestination();
+
+    const details = container.querySelector('details');
+    expect(details?.querySelector('summary')?.textContent).toBe(
+      '期限を過ぎた後の扱い',
+    );
+    expect(details?.textContent).toContain('一般の閲覧はすぐに止まります');
+    expect(details?.textContent).toContain('7 日間');
+    expect(details?.textContent).toContain('8 日後');
+    expect(details?.textContent).toContain('14 日後');
+    expect(details?.textContent).toContain('37 日後');
+  });
 });

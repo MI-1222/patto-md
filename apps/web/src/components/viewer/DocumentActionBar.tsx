@@ -40,7 +40,11 @@ import {
 import { addMyDocumentId } from '../../lib/storage/myDocuments';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
-import { formatRemainingTime } from '../../lib/documents/expiry';
+import {
+  formatGraceNote,
+  formatRemainingTime,
+} from '../../lib/documents/expiry';
+import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
@@ -521,6 +525,9 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     [expiresAt],
   );
 
+  /** 猶予の期間中の文書に添える、猶予の残りの表示。猶予の期間中でなければ `null`。 */
+  const graceNote = useMemo(() => formatGraceNote(expiresAt), [expiresAt]);
+
   /** 日本語ロケールで整形した公開日文字列。 */
   const formattedCreatedDate = useMemo(
     () => formatDate(createdAt),
@@ -549,6 +556,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             <ClockIcon className="size-3" />
             <span>{remainingText}</span>
           </div>
+          {graceNote && (
+            <span
+              className="text-xs text-red-300/90"
+              title={describeGracePeriod()}
+            >
+              {graceNote}
+            </span>
+          )}
 
           {visibility === 'protected' && (
             <div
