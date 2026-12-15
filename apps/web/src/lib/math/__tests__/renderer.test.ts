@@ -304,6 +304,71 @@ describe('別行立ての数式の縮小 (fitDisplayMath)', () => {
     expect(math.style.fontSize).toBe('10px');
   });
 
+  it('収める幅を指定すると、要素の幅によらず、その幅に収まる大きさにする。', async () => {
+    const { display, math } = await mountMeasuredDisplay({
+      availableWidth: 1000,
+      contentWidth: () =>
+        (1000 * parseFloat(math.style.fontSize || '20px')) / 20,
+    });
+    fitDisplayMath(display);
+    expect(math.style.fontSize).toBe('');
+
+    fitDisplayMath(display, 500);
+
+    expect(math.style.fontSize).toBe('10px');
+  });
+
+  it('印刷の前の収め直しは、画面が紙面より狭い端末でも、紙面の幅を基準にする。', async () => {
+    // 画面の幅 (360px) では 6px に縮み、紙面の幅 (680px) では 11.33px に収まる。
+    const { display, math } = await mountMeasuredDisplay({
+      availableWidth: 360,
+      contentWidth: () =>
+        (1200 * parseFloat(math.style.fontSize || '20px')) / 20,
+    });
+    fitDisplayMath(display);
+    expect(math.style.fontSize).toBe('10px');
+
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(math.style.fontSize).toBe('11.33px');
+
+    window.dispatchEvent(new Event('afterprint'));
+    expect(math.style.fontSize).toBe('10px');
+  });
+
+  it('印刷の前に紙面の幅へ収め直し、印刷の後に画面の幅へ戻す。', async () => {
+    const { display, math } = await mountMeasuredDisplay({
+      availableWidth: 1000,
+      contentWidth: () =>
+        (1200 * parseFloat(math.style.fontSize || '20px')) / 20,
+    });
+    fitDisplayMath(display);
+    expect(math.style.fontSize).toBe('16.66px');
+
+    window.dispatchEvent(new Event('beforeprint'));
+    // 680px に収める。
+    expect(math.style.fontSize).toBe('11.33px');
+
+    window.dispatchEvent(new Event('afterprint'));
+    expect(math.style.fontSize).toBe('16.66px');
+  });
+
+  it('印刷の前の収め直しは、本文の幅との差 (字下げ) を、紙面の幅から引く。', async () => {
+    const { display, math } = await mountMeasuredDisplay({
+      availableWidth: 700,
+      contentWidth: () =>
+        (1000 * parseFloat(math.style.fontSize || '20px')) / 20,
+    });
+    // 本文 (article) が 800px、数式の入れ物が 700px。字下げは 100px で、収める幅は 580px になる。
+    const article = document.createElement('article');
+    Object.defineProperty(article, 'clientWidth', { value: 800 });
+    display.parentElement?.insertBefore(article, display);
+    article.appendChild(display);
+
+    window.dispatchEvent(new Event('beforeprint'));
+
+    expect(math.style.fontSize).toBe('11.6px');
+  });
+
   it('縮めた後に幅が広がった場合は、元の大きさを基準に測り直して指定を外す。', async () => {
     let availableWidth = 500;
     const { display, math } = await mountMeasuredDisplay({
