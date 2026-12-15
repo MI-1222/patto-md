@@ -16,7 +16,12 @@ import { addMyDocumentId } from './myDocuments.ts';
 /** `localStorage` の保存キー名。 */
 export const DOCUMENT_TOKENS_STORAGE_KEY = 'patto_md_document_tokens';
 
-/** 最大保持トークン件数(LRUパージ上限)。 */
+/**
+ * 閲覧トークンのみの記録の最大保持件数(LRUパージ上限)。
+ *
+ * 編集トークンや共同編集トークンを持つ記録は、この上限の対象にしない。
+ * 失うと匿名で公開した文書を編集・管理できなくなり、取り戻す手段が無いためである。
+ */
 const MAX_STORED_COUNT = 100;
 
 /** ストレージに保持するドキュメントごとのトークンレコード定義。 */
@@ -105,8 +110,19 @@ function readTokenMap(): DocumentTokenMap {
 }
 
 /**
+ * 記録が編集トークンまたは共同編集トークンを持つか判定する。
+ *
+ * @param record - 判定対象のトークンレコード。
+ * @returns いずれかを持つ場合は `true`。
+ */
+function hasCapabilityToken(record: StoredDocumentTokens): boolean {
+  return Boolean(record.editToken || record.modifyToken);
+}
+
+/**
  * トークンマップ全体を `localStorage` に保存する。
- * 最大保持件数を超過した場合は `savedAt` の最も古いレコードから自動破棄(LRUパージ)する。
+ * 編集トークンまたは共同編集トークンを持つ記録は、件数にかかわらずすべて保持する。
+ * 閲覧トークンのみの記録が最大保持件数を超過した場合は、`savedAt` の最も古いものから自動破棄(LRUパージ)する。
  *
  * @param map - 保存対象のトークンマップ。
  */
@@ -117,19 +133,28 @@ function writeTokenMap(map: DocumentTokenMap): void {
 
   try {
     const entries = Object.entries(map);
+    const viewOnlyEntries = entries.filter(
+      ([, record]) => !hasCapabilityToken(record),
+    );
 
-    if (entries.length > MAX_STORED_COUNT) {
-      entries.sort(
+    let keptEntries = entries;
+    if (viewOnlyEntries.length > MAX_STORED_COUNT) {
+      viewOnlyEntries.sort(
         (a, b) =>
           new Date(b[1].savedAt).getTime() - new Date(a[1].savedAt).getTime(),
       );
-      entries.length = MAX_STORED_COUNT;
+      const keptViewOnlyKeys = new Set(
+        viewOnlyEntries.slice(0, MAX_STORED_COUNT).map(([key]) => key),
+      );
+      keptEntries = entries.filter(
+        ([key, record]) =>
+          hasCapabilityToken(record) || keptViewOnlyKeys.has(key),
+      );
     }
 
-    const trimmedMap: DocumentTokenMap = Object.fromEntries(entries);
     window.localStorage.setItem(
       DOCUMENT_TOKENS_STORAGE_KEY,
-      JSON.stringify(trimmedMap),
+      JSON.stringify(Object.fromEntries(keptEntries)),
     );
   } catch (error) {
     console.warn('localStorage へのトークンマップ保存に失敗。', error);
@@ -225,7 +250,8 @@ export interface ImportedDocumentTokens {
  *
  * 既に保存している種類のトークンは上書きせず、無い種類だけを足す。
  * 悪意のある移行の情報で、正しいトークンを偽の値に置き換えられないようにするためである。
- * 新しい文書の記録は、保存の上限 (100 件) の空きの範囲でだけ足し、既存の記録を押し出さない。
+ * 新しい文書の記録は、編集用か更新用のトークンを持つ記録が 100 件に達するまでの空きの範囲でだけ足す。
+ * 閲覧用のトークンのみの記録は、空きの数に含めない。移行の情報で保存の量を増やされないようにするためである。
  * 足した記録の保存日時は移行元の `savedAt` とし、解釈できない値は現在、未来の値は現在に丸める。
  * 既存の記録の保存日時は変えない。作成した文書の一覧には加えない。
  *
@@ -238,7 +264,8 @@ export function mergeImportedDocumentTokens(
   const map = readTokenMap();
   const addedIds: string[] = [];
   const nowMs = Date.now();
-  let freeSlots = MAX_STORED_COUNT - Object.keys(map).length;
+  let freeSlots =
+    MAX_STORED_COUNT - Object.values(map).filter(hasCapabilityToken).length;
 
   for (const entry of entries) {
     if (!SLUG_PATTERN.test(entry.id)) {
@@ -264,7 +291,7 @@ export function mergeImportedDocumentTokens(
       continue;
     }
 
-    // 未来の日時を受け入れると、保存の上限で残す順序を乗っ取られるため、現在に丸める。
+    // 移行元の値をそのまま信用せず、未来の日時は現在に丸める。
     const parsedSavedAt = entry.savedAt ? Date.parse(entry.savedAt) : NaN;
     const importedSavedAt = new Date(
       Number.isNaN(parsedSavedAt) ? nowMs : Math.min(parsedSavedAt, nowMs),

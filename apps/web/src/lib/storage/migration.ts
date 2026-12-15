@@ -19,7 +19,7 @@ export const MIGRATION_HASH_KEY = 'migrate';
 /** 移す情報の形式の版。 */
 const MIGRATION_PAYLOAD_VERSION = 1;
 
-/** 移す文書とトークンの、それぞれの最大件数 (保存の上限と同じ)。 */
+/** 移す文書とトークンの、それぞれの最大件数。 */
 export const MAX_MIGRATION_ENTRIES = 100;
 
 /** 1 件の文書のトークン。 */
@@ -30,7 +30,7 @@ export interface MigrationDocumentTokens {
   editToken?: string;
   /** 更新用のトークン。 */
   modifyToken?: string;
-  /** 移行元で保存した日時 (ISO 8601)。移行先の保存の上限で、古いものから捨てるために使う。 */
+  /** 移行元で保存した日時 (ISO 8601)。移行先の保存日時に使う。 */
   savedAt?: string;
 }
 
@@ -218,7 +218,7 @@ export function collectMigrationPayload(): MigrationPayload {
  *
  * 既に保存している種類のトークンは上書きしない (`mergeImportedDocumentTokens`)。
  * 作成した文書の一覧には `documentIds` だけを、移行先の一覧の後ろに、移す情報の順序で加える。
- * 移行先の情報は押し出さず、保存の上限 (100 件) の空きの範囲でだけ足す。
+ * 移行先のトークンは押し出さず、編集用か更新用のトークンを持つ記録が 100 件に達するまでの空きの範囲でだけ足す。
  *
  * @param payload - 移す情報。
  * @returns 実際にトークンを足した文書の数と、一覧に加えた件数。
