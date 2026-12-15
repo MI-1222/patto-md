@@ -251,6 +251,63 @@ export function planMove(
   return { ok: true, kind: 'changed', loosened, tightened };
 }
 
+/** 移動の見込みの、画面に出す説明。 */
+export interface MovePlanDescription {
+  /** 説明の種類。`error` は移動できない、`warning` は確認が要る、`info` は参考、`same` は今と同じ場所。 */
+  tone: 'same' | 'info' | 'warning' | 'error';
+  /** 説明の文。 */
+  message: string;
+  /** 移動の実行に、影響の確認 (チェック) が要るか。 */
+  requiresConfirm: boolean;
+  /** 移動を実行できるか。 */
+  canMove: boolean;
+}
+
+/**
+ * 移動の見込みを、画面に出す説明にする。
+ *
+ * 公開範囲が緩むときは、より多くの人に見えるようになるため、影響の確認を要する。
+ * 厳しくなるときは、参考として件数を知らせる。
+ *
+ * @param plan - `planMove` の結果。
+ * @returns 説明と、実行の可否。
+ */
+export function describeMovePlan(plan: MovePlan): MovePlanDescription {
+  if (!plan.ok) {
+    const message = {
+      cycle: '自分自身と、自分の子孫の下へは移動できません。',
+      depth: `移動すると、深さの上限 (${MAX_FOLDER_DEPTH} 段) を超えます。`,
+      missing: '移動するフォルダか、移動先のフォルダが見つかりません。',
+    }[plan.reason];
+    return { tone: 'error', message, requiresConfirm: false, canMove: false };
+  }
+  if (plan.kind === 'same') {
+    return {
+      tone: 'same',
+      message: '今と同じ場所です。移動先を変えてください。',
+      requiresConfirm: false,
+      canMove: false,
+    };
+  }
+  if (plan.loosened > 0) {
+    return {
+      tone: 'warning',
+      message: `移動すると、${plan.loosened} 件のフォルダの公開範囲が、今より緩くなります。今まで親の公開範囲で制限されていた中身が、より多くの人に見えるようになります。`,
+      requiresConfirm: true,
+      canMove: true,
+    };
+  }
+  return {
+    tone: 'info',
+    message:
+      plan.tightened > 0
+        ? `移動すると、${plan.tightened} 件のフォルダの公開範囲が、今より厳しくなります。`
+        : '移動しても、公開範囲は変わりません。',
+    requiresConfirm: false,
+    canMove: true,
+  };
+}
+
 /** 実効の公開範囲の説明。 */
 export interface EffectiveVisibilityDescription {
   /** 実効の公開範囲。 */

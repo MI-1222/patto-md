@@ -3,6 +3,7 @@ import { MAX_FOLDER_DEPTH, type FolderListItem } from '@patto-md/shared';
 import {
   buildParentOptions,
   describeEffectiveVisibility,
+  describeMovePlan,
   describeParentOptionReason,
   isFolderOwner,
   planMove,
@@ -377,5 +378,91 @@ describe('所有者の判定(`isFolderOwner`)', () => {
     expect(
       isFolderOwner(user, { ownerUserId: null, ownerProvider: null }),
     ).toBe(false);
+  });
+});
+
+describe('移動の見込みの説明(`describeMovePlan`)', () => {
+  it('同じ場所は、実行できない。', () => {
+    expect(describeMovePlan({ ok: true, kind: 'same' })).toEqual({
+      tone: 'same',
+      message: '今と同じ場所です。移動先を変えてください。',
+      requiresConfirm: false,
+      canMove: false,
+    });
+  });
+
+  it('循環、深さ、見つからない、のそれぞれで、実行できない誤りを返す。', () => {
+    const expected = {
+      cycle: '自分自身と、自分の子孫の下へは移動できません。',
+      depth: '移動すると、深さの上限 (10 段) を超えます。',
+      missing: '移動するフォルダか、移動先のフォルダが見つかりません。',
+    } as const;
+    for (const reason of ['cycle', 'depth', 'missing'] as const) {
+      expect(describeMovePlan({ ok: false, reason })).toEqual({
+        tone: 'error',
+        message: expected[reason],
+        requiresConfirm: false,
+        canMove: false,
+      });
+    }
+  });
+
+  it('緩むときは、件数を添えた警告を出し、影響の確認を要する。', () => {
+    const description = describeMovePlan({
+      ok: true,
+      kind: 'changed',
+      loosened: 3,
+      tightened: 0,
+    });
+    expect(description).toMatchObject({
+      tone: 'warning',
+      requiresConfirm: true,
+      canMove: true,
+    });
+    expect(description.message).toContain('3 件');
+    expect(description.message).toContain('緩く');
+  });
+
+  it('緩む数があれば、厳しくなる数があっても、確認を要する。', () => {
+    expect(
+      describeMovePlan({
+        ok: true,
+        kind: 'changed',
+        loosened: 1,
+        tightened: 2,
+      }).requiresConfirm,
+    ).toBe(true);
+  });
+
+  it('厳しくなるだけのときは、件数を知らせ、確認は要しない。', () => {
+    const description = describeMovePlan({
+      ok: true,
+      kind: 'changed',
+      loosened: 0,
+      tightened: 2,
+    });
+    expect(description).toMatchObject({
+      tone: 'info',
+      requiresConfirm: false,
+      canMove: true,
+    });
+    expect(description.message).toContain('2 件');
+    expect(description.message).toContain('厳しく');
+  });
+
+  it('公開範囲が変わらないときは、変わらない旨を知らせる。', () => {
+    expect(
+      describeMovePlan({
+        ok: true,
+        kind: 'changed',
+        loosened: 0,
+        tightened: 0,
+      }),
+    ).toEqual({
+      tone: 'info',
+      message: '移動しても、公開範囲は変わりません。',
+      requiresConfirm: false,
+      canMove: true,
+    });
   });
 });
