@@ -60,6 +60,10 @@ function createMockR2Bucket() {
       }
       return {
         key,
+        // 実際の R2 は本体をストリームで返す。このモックは `put` が受け付ける形のまま返す。
+        body: item.body,
+        httpMetadata: { contentType: item.contentType },
+        customMetadata: undefined,
         text: async () =>
           typeof item.body === 'string'
             ? item.body

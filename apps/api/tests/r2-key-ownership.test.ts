@@ -95,6 +95,12 @@ function createApi() {
       key.endsWith('.md')
         ? { size: 100, httpMetadata: { contentType: 'text/markdown' } }
         : { size: 1024, httpMetadata: { contentType: 'image/png' } },
+    get: async () => ({
+      body: '# 本文',
+      httpMetadata: { contentType: 'text/markdown' },
+    }),
+    put: async () => ({}),
+    delete: async () => {},
   };
 
   const app = new Hono<AppEnv>();

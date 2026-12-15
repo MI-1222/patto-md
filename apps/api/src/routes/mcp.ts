@@ -116,6 +116,13 @@ import {
   UPDATE_GUIDANCE,
 } from '../lib/mcp-guidance.ts';
 import { resolveFrontendOrigin } from '../lib/origin.ts';
+import {
+  buildRevisionStatements,
+  discardRevisionObjects,
+  prepareRevision,
+  resolveRevisionActor,
+  type PreparedRevision,
+} from '../lib/document-revisions.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -981,6 +988,25 @@ mcpRouter.post('/', async (c) => {
 
       const updatedAt = new Date().toISOString();
 
+      // 置き換える現行の版を、リビジョンとして退避する。
+      // 文書が更新されない場合は、リビジョンも追加しない。
+      let revision: PreparedRevision | null = null;
+      try {
+        revision = await prepareRevision(
+          c.env.DB,
+          c.env.BUCKET,
+          doc,
+          expectedPrefix,
+        );
+      } catch (error) {
+        console.error('MCP 更新前の版の退避エラー:', error);
+        await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
+        return {
+          isError: true,
+          content: [{ type: 'text', text: '更新前の版の退避に失敗しました。' }],
+        };
+      }
+
       // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
       // 有効期限の延長などが付け替えた本文のキーを、古い読み取りで上書きしないためである。
       // 文書の更新は `updated_at` を変えるため、この条件を使う文は文書の更新より前に置く。
@@ -1090,7 +1116,20 @@ mcpRouter.post('/', async (c) => {
             );
 
       try {
+        const revisionStatements = revision
+          ? buildRevisionStatements(c.env.DB, revision, {
+              documentId: id,
+              createdAt: updatedAt,
+              actor: await resolveRevisionActor(c, {
+                provider: doc.owner_provider,
+                userId: doc.owner_user_id,
+              }),
+              via: 'mcp',
+              guard: unchanged,
+            })
+          : [];
         const statements = [
+          ...revisionStatements,
           ...deleteUnusedStatements,
           ...attachmentStatements,
           ...tagDeleteStatements,
@@ -1098,12 +1137,18 @@ mcpRouter.post('/', async (c) => {
           ...tagInsertStatements,
         ];
         const updateIndex =
+          revisionStatements.length +
           deleteUnusedStatements.length +
           attachmentStatements.length +
           tagDeleteStatements.length;
         const batchResults = await c.env.DB.batch(statements);
         if (batchResults[updateIndex]?.meta.changes === 0) {
           await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
+          if (revision) {
+            await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+              revision.contentR2Key,
+            ]);
+          }
           return {
             isError: true,
             content: [
@@ -1117,6 +1162,12 @@ mcpRouter.post('/', async (c) => {
       } catch (error) {
         console.error('MCP D1 更新エラー:', error);
         const committed = await confirmContentKey(c.env.DB, id, newContentKey);
+        // 確定した後に届いた失敗の可能性があるため、参照の無い本文だけを削除する。
+        if (revision) {
+          await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+            revision.contentR2Key,
+          ]);
+        }
         if (committed === false) {
           // 確定した後に別の操作が本文を差し替えた場合は、その操作が画像を引き継いでいる。
           // 参照の無いキーだけを削除し、参照を確かめられなければ削除しない。
@@ -1154,6 +1205,15 @@ mcpRouter.post('/', async (c) => {
             ],
           };
         }
+      }
+
+      // 上限を超えて D1 から外れた古い版の本文を削除する。失敗は応答に影響しない。
+      if (revision) {
+        await discardRevisionObjects(
+          c.env.DB,
+          c.env.BUCKET,
+          revision.purgedR2Keys,
+        );
       }
 
       // 更新は D1 で確定しているため、旧本文の削除の失敗は記録に留める。

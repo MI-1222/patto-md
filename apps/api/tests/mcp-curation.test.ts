@@ -63,7 +63,7 @@ function createMockBucket() {
     },
     async get(key: string) {
       const body = store.get(key);
-      return body === undefined ? null : { key, text: async () => body };
+      return body === undefined ? null : { key, body, text: async () => body };
     },
     async put(key: string, value: string | ArrayBuffer | ArrayBufferView) {
       putKeys.push(key);
@@ -3445,5 +3445,95 @@ describe('MCP remove_folder_tag ツール', () => {
 
     assert.match(result.text, /外した文書の件数: 2/);
     assert.deepStrictEqual(tagsOf(api, 'doc-child-001'), ['draft']);
+  });
+});
+
+describe('MCP update_document のリビジョンの退避', () => {
+  type Api = ReturnType<typeof createMcpApi>;
+  const update = (api: Api, pat: string, content: string) =>
+    api.call(pat, 'update_document', { id: 'docrevis0001', content });
+  const revisionsOf = (api: Api) =>
+    api.sqlite
+      .prepare(
+        `SELECT * FROM document_revisions WHERE document_id = ?
+         ORDER BY revision_number`,
+      )
+      .all('docrevis0001') as unknown as Array<{
+      revision_number: number;
+      title: string;
+      content_r2_key: string;
+      created_by_user_id: string | null;
+      created_by_provider: string | null;
+      created_via: string;
+    }>;
+  const seed = async (api: Api) => {
+    await api.seedDocument('docrevis0001', { title: '旧題名' });
+    api.bucket.store.set('exp-7d/uploads/docrevis0001/content.md', '# 旧本文');
+  };
+
+  test('更新に成功すると、置き換えた版が MCP 経由のリビジョンとして残る。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api);
+
+    const result = await update(api, pat, '# 新本文');
+
+    assert.strictEqual(result.isError, false, result.text);
+    const [revision] = revisionsOf(api);
+    assert.strictEqual(revisionsOf(api).length, 1);
+    assert.strictEqual(revision.revision_number, 1);
+    assert.strictEqual(revision.title, '旧題名');
+    assert.strictEqual(revision.created_via, 'mcp');
+    assert.strictEqual(revision.created_by_user_id, 'user-a');
+    assert.strictEqual(revision.created_by_provider, 'github');
+    assert.match(
+      revision.content_r2_key,
+      /^exp-7d\/revisions\/docrevis0001\/1-[0-9a-f-]{36}\.md$/,
+    );
+    assert.strictEqual(
+      api.bucket.store.get(revision.content_r2_key),
+      '# 旧本文',
+    );
+  });
+
+  test('更新を重ねると、番号が増え、各版の本文が残る。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api);
+
+    assert.strictEqual((await update(api, pat, '# 二')).isError, false);
+    assert.strictEqual((await update(api, pat, '# 三')).isError, false);
+
+    const revisions = revisionsOf(api);
+    assert.deepStrictEqual(
+      revisions.map((revision) => revision.revision_number),
+      [1, 2],
+    );
+    assert.deepStrictEqual(
+      revisions.map((revision) =>
+        api.bucket.store.get(revision.content_r2_key),
+      ),
+      ['# 旧本文', '# 二'],
+    );
+  });
+
+  test('確認の後に別の操作が文書を更新した場合は、リビジョンも退避した本文も残らない。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    await seed(api);
+    api.hooks.beforeBatch = () => {
+      api.sqlite
+        .prepare('UPDATE documents SET updated_at = ? WHERE id = ?')
+        .run('2099-01-01T00:00:00.000Z', 'docrevis0001');
+    };
+
+    const result = await update(api, pat, '# 新本文');
+
+    assert.strictEqual(result.isError, true);
+    assert.strictEqual(revisionsOf(api).length, 0);
+    assert.deepStrictEqual(
+      [...api.bucket.store.keys()].filter((key) => key.includes('/revisions/')),
+      [],
+    );
   });
 });

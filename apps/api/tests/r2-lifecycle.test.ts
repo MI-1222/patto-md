@@ -1003,6 +1003,7 @@ describe('PUT /api/documents/:id (移行前旧プレフィックスドキュメ�
           contentType: key.endsWith('.md') ? 'text/markdown' : 'image/png',
         },
       }),
+      get: async () => null,
     };
 
     const app = new Hono<AppEnv>();

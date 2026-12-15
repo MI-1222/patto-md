@@ -90,6 +90,9 @@ async function createProtectedDocument(
   };
 }
 
+/** リビジョンとして退避した本文のキーかを判定する。保存した本文の数を数えるテストで除く。 */
+const isRevisionKey = (key: string) => key.includes('/revisions/');
+
 /** PAT の照合、文書の取得、公開に必要な範囲だけを持つアプリを作る。 */
 function createTestApp(
   tokens: UserApiTokenRecord[],
@@ -392,7 +395,7 @@ describe('MCP の本文の上限', () => {
       content: exactLimit,
     });
     assert.equal(accepted.isError, false);
-    assert.equal(putKeys.length, 1);
+    assert.equal(putKeys.filter((key) => !isRevisionKey(key)).length, 1);
   });
 });
 
@@ -584,7 +587,7 @@ describe('MCP の保存の上限', () => {
     });
 
     assert.equal(accepted.isError, false);
-    assert.equal(putKeys.length, 1);
+    assert.equal(putKeys.filter((key) => !isRevisionKey(key)).length, 1);
   });
 });
 

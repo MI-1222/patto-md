@@ -80,6 +80,13 @@ import {
   isFolderTagLimitError,
   isForeignKeyError,
 } from '../lib/folder-store.ts';
+import {
+  buildRevisionStatements,
+  discardRevisionObjects,
+  prepareRevision,
+  resolveRevisionActor,
+  type PreparedRevision,
+} from '../lib/document-revisions.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -1833,13 +1840,59 @@ documentsRouter.put(
       );
     });
 
+    // 置き換える現行の版を、リビジョンとして退避する。
+    // 文の書き込みの条件は文書の更新と同じで、文書が更新されない場合は、リビジョンも追加しない。
+    let revision: PreparedRevision | null = null;
+    let revisionStatements: D1PreparedStatement[] = [];
+    try {
+      revision = await prepareRevision(
+        c.env.DB,
+        c.env.BUCKET,
+        authDoc,
+        expectedPrefix,
+      );
+      if (revision) {
+        revisionStatements = buildRevisionStatements(c.env.DB, revision, {
+          documentId: id,
+          createdAt: updatedAt,
+          actor: await resolveRevisionActor(c, {
+            provider: authDoc.owner_provider,
+            userId: authDoc.owner_user_id,
+          }),
+          via: 'api',
+          guard: {
+            sql: `${keysUnused.sql} AND ${unchanged.sql}`,
+            params: [...keysUnused.params, ...unchanged.params],
+          },
+        });
+      }
+    } catch (error) {
+      console.error('更新前の版の退避エラー:', error);
+      if (revision) {
+        await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+          revision.contentR2Key,
+        ]);
+      }
+      return c.json(
+        { error: { message: '更新前の版の退避に失敗しました。' } },
+        500,
+      );
+    }
+
     try {
       const batchResults = await c.env.DB.batch([
+        ...revisionStatements,
         deleteAttachmentsStatement,
         ...insertAttachmentStatements,
         documentStatement,
       ]);
       if (batchResults.at(-1)?.meta.changes === 0) {
+        // 退避した本文は、どのリビジョンも参照しないため削除する。
+        if (revision) {
+          await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+            revision.contentR2Key,
+          ]);
+        }
         // どの文も書き込まれていない。原因を読み直して、応答を分ける。
         const current = await c.env.DB.prepare(
           'SELECT status, updated_at FROM documents WHERE id = ?',
@@ -1888,6 +1941,12 @@ documentsRouter.put(
       }
     } catch (error) {
       console.error('D1ドキュメント更新エラー:', error);
+      // 確定した後に届いた失敗の可能性があるため、参照の無い本文だけを削除する。
+      if (revision) {
+        await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+          revision.contentR2Key,
+        ]);
+      }
       return c.json(
         {
           error: {
@@ -1895,6 +1954,15 @@ documentsRouter.put(
           },
         },
         500,
+      );
+    }
+
+    // 上限を超えて D1 から外れた古い版の本文を削除する。失敗は応答に影響しない。
+    if (revision) {
+      await discardRevisionObjects(
+        c.env.DB,
+        c.env.BUCKET,
+        revision.purgedR2Keys,
       );
     }
 

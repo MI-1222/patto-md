@@ -498,6 +498,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
           return {
             query,
             args,
+            first: async () => null,
           };
         },
       }),
@@ -516,6 +517,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
         size: 100,
         httpMetadata: { contentType: 'text/markdown' },
       }),
+      get: async () => null,
     };
 
     const app = new Hono<AppEnv>();
