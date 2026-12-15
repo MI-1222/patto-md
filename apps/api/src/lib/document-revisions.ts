@@ -37,6 +37,8 @@ export interface PreparedRevision {
   contentR2Key: string;
   /** 置き換えられる版のタイトル。 */
   title: string;
+  /** 置き換えられる版の本文の大きさ (バイト)。保存容量の集計に使う。 */
+  contentSize: number;
   /** 上限を超えるため、確定と同時に D1 から削除する古い版の本文の R2 キー。 */
   purgedR2Keys: string[];
 }
@@ -49,6 +51,8 @@ export interface RevisionSourceDocument {
   title: string;
   /** 置き換えられる版の本文の R2 キー。 */
   content_r2_key: string;
+  /** 置き換えられる版の本文の大きさ (バイト)。取得していない場合は 0 と数える。 */
+  content_size?: number;
 }
 
 /** 書き込みを許す条件を表す SQL。`unchanged` と同じく、バッチの各文に付ける。 */
@@ -195,6 +199,7 @@ export async function prepareRevision(
       revisionNumber,
       contentR2Key,
       title: document.title,
+      contentSize: document.content_size ?? 0,
       purgedR2Keys: results.map((row) => row.content_r2_key),
     };
   } catch (error) {
@@ -250,11 +255,12 @@ export function buildRevisionStatements(
           revision_number,
           title,
           content_r2_key,
+          content_size,
           created_at,
           created_by_user_id,
           created_by_provider,
           created_via
-        ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE ${guard.sql} AND ${REVISIONS_ENABLED_SQL}`,
       )
       .bind(
@@ -263,6 +269,7 @@ export function buildRevisionStatements(
         prepared.revisionNumber,
         prepared.title,
         prepared.contentR2Key,
+        prepared.contentSize,
         createdAt,
         actor?.providerUserId ?? null,
         actor?.provider ?? null,

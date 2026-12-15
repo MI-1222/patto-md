@@ -572,6 +572,30 @@ describe('MCP の保存の上限', () => {
     assert.equal(putKeys.length, 0);
   });
 
+  test('履歴を保存する文書の update_document は、置き換える版の大きさも数えて、上限を超える場合に失敗。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = {
+      ...(await createProtectedDocument('QUOTAdoc0003')),
+      revisions_enabled: 1,
+      content_size: 10,
+    };
+    const content = '本文';
+    const { app, putKeys } = createTestApp([record], [doc], 6, {
+      document_count: 0,
+      total_bytes:
+        MAX_STORAGE_BYTES_PER_OWNER - Buffer.byteLength(content) - 10 + 1,
+    });
+
+    const rejected = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content,
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /保存容量の上限/);
+    assert.equal(putKeys.length, 0);
+  });
+
   test('上限ちょうどの update_document は成功。', async () => {
     const { token, record } = await createToken('github:owner');
     const doc = await createProtectedDocument('QUOTAdoc0002');

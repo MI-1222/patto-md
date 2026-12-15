@@ -951,7 +951,9 @@ mcpRouter.post('/', async (c) => {
             bytes:
               contentSize +
               keptBytes +
-              newAttachments.reduce((sum, att) => sum + att.fileSize, 0),
+              newAttachments.reduce((sum, att) => sum + att.fileSize, 0) +
+              // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
+              (doc.revisions_enabled === 1 ? (doc.content_size ?? 0) : 0),
           },
           id,
         );

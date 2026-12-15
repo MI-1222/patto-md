@@ -190,6 +190,31 @@ function createApi(options: { failUsageQuery?: boolean } = {}) {
     return ids;
   };
 
+  /** 文書にリビジョンの行を足す。本文の実体は不要で、集計の検査にだけ使う。 */
+  const seedRevision = (documentId: string, number: number, size: number) => {
+    sqlite
+      .prepare(
+        `INSERT INTO document_revisions
+           (id, document_id, revision_number, title, content_r2_key, content_size, created_at)
+         VALUES (?, ?, ?, '旧版', ?, ?, ?)`,
+      )
+      .run(
+        crypto.randomUUID(),
+        documentId,
+        number,
+        `exp-7d/revisions/${documentId}/${number}-seed.md`,
+        size,
+        new Date().toISOString(),
+      );
+  };
+
+  /** 文書の履歴の保存の設定を変える。 */
+  const setRevisionsEnabled = (documentId: string, enabled: boolean) => {
+    sqlite
+      .prepare('UPDATE documents SET revisions_enabled = ? WHERE id = ?')
+      .run(enabled ? 1 : 0, documentId);
+  };
+
   /** 文書の行を返す。 */
   const row = (id: string) =>
     sqlite
@@ -210,6 +235,8 @@ function createApi(options: { failUsageQuery?: boolean } = {}) {
     send,
     putContent,
     seed,
+    seedRevision,
+    setRevisionsEnabled,
     row,
     documentCount,
   };
@@ -287,6 +314,30 @@ describe('所有者の使用量の集計', () => {
     );
   });
 
+  test('リビジョンの大きさを合計し、集計から除く文書のリビジョンも数える。', async () => {
+    const api = createApi();
+    const [first, second] = api.seed(2, 100);
+    api.seedRevision(first, 1, 40);
+    api.seedRevision(first, 2, 60);
+    api.seedRevision(second, 1, 5);
+    // 数えない文書のリビジョンは、集計に入らない。
+    const [deleted] = api.seed(1, 0, { status: 'deleted' });
+    api.seedRevision(deleted, 1, 1000);
+    const owner = {
+      ownerProvider: OWNER.provider,
+      ownerUserId: OWNER.providerUserId,
+    };
+
+    assert.deepEqual(await getOwnerStorageUsage(api.db, owner, new Date()), {
+      documentCount: 2,
+      totalBytes: 305,
+    });
+    assert.deepEqual(
+      await getOwnerStorageUsage(api.db, owner, new Date(), first),
+      { documentCount: 1, totalBytes: 205 },
+    );
+  });
+
   test('猶予の期間の終わりの前後で、集計に数えるかが切り替わる。', async () => {
     const api = createApi();
     const now = new Date('2026-12-14T00:00:00.000Z');
@@ -329,6 +380,10 @@ describe('所有者の使用量の集計', () => {
     );
     assert.ok(
       plan.some((detail) => detail.includes('idx_attachments_document')),
+      plan.join('\n'),
+    );
+    assert.ok(
+      plan.some((detail) => detail.includes('idx_revisions_doc_rev')),
       plan.join('\n'),
     );
     assert.ok(!plan.some((detail) => /^SCAN/.test(detail)), plan.join('\n'));
@@ -509,6 +564,50 @@ describe('更新の上限', () => {
 
     assert.equal(res.status, 200);
     assert.equal(api.row(id)?.content_size, 250);
+  });
+
+  test('履歴を保存する文書の更新は、置き換える版の大きさも数えて、保存容量を超える場合に 403 で拒否。', async () => {
+    const api = createApi();
+    const { id, update } = await commitAndUpdate(api, 100);
+    api.setRevisionsEnabled(id, true);
+    // 新しい本文 150 と、リビジョンになる旧本文 100 の合計が、残りの 249 を超える。
+    api.seed(1, MAX_STORAGE_BYTES_PER_OWNER - 249);
+    const before = api.row(id);
+
+    const res = await update(150);
+
+    assert.equal(res.status, 403);
+    assert.deepEqual(api.row(id), before);
+  });
+
+  test('履歴を保存しない文書の更新は、同じ使用量でもリビジョンを数えず成功。', async () => {
+    const api = createApi();
+    const { id, update } = await commitAndUpdate(api, 100);
+    api.seed(1, MAX_STORAGE_BYTES_PER_OWNER - 249);
+
+    const res = await update(150);
+
+    assert.equal(res.status, 200);
+    assert.equal(api.row(id)?.content_size, 150);
+  });
+
+  test('履歴を保存する文書の更新に成功すると、置き換えた版の大きさをリビジョンに記録。', async () => {
+    const api = createApi();
+    const { id, update } = await commitAndUpdate(api, 100);
+    api.setRevisionsEnabled(id, true);
+
+    const res = await update(150);
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      api.sqlite
+        .prepare(
+          'SELECT content_size FROM document_revisions WHERE document_id = ?',
+        )
+        .all(id)
+        .map((revision) => revision.content_size),
+      [100],
+    );
   });
 
   test('文書数が上限でも、既存の文書の更新は成功。', async () => {
