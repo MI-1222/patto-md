@@ -192,6 +192,7 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
             legend="フォルダとタグ"
             noneLabel="フォルダから外す"
             leadingOptions={[{ value: KEEP_FOLDER_VALUE, label: keepLabel }]}
+            apiBaseUrl={apiBaseUrl}
           />
 
           {plan.request === null && destination.isValid && (

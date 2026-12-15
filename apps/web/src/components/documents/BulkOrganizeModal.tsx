@@ -6,9 +6,11 @@ import {
   KEEP_FOLDER_VALUE,
   parseTagInput,
 } from '../../lib/publish/destination';
+import { collectRemovableTags } from '../../lib/publish/tagSuggest';
 import { getDocumentTokens } from '../../lib/storage/tokens';
 import { PublishDestinationFields } from '../dropzone/PublishDestinationFields';
 import { usePublishDestination } from '../dropzone/usePublishDestination';
+import { TagSuggestInput } from '../tags/TagSuggestInput';
 import { BulkRunStatus } from './BulkRunStatus';
 import { DocumentActionModal } from './DocumentActionModal';
 import { useBulkRun } from './useBulkRun';
@@ -39,10 +41,6 @@ export interface BulkOrganizeModalProps {
   onCompleted: () => void;
 }
 
-/** 入力欄の共通のスタイル。 */
-const INPUT_CLASS =
-  'rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
-
 /**
  * 選んだ文書の所属先のフォルダと、タグを、まとめて付け替えるモーダル。
  *
@@ -66,6 +64,11 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
   const removeResult = useMemo(
     () => parseTagInput(removeText, { enforceLimit: false }),
     [removeText],
+  );
+  /** 外すタグの候補。選んだ文書に付いているタグを、付いている文書の多い順に並べる。通信はしない。 */
+  const removableTags = useMemo(
+    () => collectRemovableTags(documents),
+    [documents],
   );
   const addTags = destination.tags;
   /** 付けるタグと外すタグの両方にあるタグ。矛盾するため保存させない。 */
@@ -143,6 +146,7 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
         tagsLabel="付けるタグ:"
         tagsHelp="選んだ文書すべてに加えます。文書ごとの今のタグは残ります。"
         leadingOptions={[{ value: KEEP_FOLDER_VALUE, label: '今のまま' }]}
+        apiBaseUrl={apiBaseUrl}
       />
 
       <div className="space-y-1.5 rounded-lg border border-neutral-800 bg-neutral-900/40 p-3.5">
@@ -153,18 +157,16 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
           >
             外すタグ:
           </label>
-          <input
+          <TagSuggestInput
             id="bulk-remove-tags-input"
-            type="text"
             value={removeText}
             disabled={bulk.isRunning}
-            onChange={(event) => setRemoveText(event.target.value)}
+            onChange={setRemoveText}
+            candidates={removableTags}
             placeholder="空白かカンマで区切る (例: 保留)"
-            aria-invalid={
-              removeResult.error !== null || conflictingTags.length > 0
-            }
-            aria-describedby="bulk-remove-tags-help"
-            className={`${INPUT_CLASS} w-72 max-w-full`}
+            invalid={removeResult.error !== null || conflictingTags.length > 0}
+            describedBy="bulk-remove-tags-help"
+            className="w-72 max-w-full"
           />
         </div>
         <p

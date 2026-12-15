@@ -403,6 +403,29 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
+    it('外すタグの入力欄に、選んだ文書に付いているタグを、通信せずに候補として出す。', async () => {
+      await renderList([
+        item('a', { tags: ['保留', '保管庫'] }),
+        item('b', { tags: ['保留'] }),
+        item('c', { tags: ['保存版'] }),
+      ]);
+      await toggle('a');
+      await toggle('b');
+      await act(async () => buttonByText('整理', bar())!.click());
+      const requestCountBefore = requests.length;
+      await typeInto(
+        dialog().querySelector<HTMLInputElement>('#bulk-remove-tags-input')!,
+        '保',
+      );
+
+      const options = Array.from(
+        dialog().querySelectorAll('[role="option"]'),
+      ).map((option) => option.textContent);
+      // 選んでいない文書 (c) のタグは出さない。付いている文書の多い順に並ぶ。
+      expect(options).toEqual(['保留', '保管庫']);
+      expect(requests.length).toBe(requestCountBefore);
+    });
+
     it('フォルダから外すと、所属している文書にだけ要求を送る。', async () => {
       const folder = { id: 'folder-1', slug: 'f1', title: 'フォルダ 1' };
       await renderList([item('a', { folder }), item('b', { folder: null })]);

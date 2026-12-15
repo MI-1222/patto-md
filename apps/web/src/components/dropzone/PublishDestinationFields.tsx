@@ -1,6 +1,8 @@
 import type { FC } from 'react';
 import { MAX_TAGS_PER_DOCUMENT } from '@patto-md/shared';
 import { FolderSubmissionNotice } from '../folders/FolderSubmissionNotice';
+import { TagSuggestInput } from '../tags/TagSuggestInput';
+import { useTagCandidates } from '../tags/useTagCandidates';
 import type { PublishDestinationState } from './usePublishDestination';
 
 /** 投稿先の入力欄の `props` 定義。 */
@@ -19,6 +21,8 @@ export interface PublishDestinationFieldsProps {
   tagsLabel?: string;
   /** タグの入力欄の下の案内。省くと、1 文書に付けられる件数を案内する。 */
   tagsHelp?: string;
+  /** タグの候補の取得先 API のベース URL。省略した場合は既定の接続先を使う。 */
+  apiBaseUrl?: string;
   /** 「フォルダに入れない」の前に置く、追加の選択肢 (「今のまま」など)。 */
   leadingOptions?: readonly { value: string; label: string }[];
   /**
@@ -50,6 +54,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
   tagsLabel = 'タグ:',
   tagsHelp,
   leadingOptions = [],
+  apiBaseUrl,
   onCreateFolder,
 }) => {
   const {
@@ -68,6 +73,14 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
     setTagsText,
     tagResult,
   } = destination;
+
+  // タグの候補は、選んでいるフォルダ (子孫を含む) のタグにする。選んでいなければ、自分の文書のタグ、未ログインは公開の一覧のタグ。
+  const tagCandidates = useTagCandidates(
+    selectedFolder
+      ? { folder: selectedFolder.slug, descendants: true }
+      : { mine: isSignedIn === true },
+    apiBaseUrl,
+  );
 
   return (
     <fieldset
@@ -206,15 +219,16 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           >
             {tagsLabel}
           </label>
-          <input
+          <TagSuggestInput
             id="destination-tags-input"
-            type="text"
             value={tagsText}
-            onChange={(event) => setTagsText(event.target.value)}
+            onChange={setTagsText}
+            candidates={tagCandidates.tags}
+            onFocusRequest={tagCandidates.request}
             placeholder="空白かカンマで区切る (例: 設計 運用)"
-            aria-invalid={tagResult.error !== null}
-            aria-describedby="destination-tags-help"
-            className={`${INPUT_CLASS} w-72 max-w-full`}
+            invalid={tagResult.error !== null}
+            describedBy="destination-tags-help"
+            className="w-72 max-w-full"
           />
         </div>
         {tagResult.tags.length > 0 && (

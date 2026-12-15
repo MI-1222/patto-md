@@ -6,6 +6,15 @@ import { PublishDestinationFields } from '../PublishDestinationFields';
 import type { PublishDestinationState } from '../usePublishDestination';
 import { parseTagInput } from '../../../lib/publish/destination';
 
+/** タグの候補の取得に渡された、範囲と接続先。 */
+const useTagCandidatesMock = vi.fn();
+vi.mock('../../tags/useTagCandidates', () => ({
+  useTagCandidates: (scope: unknown, apiBaseUrl: unknown) => {
+    useTagCandidatesMock(scope, apiBaseUrl);
+    return { tags: ['設計', '運用'], request: vi.fn() };
+  },
+}));
+
 // React 19 の act 環境フラグを有効化。
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -44,6 +53,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
   let root: Root;
 
   beforeEach(() => {
+    useTagCandidatesMock.mockClear();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -66,6 +76,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
       noneLabel?: string;
       leadingOptions?: readonly { value: string; label: string }[];
       onCreateFolder?: () => void;
+      apiBaseUrl?: string;
     } = {},
   ) {
     await act(async () => {
@@ -78,6 +89,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
           noneLabel={options.noneLabel}
           leadingOptions={options.leadingOptions}
           onCreateFolder={options.onCreateFolder}
+          apiBaseUrl={options.apiBaseUrl}
         />,
       );
     });
@@ -415,6 +427,74 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
       });
 
       expect(createButton()).toBeDefined();
+    });
+  });
+  describe('タグの候補の範囲', () => {
+    const folder = {
+      id: 'f1',
+      slug: 'team-notes',
+      title: 'チームのメモ',
+      label: 'チームのメモ',
+      isOwned: true,
+      acceptSubmissions: false,
+    };
+
+    /** 最後に渡された範囲。 */
+    function lastScope() {
+      return useTagCandidatesMock.mock.calls.at(-1)?.[0];
+    }
+
+    it('フォルダを選んでいるときは、そのフォルダ (子孫を含む) のタグにする。', async () => {
+      await render(
+        createState({
+          ownedFolders: [folder],
+          selectedFolderId: 'f1',
+          selectedFolder: folder,
+        }),
+        { isSignedIn: true },
+      );
+
+      expect(lastScope()).toEqual({ folder: 'team-notes', descendants: true });
+    });
+
+    it('フォルダを選んでおらず、ログイン中のときは、自分の文書のタグにする。', async () => {
+      await render(createState(), { isSignedIn: true });
+
+      expect(lastScope()).toEqual({ mine: true });
+    });
+
+    it('未ログインのときと、ログインの確認前は、公開の一覧のタグにする。', async () => {
+      await render(createState(), { isSignedIn: false });
+      expect(lastScope()).toEqual({ mine: false });
+
+      await render(createState(), { isSignedIn: null });
+      expect(lastScope()).toEqual({ mine: false });
+    });
+
+    it('接続先の API を、候補の取得へ引き継ぐ。', async () => {
+      await render(createState(), { apiBaseUrl: 'https://api.example.test' });
+
+      expect(useTagCandidatesMock.mock.calls.at(-1)?.[1]).toBe(
+        'https://api.example.test',
+      );
+    });
+
+    it('取得した候補を、タグの入力欄の提案に使う。', async () => {
+      await render(createState({ tagsText: '設' }));
+      const input = container.querySelector<HTMLInputElement>(
+        '#destination-tags-input',
+      )!;
+      await act(async () => {
+        input.focus();
+        input.setSelectionRange(1, 1);
+        input.dispatchEvent(new Event('focusin', { bubbles: true }));
+      });
+
+      expect(
+        Array.from(container.querySelectorAll('[role="option"]')).map(
+          (option) => option.textContent,
+        ),
+      ).toEqual(['設計']);
     });
   });
 });
