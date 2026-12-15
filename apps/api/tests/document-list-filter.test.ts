@@ -12,6 +12,8 @@ import {
   type DocumentListResponse,
   type DocumentResponse,
   type FolderPlacement,
+  EXPIRATION_APPROACHING_DAYS,
+  EXPIRATION_GRACE_PERIOD_DAYS,
   computeFolderPlacement,
   generateCapabilityToken,
   generatePat,
@@ -74,6 +76,8 @@ function createApi() {
       visibility?: 'public' | 'unlisted' | 'protected';
       ownerUserId?: string;
       title?: string;
+      /** 有効期限 (ISO 8601 文字列)。省くと無期限。 */
+      expiresAt?: string | null;
     } = {},
   ) => {
     sequence++;
@@ -81,8 +85,8 @@ function createApi() {
       .prepare(
         `INSERT INTO documents
            (id, title, description, visibility, content_r2_key,
-            owner_user_id, owner_provider, folder_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'github', ?, ?)`,
+            owner_user_id, owner_provider, folder_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'github', ?, ?, ?)`,
       )
       .run(
         id,
@@ -93,6 +97,7 @@ function createApi() {
         options.ownerUserId ?? 'doc-owner',
         options.folderId ?? null,
         new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
+        options.expiresAt ?? null,
       );
     for (const tag of options.tags ?? []) {
       sqlite
@@ -1057,5 +1062,186 @@ describe('一覧と詳細に含めるフォルダの要約', () => {
     const body = (await res.json()) as DocumentResponse;
     assert.ok(!('folder' in body));
     assert.deepEqual(body.tags, ['x']);
+  });
+});
+
+describe('有効期限の状態での絞り込み (expiry)', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  /** 現在から指定の日数ずらした日時の ISO 8601 文字列。 */
+  const fromNow = (days: number) =>
+    new Date(Date.now() + days * DAY_MS).toISOString();
+
+  /** 自分の文書を 5 種類 (期限が近い、期限が遠い、猶予中、猶予も過ぎた、無期限) 登録する。 */
+  function seedExpiryDocuments() {
+    const api = createApi();
+    api.seedDocument('docNear00001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(1),
+    });
+    api.seedDocument('docFar000001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(30),
+    });
+    api.seedDocument('docGrace0001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(-2),
+    });
+    api.seedDocument('docGone00001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(-30),
+    });
+    api.seedDocument('docNever0001', { ownerUserId: 'me' });
+    api.seedDocument('docOther0001', {
+      ownerUserId: 'someone',
+      expiresAt: fromNow(1),
+    });
+    return api;
+  }
+
+  test('approaching は、期限内で期限が近い自分の文書だけを返す。', async () => {
+    const api = seedExpiryDocuments();
+
+    assert.deepEqual(
+      await listIds(
+        await api.list(
+          'mine=true&expiry=approaching',
+          await sessionCookie('me'),
+        ),
+      ),
+      ['docNear00001'],
+    );
+  });
+
+  test('grace は、期限を過ぎて猶予の期間内にある自分の文書だけを返し、猶予も過ぎた文書は含めない。', async () => {
+    const api = seedExpiryDocuments();
+
+    assert.deepEqual(
+      await listIds(
+        await api.list('mine=true&expiry=grace', await sessionCookie('me')),
+      ),
+      ['docGrace0001'],
+    );
+  });
+
+  test('never は、無期限の自分の文書だけを返す。', async () => {
+    const api = seedExpiryDocuments();
+
+    assert.deepEqual(
+      await listIds(
+        await api.list('mine=true&expiry=never', await sessionCookie('me')),
+      ),
+      ['docNever0001'],
+    );
+  });
+
+  test('approaching は、期限の近い順に並べる (登録順や作成日時の順ではない)。', async () => {
+    const api = createApi();
+    // 作成日時の新しい順なら [docSoon, docLater] になる。期限の近い順は [docLater, docSoon]。
+    api.seedDocument('docSoon00001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(2),
+    });
+    api.seedDocument('docLater0001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(1),
+    });
+
+    assert.deepEqual(
+      await listIds(
+        await api.list(
+          'mine=true&expiry=approaching',
+          await sessionCookie('me'),
+        ),
+      ),
+      ['docLater0001', 'docSoon00001'],
+    );
+  });
+
+  test('grace は、期限の古い順 (削除が近い順) に並べる。', async () => {
+    const api = createApi();
+    api.seedDocument('docNewer0001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(-1),
+    });
+    api.seedDocument('docOlder0001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(-5),
+    });
+
+    assert.deepEqual(
+      await listIds(
+        await api.list('mine=true&expiry=grace', await sessionCookie('me')),
+      ),
+      ['docOlder0001', 'docNewer0001'],
+    );
+  });
+
+  test('approaching の閾値の前後と、grace の猶予の期間の前後で、含める文書が切り替わる。', async () => {
+    const api = createApi();
+    api.seedDocument('docAppIn0001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(EXPIRATION_APPROACHING_DAYS - 0.5),
+    });
+    api.seedDocument('docAppOut001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(EXPIRATION_APPROACHING_DAYS + 0.5),
+    });
+    api.seedDocument('docGraceIn01', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(-(EXPIRATION_GRACE_PERIOD_DAYS - 0.5)),
+    });
+    api.seedDocument('docGraceOut1', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(-(EXPIRATION_GRACE_PERIOD_DAYS + 0.5)),
+    });
+    const cookie = await sessionCookie('me');
+
+    assert.deepEqual(
+      await listIds(await api.list('mine=true&expiry=approaching', cookie)),
+      ['docAppIn0001'],
+    );
+    assert.deepEqual(
+      await listIds(await api.list('mine=true&expiry=grace', cookie)),
+      ['docGraceIn01'],
+    );
+  });
+
+  test('タグと組み合わせると、AND で絞る。', async () => {
+    const api = createApi();
+    api.seedDocument('docTagged001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(1),
+      tags: ['a'],
+    });
+    api.seedDocument('docPlain0001', {
+      ownerUserId: 'me',
+      expiresAt: fromNow(1),
+    });
+
+    assert.deepEqual(
+      await listIds(
+        await api.list(
+          'mine=true&expiry=approaching&tag=a',
+          await sessionCookie('me'),
+        ),
+      ),
+      ['docTagged001'],
+    );
+  });
+
+  test('mine なしで指定すると 400 を返す。', async () => {
+    const api = seedExpiryDocuments();
+
+    assert.equal((await api.list('expiry=approaching')).status, 400);
+  });
+
+  test('未知の値は 400 を返す。', async () => {
+    const api = seedExpiryDocuments();
+
+    assert.equal(
+      (await api.list('mine=true&expiry=soon', await sessionCookie('me')))
+        .status,
+      400,
+    );
   });
 });

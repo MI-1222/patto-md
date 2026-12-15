@@ -24,7 +24,9 @@ import {
 } from '../constants/limits.ts';
 import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
 import {
+  DOCUMENT_EXPIRY_FILTERS,
   documentListFilterInputSchema,
+  type DocumentExpiryFilter,
   folderTitleSchema,
   TAG_FILTER_DESCRIPTION,
 } from './folder.ts';
@@ -355,16 +357,11 @@ export const mcpGetDocumentSchema = z.object({
 /** ドキュメント取得ツールの入力型。 */
 export type McpGetDocumentInput = z.infer<typeof mcpGetDocumentSchema>;
 
-/** 一覧の絞り込みで指定できる、有効期限の状態。 */
-export const MCP_DOCUMENT_EXPIRY_FILTERS = [
-  'approaching',
-  'grace',
-  'never',
-] as const;
+/** 一覧の絞り込みで指定できる、有効期限の状態。REST の一覧と共通の定義を使う。 */
+export const MCP_DOCUMENT_EXPIRY_FILTERS = DOCUMENT_EXPIRY_FILTERS;
 
 /** 一覧の絞り込みの有効期限の状態の型。 */
-export type McpDocumentExpiryFilter =
-  (typeof MCP_DOCUMENT_EXPIRY_FILTERS)[number];
+export type McpDocumentExpiryFilter = DocumentExpiryFilter;
 
 /** 一覧のページ番号と件数の入力。`list_documents` と `list_folders` で共通する。 */
 const mcpPagingShape = {

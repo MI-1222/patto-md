@@ -519,14 +519,35 @@ describe('応答のスキーマ', () => {
 });
 
 describe('documentListFilterInputSchema', () => {
-  it('MCP の入力に使う shape が、5 つの絞り込みの項目を持つ。', () => {
+  it('MCP の入力に使う shape が、6 つの絞り込みの項目を持つ。', () => {
     expect(Object.keys(documentListFilterInputSchema.shape).sort()).toEqual([
       'descendants',
+      'expiry',
       'folder',
       'mine',
       'q',
       'tag',
     ]);
+  });
+});
+
+describe('documentListFilterSchema の有効期限 (expiry)', () => {
+  it.each(['approaching', 'grace', 'never'])('%s を受け取る。', (value) => {
+    expect(documentListFilterSchema.parse({ expiry: value }).expiry).toBe(
+      value,
+    );
+  });
+
+  it('空文字列は指定が無いものとして、キーを持たない。', () => {
+    expect(documentListFilterSchema.parse({ expiry: '' })).not.toHaveProperty(
+      'expiry',
+    );
+  });
+
+  it('未知の値は検証に失敗する。', () => {
+    expect(documentListFilterSchema.safeParse({ expiry: 'soon' }).success).toBe(
+      false,
+    );
   });
 });
 

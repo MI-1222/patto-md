@@ -508,6 +508,16 @@ const booleanQuerySchema = z.preprocess((value) => {
 export const TAG_FILTER_DESCRIPTION =
   'タグで絞る式。空白区切りは AND、縦棒は OR、括弧はグループ、タグの直前のハイフンは除外。例: (設計 | 運用) mcp -古い';
 
+/** 一覧の絞り込みで指定できる、有効期限の状態。 */
+export const DOCUMENT_EXPIRY_FILTERS = [
+  'approaching',
+  'grace',
+  'never',
+] as const;
+
+/** 一覧の絞り込みの有効期限の状態の型。 */
+export type DocumentExpiryFilter = (typeof DOCUMENT_EXPIRY_FILTERS)[number];
+
 /**
  * 文書一覧の絞り込みの入力のスキーマ (整形前)。
  *
@@ -561,6 +571,20 @@ export const documentListFilterInputSchema = z.object({
       .transform((value) => (value === '' ? undefined : value))
       .optional()
       .describe('題名に含まれる文字列で絞る (部分一致)。'),
+  ),
+
+  /**
+   * 有効期限の状態で絞る (`mine` と一緒に指定する。API が検査する)。
+   * `approaching` は期限内で残りが近いもの、`grace` は期限を過ぎて猶予の期間内にあるもの、`never` は無期限のもの。
+   */
+  expiry: z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(DOCUMENT_EXPIRY_FILTERS, {
+        error: '無効な有効期限の状態の指定です。',
+      })
+      .optional()
+      .describe('有効期限の状態で絞る (自分の文書のみ)。'),
   ),
 
   /**

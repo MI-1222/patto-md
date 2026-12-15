@@ -4,6 +4,7 @@ import {
   documentCommitRequestSchema,
   documentFolderSummarySchema,
   documentListFilterSchema,
+  calculateApproachingCutoff,
   calculateGraceCutoff,
   calculateGraceEndsAt,
   documentOrganizeRequestSchema,
@@ -657,7 +658,7 @@ documentsRouter.get(
  * 総件数は数えず、次のページがあるかを `hasNext` で返す (件数に比例する読み取りを避けるため)。
  * クエリパラメーター `ids` にカンマ区切りでドキュメントID群が指定された場合は、該当ドキュメントのみを抽出する。
  * `ids` は形式の不正な ID と重複を除き、`MAX_DOCUMENT_LIST_IDS` 件を超える場合は 400 を返す。
- * 絞り込みは `mine`、`tag`、`folder` (と、子孫を含める `descendants`)、`q` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
+ * 絞り込みは `mine`、`tag`、`folder` (と、子孫を含める `descendants`)、`q`、`expiry` を AND で組み合わせられる。`documentListFilterSchema` で検証し、不正な値は 400 を返す。
  * - `mine=true` (旧来の `owner=me` も同じ): ログイン中ユーザーが所有する全ドキュメントを抽出する
  * - `tag`: タグの式で絞る。タグ 1 件のほか、空白区切りの AND、縦棒の OR、括弧、タグの直前のハイフンの除外を使える
  *   (`parseTagFilter`)。パスコード保護の文書は、除外の式でも、`mine` を除いて照合させない。
@@ -666,6 +667,7 @@ documentsRouter.get(
  * - `folder`: そのフォルダ (slug または別名) の文書に絞る。存在しないフォルダは空の一覧を返す。
  *   パスコード保護のフォルダは、フォルダ管理者かフォルダの閲覧認証が無いと 401 を返す (`mine` との併用を除く)。
  *   フォルダ管理者には、そのフォルダの文書を公開範囲によらず返す
+ * - `expiry`: 有効期限の状態で絞る (`approaching`: 期限が近い、`grace`: 期限切れで猶予の期間内、`never`: 無期限)。`mine` の指定が必要で、無ければ 400 を返す。`approaching` と `grace` は、期限の近い順に並べる
  * - `q`: 題名に含まれる文字列で絞る (部分一致、ASCII の英字の大文字と小文字は区別しない)。`folder` か `mine` と一緒に指定しなければ 400 を返す
  * 各項目には、タグと所属するフォルダを含める。限定公開とパスコード保護のフォルダは、`mine` とフォルダの指定の
  * 一覧のほかでは、フォルダの slug が手がかりになるため含めない。
@@ -691,6 +693,7 @@ documentsRouter.get('/', async (c) => {
     folder: c.req.query('folder'),
     descendants: c.req.query('descendants'),
     q: c.req.query('q'),
+    expiry: c.req.query('expiry'),
   });
   if (!filterResult.success) {
     return c.json(
@@ -711,6 +714,18 @@ documentsRouter.get('/', async (c) => {
       {
         error: {
           message: '題名の検索には、folder か mine の指定が必要です。',
+        },
+      },
+      400,
+    );
+  }
+
+  if (filter.expiry && !isMine) {
+    // 期限の状態での絞り込みは、管理の用途のため、自分の文書の一覧に限る。
+    return c.json(
+      {
+        error: {
+          message: '有効期限の絞り込みには、mine の指定が必要です。',
         },
       },
       400,
@@ -807,6 +822,18 @@ documentsRouter.get('/', async (c) => {
     let whereClause = scope.where;
     const queryParams: unknown[] = [...scope.params];
 
+    // 有効期限の状態の条件。猶予の期間も過ぎた文書 (実体が消える) は、猶予中に含めない。
+    const nowDate = new Date(nowIso);
+    if (filter.expiry === 'approaching') {
+      whereClause += ' AND d.expires_at > ? AND d.expires_at <= ?';
+      queryParams.push(nowIso, calculateApproachingCutoff(nowDate));
+    } else if (filter.expiry === 'grace') {
+      whereClause += ' AND d.expires_at <= ? AND d.expires_at > ?';
+      queryParams.push(nowIso, calculateGraceCutoff(nowDate));
+    } else if (filter.expiry === 'never') {
+      whereClause += ' AND d.expires_at IS NULL';
+    }
+
     // タグの条件を除いた条件と束縛値。ページの問い合わせは、駆動タグを使う場合にこれへ別の条件を足す。
     const baseWhere = whereClause;
     const baseParams = [...queryParams];
@@ -829,7 +856,11 @@ documentsRouter.get('/', async (c) => {
     let pageFrom = 'documents d';
     let pageWhere = whereClause;
     let pageParams = queryParams;
-    let pageOrder = 'd.created_at DESC, d.id';
+    // 期限の近い順に並べると、期限接近と猶予中の整理の優先度が分かる。無期限は並べ替えの意味がない。
+    let pageOrder =
+      filter.expiry === 'approaching' || filter.expiry === 'grace'
+        ? 'd.expires_at ASC, d.created_at DESC, d.id'
+        : 'd.created_at DESC, d.id';
     if (driverSplit) {
       pageFrom =
         'document_tags dt CROSS JOIN documents d ON d.id = dt.document_id';
