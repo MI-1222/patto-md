@@ -1,4 +1,5 @@
 import React, {
+  useRef,
   useState,
   useEffect,
   useCallback,
@@ -31,8 +32,14 @@ import {
   applyDocumentListState,
   parseDocumentListUrl,
 } from '../../lib/documents/listUrl';
+import {
+  buildOwnedFolderRows,
+  findAncestorIds,
+} from '../../lib/folders/ownedFolders';
 import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { DocumentCard } from './DocumentCard';
+import { OwnedFolderTree } from './OwnedFolderTree';
+import { useOwnedFolders } from './useOwnedFolders';
 import { TagFilterChips } from './TagFilterChips';
 import { TagFilterModal } from './TagFilterModal';
 
@@ -57,25 +64,55 @@ export interface DocumentListContainerProps {
   initialUser?: AuthUser | null;
 }
 
+/** 自分の文書のフォルダでの絞り込み。 */
+interface FolderScope {
+  /** 絞り込むフォルダの slug。絞り込まないなら空。 */
+  folder: string;
+  /** 子孫のフォルダの文書も含めるか。 */
+  descendants: boolean;
+}
+
+/** フォルダで絞り込まない状態。 */
+const NO_FOLDER_SCOPE: FolderScope = { folder: '', descendants: false };
+
 /**
- * URLクエリパラメータと、自分の文書のみの絞り込み・ページ番号・タグの絞り込みの状態を同期する。
+ * 一覧を取得したときの絞り込みを表す鍵を作る。いまの絞り込みと違えば、取り直す。
+ *
+ * @param tag - タグの絞り込みの式。
+ * @param scope - フォルダでの絞り込み。
+ * @returns 絞り込みを区別する文字列。
+ */
+function makeListKey(tag: string, scope: FolderScope): string {
+  return `${tag}\u0000${scope.folder}\u0000${scope.folder && scope.descendants ? 'tree' : 'self'}`;
+}
+
+/**
+ * URLクエリパラメータと、自分の文書のみの絞り込み・ページ番号・タグとフォルダの絞り込みの状態を同期する。
  *
  * @param tab - 一覧の対象の種別。`mine` なら `mine=1` を付ける。
  * @param page - 現在のページ番号。
  * @param tagQuery - タグの絞り込みの式(`tag` パラメータの値)。空なら `tag` パラメータを消す。
+ * @param scope - フォルダでの絞り込み。`mine` のときだけ URL へ載せる。
  * @param mode - 履歴の扱い。既定は新しい項目を積む。`replace` なら今の項目を置き換える。
  */
 function syncUrlState(
   tab: DocumentTab,
   page: number,
   tagQuery = '',
+  scope: FolderScope = NO_FOLDER_SCOPE,
   mode: 'push' | 'replace' = 'push',
 ): void {
   if (typeof window === 'undefined') return;
 
   const params = applyDocumentListState(
     new URLSearchParams(window.location.search),
-    { mine: tab === 'mine', page, tag: tagQuery },
+    {
+      mine: tab === 'mine',
+      page,
+      tag: tagQuery,
+      folder: scope.folder,
+      descendants: scope.descendants,
+    },
   );
   const queryString = params.toString();
   const newUrl = `${window.location.pathname}${queryString ? `?${queryString}` : ''}`;
@@ -120,10 +157,37 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const [allDataTag, setAllDataTag] = useState<string | null>(
     initialMine ? null : '',
   );
-  /** 「自分の投稿」の一覧を取得したときのタグの式。 */
-  const [mineDataTag, setMineDataTag] = useState<string>('');
+  /** 最後に始めた一覧の取得の番号。古い取得の結果を捨てるために使う。 */
+  const latestRequestRef = useRef(0);
+  /** 自分の文書の一覧を取得したときの、タグとフォルダの絞り込みを表す鍵。 */
+  const [mineDataKey, setMineDataKey] = useState<string>('');
+  /** 自分の文書のフォルダでの絞り込み。URL の `folder`、`descendants` と同期する。 */
+  const [folderScope, setFolderScope] = useState<FolderScope>(NO_FOLDER_SCOPE);
+  /** 左のツリーで開いているフォルダの ID。 */
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   /** いまの絞り込みの、API へ渡す式。絞り込んでいなければ空。 */
   const tagQuery = tagFilterToQuery(tagFilter);
+
+  // ブラウザのタブに出る題名を、一覧の対象に合わせる。
+  useEffect(() => {
+    document.title =
+      activeTab === 'mine'
+        ? 'マイ文書 - patto-md'
+        : '公開ドキュメント一覧 - patto-md';
+  }, [activeTab]);
+
+  /** 非同期の処理の完了後に参照する、いまの一覧の対象と絞り込み。 */
+  const currentListRef = useRef({
+    activeTab,
+    currentPage,
+    tagQuery,
+    folderScope,
+  });
+  useEffect(() => {
+    currentListRef.current = { activeTab, currentPage, tagQuery, folderScope };
+  }, [activeTab, currentPage, tagQuery, folderScope]);
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     initialUser ?? null,
@@ -166,6 +230,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
    * @param targetIds - 絞り込み対象のドキュメント ID 群。
    * @param user - ログイン中ユーザー情報(任意)。
    * @param tag - タグの絞り込みの式(空なら絞り込まない)。
+   * @param scope - フォルダでの絞り込み。ログイン中の自分の文書でだけ使う。
    */
   const loadDocuments = useCallback(
     async (
@@ -174,7 +239,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       targetIds: string[],
       user?: AuthUser | null,
       tag = '',
+      scope: FolderScope = NO_FOLDER_SCOPE,
     ) => {
+      const listKey = makeListKey(tag, scope);
+      // 後から始めた取得があれば、この取得の結果は捨てる (応答が追い越されても、新しい絞り込みの結果を残す)。
+      latestRequestRef.current += 1;
+      const requestId = latestRequestRef.current;
+      const isLatest = () => requestId === latestRequestRef.current;
       setIsLoading(true);
       setErrorMessage(null);
 
@@ -185,6 +256,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           if (user === undefined) {
             setCurrentUser(activeUser);
           }
+          if (!isLatest()) return;
 
           if (activeUser) {
             const mineResult = await fetchDocuments({
@@ -192,10 +264,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               limit: 12,
               mine: true,
               tag,
+              folder: scope.folder || undefined,
+              descendants: scope.descendants,
               baseUrl: apiBaseUrl,
             });
+            if (!isLatest()) return;
             setMineData(mineResult.data);
-            setMineDataTag(tag);
+            setMineDataKey(listKey);
 
             if (targetIds.length > 0) {
               try {
@@ -219,6 +294,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                     ids: unclaimedIds,
                     baseUrl: apiBaseUrl,
                   });
+                  if (!isLatest()) return;
                   setUnclaimedDocs(localResult.data.items);
                 } else {
                   setUnclaimedDocs([]);
@@ -238,7 +314,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 limit: 12,
                 hasNext: false,
               });
-              setMineDataTag(tag);
+              setMineDataKey(listKey);
               setIsLoading(false);
               return;
             }
@@ -250,8 +326,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               tag,
               baseUrl: apiBaseUrl,
             });
+            if (!isLatest()) return;
             setMineData(result.data);
-            setMineDataTag(tag);
+            setMineDataKey(listKey);
           }
         } else {
           setUnclaimedDocs([]);
@@ -261,10 +338,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             tag,
             baseUrl: apiBaseUrl,
           });
+          if (!isLatest()) return;
           setAllData(result.data);
           setAllDataTag(tag);
         }
       } catch (error) {
+        if (!isLatest()) return;
         console.error('ドキュメント一覧読み込みエラー:', error);
         setErrorMessage(
           error instanceof Error
@@ -272,7 +351,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             : 'ドキュメント一覧の取得に失敗しました。',
         );
       } finally {
-        setIsLoading(false);
+        if (isLatest()) setIsLoading(false);
       }
     },
     [apiBaseUrl],
@@ -316,12 +395,15 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           failCount > 0 ? `(${failCount}件は保存に失敗)` : ''
         }`,
       });
+      // 統合の処理中に絞り込みが変わっていることがあるため、押した時点ではなく、いまの状態で取り直す。
+      const latest = currentListRef.current;
       loadDocuments(
-        activeTab,
-        currentPage,
+        latest.activeTab,
+        latest.currentPage,
         myDocumentIds,
         currentUser,
-        tagQuery,
+        latest.tagQuery,
+        latest.folderScope,
       );
     } else {
       setClaimNotice({
@@ -341,10 +423,20 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     const targetTagQuery = parsed.tag;
     const targetTab: DocumentTab = parsed.mine ? 'mine' : 'all';
     const targetPage = parsed.page;
+    const targetScope: FolderScope = {
+      folder: parsed.folder,
+      descendants: parsed.descendants,
+    };
 
     // 旧形式の `tab` は、履歴を増やさず `mine` の形へ書き換える。
     if (params.has('tab')) {
-      syncUrlState(targetTab, targetPage, targetTagQuery, 'replace');
+      syncUrlState(
+        targetTab,
+        targetPage,
+        targetTagQuery,
+        targetScope,
+        'replace',
+      );
     }
 
     // 自分の文書の読み込みは、初期ユーザーが無ければ自らユーザーを取得して反映するため、ここでは取得しない。
@@ -365,6 +457,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     }
 
     setTagFilter(targetTag);
+    setFolderScope(targetScope);
     if (
       targetTab !== 'all' ||
       targetPage !== initialData.page ||
@@ -372,7 +465,14 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     ) {
       setActiveTab(targetTab);
       setCurrentPage(targetPage);
-      loadDocuments(targetTab, targetPage, ids, initialUser, targetTagQuery);
+      loadDocuments(
+        targetTab,
+        targetPage,
+        ids,
+        initialUser,
+        targetTagQuery,
+        targetScope,
+      );
     }
   }, [initialData.page, initialUser, loadDocuments]);
 
@@ -382,10 +482,15 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       const targetTag = parseTagFilterQuery(parsed.tag);
       const targetTab: DocumentTab = parsed.mine ? 'mine' : 'all';
       const targetPage = parsed.page;
+      const targetScope: FolderScope = {
+        folder: parsed.folder,
+        descendants: parsed.descendants,
+      };
 
       setActiveTab(targetTab);
       setCurrentPage(targetPage);
       setTagFilter(targetTag);
+      setFolderScope(targetScope);
       const ids = getMyDocumentIds();
       loadDocuments(
         targetTab,
@@ -393,6 +498,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         ids,
         undefined,
         tagFilterToQuery(targetTag),
+        targetScope,
       );
     };
 
@@ -414,17 +520,26 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       if (tab === activeTab) return;
       setActiveTab(tab);
       setCurrentPage(1);
-      syncUrlState(tab, 1, tagQuery);
+      // 切り替えでは、フォルダの絞り込みを外す (フォルダは自分の文書のみの中の絞り込み)。
+      setFolderScope(NO_FOLDER_SCOPE);
+      syncUrlState(tab, 1, tagQuery, NO_FOLDER_SCOPE);
 
       if (tab === 'mine') {
         // 表示するデータが 1 ページ目でない、または別の絞り込みで取得したものなら取り直す (「すべて」と同じ扱い)。
         if (
           mineData === null ||
           mineData.page !== 1 ||
-          mineDataTag !== tagQuery
+          mineDataKey !== makeListKey(tagQuery, NO_FOLDER_SCOPE)
         ) {
           startTransition(() => {
-            loadDocuments('mine', 1, myDocumentIds, undefined, tagQuery);
+            loadDocuments(
+              'mine',
+              1,
+              myDocumentIds,
+              undefined,
+              tagQuery,
+              NO_FOLDER_SCOPE,
+            );
           });
         }
       } else {
@@ -440,7 +555,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       allData.page,
       allDataTag,
       mineData,
-      mineDataTag,
+      mineDataKey,
       myDocumentIds,
       tagQuery,
       loadDocuments,
@@ -456,14 +571,28 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     (newPage: number) => {
       if (newPage === currentPage || newPage < 1) return;
       setCurrentPage(newPage);
-      syncUrlState(activeTab, newPage, tagQuery);
+      syncUrlState(activeTab, newPage, tagQuery, folderScope);
       window.scrollTo({ top: 0, behavior: getPreferredScrollBehavior() });
 
       startTransition(() => {
-        loadDocuments(activeTab, newPage, myDocumentIds, undefined, tagQuery);
+        loadDocuments(
+          activeTab,
+          newPage,
+          myDocumentIds,
+          undefined,
+          tagQuery,
+          folderScope,
+        );
       });
     },
-    [activeTab, currentPage, myDocumentIds, tagQuery, loadDocuments],
+    [
+      activeTab,
+      currentPage,
+      folderScope,
+      myDocumentIds,
+      tagQuery,
+      loadDocuments,
+    ],
   );
 
   /**
@@ -477,13 +606,90 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       setIsTagModalOpen(false);
       setTagFilter(next);
       setCurrentPage(1);
-      syncUrlState(activeTab, 1, nextQuery);
+      syncUrlState(activeTab, 1, nextQuery, folderScope);
       startTransition(() => {
-        loadDocuments(activeTab, 1, myDocumentIds, undefined, nextQuery);
+        loadDocuments(
+          activeTab,
+          1,
+          myDocumentIds,
+          undefined,
+          nextQuery,
+          folderScope,
+        );
       });
     },
-    [activeTab, myDocumentIds, loadDocuments],
+    [activeTab, folderScope, myDocumentIds, loadDocuments],
   );
+
+  /**
+   * フォルダでの絞り込みを変える。1 ページ目へ戻り、URL の `folder`、`descendants` を更新して、一覧を取り直す。
+   *
+   * @param next - 新しい絞り込み。`folder` が空なら、フォルダで絞り込まない。
+   */
+  const handleFolderScopeChange = useCallback(
+    (next: FolderScope) => {
+      const scope: FolderScope = next.folder ? next : NO_FOLDER_SCOPE;
+      if (
+        scope.folder === folderScope.folder &&
+        scope.descendants === folderScope.descendants
+      ) {
+        return;
+      }
+      setFolderScope(scope);
+      setCurrentPage(1);
+      syncUrlState(activeTab, 1, tagQuery, scope);
+      startTransition(() => {
+        loadDocuments(activeTab, 1, myDocumentIds, undefined, tagQuery, scope);
+      });
+    },
+    [activeTab, folderScope, myDocumentIds, tagQuery, loadDocuments],
+  );
+
+  /** 自分のフォルダの一覧を、ログイン中の自分の文書のときだけ 1 回取得する。 */
+  const {
+    folders: ownedFolders,
+    status: ownedFoldersStatus,
+    retry: retryOwnedFolders,
+  } = useOwnedFolders(
+    apiBaseUrl,
+    activeTab === 'mine' && !!currentUser,
+    currentUserKey,
+  );
+
+  // URL で選ばれたフォルダの祖先は、開いて見えるようにする。
+  useEffect(() => {
+    if (!folderScope.folder || ownedFolders.length === 0) return;
+    const ancestors = findAncestorIds(ownedFolders, folderScope.folder);
+    if (ancestors.length === 0) return;
+    setExpandedFolderIds((current) => {
+      if (ancestors.every((id) => current.has(id))) return current;
+      return new Set([...current, ...ancestors]);
+    });
+  }, [folderScope.folder, ownedFolders]);
+
+  /** 左のツリーの行。開閉は取得済みの一覧から組み立てる。 */
+  const ownedFolderRows = useMemo(
+    () => buildOwnedFolderRows(ownedFolders, expandedFolderIds),
+    [ownedFolders, expandedFolderIds],
+  );
+
+  /** 左のツリーの矢印を押したときに、フォルダを開閉する。 */
+  const handleToggleOwnedFolder = useCallback((folderId: string) => {
+    setExpandedFolderIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(folderId)) next.add(folderId);
+      return next;
+    });
+  }, []);
+
+  /** 絞り込み中のフォルダの名前。一覧に無ければ slug を使う。 */
+  const selectedFolderTitle =
+    ownedFolders.find((folder) => folder.slug === folderScope.folder)?.title ??
+    folderScope.folder;
+  /** 左にフォルダのツリーを出すか。ログイン中の自分の文書のときだけ。 */
+  const showFolderTree = activeTab === 'mine' && !!currentUser;
+  /** フォルダで絞り込んでいるか。未ログインでは、フォルダを使わず取得するため絞り込みにならない。 */
+  const isFolderActive = showFolderTree && folderScope.folder !== '';
 
   /** 現在選択中のタブに応じたドキュメントレスポンスデータ。 */
   const currentData = activeTab === 'all' ? allData : mineData;
@@ -509,7 +715,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
    * 絞り込みの取得に失敗したとき、絞り込み前の古い一覧を、絞り込み中の表示として残さないために使う。
    */
   const isDataStale =
-    (activeTab === 'all' ? allDataTag : mineDataTag) !== tagQuery;
+    activeTab === 'all'
+      ? allDataTag !== tagQuery
+      : mineDataKey !== makeListKey(tagQuery, folderScope);
   /** タグで絞り込んでいるか。 */
   const isTagActive = isTagFilterActive(tagFilter);
   /** 絞り込みのボタンに添える、選んだ数。式のときは 1 とする。 */
@@ -536,316 +744,399 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         </a>
       </div>
 
-      <div className="flex flex-col gap-3 border-b border-neutral-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              handleTabChange(activeTab === 'mine' ? 'all' : 'mine')
-            }
-            disabled={isLoading}
-            aria-pressed={activeTab === 'mine'}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait ${
-              activeTab === 'mine'
-                ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
-                : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
-            }`}
-          >
-            自分の文書のみ
-          </button>
-        </div>
-
-        <div className="flex flex-1 items-center gap-2 sm:max-w-sm">
-          <div className="relative min-w-0 flex-1">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-              <SearchIcon className="size-3.5 text-neutral-500" />
-            </div>
-            <input
-              type="search"
-              placeholder="タイトルで絞り込み..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none"
-            />
-          </div>
-          {canFilterByTag && (
-            <button
-              type="button"
-              onClick={() => setIsTagModalOpen(true)}
-              aria-label={
-                isTagActive
-                  ? `タグで絞り込む(${tagFilterCount} 件選択中)`
-                  : 'タグで絞り込む'
+      <div
+        className={
+          showFolderTree
+            ? 'grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]'
+            : undefined
+        }
+      >
+        {showFolderTree && (
+          <aside className="max-h-72 overflow-y-auto lg:max-h-none">
+            <OwnedFolderTree
+              rows={ownedFolderRows}
+              status={ownedFoldersStatus}
+              selectedSlug={folderScope.folder}
+              onSelect={(slug) =>
+                handleFolderScopeChange({
+                  folder: slug,
+                  descendants: slug ? folderScope.descendants : false,
+                })
               }
-              title="タグで絞り込む"
-              className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
-                isTagActive
-                  ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
-                  : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+              onToggle={handleToggleOwnedFolder}
+              onRetry={retryOwnedFolders}
+            />
+          </aside>
+        )}
+        <div className="min-w-0 space-y-6">
+          <div className="flex flex-col gap-3 border-b border-neutral-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handleTabChange(activeTab === 'mine' ? 'all' : 'mine')
+                }
+                disabled={isLoading}
+                aria-pressed={activeTab === 'mine'}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait ${
+                  activeTab === 'mine'
+                    ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
+                    : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                自分の文書のみ
+              </button>
+            </div>
+
+            <div className="flex flex-1 items-center gap-2 sm:max-w-sm">
+              <div className="relative min-w-0 flex-1">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                  <SearchIcon className="size-3.5 text-neutral-500" />
+                </div>
+                <input
+                  type="search"
+                  placeholder="タイトルで絞り込み..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              {canFilterByTag && (
+                <button
+                  type="button"
+                  onClick={() => setIsTagModalOpen(true)}
+                  aria-label={
+                    isTagActive
+                      ? `タグで絞り込む(${tagFilterCount} 件選択中)`
+                      : 'タグで絞り込む'
+                  }
+                  title="タグで絞り込む"
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
+                    isTagActive
+                      ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
+                      : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  <FilterIcon className="size-4" />
+                  {isTagActive && <span>{tagFilterCount}</span>}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <TagFilterChips filter={tagFilter} onChange={handleTagFilterApply} />
+
+          {isFolderActive && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 rounded-lg border border-blue-500/50 bg-blue-500/10 py-1 pr-1 pl-2.5 text-blue-300">
+                <span>フォルダ: {selectedFolderTitle}</span>
+                <button
+                  type="button"
+                  onClick={() => handleFolderScopeChange(NO_FOLDER_SCOPE)}
+                  aria-label="フォルダの絞り込みを解除"
+                  className="rounded px-1 text-blue-300/80 hover:text-blue-100"
+                >
+                  ✕
+                </button>
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  handleFolderScopeChange({
+                    folder: folderScope.folder,
+                    descendants: !folderScope.descendants,
+                  })
+                }
+                disabled={isLoading}
+                aria-pressed={folderScope.descendants}
+                className={`inline-flex items-center rounded-lg border px-2.5 py-1 transition-colors disabled:cursor-wait ${
+                  folderScope.descendants
+                    ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
+                    : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                子孫のフォルダも含める
+              </button>
+            </div>
+          )}
+
+          {isTagModalOpen && (
+            <TagFilterModal
+              initial={tagFilter}
+              scope={
+                activeTab === 'mine'
+                  ? folderScope.folder
+                    ? {
+                        mine: true,
+                        folder: folderScope.folder,
+                        descendants: folderScope.descendants,
+                      }
+                    : { mine: true }
+                  : {}
+              }
+              apiBaseUrl={apiBaseUrl}
+              onApply={handleTagFilterApply}
+              onClose={() => setIsTagModalOpen(false)}
+            />
+          )}
+
+          {errorMessage && (
+            <div className="flex items-center justify-between rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+              <span>{errorMessage}</span>
+              <button
+                type="button"
+                onClick={() =>
+                  loadDocuments(
+                    activeTab,
+                    currentPage,
+                    myDocumentIds,
+                    undefined,
+                    tagQuery,
+                    folderScope,
+                  )
+                }
+                className="rounded bg-red-500/20 px-2.5 py-1 text-xs transition-colors hover:bg-red-500/30"
+              >
+                再試行
+              </button>
+            </div>
+          )}
+
+          {claimNotice && (
+            <div
+              className={`flex items-center justify-between rounded-xl border p-4 text-xs ${
+                claimNotice.type === 'success'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : 'border-red-500/30 bg-red-500/10 text-red-300'
               }`}
             >
-              <FilterIcon className="size-4" />
-              {isTagActive && <span>{tagFilterCount}</span>}
-            </button>
+              <span>{claimNotice.message}</span>
+              <button
+                type="button"
+                onClick={() => setClaimNotice(null)}
+                className="text-neutral-400 transition-colors hover:text-neutral-200"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'mine' && currentUser && unclaimedDocs.length > 0 && (
+            <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 sm:p-5">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 rounded-lg bg-blue-500/20 p-2 text-blue-400">
+                    <UserCheckIcon className="size-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-semibold text-neutral-100">
+                      この端末で作成された未保存のドキュメント（
+                      {unclaimedDocs.length}件）
+                    </h2>
+                    <p className="text-xs text-neutral-400">
+                      このブラウザに保存されている投稿履歴をログイン中のアカウントに統合すると、他端末からも管理できるようになります。
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {unclaimedDocs.slice(0, 5).map((doc) => (
+                        <a
+                          key={doc.id}
+                          href={`/p/${doc.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded bg-neutral-900/60 px-2 py-0.5 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white"
+                          title={doc.title}
+                        >
+                          <span className="max-w-30 truncate">{doc.title}</span>
+                        </a>
+                      ))}
+                      {unclaimedDocs.length > 5 && (
+                        <span className="self-center text-[11px] text-neutral-500">
+                          他 {unclaimedDocs.length - 5} 件
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleBatchClaim}
+                  disabled={isClaimingAll}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
+                >
+                  {isClaimingAll ? (
+                    <>
+                      <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      <span>アカウントに統合中...</span>
+                    </>
+                  ) : (
+                    <span>すべてアカウントに保存</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isLoading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="flex flex-col justify-between rounded-xl border border-neutral-800/80 bg-neutral-900/30 p-5"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="h-5 w-20 animate-pulse rounded bg-neutral-800" />
+                      <div className="h-6 w-14 animate-pulse rounded-lg bg-neutral-800/60" />
+                    </div>
+                    <div className="h-5 w-3/4 animate-pulse rounded bg-neutral-800" />
+                    <div className="space-y-1.5 pt-1">
+                      <div className="h-3 w-full animate-pulse rounded bg-neutral-800/50" />
+                      <div className="h-3 w-2/3 animate-pulse rounded bg-neutral-800/50" />
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between border-t border-neutral-800/60 pt-3">
+                    <div className="h-3 w-16 animate-pulse rounded bg-neutral-800/50" />
+                    <div className="h-3 w-10 animate-pulse rounded bg-neutral-800/50" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : isDataStale ? null : items.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
+              <p className="text-sm font-medium text-neutral-300">
+                {isTagActive
+                  ? 'タグの条件に一致するドキュメントはありません。'
+                  : isFolderActive
+                    ? 'このフォルダには、表示できるドキュメントがありません。'
+                    : activeTab === 'mine'
+                      ? 'このブラウザから公開されたドキュメントはありません。'
+                      : '現在公開されているドキュメントはありません。'}
+              </p>
+              {isTagActive ? (
+                <button
+                  type="button"
+                  onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
+                  className="mt-3 text-xs text-blue-400 hover:underline"
+                >
+                  絞り込みを解除
+                </button>
+              ) : isFolderActive ? (
+                <p className="mt-1 text-xs text-neutral-500">
+                  {folderScope.descendants
+                    ? 'このフォルダと、子孫のフォルダのどちらにも文書がありません。'
+                    : '子フォルダの文書は、「子孫のフォルダも含める」で表示できます。'}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-neutral-500">
+                  {activeTab === 'mine'
+                    ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
+                    : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
+                </p>
+              )}
+              {activeTab === 'mine' && !isFolderActive && (
+                <>
+                  <p className="mt-1 text-xs text-neutral-500">
+                    {currentUser
+                      ? 'アカウントに保存されたドキュメントおよびこのブラウザで作成されたドキュメントが表示されます。'
+                      : '※ 投稿履歴はこのブラウザのローカルストレージに保存されます。端末やブラウザを変更すると表示されません。'}
+                  </p>
+                  {!currentUser && (
+                    <div className="mt-4 flex items-center gap-3">
+                      <a
+                        href={`${getApiBaseUrl()}/api/auth/github?return_to=${encodeURIComponent(
+                          typeof window !== 'undefined'
+                            ? window.location.pathname + window.location.search
+                            : '',
+                        )}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800/80 px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
+                      >
+                        <span>GitHubでログイン</span>
+                      </a>
+                      <a
+                        href={`${getApiBaseUrl()}/api/auth/discord?return_to=${encodeURIComponent(
+                          typeof window !== 'undefined'
+                            ? window.location.pathname + window.location.search
+                            : '',
+                        )}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
+                      >
+                        <span>Discordでログイン</span>
+                      </a>
+                    </div>
+                  )}
+                </>
+              )}
+              {!isTagActive && !isFolderActive && (
+                <a
+                  href="/"
+                  className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
+                >
+                  ドキュメントを公開する
+                </a>
+              )}
+            </div>
+          ) : filteredItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
+              <p className="text-sm font-medium text-neutral-300">
+                一致するドキュメントが見つかりませんでした。
+              </p>
+              <p className="mt-1 text-xs text-neutral-500">
+                検索キーワード「{searchQuery}
+                」に合致するドキュメントはありません。
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="mt-3 text-xs text-blue-400 hover:underline"
+              >
+                フィルターをクリア
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+              {filteredItems.map((doc) => (
+                <DocumentCard
+                  key={doc.id}
+                  document={doc}
+                  isMine={myDocumentIds.includes(doc.id)}
+                />
+              ))}
+            </div>
+          )}
+
+          {(currentPage > 1 || hasNext) && !isLoading && !isDataStale && (
+            <div className="flex items-center justify-between border-t border-neutral-800 pt-6">
+              <div className="text-xs text-neutral-400">
+                <span className="font-mono text-neutral-200">
+                  {currentPage}
+                </span>{' '}
+                ページ目
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40 disabled:hover:bg-neutral-900/60"
+                >
+                  前へ
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!hasNext}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40 disabled:hover:bg-neutral-900/60"
+                >
+                  次へ
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>
-
-      <TagFilterChips filter={tagFilter} onChange={handleTagFilterApply} />
-
-      {isTagModalOpen && (
-        <TagFilterModal
-          initial={tagFilter}
-          scope={activeTab === 'mine' ? { mine: true } : {}}
-          apiBaseUrl={apiBaseUrl}
-          onApply={handleTagFilterApply}
-          onClose={() => setIsTagModalOpen(false)}
-        />
-      )}
-
-      {errorMessage && (
-        <div className="flex items-center justify-between rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
-          <span>{errorMessage}</span>
-          <button
-            type="button"
-            onClick={() =>
-              loadDocuments(
-                activeTab,
-                currentPage,
-                myDocumentIds,
-                undefined,
-                tagQuery,
-              )
-            }
-            className="rounded bg-red-500/20 px-2.5 py-1 text-xs transition-colors hover:bg-red-500/30"
-          >
-            再試行
-          </button>
-        </div>
-      )}
-
-      {claimNotice && (
-        <div
-          className={`flex items-center justify-between rounded-xl border p-4 text-xs ${
-            claimNotice.type === 'success'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              : 'border-red-500/30 bg-red-500/10 text-red-300'
-          }`}
-        >
-          <span>{claimNotice.message}</span>
-          <button
-            type="button"
-            onClick={() => setClaimNotice(null)}
-            className="text-neutral-400 transition-colors hover:text-neutral-200"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {activeTab === 'mine' && currentUser && unclaimedDocs.length > 0 && (
-        <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 sm:p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 rounded-lg bg-blue-500/20 p-2 text-blue-400">
-                <UserCheckIcon className="size-5" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold text-neutral-100">
-                  この端末で作成された未保存のドキュメント（
-                  {unclaimedDocs.length}件）
-                </h2>
-                <p className="text-xs text-neutral-400">
-                  このブラウザに保存されている投稿履歴をログイン中のアカウントに統合すると、他端末からも管理できるようになります。
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {unclaimedDocs.slice(0, 5).map((doc) => (
-                    <a
-                      key={doc.id}
-                      href={`/p/${doc.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded bg-neutral-900/60 px-2 py-0.5 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white"
-                      title={doc.title}
-                    >
-                      <span className="max-w-30 truncate">{doc.title}</span>
-                    </a>
-                  ))}
-                  {unclaimedDocs.length > 5 && (
-                    <span className="self-center text-[11px] text-neutral-500">
-                      他 {unclaimedDocs.length - 5} 件
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleBatchClaim}
-              disabled={isClaimingAll}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
-            >
-              {isClaimingAll ? (
-                <>
-                  <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  <span>アカウントに統合中...</span>
-                </>
-              ) : (
-                <span>すべてアカウントに保存</span>
-              )}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div
-              key={index}
-              className="flex flex-col justify-between rounded-xl border border-neutral-800/80 bg-neutral-900/30 p-5"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="h-5 w-20 animate-pulse rounded bg-neutral-800" />
-                  <div className="h-6 w-14 animate-pulse rounded-lg bg-neutral-800/60" />
-                </div>
-                <div className="h-5 w-3/4 animate-pulse rounded bg-neutral-800" />
-                <div className="space-y-1.5 pt-1">
-                  <div className="h-3 w-full animate-pulse rounded bg-neutral-800/50" />
-                  <div className="h-3 w-2/3 animate-pulse rounded bg-neutral-800/50" />
-                </div>
-              </div>
-              <div className="mt-4 flex items-center justify-between border-t border-neutral-800/60 pt-3">
-                <div className="h-3 w-16 animate-pulse rounded bg-neutral-800/50" />
-                <div className="h-3 w-10 animate-pulse rounded bg-neutral-800/50" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : isDataStale ? null : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
-          <p className="text-sm font-medium text-neutral-300">
-            {isTagActive
-              ? 'タグの条件に一致するドキュメントはありません。'
-              : activeTab === 'mine'
-                ? 'このブラウザから公開されたドキュメントはありません。'
-                : '現在公開されているドキュメントはありません。'}
-          </p>
-          {isTagActive ? (
-            <button
-              type="button"
-              onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
-              className="mt-3 text-xs text-blue-400 hover:underline"
-            >
-              絞り込みを解除
-            </button>
-          ) : (
-            <p className="mt-1 text-xs text-neutral-500">
-              {activeTab === 'mine'
-                ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
-                : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
-            </p>
-          )}
-          {activeTab === 'mine' && (
-            <>
-              <p className="mt-1 text-xs text-neutral-500">
-                {currentUser
-                  ? 'アカウントに保存されたドキュメントおよびこのブラウザで作成されたドキュメントが表示されます。'
-                  : '※ 投稿履歴はこのブラウザのローカルストレージに保存されます。端末やブラウザを変更すると表示されません。'}
-              </p>
-              {!currentUser && (
-                <div className="mt-4 flex items-center gap-3">
-                  <a
-                    href={`${getApiBaseUrl()}/api/auth/github?return_to=${encodeURIComponent(
-                      typeof window !== 'undefined'
-                        ? window.location.pathname + window.location.search
-                        : '',
-                    )}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800/80 px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
-                  >
-                    <span>GitHubでログイン</span>
-                  </a>
-                  <a
-                    href={`${getApiBaseUrl()}/api/auth/discord?return_to=${encodeURIComponent(
-                      typeof window !== 'undefined'
-                        ? window.location.pathname + window.location.search
-                        : '',
-                    )}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
-                  >
-                    <span>Discordでログイン</span>
-                  </a>
-                </div>
-              )}
-            </>
-          )}
-          {!isTagActive && (
-            <a
-              href="/"
-              className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
-            >
-              ドキュメントを公開する
-            </a>
-          )}
-        </div>
-      ) : filteredItems.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
-          <p className="text-sm font-medium text-neutral-300">
-            一致するドキュメントが見つかりませんでした。
-          </p>
-          <p className="mt-1 text-xs text-neutral-500">
-            検索キーワード「{searchQuery}」に合致するドキュメントはありません。
-          </p>
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            className="mt-3 text-xs text-blue-400 hover:underline"
-          >
-            フィルターをクリア
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-          {filteredItems.map((doc) => (
-            <DocumentCard
-              key={doc.id}
-              document={doc}
-              isMine={myDocumentIds.includes(doc.id)}
-            />
-          ))}
-        </div>
-      )}
-
-      {(currentPage > 1 || hasNext) && !isLoading && !isDataStale && (
-        <div className="flex items-center justify-between border-t border-neutral-800 pt-6">
-          <div className="text-xs text-neutral-400">
-            <span className="font-mono text-neutral-200">{currentPage}</span>{' '}
-            ページ目
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={currentPage <= 1}
-              onClick={() => handlePageChange(currentPage - 1)}
-              className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40 disabled:hover:bg-neutral-900/60"
-            >
-              前へ
-            </button>
-
-            <button
-              type="button"
-              disabled={!hasNext}
-              onClick={() => handlePageChange(currentPage + 1)}
-              className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40 disabled:hover:bg-neutral-900/60"
-            >
-              次へ
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

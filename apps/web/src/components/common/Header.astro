@@ -30,13 +30,13 @@ const isMineActive =
         class="flex items-center gap-2.5 group transition-opacity hover:opacity-90"
       >
         <BrandLogoSvg className="size-8 motion-safe:transition-transform motion-safe:group-hover:scale-105" />
-        <span class="font-mono text-lg font-bold tracking-tight text-neutral-100">
+        <span class="font-mono text-lg font-bold tracking-tight whitespace-nowrap text-neutral-100">
           patto-md
         </span>
       </a>
     </div>
 
-    <nav class="flex items-center gap-5 text-sm text-neutral-400">
+    <nav class="flex items-center gap-3 text-sm whitespace-nowrap text-neutral-400 sm:gap-5">
       <a
         href="/documents"
         class:list={[
@@ -76,9 +76,9 @@ const isMineActive =
         aria-label="GitHub Repository"
       >
         <GitHubIconSvg class="size-4" />
-        <span class="font-mono text-xs">GitHub</span>
+        <span class="hidden font-mono text-xs sm:inline">GitHub</span>
         <OpenInNewSvg
-          class="size-3 text-neutral-500 transition-colors group-hover/link:text-neutral-300"
+          class="hidden size-3 text-neutral-500 transition-colors group-hover/link:text-neutral-300 sm:block"
           interactive={true}
         />
       </a>

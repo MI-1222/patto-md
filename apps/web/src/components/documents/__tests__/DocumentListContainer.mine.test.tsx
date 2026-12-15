@@ -141,6 +141,16 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     expect(window.location.search).toBe('');
   });
 
+  it('切り替えに合わせて、ブラウザのタブの題名を変える。', async () => {
+    await renderList();
+    expect(document.title).toBe('公開ドキュメント一覧 - patto-md');
+
+    await act(async () => {
+      findToggle()?.click();
+    });
+    expect(document.title).toBe('マイ文書 - patto-md');
+  });
+
   it('旧形式の tab=mine の URL も自分の文書として開き、URL を mine=1 へ書き換える。', async () => {
     window.history.replaceState(null, '', '/documents?tab=mine&tag=rust');
     const historyLength = window.history.length;

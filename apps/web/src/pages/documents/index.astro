@@ -54,7 +54,9 @@ if (!initialMine) {
 }
 
 /** ページタイトル。 */
-const pageTitle = '公開ドキュメント一覧 - patto-md';
+const pageTitle = initialMine
+  ? 'マイ文書 - patto-md'
+  : '公開ドキュメント一覧 - patto-md';
 /** ページのメタディスクリプション。 */
 const description =
   'patto-md上で公開されているMarkdownドキュメントの一覧です。';

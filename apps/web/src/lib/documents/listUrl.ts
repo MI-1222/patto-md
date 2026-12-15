@@ -8,6 +8,13 @@ export interface DocumentListUrlState {
   page: number;
   /** タグの絞り込みの式。絞り込まないなら空。 */
   tag: string;
+  /**
+   * 絞り込むフォルダの slug。絞り込まないなら空。
+   * 自分の文書のみ(`mine`)のときだけ有効で、そうでなければ空になる。
+   */
+  folder: string;
+  /** `folder` の子孫のフォルダの文書も含めるか。`folder` が空のときは常に `false`。 */
+  descendants: boolean;
 }
 
 /** 自分の文書への転送先のパス。 */
@@ -18,6 +25,7 @@ const MY_DOCUMENTS_PATH = '/documents';
  *
  * 自分の文書のみの指定は `mine=1` か `mine=true` で表す。
  * 旧形式の `tab=mine` も同じ意味として受け取り、既存のリンクとブックマークを壊さない。
+ * フォルダの絞り込み(`folder`、`descendants`)は、自分の文書のみのときだけ解釈する。
  *
  * @param search - `location.search` 相当の文字列。先頭の `?` は省略できる。
  * @returns 解釈した状態。不正な値は既定値に置き換える。
@@ -30,7 +38,11 @@ export function parseDocumentListUrl(search: string): DocumentListUrlState {
   const pageParam = Number.parseInt(params.get('page') ?? '1', 10);
   const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
   const tag = tagFilterToQuery(parseTagFilterQuery(params.get('tag') ?? ''));
-  return { mine, page, tag };
+  const folder = mine ? (params.get('folder')?.trim() ?? '') : '';
+  const descendantsParam = params.get('descendants');
+  const descendants =
+    folder !== '' && (descendantsParam === '1' || descendantsParam === 'true');
+  return { mine, page, tag, folder, descendants };
 }
 
 /**
@@ -63,6 +75,17 @@ export function applyDocumentListState(
   } else {
     params.delete('tag');
   }
+  const folder = state.mine ? state.folder : '';
+  if (folder) {
+    params.set('folder', folder);
+  } else {
+    params.delete('folder');
+  }
+  if (folder && state.descendants) {
+    params.set('descendants', '1');
+  } else {
+    params.delete('descendants');
+  }
   return params;
 }
 
@@ -82,6 +105,8 @@ export function buildLegacyMyRedirect(search: string): string | null {
     mine: true,
     page,
     tag,
+    folder: '',
+    descendants: false,
   });
   return `${MY_DOCUMENTS_PATH}?${params.toString()}`;
 }

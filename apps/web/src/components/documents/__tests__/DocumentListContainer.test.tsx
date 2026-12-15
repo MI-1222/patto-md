@@ -315,6 +315,8 @@ describe('自分の文書のみの切り替えを往復したときのページ�
     let body: unknown;
     if (url.pathname === '/api/auth/me') {
       body = { user: loggedInUser };
+    } else if (url.pathname === '/api/folders') {
+      body = { items: [], page: 1, limit: 100, total: 0, totalPages: 1 };
     } else if (url.searchParams.get('mine') === 'true') {
       const page = Number(url.searchParams.get('page') ?? '1');
       minePages.push(page);

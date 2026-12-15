@@ -12,6 +12,8 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         mine: false,
         page: 1,
         tag: '',
+        folder: '',
+        descendants: false,
       });
     });
 
@@ -55,6 +57,8 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         mine: true,
         page: 1,
         tag: '',
+        folder: '',
+        descendants: false,
       });
       expect(params.toString()).toBe('mine=1');
     });
@@ -64,6 +68,8 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         mine: false,
         page: 1,
         tag: '',
+        folder: '',
+        descendants: false,
       });
       expect(params.toString()).toBe('');
     });
@@ -73,6 +79,8 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         mine: false,
         page: 1,
         tag: '',
+        folder: '',
+        descendants: false,
       });
       expect(params.toString()).toBe('');
     });
@@ -80,7 +88,7 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
     it('page が 2 以上のときだけ page を付け、tag が空なら tag を消す。', () => {
       const params = applyDocumentListState(
         new URLSearchParams('page=4&tag=rust'),
-        { mine: false, page: 2, tag: '' },
+        { mine: false, page: 2, tag: '', folder: '', descendants: false },
       );
       expect(params.toString()).toBe('page=2');
     });
@@ -91,10 +99,66 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
         mine: false,
         page: 1,
         tag: 'rust',
+        folder: '',
+        descendants: false,
       });
       expect(params.get('utm')).toBe('x');
       expect(params.get('tag')).toBe('rust');
       expect(source.toString()).toBe('utm=x&mine=1');
+    });
+  });
+
+  describe('フォルダの絞り込み', () => {
+    it('自分の文書のみのとき、folder と descendants を解釈する。', () => {
+      expect(
+        parseDocumentListUrl('?mine=1&folder=notes&descendants=1'),
+      ).toMatchObject({ folder: 'notes', descendants: true });
+    });
+
+    it('自分の文書のみでなければ、folder と descendants は無視する。', () => {
+      expect(parseDocumentListUrl('?folder=notes&descendants=1')).toMatchObject(
+        { folder: '', descendants: false },
+      );
+    });
+
+    it('folder が空なら、descendants があっても false とする。', () => {
+      expect(parseDocumentListUrl('?mine=1&descendants=1').descendants).toBe(
+        false,
+      );
+    });
+
+    it('folder と descendants をクエリへ反映し、解除すると消す。', () => {
+      const applied = applyDocumentListState(new URLSearchParams(), {
+        mine: true,
+        page: 1,
+        tag: '',
+        folder: 'notes',
+        descendants: true,
+      });
+      expect(applied.toString()).toBe('mine=1&folder=notes&descendants=1');
+
+      const cleared = applyDocumentListState(applied, {
+        mine: true,
+        page: 1,
+        tag: '',
+        folder: '',
+        descendants: true,
+      });
+      expect(cleared.toString()).toBe('mine=1');
+    });
+
+    it('自分の文書のみを外すと、folder と descendants も消す。', () => {
+      const params = applyDocumentListState(
+        new URLSearchParams('mine=1&folder=notes&descendants=1'),
+        {
+          mine: false,
+          page: 1,
+          tag: '',
+          folder: 'notes',
+          descendants: true,
+        },
+      );
+      expect(params.toString()).toBe('');
     });
   });
 
