@@ -1,4 +1,8 @@
 import { useCallback, type FC } from 'react';
+import {
+  RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
+  RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
+} from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { deleteDocument } from '../../lib/api/documentAdmin';
 import { removeMyDocumentId } from '../../lib/storage/myDocuments';
@@ -6,7 +10,7 @@ import {
   getDocumentTokens,
   removeDocumentTokens,
 } from '../../lib/storage/tokens';
-import { BulkRunStatus } from './BulkRunStatus';
+import { BulkPaceNotice, BulkRunStatus } from './BulkRunStatus';
 import { DocumentActionModal } from './DocumentActionModal';
 import { useBulkRun } from './useBulkRun';
 import type { DeleteTargetDocument } from './DocumentDeleteModal';
@@ -97,10 +101,18 @@ export const BulkDeleteModal: FC<BulkDeleteModalProps> = ({
           <li>ほか {bulk.remaining.length - listed.length} 件</li>
         )}
       </ul>
+      <BulkPaceNotice
+        operation="削除"
+        count={documents.length}
+        limit={RATE_LIMIT_DOCUMENT_DELETE_LIMIT}
+        windowSeconds={RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS}
+      />
       <BulkRunStatus
         progress={bulk.progress}
         failures={bulk.failures}
         succeededCount={bulk.succeededCount}
+        rateLimitWait={bulk.rateLimitWait}
+        onCancel={bulk.cancel}
       />
     </DocumentActionModal>
   );

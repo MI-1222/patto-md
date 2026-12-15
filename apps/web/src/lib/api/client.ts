@@ -113,13 +113,39 @@ export class ApiError extends Error {
   readonly status: number;
   /** 詳細情報オブジェクト。 */
   readonly details?: unknown;
+  /** 回数の上限 (429) で断られたとき、`Retry-After` が示す、やり直せるまでの秒数。示されなかった場合は `undefined`。 */
+  readonly retryAfterSeconds?: number;
 
-  constructor(message: string, status: number, details?: unknown) {
+  constructor(
+    message: string,
+    status: number,
+    details?: unknown,
+    options: { retryAfterSeconds?: number } = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.details = details;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
+}
+
+/**
+ * `Retry-After` ヘッダーの値を、秒数として読む。
+ *
+ * 秒数の形式のみを扱い、日時の形式や不正な値は `undefined` とする。
+ * API は常に秒数で返す。
+ *
+ * @param value - ヘッダーの値。無ければ `null`。
+ * @returns 0 以上の整数の秒数。読めない場合は `undefined`。
+ */
+export function parseRetryAfterSeconds(
+  value: string | null,
+): number | undefined {
+  if (value === null || !/^\d+$/.test(value.trim())) {
+    return undefined;
+  }
+  return Number.parseInt(value.trim(), 10);
 }
 
 /**

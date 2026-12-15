@@ -196,6 +196,8 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
         progress={bulk.progress}
         failures={bulk.failures}
         succeededCount={bulk.succeededCount}
+        rateLimitWait={bulk.rateLimitWait}
+        onCancel={bulk.cancel}
       />
     </DocumentActionModal>
   );

@@ -13,7 +13,7 @@ import type {
   DocumentRenewResponse,
   ExpirationPreset,
 } from '@patto-md/shared';
-import { ApiError, getApiBaseUrl } from './client';
+import { ApiError, getApiBaseUrl, parseRetryAfterSeconds } from './client';
 
 /** 要求の設定。 */
 export interface RequestOptions {
@@ -87,7 +87,11 @@ export async function sendRequest<T>(options: RequestOptions): Promise<T> {
     } catch {
       /* 本文を解釈できないときは、既定の文言を使う。 */
     }
-    throw new ApiError(message, response.status, details);
+    throw new ApiError(message, response.status, details, {
+      retryAfterSeconds: parseRetryAfterSeconds(
+        response.headers.get('Retry-After'),
+      ),
+    });
   }
 
   try {

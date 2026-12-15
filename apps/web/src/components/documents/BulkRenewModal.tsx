@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useState, type FC } from 'react';
-import type { ExpirationPreset } from '@patto-md/shared';
+import {
+  RATE_LIMIT_DOCUMENT_RENEW_LIMIT,
+  RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
+  type ExpirationPreset,
+} from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { renewDocument } from '../../lib/api/documentAdmin';
 import {
@@ -7,7 +11,7 @@ import {
   pickBulkRenewPreset,
 } from '../../lib/documents/renewPreset';
 import { getDocumentTokens } from '../../lib/storage/tokens';
-import { BulkRunStatus } from './BulkRunStatus';
+import { BulkPaceNotice, BulkRunStatus } from './BulkRunStatus';
 import { DocumentActionModal } from './DocumentActionModal';
 import { RENEW_OPTIONS, type RenewTargetDocument } from './DocumentRenewModal';
 import { useBulkRun } from './useBulkRun';
@@ -120,10 +124,18 @@ export const BulkRenewModal: FC<BulkRenewModalProps> = ({
           件は、今の有効期限より短くなります。選んだ期間を過ぎると、その文書は閲覧できなくなります。
         </p>
       )}
+      <BulkPaceNotice
+        operation="再公開"
+        count={documents.length}
+        limit={RATE_LIMIT_DOCUMENT_RENEW_LIMIT}
+        windowSeconds={RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS}
+      />
       <BulkRunStatus
         progress={bulk.progress}
         failures={bulk.failures}
         succeededCount={bulk.succeededCount}
+        rateLimitWait={bulk.rateLimitWait}
+        onCancel={bulk.cancel}
       />
     </DocumentActionModal>
   );
