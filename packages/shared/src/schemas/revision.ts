@@ -63,7 +63,9 @@ export const documentRevisionNumberParamSchema = z
  */
 export const documentRevisionSettingsRequestSchema = z.object({
   /** 履歴を保存するかどうか。 */
-  enabled: z.boolean({ error: '履歴の保存の指定は真偽値である必要があります。' }),
+  enabled: z.boolean({
+    error: '履歴の保存の指定は真偽値である必要があります。',
+  }),
 });
 
 /** 履歴の保存の設定変更リクエストの型。 */

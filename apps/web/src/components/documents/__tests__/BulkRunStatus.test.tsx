@@ -210,6 +210,9 @@ describe('useBulkRun の待機と中止', () => {
     expect(await result).toBe(false);
     expect(holder.current?.rateLimitWait).toBeNull();
     expect(holder.current?.isRunning).toBe(false);
-    expect(holder.current?.remaining.map((target) => target.id)).toEqual(['a', 'b']);
+    expect(holder.current?.remaining.map((target) => target.id)).toEqual([
+      'a',
+      'b',
+    ]);
   });
 });

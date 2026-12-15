@@ -414,9 +414,7 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     await render();
     await type('#folder-settings-title', '読書会');
     await submit();
-    expect(container.textContent).toContain(
-      'このURLはすでに使われています。',
-    );
+    expect(container.textContent).toContain('このURLはすでに使われています。');
     expect(props.onSaved).not.toHaveBeenCalled();
     expect(find<HTMLInputElement>('#folder-settings-title').value).toBe(
       '読書会',

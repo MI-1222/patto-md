@@ -41,11 +41,7 @@ describe('一括の処理(src/lib/documents/bulk.ts)', () => {
         },
       );
 
-      expect(results.map((result) => result.error)).toEqual([
-        null,
-        null,
-        null,
-      ]);
+      expect(results.map((result) => result.error)).toEqual([null, null, null]);
       expect(attempts).toEqual({ a: 1, b: 2, c: 1 });
       expect(waits).toEqual([30000]);
     });
@@ -150,26 +146,29 @@ describe('一括の処理(src/lib/documents/bulk.ts)', () => {
       ['示されない', undefined, 60000],
       ['0 秒', 0, 1000],
       ['極端に長い', 3600, 120000],
-    ])('待つ秒数が%sときは、%s → %i ミリ秒にする。', async (_label, seconds, expected) => {
-      const waits: number[] = [];
-      let thrown = false;
-      await runBulk(
-        ['a'],
-        async () => {
-          if (!thrown) {
-            thrown = true;
-            throw rateLimited(seconds);
-          }
-        },
-        {
-          sleep: async (milliseconds) => {
-            waits.push(milliseconds);
+    ])(
+      '待つ秒数が%sときは、%s → %i ミリ秒にする。',
+      async (_label, seconds, expected) => {
+        const waits: number[] = [];
+        let thrown = false;
+        await runBulk(
+          ['a'],
+          async () => {
+            if (!thrown) {
+              thrown = true;
+              throw rateLimited(seconds);
+            }
           },
-        },
-      );
+          {
+            sleep: async (milliseconds) => {
+              waits.push(milliseconds);
+            },
+          },
+        );
 
-      expect(waits).toEqual([expected]);
-    });
+        expect(waits).toEqual([expected]);
+      },
+    );
 
     it('中止の合図で、待機を打ち切り、始めていない対象を中止の失敗として返す。', async () => {
       const controller = new AbortController();

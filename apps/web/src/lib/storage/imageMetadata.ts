@@ -314,9 +314,7 @@ function stripPngMetadata(
     }
     // 仕様上、先頭のチャンクは IHDR に限られる。Orientation はその直後へ書き戻す。
     if (offset === PNG_SIGNATURE.length && type !== 'IHDR') {
-      throw new ImageMetadataError(
-        'PNGの先頭のチャンクがIHDRではありません。',
-      );
+      throw new ImageMetadataError('PNGの先頭のチャンクがIHDRではありません。');
     }
 
     if (PNG_METADATA_CHUNKS.has(type)) {

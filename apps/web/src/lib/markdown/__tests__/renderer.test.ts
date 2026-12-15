@@ -572,9 +572,9 @@ const code = 123;
 
   it('バッククォートを含む行内コードを、区切りの長さに沿って内容だけに置き換える。', () => {
     // 3 個で囲んだ行内コードは、コードブロックとして丸ごと消えてはならない。
-    expect(
-      extractDescription('``` `code-a` と `code-b` について ```'),
-    ).toBe('`code-a` と `code-b` について');
+    expect(extractDescription('``` `code-a` と `code-b` について ```')).toBe(
+      '`code-a` と `code-b` について',
+    );
     // 2 個で囲んだ行内コードは、区切りのバッククォートを残してはならない。
     expect(
       extractDescription('# 題\n\n`` `code-a` と `code-b` について ``'),
