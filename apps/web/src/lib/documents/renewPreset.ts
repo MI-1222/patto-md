@@ -49,7 +49,10 @@ export function isRenewShorter(
  *
  * 今の有効期限を縮めないよう、残りの時間以上になる、最も短い期間を選ぶ。
  * 期限を過ぎた文書と、既定の期間 (7 日間) で足りる文書は、7 日間にする。
- * 無期限は、選べるときだけ選ぶ。選べないときは、選べる最も長い期間にする。
+ * 無期限は、今の文書が無期限で、かつ選べるときだけ初期の選択にする。
+ * 有効期限のある文書は、残りが 30 日を超えても無期限にせず、30 日間にする。
+ * 残りが 30 日を超えるのは、クライアントの時計が遅れている場合などに限り、
+ * 意図せず期限をなくすことを避けるためである。縮まる場合は、画面が警告する。
  *
  * @param expiresAt - 今の有効期限 (ISO 8601 文字列)。無期限なら `null`。
  * @param allowNever - 「無期限」を選べるか。
@@ -62,7 +65,7 @@ export function pickDefaultRenewPreset(
   now: Date = new Date(),
 ): ExpirationPreset {
   const candidates = PRESETS_BY_LENGTH.filter(
-    (preset) => allowNever || preset !== 'never',
+    (preset) => preset !== 'never' || (allowNever && expiresAt === null),
   );
   const fitting = candidates.find(
     (preset) => preset !== '1day' && !isRenewShorter(preset, expiresAt, now),
@@ -75,6 +78,7 @@ export function pickDefaultRenewPreset(
  *
  * 文書ごとの初期の選択 (`pickDefaultRenewPreset`) のうち、最も長い期間にする。
  * 選んだ期間が、どの文書の有効期限も縮めないようにするためである。
+ * 有効期限のある文書の初期の選択は 30 日間までのため、残りが 30 日を超える文書は縮まりうる (画面が警告する)。
  *
  * @param expiresAtList - 各文書の今の有効期限 (ISO 8601 文字列)。無期限なら `null`。
  * @param allowNever - 「無期限」を選べるか。

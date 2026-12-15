@@ -64,7 +64,7 @@ export const DocumentRenewModal: FC<DocumentRenewModalProps> = ({
   onClose,
   onRenewed,
 }) => {
-  // 今の有効期限を縮めない期間を、初期の選択にする。
+  // 今の有効期限を縮めない期間を、初期の選択にする。無期限にするのは、無期限の文書だけである。
   const [expiration, setExpiration] = useState<ExpirationPreset>(() =>
     pickDefaultRenewPreset(target.expiresAt, allowNever),
   );

@@ -29,6 +29,10 @@ describe('再公開の期間の判定(src/lib/documents/renewPreset.ts)', () => 
       expect(isRenewShorter('never', null, NOW)).toBe(false);
     });
 
+    it('残りが 30 日を超える文書は、30 日間を選ぶと短くなる (画面が警告する)。', () => {
+      expect(isRenewShorter('30days', after(33), NOW)).toBe(true);
+    });
+
     it('期限を過ぎた文書は、どの期間でも短くならない。', () => {
       expect(isRenewShorter('1day', after(-2), NOW)).toBe(false);
     });
@@ -46,9 +50,22 @@ describe('再公開の期間の判定(src/lib/documents/renewPreset.ts)', () => 
       expect(pickDefaultRenewPreset(after(30), false, NOW)).toBe('30days');
     });
 
-    it('残りが 30 日を超える文書は、無期限を選べれば無期限、選べなければ 30 日間にする。', () => {
-      expect(pickDefaultRenewPreset(after(90), true, NOW)).toBe('never');
+    it('残りが 30 日を超える文書は、無期限を選べるときも 30 日間にする。', () => {
+      expect(pickDefaultRenewPreset(after(90), true, NOW)).toBe('30days');
       expect(pickDefaultRenewPreset(after(90), false, NOW)).toBe('30days');
+    });
+
+    it('クライアントの時計が遅れて、公開直後の 30 日の文書の残りが 30 日を超えても、無期限にしない。', () => {
+      const publishedAt = NOW;
+      const expiresAt = new Date(
+        publishedAt.getTime() + 30 * DAY_MS,
+      ).toISOString();
+      // 時計が 3 日遅れていて、残りが 33 日に見える。
+      const laggingClock = new Date(publishedAt.getTime() - 3 * DAY_MS);
+
+      expect(pickDefaultRenewPreset(expiresAt, true, laggingClock)).toBe(
+        '30days',
+      );
     });
 
     it('無期限の文書は、無期限を選べれば無期限、選べなければ 30 日間にする。', () => {
@@ -69,6 +86,12 @@ describe('複数の文書の再公開(src/lib/documents/renewPreset.ts)', () => 
 
     it('無期限を選べないときは、30 日間までにする。', () => {
       expect(pickBulkRenewPreset([after(3), null], false, NOW)).toBe('30days');
+    });
+
+    it('残りが 30 日を超える文書があっても、他に無期限の文書が無ければ、無期限にしない。', () => {
+      expect(pickBulkRenewPreset([after(3), after(90)], true, NOW)).toBe(
+        '30days',
+      );
     });
 
     it('文書が無い、または短い期限だけなら 7 日間にする。', () => {
