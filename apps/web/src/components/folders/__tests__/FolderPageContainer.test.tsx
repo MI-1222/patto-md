@@ -771,7 +771,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       routes['/api/auth/me'] = () =>
         json({ user: { provider: 'github', providerUserId: '42' } });
       await render({ initialDetail: ownedDetail() });
-      expect(manageLabels()).toEqual(['子フォルダを作成']);
+      expect(manageLabels()).toEqual(['子フォルダを作成', '移動']);
     });
 
     it('所有者ではないユーザーと、未ログインのときは、ボタンを出さない。', async () => {
@@ -865,6 +865,66 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       );
       await act(async () => cancel?.click());
       expect(container.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('移動を押すと、選んでいるフォルダの移動モーダルを開き、移せたらそのフォルダのページを開き直す。', async () => {
+      (
+        window as unknown as { happyDOM: { setURL: (url: string) => void } }
+      ).happyDOM.setURL('https://web.example.test/f/start');
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents([]));
+      routes['/api/auth/me'] = () =>
+        json({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        json({
+          items: [
+            { ...child('r', 'x'), parentId: 'top', depth: 1 },
+            { ...child('top', 'x'), parentId: null, depth: 0 },
+          ],
+          total: 2,
+          page: 1,
+          limit: 50,
+          totalPages: 1,
+        });
+      routes['/api/folders/r/move'] = () => json(detailOf('r'));
+      await render({ initialDetail: ownedDetail() });
+      const moveButton = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[aria-label="フォルダの管理"] button',
+        ),
+      ].find((button) => button.textContent === '移動');
+      await act(async () => moveButton?.click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('#folder-move-parent')).not.toBeNull();
+      const select = container.querySelector<HTMLSelectElement>(
+        '#folder-move-parent',
+      );
+      await act(async () => {
+        if (select) select.value = '';
+        select?.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await act(async () => {
+        container
+          .querySelector('[role="dialog"] form')
+          ?.dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+      await act(async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+      expect(window.location.pathname).toBe('/f/r');
+      const post = fetchMock.mock.calls.find(
+        (call) => (call[1] as RequestInit | undefined)?.method === 'POST',
+      );
+      expect(String(post?.[0])).toBe(`${API}/api/folders/r/move`);
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({
+        parentId: null,
+        confirm: false,
+      });
     });
 
     it('作成に成功すると、モーダルを閉じて、作ったフォルダのページへ移動する。', async () => {

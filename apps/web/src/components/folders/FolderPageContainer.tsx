@@ -25,6 +25,7 @@ import {
 } from './FolderContentsTable';
 import { FolderCreateModal } from './FolderCreateModal';
 import { FolderHeader } from './FolderHeader';
+import { FolderMoveModal } from './FolderMoveModal';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
 import { FolderSubmissionNotice } from './FolderSubmissionNotice';
 import { FolderToolbar } from './FolderToolbar';
@@ -88,6 +89,7 @@ const FolderWorkspace: FC<{
   );
   const [isTagModalOpen, setIsTagModalOpen] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
   const isOwner = useFolderOwnership(detail, apiBaseUrl);
   /** 絞り込んでいないときと、絞り込み中の、子孫をまとめるかの選択。絞り込みを外すと、前の選択へ戻る。 */
@@ -210,7 +212,10 @@ const FolderWorkspace: FC<{
         onSelectFolder={selectFolder}
         manageActions={
           isOwner
-            ? { onCreateChild: () => setIsCreateModalOpen(true) }
+            ? {
+                onCreateChild: () => setIsCreateModalOpen(true),
+                onMove: () => setIsMoveModalOpen(true),
+              }
             : undefined
         }
       />
@@ -257,6 +262,17 @@ const FolderWorkspace: FC<{
           onCreated={(created) => {
             setIsCreateModalOpen(false);
             window.location.href = buildFolderPath(created.slug);
+          }}
+        />
+      )}
+      {isMoveModalOpen && (
+        <FolderMoveModal
+          folder={entry.folder}
+          apiBaseUrl={apiBaseUrl}
+          onClose={() => setIsMoveModalOpen(false)}
+          onMoved={() => {
+            setIsMoveModalOpen(false);
+            window.location.href = buildFolderPath(entry.folder.slug);
           }}
         />
       )}
