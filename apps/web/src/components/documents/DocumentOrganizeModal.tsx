@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FC,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type FC } from 'react';
 import type { DocumentOrganizeResponse } from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { organizeDocument } from '../../lib/api/documentAdmin';
