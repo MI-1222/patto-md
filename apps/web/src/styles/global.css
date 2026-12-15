@@ -65,6 +65,34 @@
   }
 }
 
+/*
+ * タッチ操作の端末で、文字の入力欄の文字サイズを 16px にそろえる。
+ * iOS の Safari は、16px 未満の入力欄にフォーカスするとページを自動で拡大するため、
+ * `text-xs` や `text-sm` の入力欄を操作するたびに画面がずれる。
+ * 拡大を禁止する `maximum-scale` は、利用者の拡大操作まで奪うため使わない。
+ * レイヤー外に置くことで、Tailwind のユーティリティ (`text-xs` など) より優先させる。
+ * 16px 以上の入力欄を縮めないよう、`data-keep-font-size` を付けた要素は対象から外す。
+ */
+@media (pointer: coarse) {
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='file'],
+    [type='range'],
+    [type='color'],
+    [type='button'],
+    [type='submit'],
+    [type='reset'],
+    [type='image'],
+    [type='hidden'],
+    [data-keep-font-size]
+  ),
+  select:not([data-keep-font-size]),
+  textarea:not([data-keep-font-size]) {
+    font-size: 16px;
+  }
+}
+
 .line-block {
   position: relative;
 }

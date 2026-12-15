@@ -770,6 +770,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           <input
             id="document-title-input"
             type="text"
+            data-keep-font-size
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             maxLength={MAX_TITLE_LENGTH}
