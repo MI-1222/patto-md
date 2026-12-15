@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyDocumentListState,
   buildLegacyMyRedirect,
+  pageAfterRemoval,
   parseDocumentListUrl,
 } from '../listUrl';
 
@@ -243,6 +244,32 @@ describe('文書一覧の URL の状態(src/lib/documents/listUrl.ts)', () => {
           expiry: 'grace',
         }).toString(),
       ).toBe('');
+    });
+  });
+
+  describe('pageAfterRemoval', () => {
+    it('2 ページ目以降で、ページの文書をすべて削除したら、1 ページ前を返す。', () => {
+      expect(pageAfterRemoval(2, 1, 1)).toBe(1);
+      expect(pageAfterRemoval(3, 12, 12)).toBe(2);
+    });
+
+    it('ページに文書が残るなら、いまのページのままにする。', () => {
+      expect(pageAfterRemoval(2, 12, 11)).toBe(2);
+      expect(pageAfterRemoval(2, 2, 1)).toBe(2);
+    });
+
+    it('1 ページ目は、すべて削除しても 1 のままにする。', () => {
+      expect(pageAfterRemoval(1, 3, 3)).toBe(1);
+    });
+
+    it('次のページがあるときは、次のページの文書が繰り上がるため、ページを変えない。', () => {
+      expect(pageAfterRemoval(2, 12, 12, true)).toBe(2);
+      expect(pageAfterRemoval(2, 12, 12, false)).toBe(1);
+    });
+
+    it('何も削除していないときと、ページが空のときは、ページを変えない。', () => {
+      expect(pageAfterRemoval(2, 5, 0)).toBe(2);
+      expect(pageAfterRemoval(2, 0, 0)).toBe(2);
     });
   });
 });

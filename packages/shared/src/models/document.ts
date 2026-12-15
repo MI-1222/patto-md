@@ -1,6 +1,8 @@
 /** D1データベースのエンティティ型定義。 */
 
 import type {
+  DOCUMENT_REVISION_ACTOR_KINDS,
+  DOCUMENT_REVISION_SOURCES,
   DOCUMENT_STATUSES,
   DOCUMENT_VISIBILITIES,
   OAUTH_PROVIDERS,
@@ -56,6 +58,9 @@ export interface DocumentRecord {
   /** 所属するフォルダの ID (`null` の場合は、どのフォルダにも属さない)。 */
   folder_id: string | null;
 
+  /** リビジョン履歴を保存する場合は 1、保存しない場合は 0。 */
+  revisions_enabled: number;
+
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
 
@@ -85,6 +90,48 @@ export interface AttachmentRecord {
 
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
+}
+
+/** リビジョンを作った更新の経路を表す型。 */
+export type DocumentRevisionSource = (typeof DOCUMENT_REVISION_SOURCES)[number];
+
+/** リビジョンを作った更新の実行者の種別を表す型。 */
+export type DocumentRevisionActorKind =
+  (typeof DOCUMENT_REVISION_ACTOR_KINDS)[number];
+
+/**
+ * D1 `document_revisions` テーブルのレコード型。
+ *
+ * 更新によって置き換えられた版を表す。`title` と `content_r2_key` は置き換えられた版の内容、
+ * `created_at` と `created_by_*` と `created_via` は、その版を置き換えた更新を表す。
+ */
+export interface DocumentRevisionRecord {
+  /** リビジョンの一意識別子(UUID)。 */
+  id: string;
+
+  /** 親ドキュメントのID。 */
+  document_id: string;
+
+  /** 文書ごとの通し番号(1 から増え、再利用しない)。 */
+  revision_number: number;
+
+  /** 置き換えられた版のタイトル。 */
+  title: string;
+
+  /** 置き換えられた版の Markdown 本文の R2 オブジェクトキー。 */
+  content_r2_key: string;
+
+  /** この版を置き換えた更新の日時(ISO 8601文字列)。 */
+  created_at: string;
+
+  /** この版を置き換えた利用者の識別子。トークンだけで更新した場合は `null`。 */
+  created_by_user_id: string | null;
+
+  /** この版を置き換えた利用者の認証プロバイダ。トークンだけで更新した場合は `null`。 */
+  created_by_provider: OwnerProvider | null;
+
+  /** この版を置き換えた更新の経路。 */
+  created_via: DocumentRevisionSource;
 }
 
 /** D1 `abuse_reports` テーブルのレコード型。 */

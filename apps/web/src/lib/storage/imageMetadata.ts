@@ -166,7 +166,7 @@ function stripJpegMetadata(
 
   while (true) {
     if (offset >= bytes.length || bytes[offset] !== 0xff) {
-      throw new ImageMetadataError('JPEG のセグメントの構造が壊れています。');
+      throw new ImageMetadataError('JPEGのセグメントの構造が壊れています。');
     }
     // マーカーの前の詰め物 (連続する 0xFF) を読み飛ばす。
     let markerOffset = offset;
@@ -177,7 +177,7 @@ function stripJpegMetadata(
       markerOffset++;
     }
     if (markerOffset + 1 >= bytes.length) {
-      throw new ImageMetadataError('JPEG の終端 (EOI) がありません。');
+      throw new ImageMetadataError('JPEGの終端 (EOI) がありません。');
     }
     const marker = bytes[markerOffset + 1];
 
@@ -192,16 +192,16 @@ function stripJpegMetadata(
       continue;
     }
     if (marker === 0x00 || marker === 0xd8) {
-      throw new ImageMetadataError('JPEG のセグメントの構造が壊れています。');
+      throw new ImageMetadataError('JPEGのセグメントの構造が壊れています。');
     }
 
     if (markerOffset + 4 > bytes.length) {
-      throw new ImageMetadataError('JPEG のセグメントの構造が壊れています。');
+      throw new ImageMetadataError('JPEGのセグメントの構造が壊れています。');
     }
     const length = (bytes[markerOffset + 2] << 8) | bytes[markerOffset + 3];
     const segmentEnd = markerOffset + 2 + length;
     if (length < 2 || segmentEnd > bytes.length) {
-      throw new ImageMetadataError('JPEG のセグメントの長さが不正です。');
+      throw new ImageMetadataError('JPEGのセグメントの長さが不正です。');
     }
     const payload = bytes.subarray(markerOffset + 4, segmentEnd);
 
@@ -287,7 +287,7 @@ function findEntropyCodedDataEnd(bytes: Uint8Array, start: number): number {
     }
     return offset;
   }
-  throw new ImageMetadataError('JPEG の終端 (EOI) がありません。');
+  throw new ImageMetadataError('JPEGの終端 (EOI) がありません。');
 }
 
 /**
@@ -310,13 +310,11 @@ function stripPngMetadata(
     const type = readFourCc(bytes, offset + 4);
     const chunkEnd = offset + 12 + length;
     if (chunkEnd > bytes.length) {
-      throw new ImageMetadataError('PNG のチャンクの長さが不正です。');
+      throw new ImageMetadataError('PNGのチャンクの長さが不正です。');
     }
     // 仕様上、先頭のチャンクは IHDR に限られる。Orientation はその直後へ書き戻す。
     if (offset === PNG_SIGNATURE.length && type !== 'IHDR') {
-      throw new ImageMetadataError(
-        'PNG の先頭のチャンクが IHDR ではありません。',
-      );
+      throw new ImageMetadataError('PNGの先頭のチャンクがIHDRではありません。');
     }
 
     if (PNG_METADATA_CHUNKS.has(type)) {
@@ -338,7 +336,7 @@ function stripPngMetadata(
   }
 
   if (!reachedEnd) {
-    throw new ImageMetadataError('PNG の終端 (IEND) がありません。');
+    throw new ImageMetadataError('PNGの終端 (IEND) がありません。');
   }
   if (offset < bytes.length) {
     removed = true;
@@ -364,7 +362,7 @@ function stripWebpMetadata(
   const riffEnd = 8 + readUint32(bytes, 4, true);
   // RIFF の大きさは、少なくとも識別子 `WEBP` の 4 バイトを含む。
   if (riffEnd < 12 || riffEnd > bytes.length) {
-    throw new ImageMetadataError('WebP の RIFF の大きさが不正です。');
+    throw new ImageMetadataError('WebPのRIFFの大きさが不正です。');
   }
 
   const chunks: { fourCc: string; bytes: Uint8Array }[] = [];
@@ -374,17 +372,17 @@ function stripWebpMetadata(
 
   while (offset < riffEnd) {
     if (offset + 8 > riffEnd) {
-      throw new ImageMetadataError('WebP のチャンクの構造が壊れています。');
+      throw new ImageMetadataError('WebPのチャンクの構造が壊れています。');
     }
     const fourCc = readFourCc(bytes, offset);
     const size = readUint32(bytes, offset + 4, true);
     const chunkEnd = offset + 8 + size + (size % 2);
     if (offset + 8 + size > riffEnd) {
-      throw new ImageMetadataError('WebP のチャンクの長さが不正です。');
+      throw new ImageMetadataError('WebPのチャンクの長さが不正です。');
     }
     // 仕様上、VP8X のデータは 10 バイトに固定される。フラグを書き換えるため検査する。
     if (fourCc === 'VP8X' && size !== VP8X_DATA_SIZE) {
-      throw new ImageMetadataError('WebP の VP8X チャンクの長さが不正です。');
+      throw new ImageMetadataError('WebPのVP8Xチャンクの長さが不正です。');
     }
 
     if (WEBP_METADATA_CHUNKS.has(fourCc)) {

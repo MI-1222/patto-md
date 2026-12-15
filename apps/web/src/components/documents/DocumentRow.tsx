@@ -1,11 +1,7 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
-import {
-  fetchDocument,
-  getApiBaseUrl,
-  ProtectedDocumentError,
-} from '../../lib/api';
-import type { DownloadAttachment } from '../../lib/download/archivePlan';
+import { getApiBaseUrl } from '../../lib/api';
+import { fetchMarkdownDocument } from '../../lib/documents/fetchMarkdown';
 import { saveBlob } from '../../lib/download/saveBlob';
 import {
   formatGraceNote,
@@ -13,7 +9,7 @@ import {
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { foldTags } from '../../lib/documents/tagFold';
-import { getDocumentTokens } from '../../lib/storage';
+import { buildFolderPath } from '../../lib/folders/folderView';
 import {
   LinkIcon,
   MarkdownCopyIcon,
@@ -22,10 +18,12 @@ import {
   ClockIcon,
   DocumentIcon,
   FolderIcon,
+  MoreHorizIcon,
   RenewIcon,
   TrashIcon,
   PhotoIcon,
 } from '../svg/ActionIcons';
+import { RowActionMenu, type RowActionMenuItem } from './RowActionMenu';
 
 /**
  * 文書の一覧の 1 行の `props` 定義。
@@ -35,19 +33,26 @@ export interface DocumentRowProps {
   document: DocumentListItem;
   /** 閲覧中のブラウザで作成したドキュメントかどうかの真偽値。 */
   isMine?: boolean;
+  /** 一括の操作のために選択されているか。 */
+  isSelected?: boolean;
   /**
-   * 「整理」ボタンを押したときのコールバック。
-   * 渡した場合だけ、フォルダへの移動とタグの付け替えのボタンを出す。
+   * 選択を切り替えるコールバック。
+   * 渡した場合だけ、行の先頭の文書のアイコンを、選択のボタンにする。選択すると、緑のチェックに替わる。
+   */
+  onToggleSelect?: () => void;
+  /**
+   * 「整理」を選んだときのコールバック。
+   * 渡した場合だけ、フォルダへの移動とタグの付け替えをメニューに出す。
    */
   onOrganize?: () => void;
   /**
-   * 「再公開」ボタンを押したときのコールバック。
-   * 渡した場合だけ、有効期限を数え直すボタンを出す。
+   * 「再公開」を選んだときのコールバック。
+   * 渡した場合だけ、有効期限を数え直す項目をメニューに出す。
    */
   onRenew?: () => void;
   /**
-   * 「削除」ボタンを押したときのコールバック。
-   * 渡した場合だけ、削除のボタンを出す。
+   * 「削除」を選んだときのコールバック。
+   * 渡した場合だけ、削除の項目をメニューに出す。
    */
   onDelete?: () => void;
 }
@@ -127,21 +132,22 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
   </span>
 );
 
-/** 操作のボタンに共通のクラス。 */
-const ACTION_BUTTON_CLASS =
-  'flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50';
-
 /**
  * 文書の一覧の 1 行。`DocumentList` の中に置く。
  *
  * 行の全面を閲覧のリンクとし、整理、再公開、削除、URL のコピー、Markdown のコピー、
- * Markdown のダウンロードの各ボタンを前面 (z-10) に置く。
+ * Markdown のダウンロードを、行ごとの「⋯」のメニュー 1 つにまとめて前面 (z-10) に置く。
+ * 操作を並べると、一覧で最も読みたい題名の列の幅を取るためである。
+ * 行の先頭の文書のアイコンは、押すと緑のチェックに替わる選択のボタンになる (`onToggleSelect` を渡した場合)。
+ * コピーとダウンロードの完了は、メニューを閉じた後も分かるよう、「⋯」のボタンのアイコンをチェックに入れ替えて示す。
  * 広い画面では `DocumentList` の列 (題名、タグ、期限、作成、操作) にそろえ、
  * 狭い画面では、題名の下に期限、作成、操作を折り返して並べる。
  */
 export const DocumentRow: React.FC<DocumentRowProps> = ({
   document: doc,
   isMine = false,
+  isSelected = false,
+  onToggleSelect,
   onOrganize,
   onRenew,
   onDelete,
@@ -163,102 +169,58 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
 
   /**
    * ドキュメントの共有URLをクリップボードにコピーする。
-   *
-   * @param event - クリックイベントオブジェクト。
    */
-  const handleCopyUrl = useCallback(
-    async (event: React.MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      try {
-        const fullUrl = `${window.location.origin}${documentUrl}`;
-        await navigator.clipboard.writeText(fullUrl);
-        setUrlCopied(true);
-        setTimeout(() => setUrlCopied(false), 2000);
-      } catch (error) {
-        console.error('URLコピーに失敗。', error);
-      }
-    },
-    [documentUrl],
-  );
+  const handleCopyUrl = useCallback(async () => {
+    try {
+      const fullUrl = `${window.location.origin}${documentUrl}`;
+      await navigator.clipboard.writeText(fullUrl);
+      setUrlCopied(true);
+      setTimeout(() => setUrlCopied(false), 2000);
+    } catch (error) {
+      console.error('URLコピーに失敗。', error);
+    }
+  }, [documentUrl]);
 
   /**
    * ドキュメントのMarkdown本文を取得する。
    *
-   * 保存しているトークン (編集用、更新用、パスコード照合済みの閲覧用) を順に付け、セッションの Cookie も付ける。
-   * 失効したトークンで本文が伏せられた場合は、次のトークンで取得し直す。
-   * パスコード保護の文書で、どれでも認可されず本文が伏せられたままの場合は、空の本文を返さず、
+   * パスコード保護の文書で本文が伏せられたままの場合は、空の本文を返さず、
    * パスコードが必要な旨を案内して `null` を返す。
    *
    * @returns Markdown 本文と添付。取得できなかった場合は `null`。
    */
-  const fetchMarkdownDocument = useCallback(async (): Promise<{
-    content: string;
-    attachments: readonly DownloadAttachment[];
-  } | null> => {
-    const tokens = getDocumentTokens(doc.id);
-    const storedTokens = [
-      tokens?.editToken,
-      tokens?.modifyToken,
-      tokens?.viewToken,
-    ].filter((token): token is string => Boolean(token));
-    // トークンが無い場合も、セッションの Cookie による所有者の認可を試す。
-    const candidates: (string | null)[] =
-      storedTokens.length > 0 ? storedTokens : [null];
-
-    for (const token of candidates) {
-      try {
-        const result = await fetchDocument(doc.id, undefined, undefined, {
-          token,
-          includeCredentials: true,
-        });
-        return {
-          content: result.document.content,
-          attachments: result.document.attachments ?? [],
-        };
-      } catch (error) {
-        if (!(error instanceof ProtectedDocumentError)) {
-          throw error;
-        }
-      }
+  const fetchMarkdown = useCallback(async () => {
+    const fetched = await fetchMarkdownDocument(doc.id);
+    if (fetched === null) {
+      setFetchNotice(
+        'パスコードで保護されています。文書のページでパスコードを入力してから取得してください。',
+      );
     }
-    setFetchNotice(
-      'パスコードで保護されています。文書のページでパスコードを入力してから取得してください。',
-    );
-    return null;
+    return fetched;
   }, [doc.id]);
 
   /**
    * ドキュメントのMarkdown本文を取得し、クリップボードにコピーする。
-   *
-   * @param event - クリックイベントオブジェクト。
    */
-  const handleCopyMarkdown = useCallback(
-    async (event: React.MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
+  const handleCopyMarkdown = useCallback(async () => {
+    if (isCopyingMarkdown) return;
+    setIsCopyingMarkdown(true);
+    setFetchNotice(null);
 
-      if (isCopyingMarkdown) return;
-      setIsCopyingMarkdown(true);
-      setFetchNotice(null);
-
-      try {
-        const fetched = await fetchMarkdownDocument();
-        if (fetched === null) {
-          return;
-        }
-        await navigator.clipboard.writeText(fetched.content);
-        setMarkdownCopied(true);
-        setTimeout(() => setMarkdownCopied(false), 2000);
-      } catch (error) {
-        console.error('Markdownコピーに失敗。', error);
-      } finally {
-        setIsCopyingMarkdown(false);
+    try {
+      const fetched = await fetchMarkdown();
+      if (fetched === null) {
+        return;
       }
-    },
-    [fetchMarkdownDocument, isCopyingMarkdown],
-  );
+      await navigator.clipboard.writeText(fetched.content);
+      setMarkdownCopied(true);
+      setTimeout(() => setMarkdownCopied(false), 2000);
+    } catch (error) {
+      console.error('Markdownコピーに失敗。', error);
+    } finally {
+      setIsCopyingMarkdown(false);
+    }
+  }, [fetchMarkdown, isCopyingMarkdown]);
 
   /**
    * ドキュメントを取得し、ローカルファイルとしてダウンロードする。
@@ -266,51 +228,43 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
    * 本文が参照する添付がある場合は、画像を同梱した zip を保存する。
    * 参照する添付が無い場合は、画像の参照を API の絶対 URL にした Markdown だけを保存する。
    * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった件数を案内する。
-   *
-   * @param event - クリックイベントオブジェクト。
    */
-  const handleDownloadMarkdown = useCallback(
-    async (event: React.MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
+  const handleDownloadMarkdown = useCallback(async () => {
+    if (isDownloading) return;
+    setIsDownloading(true);
+    setFetchNotice(null);
 
-      if (isDownloading) return;
-      setIsDownloading(true);
-      setFetchNotice(null);
-
-      try {
-        const fetched = await fetchMarkdownDocument();
-        if (fetched === null) {
-          return;
-        }
-        // 本文の解析と圧縮のライブラリは、ダウンロードするときに読み込む。
-        const { createDocumentArchive, describeAssetFailure } =
-          await import('../../lib/download/archive');
-        const download = await createDocumentArchive({
-          title: doc.title,
-          content: fetched.content,
-          attachments: fetched.attachments,
-          apiBaseUrl: getApiBaseUrl(),
-        });
-        saveBlob(download.blob, download.fileName);
-
-        const failureNotice = describeAssetFailure(download);
-        if (failureNotice) {
-          setFetchNotice(failureNotice);
-        }
-        setIsDownloaded(true);
-        setTimeout(() => setIsDownloaded(false), 2000);
-      } catch (error) {
-        console.error('Markdownダウンロードに失敗。', error);
-        setFetchNotice(
-          'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
-        );
-      } finally {
-        setIsDownloading(false);
+    try {
+      const fetched = await fetchMarkdown();
+      if (fetched === null) {
+        return;
       }
-    },
-    [doc.title, fetchMarkdownDocument, isDownloading],
-  );
+      // 本文の解析と圧縮のライブラリは、ダウンロードするときに読み込む。
+      const { createDocumentArchive, describeAssetFailure } =
+        await import('../../lib/download/archive');
+      const download = await createDocumentArchive({
+        title: doc.title,
+        content: fetched.content,
+        attachments: fetched.attachments,
+        apiBaseUrl: getApiBaseUrl(),
+      });
+      saveBlob(download.blob, download.fileName);
+
+      const failureNotice = describeAssetFailure(download);
+      if (failureNotice) {
+        setFetchNotice(failureNotice);
+      }
+      setIsDownloaded(true);
+      setTimeout(() => setIsDownloaded(false), 2000);
+    } catch (error) {
+      console.error('Markdownダウンロードに失敗。', error);
+      setFetchNotice(
+        'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
+      );
+    } finally {
+      setIsDownloading(false);
+    }
+  }, [doc.title, fetchMarkdown, isDownloading]);
 
   const remaining = useMemo(
     () => formatRemainingTime(doc.expiresAt),
@@ -328,13 +282,103 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     doc.tags,
   );
 
+  /** コピーかダウンロードが完了したばかりか。「⋯」のボタンのアイコンをチェックにして示す。 */
+  const isActionDone = urlCopied || markdownCopied || isDownloaded;
+  /** 「⋯」のボタンの説明。完了の直後は、完了した操作を示す。 */
+  const actionTriggerTitle = isDownloaded
+    ? 'ダウンロード完了'
+    : urlCopied || markdownCopied
+      ? 'コピー完了'
+      : 'その他の操作';
+
+  /** メニューの項目。操作の権限を持たない行には、整理、再公開、削除を出さない。 */
+  const menuItems: RowActionMenuItem[] = [
+    ...(onOrganize
+      ? [
+          {
+            key: 'organize',
+            label: '整理',
+            description: 'フォルダへの移動とタグの付け替え',
+            icon: <FolderIcon className="size-4 text-neutral-400" />,
+            onSelect: onOrganize,
+          },
+        ]
+      : []),
+    ...(onRenew
+      ? [
+          {
+            key: 'renew',
+            label: '再公開',
+            description: '有効期限を数え直して再公開',
+            icon: <RenewIcon className="size-4 text-neutral-400" />,
+            onSelect: onRenew,
+          },
+        ]
+      : []),
+    {
+      key: 'copy-url',
+      label: 'URLをコピー',
+      icon: <LinkIcon className="size-4 text-neutral-400" />,
+      onSelect: () => void handleCopyUrl(),
+    },
+    {
+      key: 'copy-markdown',
+      label: 'Markdownをコピー',
+      icon: <MarkdownCopyIcon className="size-4 text-neutral-400" />,
+      onSelect: () => void handleCopyMarkdown(),
+    },
+    {
+      key: 'download-markdown',
+      label: 'Markdownをダウンロード',
+      description: downloadTitle,
+      icon: <DownloadIcon className="size-4 text-neutral-400" />,
+      onSelect: () => void handleDownloadMarkdown(),
+    },
+    ...(onDelete
+      ? [
+          {
+            key: 'delete',
+            label: '削除',
+            description: '文書を削除',
+            icon: <TrashIcon className="size-4 text-red-300/80" />,
+            onSelect: onDelete,
+            isDestructive: true,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <li className="md:col-span-full md:grid md:grid-cols-subgrid">
-      <article className="group relative flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-neutral-800/80 px-3 py-2.5 transition-colors hover:bg-neutral-900/60 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4">
+      <article
+        className={`group relative flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-neutral-800/80 px-3 py-2.5 transition-colors md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4 ${
+          isSelected
+            ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
+            : 'hover:bg-neutral-900/60'
+        }`}
+      >
         {/* 題名: Stretched Link により行の全面が遷移対象 */}
         <div className="w-full min-w-0 md:w-auto">
           <div className="flex min-w-0 items-center gap-2">
-            <DocumentIcon className="size-4 shrink-0 text-neutral-500" />
+            {onToggleSelect ? (
+              <button
+                type="button"
+                onClick={onToggleSelect}
+                aria-pressed={isSelected}
+                aria-label={`「${doc.title}」を選択`}
+                title={isSelected ? '選択を解除' : '選択'}
+                className="relative z-10 -m-1.5 flex shrink-0 items-center justify-center rounded-md p-1.5 transition-colors hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
+              >
+                <CompletionIcon
+                  isDone={isSelected}
+                  idleIcon={
+                    <DocumentIcon className="size-4 text-neutral-500" />
+                  }
+                />
+              </button>
+            ) : (
+              <DocumentIcon className="size-4 shrink-0 text-neutral-500" />
+            )}
             <h2 className="min-w-0 truncate text-sm font-semibold text-neutral-100 transition-colors group-hover:text-blue-400">
               <a
                 href={documentUrl}
@@ -359,11 +403,25 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
             )}
           </div>
 
-          {/* 抜粋 */}
-          {doc.description && (
-            <p className="mt-0.5 truncate pl-6 text-xs text-neutral-400">
-              {doc.description}
-            </p>
+          {/* 抜粋と所属フォルダ (フォルダは広い画面でホバーかフォーカスのときだけ出し、行の全面のリンクより前に置く) */}
+          {(doc.description || doc.folder) && (
+            <div className="mt-0.5 flex min-w-0 items-center gap-2 pl-6 text-xs">
+              {doc.description && (
+                <p className="min-w-0 flex-1 truncate text-neutral-400">
+                  {doc.description}
+                </p>
+              )}
+              {doc.folder && (
+                <a
+                  href={buildFolderPath(doc.folder.slug)}
+                  title={`フォルダ「${doc.folder.title}」のページを開く`}
+                  className="relative z-10 ml-auto inline-flex max-w-48 shrink-0 items-center gap-1 rounded text-neutral-500 transition-opacity hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within:opacity-100 lg:[@media(hover:hover)]:group-hover:opacity-100"
+                >
+                  <FolderIcon className="size-3 shrink-0" />
+                  <span className="truncate">{doc.folder.title}</span>
+                </a>
+              )}
+            </div>
           )}
 
           {fetchNotice && (
@@ -394,7 +452,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         </div>
 
         {/* 期限 */}
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 md:flex-col md:items-start">
           <span
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] whitespace-nowrap ${
               isExpiringSoon
@@ -424,86 +482,19 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
           {formatRelativeTime(doc.createdAt)}
         </time>
 
-        {/* 操作 (z-10 で、行全面のリンクより前に出す) */}
-        <div className="relative z-10 ml-auto flex items-center justify-end gap-1.5 md:ml-0">
-          {onOrganize && (
-            <button
-              type="button"
-              onClick={onOrganize}
-              className={ACTION_BUTTON_CLASS}
-              title="フォルダへの移動とタグの付け替え"
-              aria-label="整理"
-            >
-              <FolderIcon className="size-3.5 text-neutral-400" />
-            </button>
-          )}
-
-          {onRenew && (
-            <button
-              type="button"
-              onClick={onRenew}
-              className={ACTION_BUTTON_CLASS}
-              title="有効期限を数え直して再公開"
-              aria-label="再公開"
-            >
-              <RenewIcon className="size-3.5 text-neutral-400" />
-            </button>
-          )}
-
-          {onDelete && (
-            <button
-              type="button"
-              onClick={onDelete}
-              className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
-              title="文書を削除"
-              aria-label="削除"
-            >
-              <TrashIcon className="size-3.5 text-neutral-400" />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleCopyUrl}
-            className={ACTION_BUTTON_CLASS}
-            title={urlCopied ? 'コピー完了' : 'URLをコピー'}
-            aria-label="URLをコピー"
-          >
-            <CompletionIcon
-              isDone={urlCopied}
-              idleIcon={<LinkIcon className="size-3.5 text-neutral-400" />}
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopyMarkdown}
-            disabled={isCopyingMarkdown}
-            className={ACTION_BUTTON_CLASS}
-            title={markdownCopied ? 'コピー完了' : 'Markdownをコピー'}
-            aria-label="Markdownをコピー"
-          >
-            <CompletionIcon
-              isDone={markdownCopied}
-              idleIcon={
-                <MarkdownCopyIcon className="size-3.5 text-neutral-400" />
-              }
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDownloadMarkdown}
-            disabled={isDownloading}
-            className={ACTION_BUTTON_CLASS}
-            title={isDownloaded ? 'ダウンロード完了' : downloadTitle}
-            aria-label="Markdownをダウンロード"
-          >
-            <CompletionIcon
-              isDone={isDownloaded}
-              idleIcon={<DownloadIcon className="size-3.5 text-neutral-400" />}
-            />
-          </button>
+        {/* 操作 (メニューは z-10 で、行全面のリンクより前に出す) */}
+        <div className="ml-auto flex justify-end md:ml-0">
+          <RowActionMenu
+            label="その他の操作"
+            title={actionTriggerTitle}
+            trigger={
+              <CompletionIcon
+                isDone={isActionDone}
+                idleIcon={<MoreHorizIcon className="size-4 text-neutral-400" />}
+              />
+            }
+            items={menuItems}
+          />
         </div>
       </article>
     </li>

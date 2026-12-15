@@ -27,6 +27,8 @@ import {
   RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_REPORT_LIMIT,
   RATE_LIMIT_DOCUMENT_REPORT_WINDOW_SECONDS,
+  RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_LIMIT,
+  RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_LIST_LIMIT,
@@ -49,6 +51,10 @@ import {
   type DocumentOwnershipResponse,
   type DocumentRecord,
   type DocumentRenewResponse,
+  type DocumentRevisionDetailResponse,
+  type DocumentRevisionListResponse,
+  type DocumentRevisionSettingsResponse,
+  type DocumentRevisionSource,
   type DocumentReportResponse,
   type DocumentResponse,
   type DocumentUpdateResponse,
@@ -56,30 +62,45 @@ import {
   type DocumentVisibility,
   type OwnerProvider,
   SLUG_PATTERN,
+  documentRevisionNumberParamSchema,
+  documentRevisionSettingsRequestSchema,
   z,
   type FolderRecord,
 } from '@patto-md/shared';
 
 import { Hono, type Context } from 'hono';
 import { extractBearerToken } from '../lib/auth.ts';
-import { calculateDocumentCacheControl } from '../lib/cache.ts';
+import {
+  calculateAssetCacheControl,
+  calculateDocumentCacheControl,
+} from '../lib/cache.ts';
+import {
+  resolveDocumentViewAccess,
+  type DocumentViewAccess,
+  type DocumentViewTarget,
+} from '../lib/document-view-access.ts';
 import { canAccessExpiredDocument } from '../lib/grace-access.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
 import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
 } from '../lib/expiration-policy.ts';
-import {
-  authorizeFolderAdmin,
-  authorizeFolderPost,
-  hasFolderViewAccess,
-} from '../lib/folder-access.ts';
+import { authorizeFolderPost } from '../lib/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
   findFolderById,
   isFolderTagLimitError,
   isForeignKeyError,
 } from '../lib/folder-store.ts';
+import {
+  buildRevisionStatements,
+  discardRevisionObjects,
+  findReferencedRevisionKeys,
+  prepareRevision,
+  relocateRevisionR2Key,
+  resolveRevisionActor,
+  type PreparedRevision,
+} from '../lib/document-revisions.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -119,10 +140,8 @@ import {
 import {
   buildPasscodeSetCookieHeader,
   createViewToken,
-  extractViewTokenFromCookie,
   resolveJwtSecret,
   resolveViewTokenSecret,
-  verifyViewToken,
 } from '../lib/view-token.ts';
 import {
   checkOwnerStorageQuota,
@@ -1115,7 +1134,6 @@ documentsRouter.get('/:id', async (c) => {
   }
 
   const now = new Date();
-  const nowIso = now.toISOString();
 
   // D1からのメタデータ取得およびオンデマンド有効期限判定(遅延評価)。
   let doc: (DocumentRecord & DocumentDetailExtras) | null = null;
@@ -1135,6 +1153,7 @@ documentsRouter.get('/:id', async (c) => {
         visibility,
         passcode_hash,
         folder_id,
+        revisions_enabled,
         created_at,
         updated_at,
         (SELECT json_group_array(tag) FROM (
@@ -1176,215 +1195,79 @@ documentsRouter.get('/:id', async (c) => {
     );
   }
 
-  const bearerToken = extractBearerToken(c.req.header('Authorization'));
-
-  // セッションの利用者は、PAT の解決より前に 1 回だけ引く。
-  // PAT の解決 (`resolvePatAuth`) は、結果をセッションの利用者と同じ場所に保存するため、後から引くと、
-  // スコープの足りない PAT の利用者がログイン中の所有者として扱われる。
-  let sessionUserPromise: ReturnType<typeof resolveSessionUser> | undefined;
-  const getSessionUser = () => (sessionUserPromise ??= resolveSessionUser(c));
-
-  // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ返す。
-  // 存在を知らせないよう、ほかの要求には、期限切れや存在しない文書と同じ 404 を返す。
-  const isExpired = doc.expires_at !== null && doc.expires_at <= nowIso;
-  if (isExpired) {
-    let permitted = false;
-    try {
-      permitted = await canAccessExpiredDocument(
-        c,
-        {
+  // 有効期限、フォルダの保護の継承、文書自身の保護の順に、閲覧できる要求かを確かめる。
+  const access = await resolveDocumentViewAccess(c, doc, now);
+  if (access.status === 'lookup-error') {
+    return c.json(
+      { error: { message: 'データベースの参照に失敗しました。' } },
+      500,
+    );
+  }
+  if (access.status === 'not-found') {
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      { error: { message: 'ドキュメントが見つかりません。' } },
+      404,
+    );
+  }
+  if (access.status === 'folder-protected') {
+    const { folder } = access;
+    c.header('Cache-Control', 'private, no-cache, no-store');
+    return c.json(
+      {
+        error: {
+          message:
+            'このドキュメントはパスコードで保護されたフォルダにあります。',
+        },
+        document: {
+          id: doc.id,
+          title: '',
+          content: '',
+          visibility: doc.visibility,
+          isProtected: true,
+          status: doc.status,
+          ownerUserId: null,
+          ownerProvider: null,
+          expiresAt: null,
+          createdAt: doc.created_at,
+          updatedAt: doc.updated_at,
+          attachments: [],
+        },
+        folder: {
+          id: folder.id,
+          slug: folder.slug,
+          title: folder.title,
+        },
+      },
+      401,
+    );
+  }
+  if (access.status === 'document-protected') {
+    c.header('Cache-Control', 'private, no-cache, no-store');
+    return c.json(
+      {
+        error: {
+          message: 'このドキュメントはパスコードで保護されています。',
+        },
+        document: {
+          id: doc.id,
+          title: doc.title,
+          content: '',
+          visibility: doc.visibility,
+          isProtected: true,
+          status: doc.status,
           ownerUserId: doc.owner_user_id,
           ownerProvider: doc.owner_provider,
-          folderId: doc.folder_id ?? null,
+          expiresAt: doc.expires_at,
+          createdAt: doc.created_at,
+          updatedAt: doc.updated_at,
+          attachments: [],
         },
-        getSessionUser,
-      );
-    } catch (error) {
-      console.error('D1ドキュメント権限確認エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
-    }
-    if (!permitted) {
-      c.header('Cache-Control', 'no-store');
-      return c.json(
-        { error: { message: 'ドキュメントが見つかりません。' } },
-        404,
-      );
-    }
+      },
+      401,
+    );
   }
-
-  // パスコード保護のフォルダに所属する文書は、フォルダの保護を継承する。
-  // 文書自身の保護とは別に、フォルダの閲覧認証かフォルダ管理者の認証も要る。
-  // 文書の所有者と、文書の特権トークンの持ち主は、フォルダのパスコードなしで読める。
-  let protectedFolder: FolderRecord | null = null;
-  if (doc.folder_id) {
-    try {
-      const folder = await findFolderById(c.env.DB, doc.folder_id);
-      if (!folder) {
-        c.header('Cache-Control', 'no-store');
-        return c.json(
-          { error: { message: 'ドキュメントが見つかりません。' } },
-          404,
-        );
-      }
-      if (folder.effective_visibility === 'protected') {
-        protectedFolder = folder;
-      }
-    } catch (error) {
-      console.error('D1フォルダ参照エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
-    }
-  }
-
-  if (protectedFolder) {
-    await getSessionUser();
-    let isFolderAuthorized =
-      (await hasFolderViewAccess(c, protectedFolder)) ||
-      (await authorizeFolderAdmin(c, protectedFolder, 'documents:read')).ok;
-
-    if (!isFolderAuthorized && bearerToken) {
-      const [isEditMatched, isModifyMatched] = await Promise.all([
-        verifyTokenHash(bearerToken, doc.edit_token_hash),
-        verifyTokenHash(bearerToken, doc.modify_token_hash),
-      ]);
-      isFolderAuthorized = isEditMatched || isModifyMatched;
-    }
-
-    if (!isFolderAuthorized && doc.owner_user_id && doc.owner_provider) {
-      const currentUser = await getSessionUser();
-      isFolderAuthorized = Boolean(
-        currentUser &&
-        currentUser.providerUserId === doc.owner_user_id &&
-        currentUser.provider === doc.owner_provider,
-      );
-    }
-
-    if (!isFolderAuthorized && bearerToken && isPat(bearerToken)) {
-      const patUser = await resolvePatAuth(c);
-      isFolderAuthorized = Boolean(
-        patUser &&
-        patUser.scopes.includes('documents:read') &&
-        doc.owner_user_id &&
-        doc.owner_provider &&
-        `${doc.owner_provider}:${doc.owner_user_id}` === patUser.userId,
-      );
-    }
-
-    if (!isFolderAuthorized) {
-      c.header('Cache-Control', 'private, no-cache, no-store');
-      return c.json(
-        {
-          error: {
-            message:
-              'このドキュメントはパスコードで保護されたフォルダにあります。',
-          },
-          document: {
-            id: doc.id,
-            title: '',
-            content: '',
-            visibility: doc.visibility,
-            isProtected: true,
-            status: doc.status,
-            ownerUserId: null,
-            ownerProvider: null,
-            expiresAt: null,
-            createdAt: doc.created_at,
-            updatedAt: doc.updated_at,
-            attachments: [],
-          },
-          folder: {
-            id: protectedFolder.id,
-            slug: protectedFolder.slug,
-            title: protectedFolder.title,
-          },
-        },
-        401,
-      );
-    }
-  }
-
-  if (doc.visibility === 'protected') {
-    let isAuthorized = false;
-
-    if (bearerToken) {
-      const [isEditMatched, isModifyMatched] = await Promise.all([
-        verifyTokenHash(bearerToken, doc.edit_token_hash),
-        verifyTokenHash(bearerToken, doc.modify_token_hash),
-      ]);
-      if (isEditMatched || isModifyMatched) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized && doc.passcode_hash) {
-      const secret = resolveViewTokenSecret(c.env, doc.passcode_hash);
-      const cookieHeader = c.req.header('Cookie');
-      const cookieToken = extractViewTokenFromCookie(cookieHeader, doc.id);
-      if (cookieToken && (await verifyViewToken(cookieToken, doc.id, secret))) {
-        isAuthorized = true;
-      } else if (
-        bearerToken &&
-        (await verifyViewToken(bearerToken, doc.id, secret))
-      ) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized && doc.owner_user_id && doc.owner_provider) {
-      const currentUser = await getSessionUser();
-      if (
-        currentUser &&
-        currentUser.providerUserId === doc.owner_user_id &&
-        currentUser.provider === doc.owner_provider
-      ) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized && bearerToken && isPat(bearerToken)) {
-      const patUser = await resolvePatAuth(c);
-      if (
-        patUser &&
-        patUser.scopes.includes('documents:read') &&
-        doc.owner_user_id &&
-        doc.owner_provider &&
-        `${doc.owner_provider}:${doc.owner_user_id}` === patUser.userId
-      ) {
-        isAuthorized = true;
-      }
-    }
-
-    if (!isAuthorized) {
-      c.header('Cache-Control', 'private, no-cache, no-store');
-      return c.json(
-        {
-          error: {
-            message: 'このドキュメントはパスコードで保護されています。',
-          },
-          document: {
-            id: doc.id,
-            title: doc.title,
-            content: '',
-            visibility: doc.visibility,
-            isProtected: true,
-            status: doc.status,
-            ownerUserId: doc.owner_user_id,
-            ownerProvider: doc.owner_provider,
-            expiresAt: doc.expires_at,
-            createdAt: doc.created_at,
-            updatedAt: doc.updated_at,
-            attachments: [],
-          },
-        },
-        401,
-      );
-    }
-  }
+  const { isExpired, protectedFolder, bearerToken } = access;
 
   // 紐づく添付ファイル一覧の取得。
   let attachments: AttachmentRecord[] = [];
@@ -1486,6 +1369,7 @@ documentsRouter.get('/:id', async (c) => {
       r2Key: attachment.r2_key,
     })),
     tags: parseTagsJson(doc.tags_json),
+    revisionsEnabled: doc.revisions_enabled === 1,
   };
   if (isExpired && doc.expires_at) {
     responsePayload.graceEndsAt =
@@ -1503,6 +1387,422 @@ documentsRouter.get('/:id', async (c) => {
 
   return c.json(responsePayload, 200);
 });
+
+/** リビジョン一覧の問い合わせが返す行。 */
+interface RevisionListRow {
+  revision_number: number;
+  title: string;
+  created_at: string;
+  created_by_user_id: string | null;
+  created_via: DocumentRevisionSource;
+}
+
+/** 指定のリビジョンの問い合わせが返す行。 */
+interface RevisionDetailRow extends RevisionListRow {
+  content_r2_key: string;
+}
+
+/**
+ * リビジョンの取得に、IP 単位のレートリミットを適用する。
+ * 文書の閲覧と同じく、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
+ */
+documentsRouter.get(
+  '/:id/revisions/:rev?',
+  createRateLimitMiddleware({
+    action: 'document-revision-view',
+    limit: RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
+    skip: (c) => !hasCloudflareClientIp(c),
+  }),
+);
+
+/**
+ * リビジョンを閲覧できる文書かを確かめる。
+ *
+ * 文書の本文を閲覧できる要求に限り、リビジョンも閲覧できる。判定は文書の詳細の取得と同じ規則で行う。
+ * 閲覧できない場合は、応答を返す。文書の詳細と違い、パスコード保護の応答に文書の情報は含めない。
+ *
+ * @param c - 要求のコンテキスト。
+ * @returns 閲覧できる場合は、文書と、閲覧の判定の結果。閲覧できない場合は、返す応答。
+ */
+async function authorizeRevisionView(c: Context<AppEnv>): Promise<
+  | {
+      doc: DocumentViewTarget & { revisions_enabled: number };
+      access: Extract<DocumentViewAccess, { status: 'granted' }>;
+      now: Date;
+    }
+  | { response: Response }
+> {
+  const id = c.req.param('id') ?? '';
+  const notFound = () => {
+    c.header('Cache-Control', 'no-store');
+    return {
+      response: c.json(
+        { error: { message: 'ドキュメントが見つかりません。' } },
+        404,
+      ),
+    };
+  };
+
+  // Slug形式の事前検証(不正リクエストによるD1クォータ消費を防止)。
+  if (!SLUG_PATTERN.test(id)) {
+    return notFound();
+  }
+
+  const now = new Date();
+  let doc: (DocumentViewTarget & { revisions_enabled: number }) | null = null;
+  try {
+    doc = await c.env.DB.prepare(
+      `SELECT
+        id,
+        visibility,
+        passcode_hash,
+        edit_token_hash,
+        modify_token_hash,
+        owner_user_id,
+        owner_provider,
+        folder_id,
+        expires_at,
+        revisions_enabled
+      FROM documents
+      WHERE id = ?
+        AND status = 'published'
+        AND (expires_at IS NULL OR expires_at > ?)
+      LIMIT 1`,
+    )
+      .bind(id, calculateGraceCutoff(now))
+      .first<DocumentViewTarget & { revisions_enabled: number }>();
+  } catch (error) {
+    console.error('D1ドキュメントメタデータ取得エラー:', error);
+    return {
+      response: c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      ),
+    };
+  }
+  if (!doc) {
+    return notFound();
+  }
+
+  const access = await resolveDocumentViewAccess(c, doc, now);
+  switch (access.status) {
+    case 'granted':
+      return { doc, access, now };
+    case 'not-found':
+      return notFound();
+    case 'lookup-error':
+      return {
+        response: c.json(
+          { error: { message: 'データベースの参照に失敗しました。' } },
+          500,
+        ),
+      };
+    case 'folder-protected':
+      c.header('Cache-Control', 'private, no-cache, no-store');
+      return {
+        response: c.json(
+          {
+            error: {
+              message:
+                'このドキュメントはパスコードで保護されたフォルダにあります。',
+            },
+          },
+          401,
+        ),
+      };
+    case 'document-protected':
+      c.header('Cache-Control', 'private, no-cache, no-store');
+      return {
+        response: c.json(
+          {
+            error: {
+              message: 'このドキュメントはパスコードで保護されています。',
+            },
+          },
+          401,
+        ),
+      };
+  }
+}
+
+/**
+ * リビジョンの応答に付ける `Cache-Control` を設定する。
+ *
+ * パスコード保護の文書とフォルダ、認証ヘッダー付きの要求、有効期限を過ぎた文書は、
+ * エッジキャッシュの混入を防ぐため、共有キャッシュに載せない。
+ * それ以外は、文書の有効期限を超えて配信されないように、有効期限で切り詰めた値にする。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param doc - 文書。
+ * @param access - 閲覧の判定の結果。
+ * @param now - 現在日時。
+ * @param kind - 一覧 (更新で変わる) か、本文 (番号ごとに不変) か。
+ */
+function setRevisionCacheControl(
+  c: Context<AppEnv>,
+  doc: DocumentViewTarget,
+  access: Extract<DocumentViewAccess, { status: 'granted' }>,
+  now: Date,
+  kind: 'list' | 'detail',
+) {
+  if (
+    doc.visibility === 'protected' ||
+    access.protectedFolder ||
+    access.bearerToken ||
+    access.isExpired
+  ) {
+    c.header('Cache-Control', 'private, no-cache, no-store');
+    c.header('Vary', 'Accept-Encoding, Authorization');
+    return;
+  }
+  // 過去の版の本文は変わらないが、削除や凍結を反映するため、長く保持させない。
+  c.header(
+    'Cache-Control',
+    kind === 'list'
+      ? calculateDocumentCacheControl(doc.expires_at, now)
+      : calculateAssetCacheControl(doc.expires_at, now),
+  );
+}
+
+/**
+ * リビジョン一覧の取得エンドポイント(`GET /api/documents/:id/revisions`)。
+ *
+ * 文書を更新するたびに残る、置き換えられた版の一覧を、新しい版から順に返す。本文は含めない。
+ * 文書の本文を閲覧できる要求に限り、取得できる。判定は文書の詳細の取得と同じ規則で行い、
+ * パスコード保護の文書やフォルダには、閲覧の認証 (特権トークン、閲覧トークン、所有者) を要する。
+ * 利用者の識別子は返さず、更新者が利用者かトークンのみかと、更新の経路 (`api` または `mcp`) を返す。
+ */
+documentsRouter.get('/:id/revisions', async (c) => {
+  const authorized = await authorizeRevisionView(c);
+  if ('response' in authorized) {
+    return authorized.response;
+  }
+  const { doc, access, now } = authorized;
+
+  let rows: RevisionListRow[] = [];
+  try {
+    const result = await c.env.DB.prepare(
+      `SELECT revision_number, title, created_at, created_by_user_id, created_via
+      FROM document_revisions
+      WHERE document_id = ?
+      ORDER BY revision_number DESC`,
+    )
+      .bind(doc.id)
+      .all<RevisionListRow>();
+    // 無効にした文書は、履歴の削除が途中で止まって行が残っていても返さない。
+    rows = doc.revisions_enabled === 1 ? (result.results ?? []) : [];
+  } catch (error) {
+    console.error('D1リビジョン一覧取得エラー:', error);
+    return c.json(
+      { error: { message: 'リビジョンの参照に失敗しました。' } },
+      500,
+    );
+  }
+
+  setRevisionCacheControl(c, doc, access, now, 'list');
+  const responsePayload: DocumentRevisionListResponse = {
+    enabled: doc.revisions_enabled === 1,
+    items: rows.map((row) => ({
+      revisionNumber: row.revision_number,
+      title: row.title,
+      createdAt: row.created_at,
+      createdByKind: row.created_by_user_id ? 'user' : 'token',
+      createdVia: row.created_via,
+    })),
+  };
+  return c.json(responsePayload, 200);
+});
+
+/**
+ * 指定したリビジョンの本文の取得エンドポイント(`GET /api/documents/:id/revisions/:rev`)。
+ *
+ * 置き換えられた版のタイトルと Markdown 本文を返す。閲覧の規則は、一覧と同じ。
+ * 番号の形式が不正な場合は 400、該当のリビジョンが無い場合、または本文の実体が失われている場合は 404 を返す。
+ * 本文中の画像の URL は、更新の時点のまま返す。
+ */
+documentsRouter.get('/:id/revisions/:rev', async (c) => {
+  const authorized = await authorizeRevisionView(c);
+  if ('response' in authorized) {
+    return authorized.response;
+  }
+  const { doc, access, now } = authorized;
+
+  const revisionNumber = documentRevisionNumberParamSchema.safeParse(
+    c.req.param('rev'),
+  );
+  if (!revisionNumber.success) {
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      { error: { message: 'リビジョン番号の形式が不正です。' } },
+      400,
+    );
+  }
+
+  const notFound = () => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ error: { message: 'リビジョンが見つかりません。' } }, 404);
+  };
+  if (doc.revisions_enabled !== 1) {
+    return notFound();
+  }
+
+  let row: RevisionDetailRow | null = null;
+  try {
+    row = await c.env.DB.prepare(
+      `SELECT revision_number, title, content_r2_key, created_at,
+        created_by_user_id, created_via
+      FROM document_revisions
+      WHERE document_id = ? AND revision_number = ?`,
+    )
+      .bind(doc.id, revisionNumber.data)
+      .first<RevisionDetailRow>();
+  } catch (error) {
+    console.error('D1リビジョン取得エラー:', error);
+    return c.json(
+      { error: { message: 'リビジョンの参照に失敗しました。' } },
+      500,
+    );
+  }
+  if (!row) {
+    return notFound();
+  }
+
+  let content: string | null = null;
+  try {
+    // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
+    const object = await c.env.BUCKET.get(row.content_r2_key);
+    content = object
+      ? await readR2ObjectText(row.content_r2_key, object)
+      : await getR2Text(
+          c.env.BUCKET,
+          row.content_r2_key,
+          resolveR2FallbackCredentials(c.env),
+        );
+  } catch (error) {
+    console.error('R2リビジョン本文読み込みエラー:', error);
+    return c.json(
+      { error: { message: 'リビジョンの本文の読み込みに失敗しました。' } },
+      500,
+    );
+  }
+  if (content === null) {
+    console.error(`R2オブジェクト欠落エラー: ${row.content_r2_key}`);
+    return notFound();
+  }
+
+  setRevisionCacheControl(c, doc, access, now, 'detail');
+  const responsePayload: DocumentRevisionDetailResponse = {
+    revisionNumber: row.revision_number,
+    title: row.title,
+    createdAt: row.created_at,
+    createdByKind: row.created_by_user_id ? 'user' : 'token',
+    createdVia: row.created_via,
+    content,
+  };
+  return c.json(responsePayload, 200);
+});
+
+/**
+ * 履歴の保存の設定変更エンドポイント(`PATCH /api/documents/:id/revisions`)。
+ *
+ * 文書の更新で置き換えられる版を、リビジョンとして残すかどうかを切り替える。既定は無効。
+ * 特権 `edit` 権限 (特権トークン、所有者のセッションと PAT) の持ち主だけが実行できる。
+ * 有効から無効へ変えると、その文書の履歴の行と R2 の本文をすべて削除し、元には戻せない。
+ * 無効の指定は、すでに無効の文書でも、残っている履歴を削除する (途中で止まった削除をやり直せるため)。
+ * 削除した件数は `deletedCount` で返す。文書が削除された場合は 404 を返す。
+ * 回数は、IP と PAT の利用者の単位で制限する。
+ */
+documentsRouter.patch(
+  '/:id/revisions',
+  createRateLimitMiddleware({
+    action: 'document-revision-settings',
+    limit: RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_WINDOW_SECONDS,
+  }),
+  createPatUserRateLimitMiddleware({
+    action: 'document-revision-settings-pat-user',
+    limit: RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_WINDOW_SECONDS,
+  }),
+  createDocumentAuthMiddleware('edit'),
+  async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const id = c.get('authDoc')!.id;
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(
+        { error: { message: '不正なJSON形式のリクエスト。' } },
+        400,
+      );
+    }
+    const parseResult =
+      documentRevisionSettingsRequestSchema.safeParse(rawBody);
+    if (!parseResult.success) {
+      return c.json(
+        {
+          error: {
+            message: '履歴の保存の指定の検証に失敗しました。',
+            details: z.flattenError(parseResult.error),
+          },
+        },
+        400,
+      );
+    }
+    const { enabled } = parseResult.data;
+
+    let deletedCount = 0;
+    let deletedKeys: string[] = [];
+    try {
+      // 先に設定を切り替えてから、履歴を削除する。
+      // 無効の設定を確定した後は、リビジョンが追加されないため、削除の対象にならない行が残らない。
+      const switched = await c.env.DB.prepare(
+        `UPDATE documents SET revisions_enabled = ?
+        WHERE id = ? AND status != 'deleted'`,
+      )
+        .bind(enabled ? 1 : 0, id)
+        .run();
+      if (switched.meta.changes === 0) {
+        return c.json(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        );
+      }
+
+      if (!enabled) {
+        const { results } = await c.env.DB.prepare(
+          'SELECT content_r2_key FROM document_revisions WHERE document_id = ?',
+        )
+          .bind(id)
+          .all<{ content_r2_key: string }>();
+        deletedKeys = results.map((row) => row.content_r2_key);
+        if (deletedKeys.length > 0) {
+          const deleted = await c.env.DB.prepare(
+            'DELETE FROM document_revisions WHERE document_id = ?',
+          )
+            .bind(id)
+            .run();
+          deletedCount = deleted.meta.changes;
+        }
+      }
+    } catch (error) {
+      console.error('D1履歴の保存の設定変更エラー:', error);
+      return c.json(
+        { error: { message: 'データベースの更新に失敗しました。' } },
+        500,
+      );
+    }
+
+    // 行を削除した後に、どのリビジョンも参照しない本文だけを削除する。失敗は応答に影響しない。
+    await discardRevisionObjects(c.env.DB, c.env.BUCKET, deletedKeys);
+
+    const payload: DocumentRevisionSettingsResponse = { enabled, deletedCount };
+    return c.json(payload, 200);
+  },
+);
 
 /**
  * ドキュメント本文およびメタデータの更新エンドポイント(`PUT /api/documents/:id`)。
@@ -1722,7 +2022,9 @@ documentsRouter.put(
           documents: 0,
           bytes:
             contentObject.size +
-            attachments.reduce((sum, att) => sum + att.fileSize, 0),
+            attachments.reduce((sum, att) => sum + att.fileSize, 0) +
+            // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
+            (authDoc.revisions_enabled === 1 ? (authDoc.content_size ?? 0) : 0),
         },
         id,
       );
@@ -1833,13 +2135,63 @@ documentsRouter.put(
       );
     });
 
+    // 置き換える現行の版を、リビジョンとして退避する。
+    // 文の書き込みの条件は文書の更新と同じで、文書が更新されない場合は、リビジョンも追加しない。
+    let revision: PreparedRevision | null = null;
+    let revisionStatements: D1PreparedStatement[] = [];
+    try {
+      // 履歴の保存が無効な文書は、置き換える版を残さない。
+      revision =
+        authDoc.revisions_enabled === 1
+          ? await prepareRevision(
+              c.env.DB,
+              c.env.BUCKET,
+              authDoc,
+              expectedPrefix,
+            )
+          : null;
+      if (revision) {
+        revisionStatements = buildRevisionStatements(c.env.DB, revision, {
+          documentId: id,
+          createdAt: updatedAt,
+          actor: await resolveRevisionActor(c, {
+            provider: authDoc.owner_provider,
+            userId: authDoc.owner_user_id,
+          }),
+          via: 'api',
+          guard: {
+            sql: `${keysUnused.sql} AND ${unchanged.sql}`,
+            params: [...keysUnused.params, ...unchanged.params],
+          },
+        });
+      }
+    } catch (error) {
+      console.error('更新前の版の退避エラー:', error);
+      if (revision) {
+        await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+          revision.contentR2Key,
+        ]);
+      }
+      return c.json(
+        { error: { message: '更新前の版の退避に失敗しました。' } },
+        500,
+      );
+    }
+
     try {
       const batchResults = await c.env.DB.batch([
+        ...revisionStatements,
         deleteAttachmentsStatement,
         ...insertAttachmentStatements,
         documentStatement,
       ]);
       if (batchResults.at(-1)?.meta.changes === 0) {
+        // 退避した本文は、どのリビジョンも参照しないため削除する。
+        if (revision) {
+          await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+            revision.contentR2Key,
+          ]);
+        }
         // どの文も書き込まれていない。原因を読み直して、応答を分ける。
         const current = await c.env.DB.prepare(
           'SELECT status, updated_at FROM documents WHERE id = ?',
@@ -1888,6 +2240,12 @@ documentsRouter.put(
       }
     } catch (error) {
       console.error('D1ドキュメント更新エラー:', error);
+      // 確定した後に届いた失敗の可能性があるため、参照の無い本文だけを削除する。
+      if (revision) {
+        await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+          revision.contentR2Key,
+        ]);
+      }
       return c.json(
         {
           error: {
@@ -1896,6 +2254,15 @@ documentsRouter.put(
         },
         500,
       );
+    }
+
+    // 上限を超えて D1 から外れた古い版の本文と、確定の直前に履歴が無効になって参照されなくなった退避の本文を削除する。
+    // どのリビジョンも参照しないキーだけが削除される。失敗は応答に影響しない。
+    if (revision) {
+      await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+        revision.contentR2Key,
+        ...revision.purgedR2Keys,
+      ]);
     }
 
     c.header('Cache-Control', 'no-store');
@@ -2227,6 +2594,8 @@ documentsRouter.delete(
  * 所有者のいない文書を無期限 (`never`) へ再公開する要求は、何も書き込まずに 403 を返す。
  * いずれの場合も D1 は変更せず、旧キーを削除しない。中止した場合は、この要求が作ったコピー先を削除する。
  * `permanent/` に置かれたままの添付は書き直さず、キーが変わらない添付の D1 の行も更新しない。
+ * リビジョンの本文も、添付と同じ規則で新しいプレフィックスへ移す。実体の無いリビジョンは、再公開を止めずに、そのまま残す。
+ * 過去のリビジョンの本文中の画像の URL は、書き換えない。
  */
 documentsRouter.post(
   '/:id/renew',
@@ -2350,7 +2719,10 @@ documentsRouter.post(
         return;
       }
       try {
-        const referenced = await findReferencedR2Keys(c.env.DB, createdKeys);
+        const referenced = new Set([
+          ...(await findReferencedR2Keys(c.env.DB, createdKeys)),
+          ...(await findReferencedRevisionKeys(c.env.DB, createdKeys)),
+        ]);
         const deletions = await Promise.allSettled(
           createdKeys
             .filter((key) => !referenced.has(key))
@@ -2383,6 +2755,17 @@ documentsRouter.post(
       )
         .bind(id)
         .all<{ id: string; r2_key: string; file_size: number }>();
+
+      const { results: revisions } = await c.env.DB.prepare(
+        `SELECT id, revision_number, content_r2_key
+        FROM document_revisions WHERE document_id = ?`,
+      )
+        .bind(id)
+        .all<{
+          id: string;
+          revision_number: number;
+          content_r2_key: string;
+        }>();
 
       /** 旧キーから新キーへの対応。同じキーを複数回持つ文書があるため、重複を除く。 */
       const keyMigrations = new Map(
@@ -2472,7 +2855,9 @@ documentsRouter.post(
         createdKeys.push(newContentKey);
       }
 
-      const copied = await Promise.all([
+      // 1 件の失敗で先に抜けると、実行中のコピーが中止の後始末より後に書き込まれ、参照の無い実体が残る。
+      // 全件の完了を待ってから、失敗を送出する。
+      const copyResults = await Promise.allSettled([
         ...attachmentCopies.map(([oldKey, newKey]) =>
           copyR2Object(c.env.BUCKET, oldKey, newKey),
         ),
@@ -2481,10 +2866,60 @@ documentsRouter.post(
           async ([key]) => (await c.env.BUCKET.head(key)) !== null,
         ),
       ]);
+      const copyFailure = copyResults.find(
+        (result) => result.status === 'rejected',
+      );
+      if (copyFailure) {
+        throw copyFailure.reason;
+      }
+      const copied = copyResults.map(
+        (result) => result.status === 'fulfilled' && result.value,
+      );
       if (copied.includes(false)) {
         await discardCreatedKeys();
         return await respondMissingSource();
       }
+
+      // リビジョンの本文も、文書と同じプレフィックスへ移し、ライフサイクルの起点を更新する。
+      // 履歴の欠落で再公開を止めないように、実体の無い版は移さず、行も書き換えない。
+      const revisionEntries = revisions.map((revision) => ({
+        id: revision.id,
+        oldKey: revision.content_r2_key,
+        newKey: relocateRevisionR2Key(
+          revision.content_r2_key,
+          newPrefix,
+          id,
+          revision.revision_number,
+        ),
+      }));
+      createdKeys.push(
+        ...revisionEntries
+          .filter(({ oldKey, newKey }) => oldKey !== newKey)
+          .map(({ newKey }) => newKey),
+      );
+      // 1 件の失敗で先に抜けると、実行中のコピーが中止の後始末より後に書き込まれ、参照の無い実体が残る。
+      // 全件の完了を待ってから、失敗を送出する。
+      const revisionResults = await Promise.allSettled(
+        revisionEntries.map(({ oldKey, newKey }) =>
+          oldKey === newKey && newKey.startsWith(permanentPrefix)
+            ? c.env.BUCKET.head(oldKey).then((object) => object !== null)
+            : copyR2Object(c.env.BUCKET, oldKey, newKey),
+        ),
+      );
+      const revisionFailure = revisionResults.find(
+        (result) => result.status === 'rejected',
+      );
+      if (revisionFailure) {
+        throw revisionFailure.reason;
+      }
+      const revisionCopied = revisionResults.map(
+        (result) => result.status === 'fulfilled' && result.value,
+      );
+      /** 実体を移せたリビジョンのうち、キーが変わるもの。 */
+      const revisionMigrations = revisionEntries.filter(
+        ({ oldKey, newKey }, index) =>
+          revisionCopied[index] && oldKey !== newKey,
+      );
 
       await c.env.BUCKET.put(newContentKey, updatedContentText, {
         httpMetadata: {
@@ -2510,6 +2945,12 @@ documentsRouter.post(
             `UPDATE attachments SET r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
           ).bind(migration.newR2Key, migration.id, ...unchanged.params),
         );
+      const revisionStatements = revisionMigrations.map(
+        ({ id: revisionId, newKey }) =>
+          c.env.DB.prepare(
+            `UPDATE document_revisions SET content_r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
+          ).bind(newKey, revisionId, ...unchanged.params),
+      );
       const documentStatement = c.env.DB.prepare(
         `UPDATE documents
         SET expires_at = ?,
@@ -2529,6 +2970,7 @@ documentsRouter.post(
 
       const batchResults = await c.env.DB.batch([
         ...attachmentStatements,
+        ...revisionStatements,
         documentStatement,
       ]);
       if (batchResults.at(-1)?.meta.changes === 0) {
@@ -2537,9 +2979,12 @@ documentsRouter.post(
       }
       isCommitted = true;
 
-      replacedKeys = [...keyMigrations]
-        .filter(([oldKey, newKey]) => oldKey !== newKey)
-        .map(([oldKey]) => oldKey);
+      replacedKeys = [
+        ...[...keyMigrations]
+          .filter(([oldKey, newKey]) => oldKey !== newKey)
+          .map(([oldKey]) => oldKey),
+        ...revisionMigrations.map(({ oldKey }) => oldKey),
+      ];
     } catch (error) {
       await discardCreatedKeys();
       if (error instanceof R2ContentTooLargeError) {

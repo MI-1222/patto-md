@@ -221,7 +221,7 @@ describe('DocumentActionBar の描画', () => {
         message: 'コピーに失敗しました。',
       },
     ])(
-      'Markdown のコピーの結果が「$label」のとき、置いておいた role="status" の要素の文言だけを差し替える。',
+      'Markdownのコピーの結果が「$label」のとき、置いておいたrole="status" の要素の文言だけを差し替える。',
       async ({ writeText, message }) => {
         vi.stubGlobal('navigator', {
           ...navigator,
@@ -813,8 +813,8 @@ describe('DocumentActionBar のダウンロード', () => {
   const findButtonByTitle = (title: string): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>(`button[title="${title}"]`);
 
-  const ARCHIVE_TITLE = '画像を同梱した zip を保存';
-  const MARKDOWN_TITLE = 'Markdown だけを保存 (画像は https の URL で参照)';
+  const ARCHIVE_TITLE = '画像を同梱したzipを保存';
+  const MARKDOWN_TITLE = 'Markdownだけを保存 (画像はhttpsのURLで参照)';
 
   /** 保存のリンクが押されるまで待つ。zip の作成は、画像の取得と圧縮のため非同期に続く。 */
   const waitForSave = (count = 1) =>
@@ -836,7 +836,7 @@ describe('DocumentActionBar のダウンロード', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) =>
-        url.startsWith('/api/assets/')
+        url.includes('/api/assets/')
           ? new Response(new Uint8Array([1, 2, 3]))
           : new Response(null, { status: 401 }),
       ),
@@ -878,7 +878,7 @@ describe('DocumentActionBar のダウンロード', () => {
       attachments: ATTACHMENTS,
     },
   ])(
-    '$name文書には、zip のボタンを出さず、.md の保存のボタンだけを出す。',
+    '$name文書には、zipのボタンを出さず、.mdの保存のボタンだけを出す。',
     async ({ markdown, attachments }) => {
       await renderBar(markdown, attachments);
 
@@ -931,7 +931,7 @@ describe('DocumentActionBar のダウンロード', () => {
         if (url.endsWith('/b.png')) {
           return new Response('', { status: 404 });
         }
-        return url.startsWith('/api/assets/')
+        return url.includes('/api/assets/')
           ? new Response(new Uint8Array([1]))
           : new Response(null, { status: 401 });
       }),
@@ -949,14 +949,14 @@ describe('DocumentActionBar のダウンロード', () => {
     expect(message).toContain('画像 1 件を取得できませんでした');
     expect(message).toContain('元のまま残しています');
     // 失敗を含む通知では、ボタンを「保存完了」の表示にしない。
-    expect(getVisibleLabel(findButtonByTitle(ARCHIVE_TITLE))).toBe('zip 保存');
+    expect(getVisibleLabel(findButtonByTitle(ARCHIVE_TITLE))).toBe('zip保存');
   });
 
   it('画像をすべて取得できなかった場合は、Markdown だけを保存したことを通知する。', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) =>
-        url.startsWith('/api/assets/')
+        url.includes('/api/assets/')
           ? new Response('', { status: 404 })
           : new Response(null, { status: 401 }),
       ),
@@ -974,7 +974,7 @@ describe('DocumentActionBar のダウンロード', () => {
       `![a](${getApiBaseUrl()}/api/assets/exp-7d/u1/a.png)`,
     );
     const message = container.querySelector('[role="status"]')?.textContent;
-    expect(message).toContain('Markdown だけを保存しました');
+    expect(message).toContain('Markdownだけを保存しました');
     expect(message).not.toContain('元のまま残しています');
     expect(message).not.toContain('見出し.md を保存しました');
   });
@@ -983,17 +983,17 @@ describe('DocumentActionBar のダウンロード', () => {
     {
       name: 'zip',
       title: ARCHIVE_TITLE,
-      label: 'zip 保存',
-      message: 'zip のダウンロードに失敗しました',
+      label: 'zip保存',
+      message: 'zipのダウンロードに失敗しました',
     },
     {
       name: '.md',
       title: MARKDOWN_TITLE,
-      label: '.md 保存',
-      message: 'Markdown のダウンロードに失敗しました',
+      label: '.md保存',
+      message: 'Markdownのダウンロードに失敗しました',
     },
   ])(
-    '$name の保存に失敗した場合は、失敗を通知し、ボタンを「保存完了」の表示にせず、再び押せるようにする。',
+    '$nameの保存に失敗した場合は、失敗を通知し、ボタンを「保存完了」の表示にせず、再び押せるようにする。',
     async ({ title, label, message }) => {
       vi.mocked(URL.createObjectURL).mockImplementation(() => {
         throw new Error('failed');
@@ -1026,7 +1026,7 @@ describe('DocumentActionBar のダウンロード', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url.startsWith('/api/assets/')) {
+        if (url.includes('/api/assets/')) {
           await gate;
           return new Response(new Uint8Array([1]));
         }

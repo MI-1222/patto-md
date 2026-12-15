@@ -1,6 +1,8 @@
 import type { FC } from 'react';
 import { MAX_TAGS_PER_DOCUMENT } from '@patto-md/shared';
 import { FolderSubmissionNotice } from '../folders/FolderSubmissionNotice';
+import { TagSuggestInput } from '../tags/TagSuggestInput';
+import { useTagCandidates } from '../tags/useTagCandidates';
 import type { PublishDestinationState } from './usePublishDestination';
 
 /** 投稿先の入力欄の `props` 定義。 */
@@ -15,6 +17,12 @@ export interface PublishDestinationFieldsProps {
   legend?: string;
   /** 「フォルダに入れない」の選択肢の文言。既定は「フォルダに入れない」。 */
   noneLabel?: string;
+  /** タグの入力欄の見出し。既定は「タグ:」。 */
+  tagsLabel?: string;
+  /** タグの入力欄の下の案内。省くと、1 文書に付けられる件数を案内する。 */
+  tagsHelp?: string;
+  /** タグの候補の取得先 API のベース URL。省略した場合は既定の接続先を使う。 */
+  apiBaseUrl?: string;
   /** 「フォルダに入れない」の前に置く、追加の選択肢 (「今のまま」など)。 */
   leadingOptions?: readonly { value: string; label: string }[];
   /**
@@ -43,7 +51,10 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
   disabled = false,
   legend = '投稿先 (任意)',
   noneLabel = 'フォルダに入れない',
+  tagsLabel = 'タグ:',
+  tagsHelp,
   leadingOptions = [],
+  apiBaseUrl,
   onCreateFolder,
 }) => {
   const {
@@ -62,6 +73,14 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
     setTagsText,
     tagResult,
   } = destination;
+
+  // タグの候補は、選んでいるフォルダ (子孫を含む) のタグにする。選んでいなければ、自分の文書のタグ、未ログインは公開の一覧のタグ。
+  const tagCandidates = useTagCandidates(
+    selectedFolder
+      ? { folder: selectedFolder.slug, descendants: true }
+      : { mine: isSignedIn === true },
+    apiBaseUrl,
+  );
 
   return (
     <fieldset
@@ -148,7 +167,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
               void addReference();
             }
           }}
-          placeholder="フォルダの URL (…/f/名前) または名前"
+          placeholder="フォルダのURL (…/f/名前) または名前"
           aria-describedby="destination-reference-help"
           className={`${INPUT_CLASS} w-64 max-w-full`}
         />
@@ -164,7 +183,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           id="destination-reference-help"
           className="basis-full text-xs text-neutral-500"
         >
-          投稿を受け付けているフォルダを、URL または名前 (slug) で指定できます。
+          投稿を受け付けているフォルダを、URLまたは名前 (slug) で指定できます。
         </p>
         {referenceError && (
           <p role="alert" className="basis-full text-xs text-red-400">
@@ -198,17 +217,18 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
             htmlFor="destination-tags-input"
             className="text-xs text-neutral-400"
           >
-            タグ:
+            {tagsLabel}
           </label>
-          <input
+          <TagSuggestInput
             id="destination-tags-input"
-            type="text"
             value={tagsText}
-            onChange={(event) => setTagsText(event.target.value)}
+            onChange={setTagsText}
+            candidates={tagCandidates.tags}
+            onFocusRequest={tagCandidates.request}
             placeholder="空白かカンマで区切る (例: 設計 運用)"
-            aria-invalid={tagResult.error !== null}
-            aria-describedby="destination-tags-help"
-            className={`${INPUT_CLASS} w-72 max-w-full`}
+            invalid={tagResult.error !== null}
+            describedBy="destination-tags-help"
+            className="w-72 max-w-full"
           />
         </div>
         {tagResult.tags.length > 0 && (
@@ -232,6 +252,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           className={`text-xs ${tagResult.error ? 'text-red-400' : 'text-neutral-500'}`}
         >
           {tagResult.error ??
+            tagsHelp ??
             `1 文書に ${MAX_TAGS_PER_DOCUMENT} 件まで付けられます。`}
         </p>
       </div>

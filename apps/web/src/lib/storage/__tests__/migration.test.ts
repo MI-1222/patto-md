@@ -356,7 +356,7 @@ describe('localStorage との受け渡し', () => {
     }
   });
 
-  it('未来の保存日時は現在に丸め、取り込みの後に保存したトークンが残る。', () => {
+  it('未来の保存日時は、現在に丸めて取り込む。', () => {
     const importedIds = Array.from(
       { length: MAX_MIGRATION_ENTRIES },
       (_, index) => `imp${String(index).padStart(9, '0')}`,
@@ -375,8 +375,22 @@ describe('localStorage との受け渡し', () => {
         Date.parse(getDocumentTokens(id)?.savedAt ?? ''),
       ).toBeLessThanOrEqual(Date.now());
     }
+  });
 
-    saveDocumentTokens(FIRST_ID, { editToken: EDIT_TOKEN });
+  it('移行先に閲覧トークンのみの記録が100件あっても、移行元の編集トークンを取り込む。', () => {
+    for (let index = 0; index < 100; index++) {
+      savePasscodeViewToken(
+        `vew${String(index).padStart(9, '0')}`,
+        `view-token-${index}`,
+      );
+    }
+
+    const result = importMigrationPayload({
+      documents: [{ id: FIRST_ID, editToken: EDIT_TOKEN }],
+      documentIds: [],
+    });
+
+    expect(result.documentCount).toBe(1);
     expect(getDocumentTokens(FIRST_ID)?.editToken).toBe(EDIT_TOKEN);
   });
 

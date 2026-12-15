@@ -403,6 +403,56 @@ describe('文書の整理モーダル (`DocumentOrganizeModal`)', () => {
     root = createRoot(container);
   });
 
+  it('開いている間は、Tab キーの移動をモーダルの中に閉じ込め、背景を不活性にする。', async () => {
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    try {
+      await render();
+      const buttons = Array.from(container.querySelectorAll('button'));
+      const closeButton = buttons.find(
+        (button) => button.getAttribute('aria-label') === '閉じる',
+      )!;
+      // 保存できない状態では、確定のボタンが無効のため、キャンセルが最後に止まる要素になる。
+      const cancelButton = buttons.find(
+        (button) => button.textContent === 'キャンセル',
+      )!;
+      expect(outside.hasAttribute('inert')).toBe(true);
+
+      cancelButton.focus();
+      const forward = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        window.dispatchEvent(forward);
+      });
+      expect(forward.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(closeButton);
+
+      const backward = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        window.dispatchEvent(backward);
+      });
+      expect(backward.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(cancelButton);
+
+      await act(async () => {
+        root.unmount();
+      });
+      expect(outside.hasAttribute('inert')).toBe(false);
+      // afterEach の unmount のために、空の描画で作り直す。
+      root = createRoot(container);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it('今のフォルダを選び直しても、変更にしない。', async () => {
     await render();
 

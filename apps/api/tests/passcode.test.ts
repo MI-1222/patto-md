@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { Hono } from 'hono';
 import {
+  documentProtectedResponseSchema,
   generateCapabilityToken,
   hashToken,
   PASSCODE_AUTH_COOKIE_PREFIX,
@@ -215,6 +216,10 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
     assert.equal(body.document.id, protectedSlug);
     assert.equal(body.document.isProtected, true);
     assert.equal(body.document.content, '');
+    // 共有のスキーマが、実際の応答の形と食い違わないことを確かめる。文書自身の保護では `folder` を含まない。
+    const parsed = documentProtectedResponseSchema.safeParse(body);
+    assert.equal(parsed.success, true);
+    assert.equal(parsed.data?.folder, undefined);
   });
 
   test('POST /api/documents/:id/verify-passcode で正しいパスコードを入力すると200とCookie(JWT)が発行されること。', async () => {
@@ -498,6 +503,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
           return {
             query,
             args,
+            first: async () => null,
           };
         },
       }),
@@ -516,6 +522,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
         size: 100,
         httpMetadata: { contentType: 'text/markdown' },
       }),
+      get: async () => null,
     };
 
     const app = new Hono<AppEnv>();

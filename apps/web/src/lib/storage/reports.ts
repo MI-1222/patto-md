@@ -38,7 +38,7 @@ export function getReportedDocumentIds(): string[] {
     );
   } catch (error) {
     console.warn(
-      'localStorage からの通報済みドキュメントID読み込みに失敗。',
+      'localStorageからの通報済みドキュメントID読み込みに失敗。',
       error,
     );
     return [];

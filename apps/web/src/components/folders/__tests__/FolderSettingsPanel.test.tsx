@@ -230,7 +230,7 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
       await render({ onMove: vi.fn() });
 
       expect(locationSection().textContent).toContain(
-        '移しても URL は変わりません。',
+        '移してもURLは変わりません。',
       );
       expect(locationSection().textContent).toContain(
         '保存していない変更は、移した後に破棄されます。',
@@ -409,14 +409,12 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
 
   it('保存に失敗したときは、理由を出し、入力を残して、もう一度保存できる。', async () => {
     mockedUpdateFolder.mockRejectedValue(
-      new ApiError('この URL はすでに使われています。', 409),
+      new ApiError('このURLはすでに使われています。', 409),
     );
     await render();
     await type('#folder-settings-title', '読書会');
     await submit();
-    expect(container.textContent).toContain(
-      'この URL はすでに使われています。',
-    );
+    expect(container.textContent).toContain('このURLはすでに使われています。');
     expect(props.onSaved).not.toHaveBeenCalled();
     expect(find<HTMLInputElement>('#folder-settings-title').value).toBe(
       '読書会',

@@ -27,12 +27,11 @@ import {
   UserCheckIcon,
   FolderIcon,
 } from '../svg/ActionIcons';
+import { claimDocument, getApiBaseUrl } from '../../lib/api/client';
 import {
-  claimDocument,
-  fetchCurrentUser,
-  fetchDocumentOwnership,
-  getApiBaseUrl,
-} from '../../lib/api/client';
+  fetchCurrentUserShared,
+  fetchDocumentOwnershipShared,
+} from '../../lib/viewer/sharedSessionRequests';
 import {
   consumeTokenFromUrlHash,
   getDocumentTokenRole,
@@ -283,14 +282,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     let isCancelled = false;
     void (async () => {
       try {
-        const user = await fetchCurrentUser();
+        const user = await fetchCurrentUserShared();
         if (isCancelled) {
           return;
         }
         setCurrentUser(user);
         // トークンを持たない端末でも、ログイン中の所有者には編集の権限を与える。
         if (user && !role) {
-          const isOwner = await fetchDocumentOwnership(documentId);
+          const isOwner = await fetchDocumentOwnershipShared(documentId);
           if (isCancelled) {
             return;
           }
@@ -491,7 +490,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       }
     } catch (error) {
       console.error('zip のダウンロードに失敗。', error);
-      triggerFeedback('action', 'zip のダウンロードに失敗しました。');
+      triggerFeedback('action', 'zipのダウンロードに失敗しました。');
     } finally {
       setDownloading(null);
     }
@@ -518,7 +517,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       );
     } catch (error) {
       console.error('Markdown のダウンロードに失敗。', error);
-      triggerFeedback('action', 'Markdown のダウンロードに失敗しました。');
+      triggerFeedback('action', 'Markdownのダウンロードに失敗しました。');
     } finally {
       setDownloading(null);
     }
@@ -834,7 +833,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               disabled={downloading !== null}
               aria-busy={downloading === 'archive'}
               className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:opacity-50"
-              title="画像を同梱した zip を保存"
+              title="画像を同梱したzipを保存"
             >
               {feedbackTarget === 'download-archive' ? (
                 <CheckIcon className="size-3.5 text-emerald-400" />
@@ -843,7 +842,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               )}
               <SwapLabel
                 isDone={feedbackTarget === 'download-archive'}
-                idleLabel={downloading === 'archive' ? '作成中...' : 'zip 保存'}
+                idleLabel={downloading === 'archive' ? '作成中...' : 'zip保存'}
                 doneLabel="保存完了"
               />
             </button>
@@ -855,7 +854,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             disabled={downloading !== null}
             aria-busy={downloading === 'markdown'}
             className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:opacity-50"
-            title="Markdown だけを保存 (画像は https の URL で参照)"
+            title="Markdownだけを保存 (画像はhttpsのURLで参照)"
           >
             {feedbackTarget === 'download-markdown' ? (
               <CheckIcon className="size-3.5 text-emerald-400" />
@@ -864,7 +863,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             )}
             <SwapLabel
               isDone={feedbackTarget === 'download-markdown'}
-              idleLabel=".md 保存"
+              idleLabel=".md保存"
               doneLabel="保存完了"
             />
           </button>

@@ -12,6 +12,7 @@ import {
   type DocumentCommitRequest,
   type DocumentCommitResponse,
   type DocumentExpiryFilter,
+  type DocumentFolderSummary,
   type DocumentListResponse,
   type DocumentReportRequest,
   type DocumentReportResponse,
@@ -112,13 +113,39 @@ export class ApiError extends Error {
   readonly status: number;
   /** 詳細情報オブジェクト。 */
   readonly details?: unknown;
+  /** 回数の上限 (429) で断られたとき、`Retry-After` が示す、やり直せるまでの秒数。示されなかった場合は `undefined`。 */
+  readonly retryAfterSeconds?: number;
 
-  constructor(message: string, status: number, details?: unknown) {
+  constructor(
+    message: string,
+    status: number,
+    details?: unknown,
+    options: { retryAfterSeconds?: number } = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.details = details;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
+}
+
+/**
+ * `Retry-After` ヘッダーの値を、秒数として読む。
+ *
+ * 秒数の形式のみを扱い、日時の形式や不正な値は `undefined` とする。
+ * API は常に秒数で返す。
+ *
+ * @param value - ヘッダーの値。無ければ `null`。
+ * @returns 0 以上の整数の秒数。読めない場合は `undefined`。
+ */
+export function parseRetryAfterSeconds(
+  value: string | null,
+): number | undefined {
+  if (value === null || !/^\d+$/.test(value.trim())) {
+    return undefined;
+  }
+  return Number.parseInt(value.trim(), 10);
 }
 
 /**
@@ -130,14 +157,18 @@ export class ApiError extends Error {
 export class ProtectedDocumentError extends ApiError {
   /** 本文と添付が伏せられた、保護文書の情報。 */
   readonly document: DocumentResponse;
+  /** 原因のフォルダ。パスコード保護のフォルダが原因の場合に限り、文書自身の保護が原因なら `undefined`。 */
+  readonly folder?: DocumentFolderSummary;
 
   constructor(
     document: DocumentResponse,
     message: string = 'このドキュメントはパスコードで保護されています。',
+    folder?: DocumentFolderSummary,
   ) {
     super(message, 401);
     this.name = 'ProtectedDocumentError';
     this.document = document;
+    this.folder = folder;
   }
 }
 
@@ -371,6 +402,12 @@ export interface FetchDocumentResult {
   document: DocumentResponse;
   /** レスポンスの `Cache-Control` ヘッダー値。 */
   cacheControl: string | null;
+  /**
+   * 本文が伏せられた原因のフォルダ。
+   * `allowMasked` で受け取った、パスコード保護のフォルダが原因の 401 に限り、それ以外は `undefined`。
+   * これがある場合に求めるのは、文書ではなくフォルダのパスコードである。
+   */
+  protectedFolder?: DocumentFolderSummary;
 }
 
 /**
@@ -435,14 +472,17 @@ export async function fetchDocument(
     let errorMessage = 'ドキュメントの取得に失敗しました。';
     let details: unknown;
     let maskedDocument: DocumentResponse | undefined;
+    let protectedFolder: DocumentFolderSummary | undefined;
     try {
       const errorJson = (await response.json()) as {
         error?: { message?: string; details?: unknown };
         document?: DocumentResponse;
+        folder?: DocumentFolderSummary;
       };
 
       if (response.status === 401 && errorJson.document?.isProtected) {
         maskedDocument = errorJson.document;
+        protectedFolder = errorJson.folder;
       }
 
       if (errorJson.error?.message) {
@@ -458,9 +498,14 @@ export async function fetchDocument(
         return {
           document: maskedDocument,
           cacheControl: 'private, no-cache, no-store',
+          protectedFolder,
         };
       }
-      throw new ProtectedDocumentError(maskedDocument, errorMessage);
+      throw new ProtectedDocumentError(
+        maskedDocument,
+        errorMessage,
+        protectedFolder,
+      );
     }
     throw new ApiError(errorMessage, response.status, details);
   }

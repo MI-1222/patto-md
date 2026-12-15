@@ -1,11 +1,12 @@
 /**
  * 利用者ごとの保存容量と文書数の上限。
  *
- * 所有する公開中の文書 (削除済み、凍結、猶予の期間も過ぎた期限切れを除く) の本文と添付の
- * 大きさを合計し、登録、更新、再公開、MCP の公開と更新で、上限を超える要求を拒否する。
+ * 所有する公開中の文書 (削除済み、凍結、猶予の期間も過ぎた期限切れを除く) の本文と添付、
+ * リビジョン (履歴として残した過去の版) の大きさを合計し、登録、更新、再公開、MCP の公開と更新で、上限を超える要求を拒否する。
  * 有効期限を過ぎて猶予の期間内にある文書は、R2 に実体が残り再公開もできるため、数えに含める。
  * 確認と書き込みは別の文で行うため、同時の要求で上限をわずかに超えうる。
  * 上限を設ける前の文書は本文の大きさが 0 で、次の更新か再公開で記録する。
+ * リビジョンの大きさも、更新の時点の本文の大きさを記録するため、その分は 0 と数える。
  */
 
 import { calculateGraceCutoff } from '@patto-md/shared';
@@ -13,7 +14,7 @@ import { calculateGraceCutoff } from '@patto-md/shared';
 /** 1 人が所有できる公開中の文書 (猶予の期間内の期限切れを含む) の数。 */
 export const MAX_DOCUMENTS_PER_OWNER = 500;
 
-/** 1 人が所有できる公開中の文書 (猶予の期間内の期限切れを含む) の、本文と添付の合計の大きさ (バイト)。 */
+/** 1 人が所有できる公開中の文書 (猶予の期間内の期限切れを含む) の、本文と添付とリビジョンの合計の大きさ (バイト)。 */
 export const MAX_STORAGE_BYTES_PER_OWNER = 500 * 1024 * 1024;
 
 /** 文書数の上限を超えるときの文言。 */
@@ -34,7 +35,7 @@ export interface DocumentOwner {
 export interface StorageUsage {
   /** 公開中の文書 (猶予の期間内の期限切れを含む) の数。 */
   documentCount: number;
-  /** 公開中の文書 (猶予の期間内の期限切れを含む) の、本文と添付の合計の大きさ (バイト)。 */
+  /** 公開中の文書 (猶予の期間内の期限切れを含む) の、本文と添付とリビジョンの合計の大きさ (バイト)。 */
   totalBytes: number;
 }
 
@@ -47,9 +48,10 @@ export interface StorageAddition {
 }
 
 /**
- * 所有者の公開中の文書の数と、本文と添付の合計の大きさを求める。
+ * 所有者の公開中の文書の数と、本文と添付とリビジョンの合計の大きさを求める。
  *
  * 有効期限を過ぎても、猶予の期間内の文書は数える。猶予の期間も過ぎた文書は数えない。
+ * 集計から除く文書も、残るリビジョンの大きさは数える。更新と再公開は、リビジョンを消さないためである。
  *
  * @param db - D1 データベース。
  * @param owner - 所有者。
@@ -68,10 +70,19 @@ export async function getOwnerStorageUsage(
     .prepare(
       `SELECT
         COUNT(*) AS document_count,
-        COALESCE(SUM(d.content_size + COALESCE(
-          (SELECT SUM(a.file_size) FROM attachments a WHERE a.document_id = d.id),
-          0
-        )), 0) AS total_bytes
+        COALESCE(SUM(d.content_size
+          + COALESCE(
+            (SELECT SUM(a.file_size) FROM attachments a WHERE a.document_id = d.id),
+            0
+          )
+          + COALESCE(
+            (SELECT SUM(r.content_size) FROM document_revisions r WHERE r.document_id = d.id),
+            0
+          )), 0)
+          + COALESCE(
+            (SELECT SUM(r.content_size) FROM document_revisions r WHERE r.document_id = ?),
+            0
+          ) AS total_bytes
       FROM documents d
       WHERE d.owner_provider = ?
         AND d.owner_user_id = ?
@@ -80,6 +91,7 @@ export async function getOwnerStorageUsage(
         AND d.id <> ?`,
     )
     .bind(
+      excludeDocumentId,
       owner.ownerProvider,
       owner.ownerUserId,
       calculateGraceCutoff(now),

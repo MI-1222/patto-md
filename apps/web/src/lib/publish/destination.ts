@@ -123,9 +123,15 @@ export function createdFolderToListItem(
  * 形式の誤りのタグがあっても、残りのタグは `tags` に含める。誤りの説明は `error` に入れ、公開の可否の判定に使う。
  *
  * @param input - タグの入力欄の文字列。
+ * @param options - 検査の設定。`enforceLimit` を偽にすると、1 文書の上限 (件数) を検査しない。外すタグのように、
+ *   複数の文書から外すタグを並べる入力で使う。既定は検査する。
  * @returns 検査を通ったタグと、誤りの説明。
  */
-export function parseTagInput(input: string): TagInputResult {
+export function parseTagInput(
+  input: string,
+  options: { enforceLimit?: boolean } = {},
+): TagInputResult {
+  const { enforceLimit = true } = options;
   const tags: string[] = [];
   const invalid: string[] = [];
   for (const raw of splitTagList(input)) {
@@ -148,7 +154,7 @@ export function parseTagInput(input: string): TagInputResult {
       error: `使えないタグがあります: ${shown}${rest}。タグは 1〜${MAX_TAG_LENGTH} 文字で、先頭のハイフン、括弧、縦棒、見えない文字は使えません。`,
     };
   }
-  if (tags.length > MAX_TAGS_PER_DOCUMENT) {
+  if (enforceLimit && tags.length > MAX_TAGS_PER_DOCUMENT) {
     return {
       tags,
       error: `タグは ${MAX_TAGS_PER_DOCUMENT} 件までです。(現在 ${tags.length} 件)`,

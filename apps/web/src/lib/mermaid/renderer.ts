@@ -205,7 +205,7 @@ let closeActiveMermaidModal: (() => void) | null = null;
  */
 export function openMermaidModal(
   svgMarkup: string,
-  title: string = 'Mermaid ダイアグラム',
+  title: string = 'Mermaidダイアグラム',
   opener?: HTMLElement,
 ): void {
   closeActiveMermaidModal?.();

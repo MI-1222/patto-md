@@ -230,6 +230,24 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     expect(container.textContent).toContain('その他の文書');
   });
 
+  it('フォルダを選ぶと、フォルダのページへのリンクを出し、選びなおすと遷移先も替わる。', async () => {
+    const pageLink = () =>
+      Array.from(container.querySelectorAll('a')).find((a) =>
+        a.textContent?.includes('フォルダのページを開く'),
+      );
+    await renderList();
+    expect(pageLink()).toBeUndefined();
+
+    await click(folderButton('その他'));
+    expect(pageLink()?.getAttribute('href')).toBe('/f/slug-o');
+
+    await click(folderButton('議事録'));
+    expect(pageLink()?.getAttribute('href')).toBe('/f/slug-p');
+
+    await click(button('フォルダの絞り込みを解除'));
+    expect(pageLink()).toBeUndefined();
+  });
+
   it('文書の無いフォルダでは、その旨と子孫を含める案内を出し、ブラウザの履歴の案内は出さない。', async () => {
     await renderList();
     await click(folderButton('議事録'));

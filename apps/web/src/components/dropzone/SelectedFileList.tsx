@@ -61,8 +61,8 @@ const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
 
 /** 画像の記法として扱われない書き方の種類ごとの説明。 */
 const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
-  'html-img': 'HTML の画像は表示されません',
-  'wiki-embed': 'Obsidian の埋め込みは画像になりません',
+  'html-img': 'HTMLの画像は表示されません',
+  'wiki-embed': 'Obsidianの埋め込みは画像になりません',
   'broken-image': '画像の記法になっていません',
 };
 
@@ -540,7 +540,7 @@ export function SelectedFileList({
                     htmlFor="markdown-file-select"
                     className="text-neutral-400"
                   >
-                    Markdown が {markdownCandidates.length}{' '}
+                    Markdownが {markdownCandidates.length}{' '}
                     件あります。本文にするファイル:
                   </label>
                   <select

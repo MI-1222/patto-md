@@ -117,6 +117,67 @@ function collectAtRuleBodies(css: string, prelude: RegExp): string[] {
 }
 
 describe('全体のスタイル (`global.css`)', () => {
+  describe('タッチ操作の端末での入力欄の文字サイズ', () => {
+    const css = stripComments(globalCss);
+    const bodies = collectAtRuleBodies(css, /@media\s*\(pointer:\s*coarse\)/);
+
+    it('`pointer: coarse` の中で、入力欄、選択欄、複数行の入力欄を 16px にする。', () => {
+      expect(bodies).toHaveLength(1);
+      const body = bodies[0];
+      expect(body).toMatch(/\binput:not\(/);
+      expect(body).toMatch(/\bselect:not\(/);
+      expect(body).toMatch(/\btextarea:not\(/);
+      expect(body).toMatch(/font-size:\s*16px/);
+    });
+
+    it('文字を入力しない `input` と、除外の印を付けた要素は対象にしない。', () => {
+      const body = bodies[0];
+      for (const type of ['checkbox', 'radio', 'file', 'range', 'hidden']) {
+        expect(body).toContain(`[type='${type}']`);
+      }
+      expect(body).toContain('[data-keep-font-size]');
+    });
+
+    it('Tailwind のユーティリティに勝つよう、レイヤーの外に置く。', () => {
+      const index = css.indexOf('@media (pointer: coarse)');
+      expect(index).toBeGreaterThanOrEqual(0);
+      const before = css.slice(0, index);
+      const depth =
+        (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+      expect(depth).toBe(0);
+      expect(css).not.toMatch(/maximum-scale/);
+    });
+  });
+
+  describe('押せる要素のカーソル', () => {
+    const css = stripComments(globalCss);
+    const pointerSelectors = collectRules(css)
+      .filter((rule) =>
+        rule.declarations.some(
+          (declaration) => declaration.replace(/\s/g, '') === 'cursor:pointer',
+        ),
+      )
+      .flatMap((rule) => rule.selectors);
+
+    it.each([
+      'a[href]',
+      'button:not(:disabled)',
+      'summary',
+      'select:not(:disabled)',
+      'label[for]',
+      "[role='button']:not([aria-disabled='true'])",
+      "[role='tab']:not([aria-disabled='true'])",
+      "[role='menuitem']:not([aria-disabled='true'])",
+      "input[type='checkbox']:not(:disabled)",
+    ])('%s に指の形のカーソルを設定。', (selector) => {
+      expect(pointerSelectors).toContain(selector);
+    });
+
+    it('無効なボタンには、指の形のカーソルを設定しない。', () => {
+      expect(pointerSelectors).not.toContain('button');
+    });
+  });
+
   describe('行のハイライトの点滅 (`line-pulse`)', () => {
     const css = stripComments(globalCss);
 

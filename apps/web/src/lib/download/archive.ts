@@ -27,17 +27,24 @@ const DEFAULT_ASSET_FETCH_CONCURRENCY = 4;
 const ASSET_FETCH_TIMEOUT_MS = 30_000;
 
 /**
- * 画像を、同じオリジンの配信パス (`/api/assets/<キー>`) から取得する。
+ * 画像を、API のオリジンの配信パス (`/api/assets/<キー>`) から取得する。
  *
- * ブラウザは Web の同じオリジンへ要求し、Web が API へ中継する。別のオリジンの API を直接呼ばないため、CORS の影響を受けない。
+ * パスコード保護のフォルダの文書の画像は、閲覧トークンの Cookie か、所有者・管理者のセッションの Cookie を要る。
+ * これらの Cookie は API のホストにだけ付くため、Web の中継を通すと認証を渡せず 401 になる。
+ * そのため API へ直接、`credentials: 'include'` で要求する。API は Web のオリジンへの CORS を認証情報つきで許可している。
  *
  * @param r2Key - 画像の R2 キー。
+ * @param apiBaseUrl - API のオリジン。
  * @returns 画像のバイト列。
  * @throws 通信に失敗した場合、30 秒以内に応答が無かった場合、または成功でない応答が返った場合。
  */
-export async function fetchAssetBytes(r2Key: string): Promise<Uint8Array> {
+export async function fetchAssetBytes(
+  r2Key: string,
+  apiBaseUrl: string,
+): Promise<Uint8Array> {
   const path = r2Key.split('/').map(encodeURIComponent).join('/');
-  const response = await fetch(`/api/assets/${path}`, {
+  const response = await fetch(`${apiBaseUrl}/api/assets/${path}`, {
+    credentials: 'include',
     signal: AbortSignal.timeout(ASSET_FETCH_TIMEOUT_MS),
   });
   if (!response.ok) {
@@ -101,7 +108,7 @@ export function describeAssetFailure(
     return null;
   }
   if (download.includedAssetCount === 0) {
-    return `画像 ${download.failedAssetCount} 件を取得できなかったため、Markdown だけを保存しました。画像の参照は、API の URL にしています。`;
+    return `画像 ${download.failedAssetCount} 件を取得できなかったため、Markdownだけを保存しました。画像の参照は、APIのURLにしています。`;
   }
   return `画像 ${download.failedAssetCount} 件を取得できませんでした。取得できなかった画像の参照は、本文に元のまま残しています。`;
 }
@@ -116,7 +123,7 @@ export interface CreateDocumentArchiveParams {
   attachments: readonly DownloadAttachment[];
   /** API のオリジン。同梱できる画像が 1 つも無い場合に、本文の画像の参照を絶対 URL にするために使う。 */
   apiBaseUrl: string;
-  /** 画像を取得する関数。省略時は `fetchAssetBytes`。 */
+  /** 画像を取得する関数。省略時は、`apiBaseUrl` へ直接要求する `fetchAssetBytes`。 */
   fetchAsset?: AssetFetcher;
   /** 画像を同時に取得する数。省略時は 4。 */
   concurrency?: number;
@@ -142,7 +149,7 @@ export async function createDocumentArchive(
     content,
     attachments,
     apiBaseUrl,
-    fetchAsset = fetchAssetBytes,
+    fetchAsset = (r2Key: string) => fetchAssetBytes(r2Key, apiBaseUrl),
     concurrency = DEFAULT_ASSET_FETCH_CONCURRENCY,
   } = params;
 

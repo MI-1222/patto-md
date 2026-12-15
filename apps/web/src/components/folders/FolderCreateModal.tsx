@@ -40,8 +40,8 @@ export interface FolderCreateModalProps {
 
 /** 公開範囲ごとの、選択肢の補足。 */
 const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
-  public: '一覧に載り、URL を知る人なら誰でも見られます。',
-  unlisted: '一覧には載らず、URL を知る人だけが見られます。',
+  public: '一覧に載り、URLを知る人なら誰でも見られます。',
+  unlisted: '一覧には載らず、URLを知る人だけが見られます。',
   protected: 'パスコードを知る人だけが見られます。',
 };
 
@@ -345,7 +345,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               </button>
             </div>
             <p className="mt-1 text-xs text-neutral-500">
-              空欄のままなら、ランダムな URL になります。
+              空欄のままなら、ランダムなURLになります。
             </p>
             {errors.slug && (
               <p role="alert" className="mt-1 text-xs text-red-400">

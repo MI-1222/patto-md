@@ -69,6 +69,12 @@ export interface AuthenticatedDocument {
   /** 所属するフォルダの ID。所属しない場合は `null`。取得する問い合わせによっては含まれない。 */
   folder_id?: string | null;
 
+  /** リビジョン履歴を保存する場合は 1、保存しない場合は 0。取得する問い合わせによっては含まれない。 */
+  revisions_enabled?: number;
+
+  /** 本文の大きさ (バイト)。取得する問い合わせによっては含まれない。 */
+  content_size?: number;
+
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
 

@@ -39,6 +39,7 @@ import {
 } from '../../lib/documents/tagFilter';
 import {
   applyDocumentListState,
+  pageAfterRemoval,
   parseDocumentListUrl,
   type DocumentListExpiry,
 } from '../../lib/documents/listUrl';
@@ -46,18 +47,47 @@ import {
   buildOwnedFolderRows,
   findAncestorIds,
 } from '../../lib/folders/ownedFolders';
-import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
+import {
+  describeBulkDownload,
+  downloadDocumentsArchive,
+} from '../../lib/documents/bulkDownload';
+import { saveBlob } from '../../lib/download/saveBlob';
+import {
+  FilterIcon,
+  FolderIcon,
+  SearchIcon,
+  UserCheckIcon,
+} from '../svg/ActionIcons';
 import { FolderCreateModal } from '../folders/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
+import { BulkActionBar } from './BulkActionBar';
+import { BulkDeleteModal } from './BulkDeleteModal';
+import {
+  BulkOrganizeModal,
+  type BulkOrganizeTargetDocument,
+} from './BulkOrganizeModal';
+import { BulkRenewModal } from './BulkRenewModal';
 import { DocumentList, DocumentListSkeleton } from './DocumentList';
 import { DocumentRow } from './DocumentRow';
-import { DocumentDeleteModal } from './DocumentDeleteModal';
+import {
+  DocumentDeleteModal,
+  type DeleteTargetDocument,
+} from './DocumentDeleteModal';
 import { DocumentOrganizeModal } from './DocumentOrganizeModal';
-import { DocumentRenewModal } from './DocumentRenewModal';
+import {
+  DocumentRenewModal,
+  type RenewTargetDocument,
+} from './DocumentRenewModal';
 import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from './useOwnedFolders';
 import { TagFilterChips } from './TagFilterChips';
 import { TagFilterModal } from './TagFilterModal';
+
+/** 一括の操作のモーダルで開いている内容。開いていなければ `null`。 */
+type BulkAction =
+  | { kind: 'organize'; documents: BulkOrganizeTargetDocument[] }
+  | { kind: 'renew'; documents: RenewTargetDocument[] }
+  | { kind: 'delete'; documents: DeleteTargetDocument[] };
 
 /** 一覧の対象の種別。`mine` は自分の文書だけに絞った一覧で、URL の `mine=1` に対応する。 */
 export type DocumentTab = 'all' | 'mine';
@@ -251,6 +281,20 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const [organizeTarget, setOrganizeTarget] = useState<DocumentListItem | null>(
     null,
   );
+
+  /** 一括の操作のために選択している文書の ID。 */
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  /** 一括の操作のモーダルで開いている内容。開いていなければ `null`。 */
+  const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
+  /** 一括のダウンロードの進捗。処理中でなければ `null`。 */
+  const [downloadProgress, setDownloadProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+  /** 一括の操作の結果の案内。無ければ `null`。 */
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialUser !== undefined) {
@@ -816,6 +860,118 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     );
   }, [items, searchQuery]);
 
+  // 一覧から外れた文書 (ページや絞り込みの切り替え) は、選択から外す。
+  useEffect(() => {
+    const listedIds = new Set(items.map((doc) => doc.id));
+    setSelectedIds((previous) => {
+      const next = new Set([...previous].filter((id) => listedIds.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [items]);
+
+  /** 一覧に出ていて、選択している文書。検索で隠れた文書は含めない。 */
+  const selectedDocs = filteredItems.filter((doc) => selectedIds.has(doc.id));
+  /** 選択した文書をすべて、このブラウザから管理 (整理、再公開、削除) できるか。 */
+  const canManageSelected = selectedDocs.every((doc) =>
+    canManageDocument(doc.id),
+  );
+
+  /** 文書の選択を切り替える。 */
+  const handleToggleSelect = (documentId: string) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(documentId)) next.add(documentId);
+      return next;
+    });
+  };
+
+  /** 一覧の文書をすべて選ぶ。すべて選んでいる場合は、すべて解除する。 */
+  const handleToggleSelectAll = () => {
+    setSelectedIds(
+      selectedDocs.length === filteredItems.length
+        ? new Set()
+        : new Set(filteredItems.map((doc) => doc.id)),
+    );
+  };
+
+  /** 選択した文書を、zip にまとめてダウンロードする。 */
+  const handleBulkDownload = async () => {
+    if (downloadProgress !== null || selectedDocs.length === 0) return;
+    setBulkNotice(null);
+    setDownloadProgress({ completed: 0, total: selectedDocs.length });
+    try {
+      const result = await downloadDocumentsArchive(
+        selectedDocs,
+        getApiBaseUrl(),
+        (completed, total) => setDownloadProgress({ completed, total }),
+      );
+      if (result.archive) {
+        saveBlob(result.archive.blob, result.archive.fileName);
+      }
+      setBulkNotice(describeBulkDownload(result, selectedDocs.length));
+    } catch (error) {
+      console.error('一括のダウンロードに失敗。', error);
+      setBulkNotice(
+        'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
+      );
+    } finally {
+      setDownloadProgress(null);
+    }
+  };
+
+  /** 一括の整理のモーダルを開く。 */
+  const openBulkOrganize = () =>
+    setBulkAction({
+      kind: 'organize',
+      documents: selectedDocs.map((doc) => ({
+        id: doc.id,
+        title: doc.title,
+        folder: doc.folder,
+        tags: doc.tags,
+      })),
+    });
+  /** 一括の再公開のモーダルを開く。 */
+  const openBulkRenew = () =>
+    setBulkAction({
+      kind: 'renew',
+      documents: selectedDocs.map((doc) => ({
+        id: doc.id,
+        title: doc.title,
+        expiresAt: doc.expiresAt,
+      })),
+    });
+  /** 一括の削除のモーダルを開く。 */
+  const openBulkDelete = () =>
+    setBulkAction({
+      kind: 'delete',
+      documents: selectedDocs.map((doc) => ({ id: doc.id, title: doc.title })),
+    });
+  /**
+   * 文書を削除した後に、一覧を開き直す。
+   *
+   * 2 ページ目以降で、いまのページの文書をすべて削除したときは、空のページに着かないよう、URL を 1 ページ前へ戻す。
+   *
+   * @param removedCount - 削除した文書の数。
+   */
+  const reloadAfterRemoval = (removedCount: number) => {
+    const nextPage = pageAfterRemoval(
+      currentPage,
+      items.length,
+      removedCount,
+      hasNext,
+    );
+    if (nextPage !== currentPage) {
+      syncUrlState(activeTab, nextPage, tagQuery, folderScope, 'replace');
+    }
+    window.location.reload();
+  };
+
+  /** 一括の操作のモーダルを閉じる。1 件以上の操作が済んでいる場合は、一覧を取り直す。 */
+  const closeBulkAction = (hasChanges: boolean) => {
+    setBulkAction(null);
+    if (hasChanges) window.location.reload();
+  };
+
   /**
    * 表示中のデータが、いまの絞り込みで取得したものではないか。
    * 絞り込みの取得に失敗したとき、絞り込み前の古い一覧を、絞り込み中の表示として残さないために使う。
@@ -984,6 +1140,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               >
                 子孫のフォルダも含める
               </button>
+              <a
+                href={buildFolderPath(folderScope.folder)}
+                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2.5 py-1 text-neutral-300 transition-colors hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
+              >
+                <FolderIcon className="size-3.5 text-neutral-500" />
+                フォルダのページを開く
+              </a>
             </div>
           )}
 
@@ -1214,33 +1377,52 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               </button>
             </div>
           ) : (
-            <DocumentList>
-              {filteredItems.map((doc) => (
-                <DocumentRow
-                  key={doc.id}
-                  document={doc}
-                  isMine={myDocumentIds.includes(doc.id)}
-                  // 編集用トークンを持つ文書と、ログイン中の自分の文書の一覧の文書だけを、整理できる。
-                  // タグが分からない文書は整理させない (タグは全体を置き換えて保存するため)。
-                  onOrganize={
-                    doc.tags !== undefined && canManageDocument(doc.id)
-                      ? () => setOrganizeTarget(doc)
-                      : undefined
-                  }
-                  // 再公開と削除も、整理と同じく、編集用トークンを持つ文書と、ログイン中の自分の文書に出す。
-                  onRenew={
-                    canManageDocument(doc.id)
-                      ? () => setRenewTarget(doc)
-                      : undefined
-                  }
-                  onDelete={
-                    canManageDocument(doc.id)
-                      ? () => setDeleteTarget(doc)
-                      : undefined
-                  }
-                />
-              ))}
-            </DocumentList>
+            <>
+              <BulkActionBar
+                selectedCount={selectedDocs.length}
+                visibleCount={filteredItems.length}
+                canManage={canManageSelected}
+                manageDisabledReason="管理できない文書が含まれているため、整理、再公開、削除はできません。"
+                downloadProgress={downloadProgress}
+                notice={bulkNotice}
+                onToggleAll={handleToggleSelectAll}
+                onClear={() => setSelectedIds(new Set())}
+                onDownload={() => void handleBulkDownload()}
+                onOrganize={openBulkOrganize}
+                onRenew={openBulkRenew}
+                onDelete={openBulkDelete}
+                onDismissNotice={() => setBulkNotice(null)}
+              />
+              <DocumentList>
+                {filteredItems.map((doc) => (
+                  <DocumentRow
+                    key={doc.id}
+                    document={doc}
+                    isMine={myDocumentIds.includes(doc.id)}
+                    isSelected={selectedIds.has(doc.id)}
+                    onToggleSelect={() => handleToggleSelect(doc.id)}
+                    // 編集用トークンを持つ文書と、ログイン中の自分の文書の一覧の文書だけを、整理できる。
+                    // タグが分からない文書は整理させない (タグは全体を置き換えて保存するため)。
+                    onOrganize={
+                      doc.tags !== undefined && canManageDocument(doc.id)
+                        ? () => setOrganizeTarget(doc)
+                        : undefined
+                    }
+                    // 再公開と削除も、整理と同じく、編集用トークンを持つ文書と、ログイン中の自分の文書に出す。
+                    onRenew={
+                      canManageDocument(doc.id)
+                        ? () => setRenewTarget(doc)
+                        : undefined
+                    }
+                    onDelete={
+                      canManageDocument(doc.id)
+                        ? () => setDeleteTarget(doc)
+                        : undefined
+                    }
+                  />
+                ))}
+              </DocumentList>
+            </>
           )}
 
           {(currentPage > 1 || hasNext) && !isLoading && !isDataStale && (
@@ -1315,8 +1497,35 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             // 削除した文書の、このブラウザの記録を消す。
             removeDocumentTokens(deleteTarget.id);
             removeMyDocumentId(deleteTarget.id);
-            window.location.reload();
+            reloadAfterRemoval(1);
           }}
+        />
+      )}
+      {bulkAction?.kind === 'organize' && (
+        <BulkOrganizeModal
+          documents={bulkAction.documents}
+          isSignedIn={currentUser !== null}
+          apiBaseUrl={apiBaseUrl}
+          onClose={closeBulkAction}
+          onCompleted={() => window.location.reload()}
+        />
+      )}
+      {bulkAction?.kind === 'renew' && (
+        <BulkRenewModal
+          documents={bulkAction.documents}
+          // ログイン中の自分の文書の一覧の文書だけ、所有者がいると分かる。
+          allowNever={activeTab === 'mine' && currentUser !== null}
+          apiBaseUrl={apiBaseUrl}
+          onClose={closeBulkAction}
+          onCompleted={() => window.location.reload()}
+        />
+      )}
+      {bulkAction?.kind === 'delete' && (
+        <BulkDeleteModal
+          documents={bulkAction.documents}
+          apiBaseUrl={apiBaseUrl}
+          onClose={closeBulkAction}
+          onCompleted={() => reloadAfterRemoval(bulkAction.documents.length)}
         />
       )}
       {organizeTarget && organizeTarget.tags !== undefined && (

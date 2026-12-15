@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import {
   IMAGE_NOTATION_ASSET_URLS,
@@ -10,6 +10,8 @@ import {
 import {
   extractAndResolveAssets,
   extractTitle,
+  isInsideNetworkDirectory,
+  isNetworkOrDevicePath,
   isSafePath,
   replaceMarkdownImageUrls,
 } from '../src/lib/markdown.ts';
@@ -110,6 +112,85 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
         expect(isSafePath(target, baseDir)).toBe(false);
       },
     );
+  });
+
+  describe('isNetworkOrDevicePath', () => {
+    it.each([
+      ['UNC パス', '//server/share/a.png'],
+      ['区切りが逆の UNC パス', '\\\\server\\share\\a.png'],
+      ['デバイスパス (`\\\\?\\`)', '//?/C:/a.png'],
+      ['デバイスパス (`\\\\.\\`)', '//./pipe/a.png'],
+    ])(
+      '%s を Windows で解決した結果を、ネットワークやデバイスを指すと判定すること。',
+      (_label, reference) => {
+        expect(
+          isNetworkOrDevicePath(path.win32.resolve('C:\\docs', reference)),
+        ).toBe(true);
+      },
+    );
+
+    it.each([
+      ['相対パス', 'img/a.png'],
+      ['別のドライブの絶対パス', 'D:/a.png'],
+      ['ドライブを省いた絶対パス', '/a.png'],
+    ])(
+      '%s を Windows で解決した結果を、ネットワークやデバイスを指さないと判定すること。',
+      (_label, reference) => {
+        expect(
+          isNetworkOrDevicePath(path.win32.resolve('C:\\docs', reference)),
+        ).toBe(false);
+      },
+    );
+
+    it('macOS と Linux では、先頭が // のパスも通常のパスに解決され、判定にかからないこと。', () => {
+      expect(
+        isNetworkOrDevicePath(path.posix.resolve('/docs', '//server/a.png')),
+      ).toBe(false);
+    });
+  });
+
+  describe('isInsideNetworkDirectory', () => {
+    /** Windows のパスの操作で判定する。 */
+    const inside = (target: string, directories: string[]): boolean =>
+      isInsideNetworkDirectory(target, directories, path.win32);
+
+    it('許可するディレクトリが UNC パスの場合、その配下の UNC パスを許可すること。', () => {
+      expect(
+        inside('\\\\server\\share\\docs\\a.png', ['\\\\server\\share\\docs']),
+      ).toBe(true);
+    });
+
+    it('許可するディレクトリの候補の、どちらか一方の配下であれば許可すること。', () => {
+      const requestedRoot = '\\\\server\\share\\docs';
+      const resolvedRoot = '\\\\server2\\share\\docs';
+
+      expect(
+        inside('\\\\server\\share\\docs\\a.png', [requestedRoot, resolvedRoot]),
+      ).toBe(true);
+      expect(
+        inside('\\\\server2\\share\\docs\\a.png', [
+          requestedRoot,
+          resolvedRoot,
+        ]),
+      ).toBe(true);
+    });
+
+    it('許可するディレクトリの外にある UNC パスを許可しないこと。', () => {
+      expect(
+        inside('\\\\attacker\\share\\a.png', ['\\\\server\\share\\docs']),
+      ).toBe(false);
+      expect(
+        inside('\\\\server\\share\\other\\a.png', ['\\\\server\\share\\docs']),
+      ).toBe(false);
+    });
+
+    it('通常のディレクトリを許可していても、サーバー名がドライブ名の UNC パスを許可しないこと。', () => {
+      // 文字列の比較だけでは、`C:\docs` の配下に見える形である。
+      expect(path.win32.relative('C:\\docs', '\\\\C:\\docs\\a.png')).toBe(
+        'a.png',
+      );
+      expect(inside('\\\\C:\\docs\\a.png', ['C:\\docs'])).toBe(false);
+    });
   });
 
   describe('extractAndResolveAssets', () => {
@@ -258,6 +339,10 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
     let docsDir: string;
     let docsMarkdownFile: string;
 
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     beforeEach(async () => {
       docsDir = path.join(tempDir, 'docs');
       docsMarkdownFile = path.join(docsDir, 'sample.md');
@@ -377,6 +462,37 @@ describe('Markdown 解析およびアセット抽出 (lib/markdown.ts)', () => {
       expect(result.assets).toHaveLength(0);
       expect(result.invalidPaths).toHaveLength(0);
       expect(result.missingPaths).toEqual(['../nothing.png']);
+    });
+
+    it('UNC パスに解決される参照は、実体の解決より前に拒否し、その実体を解決しないこと。', async () => {
+      // macOS と Linux では UNC パスを作れないため、Windows での解決結果を模擬する。
+      // 参照は、バックスラッシュを百分率符号化した、実際の書き方で渡す。
+      const reference = '%5C%5Cattacker.example%5Cshare%5Cunc-image.png';
+      const uncPath = path.win32.resolve(
+        'C:\\docs',
+        '//attacker.example/share/unc-image.png',
+      );
+      const realResolve = path.resolve.bind(path);
+      vi.spyOn(path, 'resolve').mockImplementation((...segments: string[]) =>
+        segments.at(-1)?.startsWith('//') ? uncPath : realResolve(...segments),
+      );
+      const realpathSpy = vi.spyOn(fs, 'realpath');
+
+      const result = await extractAndResolveAssets(
+        `![画像](${reference})`,
+        docsMarkdownFile,
+      );
+
+      expect(uncPath.startsWith('\\\\attacker.example')).toBe(true);
+      expect(realpathSpy).not.toHaveBeenCalledWith(uncPath);
+      expect(result.assets).toHaveLength(0);
+      expect(result.missingPaths).toHaveLength(0);
+      expect(result.invalidPaths).toEqual([
+        {
+          path: reference,
+          reason: expect.stringContaining('許可されたディレクトリの外'),
+        },
+      ]);
     });
 
     it('root を指定した場合は、その配下の上位階層の画像を読み込むこと。', async () => {

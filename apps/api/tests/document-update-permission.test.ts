@@ -71,7 +71,13 @@ function createApi() {
       hooks.onHead();
       return { size: 100, httpMetadata: { contentType: 'text/markdown' } };
     },
-    get: async () => ({ text: async () => '# 本文' }),
+    get: async () => ({
+      body: '# 本文',
+      httpMetadata: { contentType: 'text/markdown' },
+      text: async () => '# 本文',
+    }),
+    put: async () => ({}),
+    delete: async () => {},
   };
 
   const app = new Hono<AppEnv>();

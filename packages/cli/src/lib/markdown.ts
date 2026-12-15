@@ -136,6 +136,9 @@ function isSameOrUnder(targetPath: string, prefix: string): boolean {
   return targetPath === prefix || targetPath.startsWith(`${prefix}${path.sep}`);
 }
 
+/** パスの操作に使う関数。テストで `path.win32` を渡して、Windows の挙動を検査するために差し替えられる。 */
+type PathApi = Pick<typeof path, 'relative' | 'isAbsolute' | 'sep'>;
+
 /**
  * パスがディレクトリの配下にあるかを、文字列として判定する。
  *
@@ -143,18 +146,58 @@ function isSameOrUnder(targetPath: string, prefix: string): boolean {
  *
  * @param targetPath - 判定対象の絶対パス。
  * @param directory - 境界となるディレクトリの絶対パス。
+ * @param pathApi - パスの操作。省略時は実行中の OS のもの。
  * @returns 配下にある場合は `true`。ディレクトリ自体は含まない。
  */
 export function isInsideDirectory(
   targetPath: string,
   directory: string,
+  pathApi: PathApi = path,
 ): boolean {
-  const relative = path.relative(directory, targetPath);
+  const relative = pathApi.relative(directory, targetPath);
   return (
     relative !== '' &&
     relative !== '..' &&
-    !relative.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relative)
+    !relative.startsWith(`..${pathApi.sep}`) &&
+    !pathApi.isAbsolute(relative)
+  );
+}
+
+/**
+ * パスが、ネットワーク共有やデバイスを指しうる形 (`\\server\share`、`\\?\`、`\\.\`) かを判定する。
+ *
+ * このパスを開くと、Windows は SMB で相手のサーバーへ接続し、認証情報 (NTLM) を送りうる。
+ * 実体の解決 (`fs.realpath`) の前に、字面だけで判定するために使う。
+ * `path.resolve` は、macOS と Linux では先頭の連続した `/` を 1 つにするため、この形にならない。
+ *
+ * @param targetPath - `path.resolve` を通した絶対パス。
+ * @returns 先頭が 2 つの区切り文字の場合は `true`。
+ */
+export function isNetworkOrDevicePath(targetPath: string): boolean {
+  return /^[\\/]{2}/.test(targetPath);
+}
+
+/**
+ * ネットワーク共有やデバイスを指しうるパスが、許可するディレクトリの配下にあるかを判定する。
+ *
+ * 許可するディレクトリ自体がネットワーク共有やデバイスを指す場合に限り、配下と認める。
+ * 通常のディレクトリを許可していても、`\\C:\docs\a.png` (サーバー名が `C:`) のように、
+ * 文字列の比較だけでは配下に見える形があるため、`isInsideDirectory` だけでは足りない。
+ *
+ * @param targetPath - 判定対象の絶対パス。
+ * @param directories - 許可するディレクトリの絶対パス。
+ * @param pathApi - パスの操作。省略時は実行中の OS のもの。
+ * @returns ネットワーク共有やデバイスを指すディレクトリのいずれかの配下にある場合は `true`。
+ */
+export function isInsideNetworkDirectory(
+  targetPath: string,
+  directories: string[],
+  pathApi: PathApi = path,
+): boolean {
+  return directories.some(
+    (directory) =>
+      isNetworkOrDevicePath(directory) &&
+      isInsideDirectory(targetPath, directory, pathApi),
   );
 }
 
@@ -223,6 +266,8 @@ export interface ResolvedAssetsResult {
  *
  * 参照は、シンボリックリンクを解決した実体パスで検査する。
  * 許可されたディレクトリの外にある画像は、読み込まずに `invalidPaths` へ記録する。
+ * ネットワーク共有やデバイスを指しうるパス (Windows の UNC パスなど) は、
+ * 許可するディレクトリが同じ種類の場合に限り読み込み、それ以外は実体の解決の前に拒否する。
  *
  * 同一の実体ファイルへの複数参照(表記ゆれや同一画像の再利用など)は、
  * 実体の絶対パス(`absolutePath`)をキーとして自動的に重複排除され、
@@ -241,7 +286,8 @@ export async function extractAndResolveAssets(
   options: { root?: string } = {},
 ): Promise<ResolvedAssetsResult> {
   const baseDir = path.dirname(path.resolve(markdownFilePath));
-  const allowedRoot = await fs.realpath(options.root ?? baseDir);
+  const requestedRoot = path.resolve(options.root ?? baseDir);
+  const allowedRoot = await fs.realpath(requestedRoot);
   const parsed = await parseMarkdown(markdownContent);
   const rawPathSet = new Set(parsed.imageRefs.map((ref) => ref.rawUrl.trim()));
 
@@ -266,6 +312,16 @@ export async function extractAndResolveAssets(
     const requestedPath = path.resolve(baseDir, cleanedPath);
     if (!resolveImageMimeType(requestedPath)) {
       invalidPaths.push({ path: rawPath, reason: UNSAFE_PATH_REASON });
+      continue;
+    }
+
+    // ネットワーク共有やデバイスを指しうるパスは、開く前に許可範囲で検査する。
+    // 範囲外のパスを `realpath` で解決すると、他人の Markdown から認証情報を送らせうる。
+    if (
+      isNetworkOrDevicePath(requestedPath) &&
+      !isInsideNetworkDirectory(requestedPath, [requestedRoot, allowedRoot])
+    ) {
+      invalidPaths.push({ path: rawPath, reason: OUTSIDE_ROOT_REASON });
       continue;
     }
 

@@ -142,6 +142,20 @@ describe('タグの入力の検査(`parseTagInput`)', () => {
     expect(over.error).toContain(`${MAX_TAGS_PER_DOCUMENT} 件まで`);
     expect(over.tags).toHaveLength(MAX_TAGS_PER_DOCUMENT + 1);
   });
+
+  it('`enforceLimit` を偽にすると、上限を超える件数も誤りにしない。形式の誤りは検査する。', () => {
+    const make = (count: number) =>
+      Array.from({ length: count }, (_, index) => `t${index}`).join(' ');
+
+    const many = parseTagInput(make(MAX_TAGS_PER_DOCUMENT + 1), {
+      enforceLimit: false,
+    });
+    expect(many.error).toBeNull();
+    expect(many.tags).toHaveLength(MAX_TAGS_PER_DOCUMENT + 1);
+    expect(
+      parseTagInput('(括弧)', { enforceLimit: false }).error,
+    ).not.toBeNull();
+  });
 });
 
 describe('公開の画面への URL(`buildPublishHref`)', () => {

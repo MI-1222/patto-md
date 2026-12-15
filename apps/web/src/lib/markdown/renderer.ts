@@ -732,8 +732,50 @@ export async function renderMarkdown(
   };
 }
 
+/** バッククォートで囲んだコードブロックの走査用正規表現。開始行は行頭 (インデント 3 つまで) に置き、情報文字列にバッククォートを含めない。閉じる行が無ければ末尾までを対象にする。 */
+const BACKTICK_FENCED_CODE_PATTERN =
+  /^ {0,3}(`{3,})[^`\n]*\n[\s\S]*?(?:^ {0,3}\1`*[ \t]*$|(?![\s\S]))/gm;
+
+/** チルダで囲んだコードブロックの走査用正規表現。 */
+const TILDE_FENCED_CODE_PATTERN =
+  /^ {0,3}(~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1~*[ \t]*$|(?![\s\S]))/gm;
+
+/** 行内コードの走査用正規表現。同じ長さのバッククォートの並びで囲んだ範囲を 1 つの行内コードとする。 */
+const INLINE_CODE_PATTERN = /(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g;
+
+/**
+ * 行内コードの内容を取り出す。
+ *
+ * 改行は空白に置き換える。前後が空白で、空白だけではない場合は、区切りとの間に入れた空白を 1 つずつ除く。
+ *
+ * @param _match - 行内コード全体。
+ * @param _delimiter - 区切りのバッククォート。
+ * @param content - 区切りの内側。
+ * @returns 行内コードの内容。
+ */
+function unwrapInlineCode(
+  _match: string,
+  _delimiter: string,
+  content: string,
+): string {
+  const flattened = content.replace(/\r?\n/g, ' ');
+  if (
+    flattened.length > 2 &&
+    flattened.startsWith(' ') &&
+    flattened.endsWith(' ') &&
+    flattened.trim().length > 0
+  ) {
+    return flattened.slice(1, -1);
+  }
+  return flattened;
+}
+
 /**
  * Markdown本文から装飾記号を除去し、OGP用の要約テキストを抽出する。
+ *
+ * コードブロックは取り除き、行内コードは内容だけを残す。
+ * 行内コードの区切りは、Markdown の規則に合わせて同じ長さのバッククォートの並びで判定する。
+ * このため、バッククォートを含むコードを `` ` `` や ` ``` ` で囲んだ本文も、概要に残る。
  *
  * @param markdown - 抽出元のMarkdown文字列。
  * @param maxLength - 抽出する最大文字数。デフォルトは 140 文字。
@@ -749,8 +791,9 @@ export function extractDescription(
 
   /** 各種Markdown装飾記号を除去したプレーンテキスト。 */
   const plainText = markdown
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`([^`]+)`/g, '$1')
+    .replace(BACKTICK_FENCED_CODE_PATTERN, '')
+    .replace(TILDE_FENCED_CODE_PATTERN, '')
+    .replace(INLINE_CODE_PATTERN, unwrapInlineCode)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')

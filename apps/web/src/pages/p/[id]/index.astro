@@ -19,9 +19,13 @@ import { renderMarkdown } from '../../../lib/markdown';
 import { resolveDocumentOgp } from '../../../lib/ogp';
 import {
   DocumentActionBar,
+  FolderUnlockCard,
   PasscodeUnlockCard,
   ReportModal,
 } from '../../../components/viewer';
+import { DocumentViewTabs } from '../../../components/revisions';
+import { FolderIcon } from '../../../components/svg/ActionIcons';
+import { buildFolderPath } from '../../../lib/folders/folderView';
 
 const { id } = Astro.params;
 
@@ -53,7 +57,7 @@ try {
   });
 }
 
-const { document: doc, cacheControl } = docData;
+const { document: doc, cacheControl, protectedFolder } = docData;
 
 if (cacheControl) {
   Astro.response.headers.set('Cache-Control', cacheControl);
@@ -91,7 +95,22 @@ if (!isProtected && doc.content) {
 >
   {isProtected ? (
     <div>
-      <PasscodeUnlockCard client:load documentId={doc.id} title={doc.title} />
+      {
+        /* 原因がパスコード保護のフォルダなら、求めるのは文書ではなくフォルダのパスコードである。 */
+        protectedFolder ? (
+          <FolderUnlockCard
+            client:load
+            folderSlug={protectedFolder.slug}
+            folderTitle={protectedFolder.title}
+          />
+        ) : (
+          <PasscodeUnlockCard
+            client:load
+            documentId={doc.id}
+            title={doc.title}
+          />
+        )
+      }
       <div class="mt-4">
         <ReportModal client:idle documentId={doc.id} />
       </div>
@@ -100,6 +119,19 @@ if (!isProtected && doc.content) {
     <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
       <div class="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40 shadow-2xl backdrop-blur-sm">
         <header class="border-b border-neutral-800 p-6 sm:p-8">
+          {
+            /* 所属フォルダへの入口。限定公開とパスコード保護のフォルダは、API が folder を省くため出ない。 */
+            doc.folder && (
+              <a
+                href={buildFolderPath(doc.folder.slug)}
+                title="このフォルダのページを開く"
+                class="mb-3 inline-flex max-w-full items-center gap-1.5 rounded text-xs text-neutral-400 transition-colors hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
+              >
+                <FolderIcon className="size-3.5 shrink-0 text-neutral-500" />
+                <span class="truncate">{doc.folder.title}</span>
+              </a>
+            )
+          }
           <h1 class="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
             {doc.title}
           </h1>
@@ -124,7 +156,14 @@ if (!isProtected && doc.content) {
           tags={doc.tags}
         />
 
-        <div class="px-4 py-6 sm:px-8 sm:py-10">
+        <DocumentViewTabs
+          client:load
+          documentId={doc.id}
+          initialRevisionsEnabled={doc.revisionsEnabled ?? false}
+          bodyContainerId="document-body"
+        />
+
+        <div id="document-body" class="px-4 py-6 sm:px-8 sm:py-10">
           <!-- eslint-disable-next-line astro/no-set-html-directive -->
           <article
             class="prose prose-invert max-w-none pl-3.5 sm:pl-6 text-neutral-200 [&>h1:first-child]:hidden prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-img:rounded-lg prose-table:overflow-x-auto"

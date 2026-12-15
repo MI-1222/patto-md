@@ -80,17 +80,34 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
   });
 
   /**
-   * `aria-label` でボタンを探す。
+   * 「⋯」の開閉のボタンを返す。
    *
-   * @param label - ボタンの `aria-label`。
-   * @returns 該当するボタン。
+   * @returns 開閉のボタン。
    */
-  const findButton = (label: string) => {
+  const findTrigger = () => {
     const button = container.querySelector<HTMLButtonElement>(
-      `button[aria-label="${label}"]`,
+      'button[aria-label="その他の操作"]',
     );
-    if (!button) throw new Error(`ボタン「${label}」が見つかりません。`);
+    if (!button) throw new Error('「⋯」のボタンが見つかりません。');
     return button;
+  };
+
+  /**
+   * メニューを開き、指定の項目を選ぶ。
+   *
+   * @param label - 項目の表示名。
+   */
+  const selectMenuItem = async (label: string) => {
+    await act(async () => {
+      findTrigger().click();
+    });
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).find((element) => element.textContent === label);
+    if (!item) throw new Error(`項目「${label}」が見つかりません。`);
+    await act(async () => {
+      item.click();
+    });
   };
 
   /**
@@ -112,42 +129,38 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
   };
 
   const buttonCases = [
-    { name: 'URL のコピー', label: 'URLをコピー' },
-    { name: 'Markdown のコピー', label: 'Markdownをコピー' },
-    { name: 'Markdown のダウンロード', label: 'Markdownをダウンロード' },
+    { name: 'URLのコピー', label: 'URLをコピー' },
+    { name: 'Markdownのコピー', label: 'Markdownをコピー' },
+    { name: 'Markdownのダウンロード', label: 'Markdownをダウンロード' },
   ];
 
+  it('「⋯」のボタンは、完了前から両方のアイコンを置き、チェックの側を透明にする。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+
+    const { done, idle } = findIconLayers(findTrigger());
+
+    expect(done.classList.contains('opacity-0')).toBe(true);
+    expect(idle.classList.contains('opacity-100')).toBe(true);
+  });
+
   it.each(buttonCases)(
-    '$name のボタンは、完了前から両方のアイコンを置き、チェックの側を透明にする。',
+    '$nameが完了すると、「⋯」のボタンの同じ要素のまま不透明度を入れ替え、2 秒後に戻す。',
     async ({ label }) => {
       await act(async () => {
         root.render(<DocumentRow document={sampleDocument} />);
       });
-
-      const { done, idle } = findIconLayers(findButton(label));
-
-      expect(done.classList.contains('opacity-0')).toBe(true);
-      expect(idle.classList.contains('opacity-100')).toBe(true);
-    },
-  );
-
-  it.each(buttonCases)(
-    '$name が完了すると、同じ要素のまま不透明度を入れ替え、2 秒後に戻す。',
-    async ({ label }) => {
-      await act(async () => {
-        root.render(<DocumentRow document={sampleDocument} />);
-      });
-      const button = findButton(label);
+      const button = findTrigger();
       const { done, idle } = findIconLayers(button);
 
       vi.useFakeTimers();
-      await act(async () => {
-        button.click();
-      });
+      await selectMenuItem(label);
 
       expect(findIconLayers(button)).toEqual({ done, idle });
       expect(done.classList.contains('opacity-100')).toBe(true);
       expect(idle.classList.contains('opacity-0')).toBe(true);
+      expect(button.title).toContain('完了');
 
       await act(async () => {
         vi.advanceTimersByTime(2000);
@@ -155,6 +168,7 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
 
       expect(done.classList.contains('opacity-0')).toBe(true);
       expect(idle.classList.contains('opacity-100')).toBe(true);
+      expect(button.title).toBe('その他の操作');
     },
   );
 
@@ -187,66 +201,58 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
     expect(findTransformOrFilterClasses(shown)).toEqual([]);
   };
 
-  it.each(buttonCases)(
-    '$name のボタンは、完了の前後とも、隠す側にだけ動きを減らす設定で付かない拡大縮小とぼかしを付ける。',
-    async ({ label }) => {
-      await act(async () => {
-        root.render(<DocumentRow document={sampleDocument} />);
-      });
-      const button = findButton(label);
-      const { done, idle } = findIconLayers(button);
+  it('「⋯」のボタンは、完了の前後とも、隠す側にだけ動きを減らす設定で付かない拡大縮小とぼかしを付ける。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    const button = findTrigger();
+    const { done, idle } = findIconLayers(button);
 
-      expectMotionOnlyOnHiddenLayer(done, idle);
+    expectMotionOnlyOnHiddenLayer(done, idle);
 
-      await act(async () => {
-        button.click();
-      });
+    await selectMenuItem('URLをコピー');
 
-      expectMotionOnlyOnHiddenLayer(idle, done);
-    },
-  );
+    expectMotionOnlyOnHiddenLayer(idle, done);
+  });
 
-  it.each(buttonCases)(
-    '$name のボタンは、2 つの層をグリッドの同じセルに重ね、どちらにも遷移を指定する。',
-    async ({ label }) => {
-      await act(async () => {
-        root.render(<DocumentRow document={sampleDocument} />);
-      });
+  it('「⋯」のボタンは、2 つの層をグリッドの同じセルに重ね、どちらにも遷移を指定する。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
 
-      const { done, idle } = findIconLayers(findButton(label));
+    const { done, idle } = findIconLayers(findTrigger());
 
-      expect(done.parentElement).toBe(idle.parentElement);
-      expect(done.parentElement?.classList.contains('grid')).toBe(true);
-      for (const layer of [done, idle]) {
-        expect(layer.classList.contains('col-start-1')).toBe(true);
-        expect(layer.classList.contains('row-start-1')).toBe(true);
-        expect(
-          Array.from(layer.classList).some((name) =>
-            name.startsWith('transition-['),
-          ),
-        ).toBe(true);
-      }
-    },
-  );
+    expect(done.parentElement).toBe(idle.parentElement);
+    expect(done.parentElement?.classList.contains('grid')).toBe(true);
+    for (const layer of [done, idle]) {
+      expect(layer.classList.contains('col-start-1')).toBe(true);
+      expect(layer.classList.contains('row-start-1')).toBe(true);
+      expect(
+        Array.from(layer.classList).some((name) =>
+          name.startsWith('transition-['),
+        ),
+      ).toBe(true);
+    }
+  });
 
   it.each([
     {
-      name: 'クリップボードへの書き込みに失敗した URL のコピー',
+      name: 'クリップボードへの書き込みに失敗したURLのコピー',
       label: 'URLをコピー',
       failure: 'clipboard',
     },
     {
-      name: '本文の取得に失敗した Markdown のコピー',
+      name: '本文の取得に失敗したMarkdownのコピー',
       label: 'Markdownをコピー',
       failure: 'fetch',
     },
     {
-      name: '本文の取得に失敗した Markdown のダウンロード',
+      name: '本文の取得に失敗したMarkdownのダウンロード',
       label: 'Markdownをダウンロード',
       failure: 'fetch',
     },
   ])(
-    '$name では、チェックの側を透明のまま残す。',
+    '$nameでは、チェックの側を透明のまま残す。',
     async ({ label, failure }) => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       if (failure === 'clipboard') {
@@ -262,13 +268,10 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
       await act(async () => {
         root.render(<DocumentRow document={sampleDocument} />);
       });
-      const button = findButton(label);
 
-      await act(async () => {
-        button.click();
-      });
+      await selectMenuItem(label);
 
-      const { done, idle } = findIconLayers(button);
+      const { done, idle } = findIconLayers(findTrigger());
       expect(done.classList.contains('opacity-0')).toBe(true);
       expect(idle.classList.contains('opacity-100')).toBe(true);
     },
@@ -311,22 +314,40 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
     id: 'AbCdEf123456',
   };
 
-  /** `aria-label` のボタンの `title` を返す。完了すると「…完了」になる。 */
-  const findButtonTitle = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
-      ?.title ?? '';
+  /** 「⋯」のボタンの `title` を返す。完了すると「…完了」になる。 */
+  const findTriggerTitle = () =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="その他の操作"]',
+    )?.title ?? '';
 
-  /** 文書の行を描画し、指定の `aria-label` のボタンを押す。 */
+  /** メニューを開き、指定の表示名の項目を返す。 */
+  const openMenuItem = async (label: string) => {
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="その他の操作"]')!
+        .click();
+    });
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).find((element) => element.textContent === label);
+    if (!item) throw new Error(`項目「${label}」が見つかりません。`);
+    return item;
+  };
+
+  /** メニューを開き、指定の表示名の項目を選ぶ。 */
+  const selectItem = async (label: string) => {
+    const item = await openMenuItem(label);
+    await act(async () => {
+      item.click();
+    });
+  };
+
+  /** 文書の行を描画し、指定の表示名のメニューの項目を選ぶ。 */
   const renderAndClick = async (label: string) => {
     await act(async () => {
       root.render(<DocumentRow document={VALID_ID_DOCUMENT} isMine />);
     });
-    const button = container.querySelector<HTMLButtonElement>(
-      `button[aria-label="${label}"]`,
-    );
-    await act(async () => {
-      button!.click();
-    });
+    await selectItem(label);
   };
 
   /** 本文が伏せられたままの応答として、取得を失敗させる。 */
@@ -349,7 +370,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
       expect(URL.createObjectURL).not.toHaveBeenCalled();
       const alert = container.querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('パスコード');
-      expect(findButtonTitle(label)).not.toContain('完了');
+      expect(findTriggerTitle()).not.toContain('完了');
     },
   );
 
@@ -417,12 +438,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
     vi.mocked(fetchDocument).mockResolvedValue({
       document: { content: '# 本文' },
     } as never);
-    const button = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Markdownをコピー"]',
-    );
-    await act(async () => {
-      button!.click();
-    });
+    await selectItem('Markdownをコピー');
 
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
@@ -478,13 +494,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
       await act(async () => {
         root.render(<DocumentRow document={attachedDocument} isMine />);
       });
-      await act(async () => {
-        container
-          .querySelector<HTMLButtonElement>(
-            'button[aria-label="Markdownをダウンロード"]',
-          )!
-          .click();
-      });
+      await selectItem('Markdownをダウンロード');
       await waitForSave();
 
       expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
@@ -524,13 +534,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
         root.render(<DocumentRow document={attachedDocument} isMine />);
       });
 
-      await act(async () => {
-        container
-          .querySelector<HTMLButtonElement>(
-            'button[aria-label="Markdownをダウンロード"]',
-          )!
-          .click();
-      });
+      await selectItem('Markdownをダウンロード');
       await waitForSave();
 
       expect(downloadedFileName()).toBe('サンプル.zip');
@@ -548,7 +552,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
         '![a](images/a.png)\n\n![b](/api/assets/exp-7d/u2/b.png)\n',
       );
       // 一部だけでも保存できたため、ボタンは完了の表示にする。
-      expect(findButtonTitle('Markdownをダウンロード')).toContain('完了');
+      expect(findTriggerTitle()).toContain('完了');
     });
 
     it('画像をすべて取得できなかった場合は、Markdown だけを保存したことを知らせる。', async () => {
@@ -561,18 +565,12 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
         root.render(<DocumentRow document={attachedDocument} isMine />);
       });
 
-      await act(async () => {
-        container
-          .querySelector<HTMLButtonElement>(
-            'button[aria-label="Markdownをダウンロード"]',
-          )!
-          .click();
-      });
+      await selectItem('Markdownをダウンロード');
       await waitForSave();
 
       expect(downloadedFileName()).toBe('サンプル.md');
       const alert = container.querySelector('[role="alert"]');
-      expect(alert?.textContent).toContain('Markdown だけを保存しました');
+      expect(alert?.textContent).toContain('Markdownだけを保存しました');
       expect(alert?.textContent).not.toContain('元のまま残しています');
     });
 
@@ -584,7 +582,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
       },
       { name: '添付が無い', attachmentCount: 0, expected: '' },
     ])(
-      '$name文書のダウンロードのボタンの説明は、zip に触れるかを切り替える。',
+      '$name文書のダウンロードのボタンの説明は、zipに触れるかを切り替える。',
       async ({ attachmentCount, expected }) => {
         await act(async () => {
           root.render(
@@ -595,7 +593,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
           );
         });
 
-        const title = findButtonTitle('Markdownをダウンロード');
+        const title = (await openMenuItem('Markdownをダウンロード')).title;
 
         expect(title.includes('zip')).toBe(expected !== '');
         expect(title).toContain(expected);
@@ -609,7 +607,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
 
       const alert = container.querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('ダウンロードに失敗しました');
-      expect(findButtonTitle('Markdownをダウンロード')).not.toContain('完了');
+      expect(findTriggerTitle()).not.toContain('完了');
       expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
     });
   });
@@ -670,7 +668,7 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
   });
 });
 
-describe('文書の行の再公開と削除のボタン (`DocumentRow`)', () => {
+describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -687,19 +685,116 @@ describe('文書の行の再公開と削除のボタン (`DocumentRow`)', () => 
     container.remove();
   });
 
-  const button = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  const trigger = () =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="その他の操作"]',
+    )!;
+  const menu = () => container.querySelector('[role="menu"]');
+  const items = () =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    );
+  const item = (label: string) =>
+    items().find((element) => element.textContent === label);
+  const openMenu = () => act(async () => trigger().click());
+  /** 要素へキーを送る。 */
+  const pressKey = (target: Element, key: string) =>
+    act(async () => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    });
 
-  it('コールバックを渡さなければ、ボタンを出さない。', async () => {
+  it('操作の行には、行の全面のリンクより前に出す「⋯」のボタンだけを置き、操作のボタンを並べない。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onOrganize={vi.fn()}
+          onRenew={vi.fn()}
+          onDelete={vi.fn()}
+        />,
+      );
+    });
+
+    expect(container.querySelectorAll('article button')).toHaveLength(1);
+    expect(trigger().getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    expect(menu()).toBeNull();
+    expect(trigger().parentElement?.classList.contains('z-10')).toBe(true);
+  });
+
+  it('コールバックを渡さなければ、整理、再公開、削除の項目を出さない。', async () => {
     await act(async () => {
       root.render(<DocumentRow document={sampleDocument} />);
     });
+    await openMenu();
 
-    expect(button('再公開')).toBeNull();
-    expect(button('削除')).toBeNull();
+    expect(items().map((element) => element.textContent)).toEqual([
+      'URLをコピー',
+      'Markdownをコピー',
+      'Markdownをダウンロード',
+    ]);
   });
 
-  it('コールバックを渡すと、それぞれのボタンを出し、押すと呼ぶ。', async () => {
+  it('コールバックを渡すと、整理、再公開を先頭に、削除を末尾に、区切り線を挟んで出す。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onOrganize={vi.fn()}
+          onRenew={vi.fn()}
+          onDelete={vi.fn()}
+        />,
+      );
+    });
+    await openMenu();
+
+    expect(items().map((element) => element.textContent)).toEqual([
+      '整理',
+      '再公開',
+      'URLをコピー',
+      'Markdownをコピー',
+      'Markdownをダウンロード',
+      '削除',
+    ]);
+    expect(menu()?.querySelectorAll('[role="separator"]')).toHaveLength(1);
+    expect(items().at(-1)?.previousElementSibling?.getAttribute('role')).toBe(
+      'separator',
+    );
+  });
+
+  it('開くと、メニューの `aria-controls` と `aria-expanded` を更新し、最初の項目へフォーカスを移す。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} onRenew={vi.fn()} />);
+    });
+    await openMenu();
+
+    expect(trigger().getAttribute('aria-expanded')).toBe('true');
+    expect(trigger().getAttribute('aria-controls')).toBe(menu()?.id);
+    expect(document.activeElement).toBe(item('再公開'));
+    expect(trigger().parentElement?.classList.contains('z-30')).toBe(true);
+  });
+
+  it('項目を選ぶと、メニューを閉じて「⋯」のボタンへフォーカスを戻してから、コールバックを呼ぶ。', async () => {
+    let focusedAtSelect: Element | null = null;
+    const onRenew = vi.fn(() => {
+      focusedAtSelect = document.activeElement;
+    });
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} onRenew={onRenew} />);
+    });
+    await openMenu();
+
+    await act(async () => item('再公開')!.click());
+
+    expect(onRenew).toHaveBeenCalledTimes(1);
+    expect(focusedAtSelect).toBe(trigger());
+    expect(menu()).toBeNull();
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('削除の項目は、選ぶと削除のコールバックだけを呼ぶ。', async () => {
     const onRenew = vi.fn();
     const onDelete = vi.fn();
     await act(async () => {
@@ -711,12 +806,95 @@ describe('文書の行の再公開と削除のボタン (`DocumentRow`)', () => 
         />,
       );
     });
+    await openMenu();
 
-    await act(async () => button('再公開')!.click());
-    expect(onRenew).toHaveBeenCalledTimes(1);
-    expect(onDelete).not.toHaveBeenCalled();
-    await act(async () => button('削除')!.click());
+    await act(async () => item('削除')!.click());
+
     expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onRenew).not.toHaveBeenCalled();
+  });
+
+  it('Esc キーで閉じ、「⋯」のボタンへフォーカスを戻す。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    await openMenu();
+
+    await pressKey(document.activeElement!, 'Escape');
+
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('下矢印、上矢印、Home、End のキーで項目を移動し、端では反対の端へ回る。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    await openMenu();
+    const [first, second, last] = items();
+    expect(document.activeElement).toBe(first);
+
+    await pressKey(first, 'ArrowDown');
+    expect(document.activeElement).toBe(second);
+    await pressKey(second, 'End');
+    expect(document.activeElement).toBe(last);
+    await pressKey(last, 'ArrowDown');
+    expect(document.activeElement).toBe(first);
+    await pressKey(first, 'ArrowUp');
+    expect(document.activeElement).toBe(last);
+    await pressKey(last, 'Home');
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('「⋯」のボタンで下矢印キーを押すと、メニューを開く。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+
+    await pressKey(trigger(), 'ArrowDown');
+
+    expect(menu()).not.toBeNull();
+    expect(document.activeElement).toBe(items()[0]);
+  });
+
+  it('Tab キーでは、「⋯」のボタンへフォーカスを戻してから閉じる。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    await openMenu();
+
+    await pressKey(document.activeElement!, 'Tab');
+
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('メニューの外を押すと閉じるが、メニューの中を押しても閉じない。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    await openMenu();
+
+    await act(async () => {
+      menu()!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(menu()).not.toBeNull();
+
+    await act(async () => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(menu()).toBeNull();
+  });
+
+  it('開閉のボタンを押し直すと、閉じる。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    await openMenu();
+
+    await openMenu();
+
+    expect(menu()).toBeNull();
   });
 });
 
@@ -804,5 +982,166 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     expect(container.querySelector('time')?.getAttribute('title')).toContain(
       '#abc123',
     );
+  });
+});
+
+describe('文書の行の選択 (`DocumentRow`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  const selectButton = () =>
+    container.querySelector<HTMLButtonElement>(
+      'button[aria-label="「サンプル」を選択"]',
+    );
+
+  it('選択のコールバックを渡さなければ、文書のアイコンはボタンにしない。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+
+    expect(selectButton()).toBeNull();
+  });
+
+  it('選択のボタンを押すと、コールバックを呼ぶ。行の全面のリンクより前に出す。', async () => {
+    const onToggleSelect = vi.fn();
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onToggleSelect={onToggleSelect}
+        />,
+      );
+    });
+
+    await act(async () => selectButton()!.click());
+
+    expect(onToggleSelect).toHaveBeenCalledTimes(1);
+    expect(selectButton()!.classList.contains('z-10')).toBe(true);
+  });
+
+  it('選択すると、`aria-pressed` を真にし、文書のアイコンを緑のチェックに替え、行の背景を変える。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onToggleSelect={() => {}}
+          isSelected={false}
+        />,
+      );
+    });
+    const button = selectButton()!;
+    const layers = Array.from(button.querySelectorAll('svg')).map(
+      (svg) => svg.parentElement as HTMLElement,
+    );
+    const done = layers.find((layer) =>
+      layer.querySelector(`path[d="${CHECK_ICON_PATH}"]`),
+    )!;
+
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(done.classList.contains('opacity-0')).toBe(true);
+
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={sampleDocument}
+          onToggleSelect={() => {}}
+          isSelected
+        />,
+      );
+    });
+
+    expect(selectButton()!.getAttribute('aria-pressed')).toBe('true');
+    expect(done.classList.contains('opacity-100')).toBe(true);
+    expect(done.querySelector('svg')?.getAttribute('class')).toContain(
+      'text-emerald-400',
+    );
+    expect(
+      container.querySelector('article')!.className.includes('bg-emerald-500'),
+    ).toBe(true);
+  });
+});
+
+describe('文書の行の所属フォルダ (`DocumentRow`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  /** 所属フォルダへのリンクを返す。 */
+  const folderLink = () =>
+    container.querySelector<HTMLAnchorElement>('a[href^="/f/"]');
+
+  it('所属するフォルダがあれば、フォルダのページへのリンクを、行の全面のリンクより前に出す。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={{
+            ...sampleDocument,
+            description: '本文の冒頭',
+            folder: { id: 'f1', slug: 'minutes 1', title: '議事録' },
+          }}
+        />,
+      );
+    });
+
+    const link = folderLink();
+    expect(link?.getAttribute('href')).toBe('/f/minutes%201');
+    expect(link?.textContent).toBe('議事録');
+    expect(link?.classList.contains('relative')).toBe(true);
+    expect(link?.classList.contains('z-10')).toBe(true);
+    expect(container.textContent).toContain('本文の冒頭');
+  });
+
+  it('説明文が無い文書でも、フォルダのリンクを出す。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow
+          document={{
+            ...sampleDocument,
+            folder: { id: 'f1', slug: 'minutes', title: '議事録' },
+          }}
+        />,
+      );
+    });
+
+    expect(folderLink()?.getAttribute('href')).toBe('/f/minutes');
+  });
+
+  it('フォルダに属さない文書と、フォルダを含まない応答の文書には、リンクを出さない。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentRow document={{ ...sampleDocument, folder: null }} />,
+      );
+    });
+    expect(folderLink()).toBeNull();
+
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    expect(folderLink()).toBeNull();
   });
 });

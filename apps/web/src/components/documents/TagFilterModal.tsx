@@ -540,7 +540,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                 </p>
               ) : expressionCheck.empty ? (
                 <p className="text-xs text-neutral-500">
-                  空白で区切ったタグは AND、「|」は OR、先頭の「-」は除外、「(
+                  空白で区切ったタグはAND、「|」はOR、先頭の「-」は除外、「(
                   )」でまとめます。
                 </p>
               ) : (

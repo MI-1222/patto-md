@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+  parseRetryAfterSeconds,
   getApiBaseUrl,
   requestUploadSign,
   uploadToR2,
@@ -575,6 +576,87 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       expect(result.document).toEqual(protectedDoc);
       expect(result.document.isProtected).toBe(true);
       expect(result.cacheControl).toBe('private, no-cache, no-store');
+    });
+  });
+
+  describe('`fetchDocument` のフォルダの保護', () => {
+    /** パスコード保護のフォルダが原因の 401 の応答。`folder` は `document` と並ぶ。 */
+    const folderProtectedResponse = {
+      ok: false,
+      status: 401,
+      headers: new Headers(),
+      json: async () => ({
+        error: {
+          message:
+            'このドキュメントはパスコードで保護されたフォルダにあります。',
+        },
+        document: {
+          id: 'FolderDoc123',
+          title: '',
+          content: '',
+          visibility: 'public',
+          isProtected: true,
+          status: 'published',
+          expiresAt: null,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          attachments: [],
+        },
+        folder: { id: 'folder-1', slug: 'secret', title: '秘密の場所' },
+      }),
+    } as unknown as Response;
+
+    it('`allowMasked` を指定すると、原因のフォルダを `protectedFolder` として返却する。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(folderProtectedResponse);
+
+      const result = await fetchDocument(
+        'FolderDoc123',
+        'http://localhost:8787',
+        undefined,
+        { allowMasked: true },
+      );
+
+      expect(result.document.isProtected).toBe(true);
+      expect(result.protectedFolder).toEqual({
+        id: 'folder-1',
+        slug: 'secret',
+        title: '秘密の場所',
+      });
+    });
+
+    it('文書自身の保護が原因の 401 は、`protectedFolder` を持たない。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        headers: new Headers(),
+        json: async () => ({
+          error: {
+            message: 'このドキュメントはパスコードで保護されています。',
+          },
+          document: { id: 'ProtDoc12345', content: '', isProtected: true },
+        }),
+      } as unknown as Response);
+
+      const result = await fetchDocument(
+        'ProtDoc12345',
+        'http://localhost:8787',
+        undefined,
+        { allowMasked: true },
+      );
+
+      expect(result.protectedFolder).toBeUndefined();
+    });
+
+    it('`allowMasked` を指定しない場合の `ProtectedDocumentError` も、原因のフォルダを持つ。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(folderProtectedResponse);
+
+      const error = await fetchDocument(
+        'FolderDoc123',
+        'http://localhost:8787',
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProtectedDocumentError);
+      expect((error as ProtectedDocumentError).folder?.slug).toBe('secret');
     });
   });
 
@@ -1724,5 +1806,32 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         deleteUserToken('missing-token-id', 'http://localhost:8787'),
       ).rejects.toThrow('指定されたトークンが見つかりません。');
     });
+  });
+});
+
+describe('`Retry-After` の読み取り(`parseRetryAfterSeconds`)', () => {
+  it.each([
+    ['30', 30],
+    [' 7 ', 7],
+    ['0', 0],
+  ])('秒数の形式の %j は %i にする。', (value, expected) => {
+    expect(parseRetryAfterSeconds(value)).toBe(expected);
+  });
+
+  it.each([null, '', '-1', '1.5', 'abc', 'Wed, 21 Oct 2026 07:28:00 GMT'])(
+    '読めない値 %j は `undefined` にする。',
+    (value) => {
+      expect(parseRetryAfterSeconds(value)).toBeUndefined();
+    },
+  );
+});
+
+describe('`ApiError` の `retryAfterSeconds`', () => {
+  it('指定が無ければ `undefined`、あれば指定の値を持つ。', () => {
+    expect(new ApiError('x', 429).retryAfterSeconds).toBeUndefined();
+    expect(
+      new ApiError('x', 429, undefined, { retryAfterSeconds: 9 })
+        .retryAfterSeconds,
+    ).toBe(9);
   });
 });

@@ -5,6 +5,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { useModalFocus } from '../../lib/ui/modalFocus';
 
 /** 文書の操作のモーダルの外枠の `props` 定義。 */
 export interface DocumentActionModalProps {
@@ -30,13 +31,17 @@ export interface DocumentActionModalProps {
   isDestructive?: boolean;
   /** 開いたときに最初にフォーカスを移す要素の CSS セレクタ。省くと、最初の入力欄か、取り消すボタンへ移す。 */
   initialFocusSelector?: string;
+  /** パネルの幅。入力欄が横に長い画面では `lg` にする。既定は `md`。 */
+  size?: 'md' | 'lg';
 }
 
 /**
  * 文書の延長と削除のモーダルが共有する外枠。
  *
  * 背景のぼかしの祖先に閉じ込められないよう、呼び出し側は `createPortal` で `document.body` へ描画すること。
- * 開いたらフォーカスをモーダルの中へ移し、閉じたら元の要素へ戻す。Esc と背景のクリックで閉じる (送信中を除く)。
+ * 開いたらフォーカスをモーダルの中へ移し、閉じたら元の要素へ戻す。開いている間は、Tab キーの移動をモーダルの中に閉じ込め、背景を不活性 (`inert`) にする (`useModalFocus`)。
+ * Esc と背景のクリックで閉じる (送信中を除く)。
+ * 本文はダイアログの説明 (`aria-describedby`) に結び付け、確認の説明を支援技術が読み上げられるようにする。
  */
 export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   title,
@@ -50,13 +55,20 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   canSubmit,
   isDestructive = false,
   initialFocusSelector,
+  size = 'md',
 }) => {
+  /** モーダルの外枠 (背景を含む)。背景の不活性化と Tab キーの巡回の基準にする。 */
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** モーダルのカード。開いたときの、フォーカスの移動先を探す範囲。 */
   const dialogRef = useRef<HTMLDivElement>(null);
+  /** 本文の入れ物の `id`。ダイアログの説明 (`aria-describedby`) に使う。 */
+  const bodyId = `${titleId}-body`;
   /** 背景の上で押し始めたか。中から外へドラッグして離したときに、閉じないようにする。 */
   const isBackdropPressedRef = useRef(false);
 
+  useModalFocus(rootRef);
+
   useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
     const target =
       (initialFocusSelector
         ? dialogRef.current?.querySelector<HTMLElement>(initialFocusSelector)
@@ -64,7 +76,6 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
       dialogRef.current?.querySelector<HTMLElement>('input, select') ??
       dialogRef.current?.querySelector<HTMLElement>('[data-cancel]');
     target?.focus();
-    return () => previouslyFocused?.focus?.();
     // 開いたときだけ、フォーカスを移す。
   }, []);
 
@@ -86,10 +97,13 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
 
   return (
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      aria-describedby={bodyId}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm focus:outline-none"
       onMouseDown={(event) => {
         isBackdropPressedRef.current = event.target === event.currentTarget;
       }}
@@ -106,7 +120,7 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
     >
       <div
         ref={dialogRef}
-        className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl"
+        className={`max-h-full w-full ${size === 'lg' ? 'max-w-lg' : 'max-w-md'} overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl`}
       >
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
           <h2 id={titleId} className="text-lg font-bold text-neutral-100">
@@ -124,7 +138,9 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
-          {children}
+          <div id={bodyId} className="space-y-4">
+            {children}
+          </div>
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"

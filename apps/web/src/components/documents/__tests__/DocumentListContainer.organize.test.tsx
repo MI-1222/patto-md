@@ -96,12 +96,37 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
     });
   }
 
-  const organizeButtons = () =>
-    Array.from(
-      container.querySelectorAll<HTMLButtonElement>(
-        'button[aria-label="整理"]',
-      ),
-    );
+  /**
+   * すべての行のメニューを開き、指定の表示名の項目を行の順に返す。
+   *
+   * 項目を選ぶとその行のメニューは閉じるため、呼ぶたびに、閉じている行のメニューを開き直す。
+   *
+   * @param label - 項目の表示名。
+   * @returns 該当する項目のボタン。
+   */
+  const rowItems = async (label: string) => {
+    await act(async () => {
+      for (const trigger of container.querySelectorAll<HTMLButtonElement>(
+        'button[aria-haspopup="menu"][aria-expanded="false"]',
+      )) {
+        trigger.click();
+      }
+    });
+    return Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ).filter((item) => item.textContent === label);
+  };
+
+  /**
+   * 指定の行のメニューを開き、項目を選ぶ。
+   *
+   * @param label - 項目の表示名。
+   * @param index - 項目を持つ行の中の順番。
+   */
+  const clickRowItem = async (label: string, index: number) => {
+    const items = await rowItems(label);
+    await act(async () => items[index].click());
+  };
 
   /** 編集用トークンの例。 */
   const EDIT_TOKEN = `pt_edt_${'x'.repeat(43)}`;
@@ -113,8 +138,8 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
     await renderList([item('mine12345678'), item('other1234567')]);
 
     expect(container.querySelectorAll('article')).toHaveLength(2);
-    expect(organizeButtons()).toHaveLength(1);
-    const card = organizeButtons()[0].closest('article');
+    expect(await rowItems('整理')).toHaveLength(1);
+    const card = (await rowItems('整理'))[0].closest('article');
     expect(card?.textContent).toContain('文書 mine12345678');
   });
 
@@ -123,7 +148,7 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
     await renderList([item('mine12345678')]);
 
     expect(container.querySelectorAll('article')).toHaveLength(1);
-    expect(organizeButtons()).toHaveLength(0);
+    expect(await rowItems('整理')).toHaveLength(0);
   });
 
   it('タグが分からない文書には、「整理」を出さない。', async () => {
@@ -131,14 +156,14 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
     await renderList([item('mine12345678', { tags: undefined })]);
 
     expect(container.querySelectorAll('article')).toHaveLength(1);
-    expect(organizeButtons()).toHaveLength(0);
+    expect(await rowItems('整理')).toHaveLength(0);
   });
 
   it('ログイン中の自分の文書の一覧 (mine=1) では、すべての文書に「整理」を出す。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a'), item('b')]);
 
-    expect(organizeButtons()).toHaveLength(2);
+    expect(await rowItems('整理')).toHaveLength(2);
   });
 
   it('未ログインの自分の文書の一覧では、トークンの無い文書に「整理」を出さない。', async () => {
@@ -147,14 +172,14 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
     await renderList([item('mine12345678')], null);
 
     expect(container.querySelectorAll('article')).toHaveLength(1);
-    expect(organizeButtons()).toHaveLength(0);
+    expect(await rowItems('整理')).toHaveLength(0);
   });
 
   it('「整理」を押すと、その文書の整理のモーダルを開き、今のタグを入れる。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a', { tags: ['設計', '運用'] }), item('b')]);
 
-    await act(async () => organizeButtons()[0].click());
+    await clickRowItem('整理', 0);
 
     const dialog = container.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('「文書 a」を整理');
@@ -171,12 +196,12 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
       item('b', { tags: ['運用'] }),
     ]);
 
-    await act(async () => organizeButtons()[0].click());
+    await clickRowItem('整理', 0);
     const cancel = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent === 'キャンセル',
     );
     await act(async () => cancel!.click());
-    await act(async () => organizeButtons()[1].click());
+    await clickRowItem('整理', 1);
 
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
       '「文書 b」を整理',
@@ -190,7 +215,7 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
   it('保存した編集用トークンを、整理の要求に付ける。', async () => {
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678', { tags: ['設計'] })]);
-    await act(async () => organizeButtons()[0].click());
+    await clickRowItem('整理', 0);
     const requests: { url: string; init?: RequestInit }[] = [];
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
       requests.push({ url: String(url), init });
@@ -235,7 +260,7 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
   it('モーダルを閉じると、一覧へ戻る。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a')]);
-    await act(async () => organizeButtons()[0].click());
+    await clickRowItem('整理', 0);
 
     const cancel = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent === 'キャンセル',

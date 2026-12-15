@@ -192,29 +192,168 @@ describe('クライアント側トークン管理 (`tokens`)', () => {
     expect(getDocumentTokens(slug2)).toBeNull();
   });
 
-  it('最大保持件数(100件)を超過した場合、古いレコードが自動削除されること。', () => {
-    const initialMap: Record<string, { editToken: string; savedAt: string }> =
-      {};
-    for (let i = 0; i < 100; i++) {
-      const slug = `slug${i.toString().padStart(8, '0')}`;
-      initialMap[slug] = {
-        editToken: validEditToken,
-        savedAt: new Date(2026, 0, 1, 0, 0, i).toISOString(),
-      };
-    }
-    mockStorage.setItem(
-      DOCUMENT_TOKENS_STORAGE_KEY,
-      JSON.stringify(initialMap),
-    );
+  describe('保存の上限 (閲覧トークンのみの記録を対象とする整理)', () => {
+    /** 連番から、形式の正しい文書の ID を作る。 */
+    const makeSlug = (prefix: string, index: number): string =>
+      `${prefix}${index.toString().padStart(12 - prefix.length, '0')}`;
 
-    saveDocumentTokens('slugnew99999', { editToken: validEditToken });
+    it('編集トークンの記録は、100件を超えても古いものから捨てられないこと。', () => {
+      const initialMap: Record<string, { editToken: string; savedAt: string }> =
+        {};
+      for (let i = 0; i < 100; i++) {
+        initialMap[makeSlug('edt', i)] = {
+          editToken: validEditToken,
+          savedAt: new Date(2026, 0, 1, 0, 0, i).toISOString(),
+        };
+      }
+      mockStorage.setItem(
+        DOCUMENT_TOKENS_STORAGE_KEY,
+        JSON.stringify(initialMap),
+      );
 
-    const raw = mockStorage.getItem(DOCUMENT_TOKENS_STORAGE_KEY);
-    const parsed = JSON.parse(raw!);
-    const keys = Object.keys(parsed);
-    expect(keys.length).toBe(100);
-    expect(parsed['slug00000000']).toBeUndefined();
-    expect(parsed['slugnew99999']).toBeDefined();
+      saveDocumentTokens('slugnew99999', { editToken: validEditToken });
+
+      const parsed = JSON.parse(
+        mockStorage.getItem(DOCUMENT_TOKENS_STORAGE_KEY)!,
+      );
+      expect(Object.keys(parsed).length).toBe(101);
+      expect(parsed[makeSlug('edt', 0)].editToken).toBe(validEditToken);
+      expect(parsed['slugnew99999']).toBeDefined();
+    });
+
+    it('共同編集トークンだけの古い記録も、100件を超えて捨てられないこと。', () => {
+      const initialMap: Record<
+        string,
+        { modifyToken: string; savedAt: string }
+      > = {};
+      for (let i = 0; i < 100; i++) {
+        initialMap[makeSlug('mod', i)] = {
+          modifyToken: validModifyToken,
+          savedAt: new Date(2026, 0, 1, 0, 0, i).toISOString(),
+        };
+      }
+      mockStorage.setItem(
+        DOCUMENT_TOKENS_STORAGE_KEY,
+        JSON.stringify(initialMap),
+      );
+
+      saveDocumentTokens('slugnew99999', { editToken: validEditToken });
+
+      expect(getDocumentTokens(makeSlug('mod', 0))?.modifyToken).toBe(
+        validModifyToken,
+      );
+    });
+
+    it('他人の保護文書を100件を超えて解錠しても、先に保存した編集トークンが失われないこと。', () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+        saveDocumentTokens(validSlug, { editToken: validEditToken });
+
+        for (let i = 0; i < 150; i++) {
+          vi.setSystemTime(new Date(Date.UTC(2026, 0, 2, 0, 0, i)));
+          savePasscodeViewToken(makeSlug('vew', i), `view-token-${i}`);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+      expect(hasEditPermission(validSlug)).toBe(true);
+    });
+
+    it('編集トークンを持つ文書の閲覧トークンは、閲覧トークンのみの記録の整理で消えないこと。', () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+        saveDocumentTokens(validSlug, { editToken: validEditToken });
+        savePasscodeViewToken(validSlug, 'own-view-token');
+
+        for (let i = 0; i < 150; i++) {
+          vi.setSystemTime(new Date(Date.UTC(2026, 0, 2, 0, 0, i)));
+          savePasscodeViewToken(makeSlug('vew', i), `view-token-${i}`);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const tokens = getDocumentTokens(validSlug);
+      expect(tokens?.editToken).toBe(validEditToken);
+      expect(tokens?.viewToken).toBe('own-view-token');
+    });
+
+    it('閲覧トークンのみの記録の整理は、保存の順ではなく保存日時の新しい順で残すこと。', () => {
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 100; i++) {
+          vi.setSystemTime(new Date(Date.UTC(2026, 0, 2, 0, 0, i)));
+          savePasscodeViewToken(makeSlug('vew', i), `view-token-${i}`);
+        }
+        // 先頭の文書を、最も新しい時刻で解錠し直す。
+        vi.setSystemTime(new Date(Date.UTC(2026, 0, 2, 1, 0, 0)));
+        savePasscodeViewToken(makeSlug('vew', 0), 'view-token-again');
+        vi.setSystemTime(new Date(Date.UTC(2026, 0, 2, 1, 0, 1)));
+        savePasscodeViewToken(makeSlug('vew', 100), 'view-token-100');
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const parsed = JSON.parse(
+        mockStorage.getItem(DOCUMENT_TOKENS_STORAGE_KEY)!,
+      );
+      expect(parsed[makeSlug('vew', 0)].viewToken).toBe('view-token-again');
+      expect(parsed[makeSlug('vew', 1)]).toBeUndefined();
+    });
+
+    it('閲覧トークンのみの記録の上限は、編集トークンの記録の数に影響されないこと。', () => {
+      const initialMap: Record<string, { editToken: string; savedAt: string }> =
+        {};
+      for (let i = 0; i < 100; i++) {
+        initialMap[makeSlug('edt', i)] = {
+          editToken: validEditToken,
+          savedAt: new Date(2026, 0, 1, 0, 0, i).toISOString(),
+        };
+      }
+      mockStorage.setItem(
+        DOCUMENT_TOKENS_STORAGE_KEY,
+        JSON.stringify(initialMap),
+      );
+
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 100; i++) {
+          vi.setSystemTime(new Date(Date.UTC(2026, 0, 2, 0, 0, i)));
+          savePasscodeViewToken(makeSlug('vew', i), `view-token-${i}`);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const parsed = JSON.parse(
+        mockStorage.getItem(DOCUMENT_TOKENS_STORAGE_KEY)!,
+      );
+      expect(Object.keys(parsed).length).toBe(200);
+      expect(parsed[makeSlug('vew', 0)].viewToken).toBe('view-token-0');
+    });
+
+    it('閲覧トークンのみの記録は100件までとし、超えた分は古いものから捨てること。', () => {
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 101; i++) {
+          vi.setSystemTime(new Date(Date.UTC(2026, 0, 2, 0, 0, i)));
+          savePasscodeViewToken(makeSlug('vew', i), `view-token-${i}`);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const parsed = JSON.parse(
+        mockStorage.getItem(DOCUMENT_TOKENS_STORAGE_KEY)!,
+      );
+      expect(Object.keys(parsed).length).toBe(100);
+      expect(parsed[makeSlug('vew', 0)]).toBeUndefined();
+      expect(parsed[makeSlug('vew', 100)].viewToken).toBe('view-token-100');
+    });
   });
 
   describe('`discardCapabilityTokens` (無効なトークンの破棄)', () => {

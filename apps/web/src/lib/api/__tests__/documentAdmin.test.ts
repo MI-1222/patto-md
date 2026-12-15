@@ -184,6 +184,50 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
     });
   });
 
+  describe('回数の上限(429)', () => {
+    it('`Retry-After` の秒数を、ApiError の `retryAfterSeconds` に載せる。', async () => {
+      fetchMock.mockResolvedValue(
+        new Response(
+          JSON.stringify({ error: { message: '上限を超えました。' } }),
+          {
+            status: 429,
+            headers: {
+              'Content-Type': 'application/json',
+              'Retry-After': '42',
+            },
+          },
+        ),
+      );
+
+      await expect(
+        renewDocument('doc123456789', '7days', null, BASE),
+      ).rejects.toMatchObject({
+        status: 429,
+        message: '上限を超えました。',
+        retryAfterSeconds: 42,
+      });
+    });
+
+    it('`Retry-After` が無いか、秒数でないときは、`retryAfterSeconds` を持たない。', async () => {
+      fetchMock.mockResolvedValueOnce(json({}, 429));
+      const without = await deleteDocument('doc123456789', null, BASE).catch(
+        (caught: unknown) => caught,
+      );
+      fetchMock.mockResolvedValueOnce(
+        new Response('{}', {
+          status: 429,
+          headers: { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+        }),
+      );
+      const withDate = await deleteDocument('doc123456789', null, BASE).catch(
+        (caught: unknown) => caught,
+      );
+
+      expect((without as ApiError).retryAfterSeconds).toBeUndefined();
+      expect((withDate as ApiError).retryAfterSeconds).toBeUndefined();
+    });
+  });
+
   it('成功の応答が JSON でないときは、解釈できなかった旨の ApiError にする。', async () => {
     fetchMock.mockResolvedValue(new Response('<html>', { status: 200 }));
 
