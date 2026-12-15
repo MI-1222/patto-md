@@ -84,6 +84,16 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
     ).toBeNull();
   });
 
+  it('件数には、一覧の件数と合わない場合がある理由を、ホバーの説明として添える。', async () => {
+    await render({ rows: [row()], selectedSlug: null });
+
+    const count = [...container.querySelectorAll('span[title]')].find(
+      (element) => element.textContent === '3',
+    );
+    expect(count?.getAttribute('title')).toContain('公開中で期限内の文書の数');
+    expect(count?.getAttribute('title')).toContain('一覧の件数と合わない');
+  });
+
   it('フォルダを押すと slug で、「すべての自分の文書」を押すと空文字で onSelect を呼ぶ。', async () => {
     await render({ rows: [row()], selectedSlug: 'notes' });
     await act(async () => {

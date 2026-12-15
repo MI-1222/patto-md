@@ -112,7 +112,10 @@ export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
                 >
                   <FolderIcon className="size-3.5 shrink-0 text-neutral-500" />
                   <span className="min-w-0 flex-1 truncate">{row.title}</span>
-                  <span className="shrink-0 font-mono text-[11px] text-neutral-500">
+                  <span
+                    className="shrink-0 font-mono text-[11px] text-neutral-500"
+                    title="このフォルダの、公開中で期限内の文書の数です。ほかの投稿者の文書を含み、期限が切れた自分の文書は数えないため、一覧の件数と合わない場合があります。"
+                  >
                     {row.documentCount}
                   </span>
                 </button>
