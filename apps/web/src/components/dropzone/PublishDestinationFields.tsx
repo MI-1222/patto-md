@@ -154,7 +154,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
               void addReference();
             }
           }}
-          placeholder="フォルダの URL (…/f/名前) または名前"
+          placeholder="フォルダのURL (…/f/名前) または名前"
           aria-describedby="destination-reference-help"
           className={`${INPUT_CLASS} w-64 max-w-full`}
         />
@@ -170,7 +170,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           id="destination-reference-help"
           className="basis-full text-xs text-neutral-500"
         >
-          投稿を受け付けているフォルダを、URL または名前 (slug) で指定できます。
+          投稿を受け付けているフォルダを、URLまたは名前 (slug) で指定できます。
         </p>
         {referenceError && (
           <p role="alert" className="basis-full text-xs text-red-400">

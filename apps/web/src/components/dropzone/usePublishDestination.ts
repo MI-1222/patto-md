@@ -166,7 +166,7 @@ export function usePublishDestination(
     } else if (query.kind === 'invalid') {
       setReferenceError({
         message:
-          'URL のフォルダの指定が正しくありません。投稿先を選び直してください。',
+          'URLのフォルダの指定が正しくありません。投稿先を選び直してください。',
       });
     }
   }, [readQuery]);
@@ -320,7 +320,7 @@ export function usePublishDestination(
     if (slug === null) {
       setReferenceError({
         message:
-          'フォルダの URL (…/f/名前) か、フォルダの名前 (slug) を入力してください。',
+          'フォルダのURL (…/f/名前) か、フォルダの名前 (slug) を入力してください。',
       });
       return;
     }

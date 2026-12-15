@@ -330,7 +330,7 @@ describe('describeAssetFailure 取得の失敗の案内', () => {
 
   it('画像を 1 つも取得できなかった場合は、Markdown だけを保存したことと、参照を API の URL にしたことを伝える。', () => {
     expect(describeAssetFailure(download(0, 2))).toBe(
-      '画像 2 件を取得できなかったため、Markdown だけを保存しました。画像の参照は、API の URL にしています。',
+      '画像 2 件を取得できなかったため、Markdownだけを保存しました。画像の参照は、APIのURLにしています。',
     );
   });
 });

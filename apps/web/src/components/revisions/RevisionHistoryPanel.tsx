@@ -358,7 +358,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
             type="button"
             aria-pressed={effectiveMode === 'split'}
             disabled={!canSplit}
-            title={canSplit ? undefined : '幅が狭いため、Split は使えません。'}
+            title={canSplit ? undefined : '幅が狭いため、Splitは使えません。'}
             onClick={() => setMode('split')}
             className={`px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40 ${effectiveMode === 'split' ? 'bg-blue-500/15 text-blue-300' : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'}`}
           >
@@ -429,8 +429,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
         </div>
       )}
       <p className="px-4 py-3 text-[11px] text-neutral-500 sm:px-6">
-        本文中の画像は、更新した時点の URL
-        のまま表示します。差分は文字列だけを比べます。
+        本文中の画像は、更新した時点のURLのまま表示します。差分は文字列だけを比べます。
       </p>
     </div>
   );

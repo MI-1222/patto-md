@@ -30,8 +30,7 @@ export const FolderSubmissionNotice: FC<FolderSubmissionNoticeProps> = ({
     >
       <p className="font-medium text-emerald-300">投稿を受け付けています</p>
       <p className="mt-1 text-neutral-400">
-        このフォルダへの投稿は、フォルダ管理者および AI
-        によって整理・統合される場合があります。
+        このフォルダへの投稿は、フォルダ管理者およびAIによって整理・統合される場合があります。
       </p>
       {postHref && (
         <p className="mt-2">

@@ -129,9 +129,9 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
   };
 
   const buttonCases = [
-    { name: 'URL のコピー', label: 'URLをコピー' },
-    { name: 'Markdown のコピー', label: 'Markdownをコピー' },
-    { name: 'Markdown のダウンロード', label: 'Markdownをダウンロード' },
+    { name: 'URLのコピー', label: 'URLをコピー' },
+    { name: 'Markdownのコピー', label: 'Markdownをコピー' },
+    { name: 'Markdownのダウンロード', label: 'Markdownをダウンロード' },
   ];
 
   it('「⋯」のボタンは、完了前から両方のアイコンを置き、チェックの側を透明にする。', async () => {
@@ -146,7 +146,7 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
   });
 
   it.each(buttonCases)(
-    '$name が完了すると、「⋯」のボタンの同じ要素のまま不透明度を入れ替え、2 秒後に戻す。',
+    '$nameが完了すると、「⋯」のボタンの同じ要素のまま不透明度を入れ替え、2 秒後に戻す。',
     async ({ label }) => {
       await act(async () => {
         root.render(<DocumentRow document={sampleDocument} />);
@@ -237,22 +237,22 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
 
   it.each([
     {
-      name: 'クリップボードへの書き込みに失敗した URL のコピー',
+      name: 'クリップボードへの書き込みに失敗したURLのコピー',
       label: 'URLをコピー',
       failure: 'clipboard',
     },
     {
-      name: '本文の取得に失敗した Markdown のコピー',
+      name: '本文の取得に失敗したMarkdownのコピー',
       label: 'Markdownをコピー',
       failure: 'fetch',
     },
     {
-      name: '本文の取得に失敗した Markdown のダウンロード',
+      name: '本文の取得に失敗したMarkdownのダウンロード',
       label: 'Markdownをダウンロード',
       failure: 'fetch',
     },
   ])(
-    '$name では、チェックの側を透明のまま残す。',
+    '$nameでは、チェックの側を透明のまま残す。',
     async ({ label, failure }) => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       if (failure === 'clipboard') {
@@ -570,7 +570,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
 
       expect(downloadedFileName()).toBe('サンプル.md');
       const alert = container.querySelector('[role="alert"]');
-      expect(alert?.textContent).toContain('Markdown だけを保存しました');
+      expect(alert?.textContent).toContain('Markdownだけを保存しました');
       expect(alert?.textContent).not.toContain('元のまま残しています');
     });
 
@@ -582,7 +582,7 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
       },
       { name: '添付が無い', attachmentCount: 0, expected: '' },
     ])(
-      '$name文書のダウンロードのボタンの説明は、zip に触れるかを切り替える。',
+      '$name文書のダウンロードのボタンの説明は、zipに触れるかを切り替える。',
       async ({ attachmentCount, expected }) => {
         await act(async () => {
           root.render(

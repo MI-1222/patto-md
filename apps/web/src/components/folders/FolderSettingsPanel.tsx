@@ -70,8 +70,8 @@ interface LoadedSettings {
 
 /** 公開範囲ごとの、選択肢の補足。 */
 const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
-  public: '一覧に載り、URL を知る人なら誰でも見られます。',
-  unlisted: '一覧には載らず、URL を知る人だけが見られます。',
+  public: '一覧に載り、URLを知る人なら誰でも見られます。',
+  unlisted: '一覧には載らず、URLを知る人だけが見られます。',
   protected: 'パスコードを知る人だけが見られます。',
 };
 
@@ -407,8 +407,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         </div>
         {onMove && (
           <p className="text-xs text-neutral-500">
-            移しても URL
-            は変わりません。階層上の位置と、実効の公開範囲が変わる場合があります。保存していない変更は、移した後に破棄されます。
+            移してもURLは変わりません。階層上の位置と、実効の公開範囲が変わる場合があります。保存していない変更は、移した後に破棄されます。
           </p>
         )}
       </section>
@@ -467,7 +466,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           id="folder-settings-url"
           className="text-sm font-semibold text-neutral-100"
         >
-          URL と別名
+          URLと別名
         </h2>
         <div>
           <label
@@ -497,7 +496,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             </button>
           </div>
           <p className="mt-1 text-xs text-neutral-500">
-            URL を変えても、今の URL は別名として残ります。
+            URLを変えても、今のURLは別名として残ります。
           </p>
           {errorText(shownErrors.slug)}
         </div>
@@ -665,8 +664,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           <span>
             他のユーザーからの投稿を受け付ける
             <span className="block text-xs text-neutral-500">
-              投稿された文書は、フォルダ管理者および AI
-              によって整理・統合される場合があります。
+              投稿された文書は、フォルダ管理者およびAIによって整理・統合される場合があります。
             </span>
           </span>
         </label>

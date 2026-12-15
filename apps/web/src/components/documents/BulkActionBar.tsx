@@ -128,7 +128,7 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
               type="button"
               onClick={onDownload}
               disabled={isDownloading}
-              title="Markdown を、zip にまとめてダウンロード"
+              title="Markdownを、zipにまとめてダウンロード"
               className={BAR_BUTTON_CLASS}
             >
               <DownloadIcon className="size-3.5 text-neutral-400" />

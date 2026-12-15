@@ -388,7 +388,7 @@ export async function compressImage(
       );
       const ctx = offscreen.getContext('2d');
       if (!ctx) {
-        throw new Error('Canvas 2D コンテキストの取得に失敗しました。');
+        throw new Error('Canvas 2Dコンテキストの取得に失敗しました。');
       }
 
       ctx.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
@@ -414,7 +414,7 @@ export async function compressImage(
       canvas.height = targetHeight;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        throw new Error('Canvas 2D コンテキストの取得に失敗しました。');
+        throw new Error('Canvas 2Dコンテキストの取得に失敗しました。');
       }
 
       ctx.drawImage(bitmap, 0, 0, targetWidth, targetHeight);

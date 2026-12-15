@@ -275,7 +275,7 @@ describe('usePublishDestination 投稿先の状態', () => {
     });
 
     expect(fetchFolder).not.toHaveBeenCalled();
-    expect(state.referenceError?.message).toContain('フォルダの URL');
+    expect(state.referenceError?.message).toContain('フォルダのURL');
   });
 
   it('入力欄を書き換えると、直前の誤りの表示を消す。', async () => {

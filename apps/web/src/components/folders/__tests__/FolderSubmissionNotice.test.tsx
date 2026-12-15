@@ -28,7 +28,7 @@ describe('投稿の受付の案内(`FolderSubmissionNotice`)', () => {
     act(() => root.render(<FolderSubmissionNotice acceptSubmissions />));
     expect(container.textContent).toContain('投稿を受け付けています');
     expect(container.textContent).toContain(
-      'フォルダ管理者および AI によって整理・統合される場合があります。',
+      'フォルダ管理者およびAIによって整理・統合される場合があります。',
     );
   });
 

@@ -165,7 +165,7 @@ export const TurnstileWidget = forwardRef<
         } else if (elapsed > 10000) {
           if (pollTimer) clearInterval(pollTimer);
           console.warn(
-            'Turnstile API スクリプトの読み込みがタイムアウトしました。',
+            'Turnstile APIスクリプトの読み込みがタイムアウトしました。',
           );
         }
       }, 100);

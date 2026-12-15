@@ -110,7 +110,7 @@ export function describeBulkDownload(
   }
   if (result.archive !== null && result.archive.failedAssetCount > 0) {
     parts.push(
-      `画像 ${result.archive.failedAssetCount} 件を取得できませんでした。取得できなかった画像の参照は、API の URL にしています。`,
+      `画像 ${result.archive.failedAssetCount} 件を取得できませんでした。取得できなかった画像の参照は、APIのURLにしています。`,
     );
   }
   return parts.length > 0 ? parts.join('') : null;

@@ -108,7 +108,7 @@ export function describeAssetFailure(
     return null;
   }
   if (download.includedAssetCount === 0) {
-    return `画像 ${download.failedAssetCount} 件を取得できなかったため、Markdown だけを保存しました。画像の参照は、API の URL にしています。`;
+    return `画像 ${download.failedAssetCount} 件を取得できなかったため、Markdownだけを保存しました。画像の参照は、APIのURLにしています。`;
   }
   return `画像 ${download.failedAssetCount} 件を取得できませんでした。取得できなかった画像の参照は、本文に元のまま残しています。`;
 }

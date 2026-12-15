@@ -647,8 +647,8 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
         (item) => item.textContent,
       ),
     ).toEqual([
-      '3 行目: <img src="a.png"> (HTML の画像は表示されません)',
-      '5 行目: ![[b.png]] (Obsidian の埋め込みは画像になりません)',
+      '3 行目: <img src="a.png"> (HTMLの画像は表示されません)',
+      '5 行目: ![[b.png]] (Obsidianの埋め込みは画像になりません)',
       '7 行目: ![空白](my image.png) (画像の記法になっていません)',
     ]);
     expect(

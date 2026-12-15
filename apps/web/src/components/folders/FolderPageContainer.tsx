@@ -555,7 +555,7 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
           onUnlocked={() => void load(true)}
           notice={
             loadState.afterUnlock
-              ? 'パスコードは一致しましたが、ブラウザが認証の情報を保存できなかった可能性があります。Cookie の設定を確認して、もう一度お試しください。'
+              ? 'パスコードは一致しましたが、ブラウザが認証の情報を保存できなかった可能性があります。Cookieの設定を確認して、もう一度お試しください。'
               : null
           }
         />
