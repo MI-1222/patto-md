@@ -171,6 +171,12 @@ export const RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT = 30;
 /** ドキュメント整理APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS = 60;
 
+/** 履歴の保存の設定変更APIのレートリミット上限(1分あたりの最大リクエスト数)。 */
+export const RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_LIMIT = 10;
+
+/** 履歴の保存の設定変更APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_WINDOW_SECONDS = 60;
+
 /** ドキュメント削除APIのレートリミット上限(1分あたりの最大リクエスト数)。 */
 export const RATE_LIMIT_DOCUMENT_DELETE_LIMIT = 5;
 

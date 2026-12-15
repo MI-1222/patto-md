@@ -284,6 +284,9 @@ export const documentResponseSchema = z.object({
 
   /** 文書に付けられたタグ。 */
   tags: z.array(z.string()).optional(),
+
+  /** 履歴 (更新で置き換えられた版) を保存する設定かどうか。保護文書の伏せた応答には含まれない。 */
+  revisionsEnabled: z.boolean().optional(),
 });
 
 /** ドキュメント詳細閲覧レスポンスの型。 */

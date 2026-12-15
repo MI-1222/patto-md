@@ -58,6 +58,9 @@ export interface DocumentRecord {
   /** 所属するフォルダの ID (`null` の場合は、どのフォルダにも属さない)。 */
   folder_id: string | null;
 
+  /** リビジョン履歴を保存する場合は 1、保存しない場合は 0。 */
+  revisions_enabled: number;
+
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
 

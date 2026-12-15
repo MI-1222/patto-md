@@ -51,6 +51,8 @@ interface SeedDocument {
   visibility?: 'public' | 'unlisted' | 'protected';
   folderId?: string | null;
   status?: string;
+  /** 履歴の保存の設定。省くと有効。 */
+  revisionsEnabled?: boolean;
 }
 
 /** 全マイグレーションを適用した SQLite を D1 の形で包み、API と準備の手段を返す。 */
@@ -60,7 +62,13 @@ function createApi() {
   const objects = new Map<string, string>();
   /** 設定すると、本文の読み取りが例外になる。 */
   const hooks: { failGet?: boolean } = {};
+  /** 削除を要求されたキー。 */
+  const deletedKeys: string[] = [];
   const bucket = {
+    delete: async (key: string) => {
+      deletedKeys.push(key);
+      objects.delete(key);
+    },
     get: async (key: string) => {
       if (hooks.failGet) {
         throw new Error('R2 の読み取りの失敗: テストで注入');
@@ -84,8 +92,9 @@ function createApi() {
       .prepare(
         `INSERT INTO documents
            (id, title, visibility, passcode_hash, content_r2_key, expires_at,
-            owner_user_id, owner_provider, edit_token_hash, folder_id, status)
-         VALUES (?, ?, ?, ?, ?, ?, 'doc-owner', 'github', ?, ?, ?)`,
+            owner_user_id, owner_provider, edit_token_hash, folder_id, status,
+            revisions_enabled)
+         VALUES (?, ?, ?, ?, ?, ?, 'doc-owner', 'github', ?, ?, ?, ?)`,
       )
       .run(
         document.id,
@@ -99,6 +108,7 @@ function createApi() {
         await hashToken(editToken),
         document.folderId ?? null,
         document.status ?? 'published',
+        document.revisionsEnabled === false ? 0 : 1,
       );
     return { editToken, passcodeHash };
   };
@@ -182,9 +192,33 @@ function createApi() {
   ) =>
     app.request(`/api/documents/${id}/revisions/${revision}`, { headers }, env);
 
+  /** 設定変更の要求ごとに、レート制限が重ならない IP を割り当てるための連番。 */
+  let settingsRequestNumber = 0;
+  const setRevisions = (
+    id: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    app.request(
+      `/api/documents/${id}/revisions`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': `198.51.100.${++settingsRequestNumber}`,
+          ...headers,
+        },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      },
+      env,
+    );
+
   return {
     seedDocument,
     seedRevision,
+    setRevisions,
+    deletedKeys,
+    objects,
     seedFolder,
     issuePat,
     list,
@@ -254,7 +288,7 @@ describe('リビジョン一覧の取得', () => {
     const res = await api.list('docRevList03');
 
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { items: [] });
+    assert.deepEqual(await res.json(), { enabled: true, items: [] });
   });
 
   test('別の文書のリビジョンを含まない一覧の取得に成功。', async () => {
@@ -646,5 +680,217 @@ describe('リビジョンの Cache-Control', () => {
     const detail = await api.detail('docRevCach02', 1);
 
     assert.equal(detail.headers.get('Cache-Control'), 'no-cache');
+  });
+});
+
+describe('履歴の保存を無効にした文書のリビジョン', () => {
+  test('無効の設定と空の配列を返す一覧の取得に成功。', async () => {
+    const api = createApi();
+    await api.seedDocument({ id: 'docRevOff001', revisionsEnabled: false });
+
+    const res = await api.list('docRevOff001');
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { enabled: false, items: [] });
+  });
+
+  test('行が残っていても、一覧が空で、本文が 404 になる動作に成功。', async () => {
+    const api = createApi();
+    await api.seedDocument({ id: 'docRevOff002', revisionsEnabled: false });
+    api.seedRevision('docRevOff002', 1);
+
+    const list = await api.list('docRevOff002');
+    const detail = await api.detail('docRevOff002', 1);
+
+    assert.deepEqual(await list.json(), { enabled: false, items: [] });
+    assert.equal(detail.status, 404);
+  });
+});
+
+describe('履歴の保存の設定の変更', () => {
+  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  test('無効の文書を有効にする変更に成功。', async () => {
+    const api = createApi();
+    const { editToken } = await api.seedDocument({
+      id: 'docRevSet001',
+      revisionsEnabled: false,
+    });
+
+    const res = await api.setRevisions(
+      'docRevSet001',
+      { enabled: true },
+      bearer(editToken),
+    );
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { enabled: true, deletedCount: 0 });
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    const listed = (await (
+      await api.list('docRevSet001')
+    ).json()) as DocumentRevisionListResponse;
+    assert.equal(listed.enabled, true);
+  });
+
+  test('有効の文書を無効にすると、履歴の行と本文の削除に成功。', async () => {
+    const api = createApi();
+    const { editToken } = await api.seedDocument({ id: 'docRevSet002' });
+    api.seedRevision('docRevSet002', 1);
+    api.seedRevision('docRevSet002', 2);
+
+    const res = await api.setRevisions(
+      'docRevSet002',
+      { enabled: false },
+      bearer(editToken),
+    );
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { enabled: false, deletedCount: 2 });
+    assert.equal(
+      api.sqlite
+        .prepare('SELECT revisions_enabled AS v FROM documents WHERE id = ?')
+        .get('docRevSet002')?.v,
+      0,
+    );
+    assert.equal(
+      api.sqlite
+        .prepare(
+          'SELECT COUNT(*) AS n FROM document_revisions WHERE document_id = ?',
+        )
+        .get('docRevSet002')?.n,
+      0,
+    );
+    assert.deepEqual([...api.deletedKeys].sort(), [
+      'exp-7d/revisions/docRevSet002/1-seed.md',
+      'exp-7d/revisions/docRevSet002/2-seed.md',
+    ]);
+  });
+
+  test('他の文書の履歴と本文を、削除しない。', async () => {
+    const api = createApi();
+    const { editToken } = await api.seedDocument({ id: 'docRevSet003' });
+    await api.seedDocument({ id: 'docRevSet004' });
+    api.seedRevision('docRevSet003', 1);
+    api.seedRevision('docRevSet004', 1);
+
+    await api.setRevisions(
+      'docRevSet003',
+      { enabled: false },
+      bearer(editToken),
+    );
+
+    assert.equal(
+      api.sqlite
+        .prepare(
+          'SELECT COUNT(*) AS n FROM document_revisions WHERE document_id = ?',
+        )
+        .get('docRevSet004')?.n,
+      1,
+    );
+    assert.equal(
+      api.objects.has('exp-7d/revisions/docRevSet004/1-seed.md'),
+      true,
+    );
+  });
+
+  test('すでに無効でも、残った履歴の削除に成功。', async () => {
+    const api = createApi();
+    const { editToken } = await api.seedDocument({
+      id: 'docRevSet005',
+      revisionsEnabled: false,
+    });
+    api.seedRevision('docRevSet005', 1);
+
+    const res = await api.setRevisions(
+      'docRevSet005',
+      { enabled: false },
+      bearer(editToken),
+    );
+
+    assert.deepEqual(await res.json(), { enabled: false, deletedCount: 1 });
+  });
+
+  test('所有者のセッションと、書き込み権限のある PAT での変更に成功。', async () => {
+    const api = createApi();
+    await api.seedDocument({ id: 'docRevSet006', revisionsEnabled: false });
+    const pat = await api.issuePat('github:doc-owner', ['documents:write']);
+
+    const bySession = await api.setRevisions(
+      'docRevSet006',
+      { enabled: true },
+      await sessionCookie('doc-owner'),
+    );
+    const byPat = await api.setRevisions(
+      'docRevSet006',
+      { enabled: false },
+      bearer(pat),
+    );
+
+    assert.equal(bySession.status, 200);
+    assert.equal(byPat.status, 200);
+  });
+
+  test('認証なし、他人のセッション、本文更新用のトークンの拒否に成功。', async () => {
+    const api = createApi();
+    await api.seedDocument({ id: 'docRevSet007', revisionsEnabled: false });
+
+    const anonymous = await api.setRevisions('docRevSet007', {
+      enabled: true,
+    });
+    const stranger = await api.setRevisions(
+      'docRevSet007',
+      { enabled: true },
+      await sessionCookie('stranger'),
+    );
+    const modifyToken = await api.setRevisions(
+      'docRevSet007',
+      { enabled: true },
+      bearer(generateCapabilityToken('modify')),
+    );
+
+    assert.equal(anonymous.status, 401);
+    assert.equal(stranger.status, 401);
+    assert.ok([401, 403].includes(modifyToken.status));
+    assert.equal(
+      api.sqlite
+        .prepare('SELECT revisions_enabled AS v FROM documents WHERE id = ?')
+        .get('docRevSet007')?.v,
+      0,
+    );
+  });
+
+  test('真偽値以外の指定と不正な JSON の拒否に成功。', async () => {
+    const api = createApi();
+    const { editToken } = await api.seedDocument({ id: 'docRevSet008' });
+
+    const invalid = await api.setRevisions(
+      'docRevSet008',
+      { enabled: 'yes' },
+      bearer(editToken),
+    );
+    const broken = await api.setRevisions(
+      'docRevSet008',
+      '{',
+      bearer(editToken),
+    );
+
+    assert.equal(invalid.status, 400);
+    assert.equal(broken.status, 400);
+  });
+
+  test('削除済みの文書に対する 404 の返却に成功。', async () => {
+    const api = createApi();
+    const { editToken } = await api.seedDocument({
+      id: 'docRevSet009',
+      status: 'deleted',
+    });
+
+    const res = await api.setRevisions(
+      'docRevSet009',
+      { enabled: true },
+      bearer(editToken),
+    );
+
+    assert.equal(res.status, 404);
   });
 });

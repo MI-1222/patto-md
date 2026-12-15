@@ -108,6 +108,7 @@ export function createDocumentAuthMiddleware(
           visibility,
           passcode_hash,
           folder_id,
+          revisions_enabled,
           created_at,
           updated_at
         FROM documents
