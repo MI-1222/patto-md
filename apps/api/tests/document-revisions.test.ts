@@ -1,5 +1,5 @@
 /**
- * 文書の更新時のリビジョンの退避と、保持件数の上限の検査。
+ * 文書の更新時のリビジョンの退避と、保持件数の上限、再公開での付け替えの検査。
  */
 
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import {
 import { Hono } from 'hono';
 import {
   buildRevisionR2Key,
+  relocateRevisionR2Key,
   resolveRevisionActor,
 } from '../src/lib/document-revisions.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
@@ -41,8 +42,14 @@ function createApi() {
   const { db: baseDb, sqlite } = createSqliteD1();
   /** キーごとの実体。 */
   const objects = new Map<string, string>();
+  /** `put` を受けたキーの記録。 */
+  const putKeys: string[] = [];
   const hooks: {
     beforeHead?: () => void;
+    /** 次の `get` の直前に 1 度だけ呼ぶ。 */
+    beforeGet?: () => void;
+    /** 真を返すキーの `get` を、例外にする。 */
+    failGet?: (key: string) => boolean;
     /** `true` の間、D1 の batch を、何も書き込まずに失敗させる。 */
     failBatch?: boolean;
     /** `true` の間、D1 の batch が確定した後に、失敗を返す。 */
@@ -76,6 +83,12 @@ function createApi() {
         : { size: 1024, httpMetadata: { contentType: 'image/png' } };
     },
     get: async (key: string) => {
+      const hook = hooks.beforeGet;
+      hooks.beforeGet = undefined;
+      hook?.();
+      if (hooks.failGet?.(key)) {
+        throw new Error('R2 の読み取りの失敗: テストで注入');
+      }
       const body = objects.get(key);
       if (body === undefined) return null;
       return {
@@ -86,6 +99,7 @@ function createApi() {
       };
     },
     put: async (key: string, body: string) => {
+      putKeys.push(key);
       objects.set(key, body);
     },
     delete: async (key: string) => {
@@ -161,7 +175,14 @@ function createApi() {
         { title: '二版', contentR2Key, attachments: [] },
         headers,
       );
-    return { id, contentKey, update, putWithKey };
+    const renew = (target: ExpirationPreset) =>
+      send(
+        'POST',
+        `/api/documents/${id}/renew`,
+        { expiration: target },
+        headers,
+      );
+    return { id, contentKey, update, putWithKey, renew };
   };
 
   const revisionsOf = (id: string) =>
@@ -172,7 +193,7 @@ function createApi() {
       )
       .all(id) as unknown as RevisionRow[];
 
-  return { publish, revisionsOf, objects, sqlite, hooks };
+  return { publish, revisionsOf, objects, putKeys, sqlite, hooks };
 }
 
 describe('更新でのリビジョンの退避', () => {
@@ -425,6 +446,172 @@ describe('リビジョンの保持件数の上限', () => {
   });
 });
 
+describe('再公開でのリビジョンの付け替え', () => {
+  test('プレフィックスが変わる場合の、新しいプレフィックスへの移動と旧い実体の削除に成功。', async () => {
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    const [before] = api.revisionsOf(id);
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 200);
+    const [after] = api.revisionsOf(id);
+    assert.notEqual(after.content_r2_key, before.content_r2_key);
+    assert.match(
+      after.content_r2_key,
+      new RegExp(`^exp-30d/revisions/${id}/1-[0-9a-f-]{36}\\.md$`),
+    );
+    assert.equal(api.objects.get(after.content_r2_key), '# 初版');
+    assert.equal(api.objects.has(before.content_r2_key), false);
+  });
+
+  test('プレフィックスが同じ場合の、キーの維持と実体の保持に成功。', async () => {
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    const [before] = api.revisionsOf(id);
+
+    assert.equal((await renew('7days')).status, 200);
+
+    const [after] = api.revisionsOf(id);
+    assert.equal(after.content_r2_key, before.content_r2_key);
+    assert.equal(api.objects.get(after.content_r2_key), '# 初版');
+  });
+
+  test('無期限へ移す場合の、permanent のプレフィックスへの移動に成功。', async () => {
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+
+    assert.equal((await renew('never')).status, 200);
+
+    assert.match(
+      api.revisionsOf(id)[0].content_r2_key,
+      /^permanent\/revisions\//,
+    );
+  });
+
+  test('D1 の batch が失敗した場合の、行の保持とコピー先の削除に成功。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    const [before] = api.revisionsOf(id);
+    const keysBefore = new Set(api.objects.keys());
+    api.hooks.failBatch = true;
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 500);
+    assert.equal(api.revisionsOf(id)[0].content_r2_key, before.content_r2_key);
+    assert.equal(api.objects.get(before.content_r2_key), '# 初版');
+    assert.deepEqual(new Set(api.objects.keys()), keysBefore);
+  });
+
+  test('再公開の処理中に文書が更新された場合の、409 と行の保持とコピー先の削除に成功。', async () => {
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    assert.equal((await update('三版', '# 三')).status, 200);
+    const before = api.revisionsOf(id).map((row) => row.content_r2_key);
+    const keysBefore = new Set(api.objects.keys());
+    api.hooks.beforeGet = () => {
+      api.sqlite
+        .prepare('UPDATE documents SET updated_at = ? WHERE id = ?')
+        .run('2099-01-01T00:00:00.000Z', id);
+    };
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 409);
+    assert.deepEqual(
+      api.revisionsOf(id).map((row) => row.content_r2_key),
+      before,
+    );
+    assert.deepEqual(new Set(api.objects.keys()), keysBefore);
+  });
+
+  test('D1 が確定した後に失敗を受け取った場合の、移動先のリビジョンの本文の保持に成功。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    api.hooks.failAfterBatch = true;
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 500);
+    const [after] = api.revisionsOf(id);
+    assert.match(after.content_r2_key, /^exp-30d\/revisions\//);
+    assert.equal(api.objects.get(after.content_r2_key), '# 初版');
+  });
+
+  test('リビジョンの本文の読み取りが失敗した場合の、500 と行の保持とコピー先の削除に成功。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    const [before] = api.revisionsOf(id);
+    const keysBefore = new Set(api.objects.keys());
+    api.hooks.failGet = (key) => key === before.content_r2_key;
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 500);
+    assert.equal(api.revisionsOf(id)[0].content_r2_key, before.content_r2_key);
+    assert.deepEqual(new Set(api.objects.keys()), keysBefore);
+  });
+
+  test('同じプレフィックスでの再公開での、起算日を更新する再書き込みに成功。', async () => {
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    const [revision] = api.revisionsOf(id);
+    api.putKeys.length = 0;
+
+    assert.equal((await renew('7days')).status, 200);
+
+    assert.ok(api.putKeys.includes(revision.content_r2_key));
+  });
+
+  test('permanent のままの再公開での、リビジョンの本文を書き直さない確認に成功。', async () => {
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    assert.equal((await renew('never')).status, 200);
+    const [revision] = api.revisionsOf(id);
+    api.putKeys.length = 0;
+
+    assert.equal((await renew('never')).status, 200);
+
+    assert.equal(
+      api.revisionsOf(id)[0].content_r2_key,
+      revision.content_r2_key,
+    );
+    assert.equal(api.putKeys.includes(revision.content_r2_key), false);
+    assert.equal(api.objects.get(revision.content_r2_key), '# 初版');
+  });
+
+  test('実体の無いリビジョンがある場合の、再公開の成功とその行の保持に成功。', async () => {
+    const api = createApi();
+    const { id, update, renew } = await api.publish('7days');
+    assert.equal((await update('二版', '# 二')).status, 200);
+    assert.equal((await update('三版', '# 三')).status, 200);
+    const [lost, kept] = api.revisionsOf(id);
+    api.objects.delete(lost.content_r2_key);
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 200);
+    const [lostAfter, keptAfter] = api.revisionsOf(id);
+    assert.equal(lostAfter.content_r2_key, lost.content_r2_key);
+    assert.match(keptAfter.content_r2_key, /^exp-30d\/revisions\//);
+    assert.equal(api.objects.get(keptAfter.content_r2_key), '# 二');
+    assert.equal(api.objects.has(kept.content_r2_key), false);
+  });
+});
+
 describe('リビジョンのキーと実行者の解決', () => {
   test('有効期限のプレフィックスと文書 ID と番号を含む、毎回異なるキーの作成に成功。', () => {
     const first = buildRevisionR2Key('exp-7d/', 'doc1', 3);
@@ -439,6 +626,14 @@ describe('リビジョンのキーと実行者の解決', () => {
       buildRevisionR2Key('exp-7d/', 'doc1', 1).includes('/uploads/'),
       false,
     );
+  });
+
+  test('同じプレフィックスならキーを維持し、異なれば新しいキーを作る付け替えに成功。', () => {
+    const old = buildRevisionR2Key('exp-7d/', 'doc1', 2);
+
+    assert.equal(relocateRevisionR2Key(old, 'exp-7d/', 'doc1', 2), old);
+    const moved = relocateRevisionR2Key(old, 'exp-30d/', 'doc1', 2);
+    assert.match(moved, /^exp-30d\/revisions\/doc1\/2-[0-9a-f-]{36}\.md$/);
   });
 
   test('PAT で認可された場合の、PAT の持ち主の実行者としての解決に成功。', async () => {

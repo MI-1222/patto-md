@@ -83,7 +83,9 @@ import {
 import {
   buildRevisionStatements,
   discardRevisionObjects,
+  findReferencedRevisionKeys,
   prepareRevision,
+  relocateRevisionR2Key,
   resolveRevisionActor,
   type PreparedRevision,
 } from '../lib/document-revisions.ts';
@@ -2295,6 +2297,8 @@ documentsRouter.delete(
  * 所有者のいない文書を無期限 (`never`) へ再公開する要求は、何も書き込まずに 403 を返す。
  * いずれの場合も D1 は変更せず、旧キーを削除しない。中止した場合は、この要求が作ったコピー先を削除する。
  * `permanent/` に置かれたままの添付は書き直さず、キーが変わらない添付の D1 の行も更新しない。
+ * リビジョンの本文も、添付と同じ規則で新しいプレフィックスへ移す。実体の無いリビジョンは、再公開を止めずに、そのまま残す。
+ * 過去のリビジョンの本文中の画像の URL は、書き換えない。
  */
 documentsRouter.post(
   '/:id/renew',
@@ -2418,7 +2422,10 @@ documentsRouter.post(
         return;
       }
       try {
-        const referenced = await findReferencedR2Keys(c.env.DB, createdKeys);
+        const referenced = new Set([
+          ...(await findReferencedR2Keys(c.env.DB, createdKeys)),
+          ...(await findReferencedRevisionKeys(c.env.DB, createdKeys)),
+        ]);
         const deletions = await Promise.allSettled(
           createdKeys
             .filter((key) => !referenced.has(key))
@@ -2451,6 +2458,17 @@ documentsRouter.post(
       )
         .bind(id)
         .all<{ id: string; r2_key: string; file_size: number }>();
+
+      const { results: revisions } = await c.env.DB.prepare(
+        `SELECT id, revision_number, content_r2_key
+        FROM document_revisions WHERE document_id = ?`,
+      )
+        .bind(id)
+        .all<{
+          id: string;
+          revision_number: number;
+          content_r2_key: string;
+        }>();
 
       /** 旧キーから新キーへの対応。同じキーを複数回持つ文書があるため、重複を除く。 */
       const keyMigrations = new Map(
@@ -2554,6 +2572,47 @@ documentsRouter.post(
         return await respondMissingSource();
       }
 
+      // リビジョンの本文も、文書と同じプレフィックスへ移し、ライフサイクルの起点を更新する。
+      // 履歴の欠落で再公開を止めないように、実体の無い版は移さず、行も書き換えない。
+      const revisionEntries = revisions.map((revision) => ({
+        id: revision.id,
+        oldKey: revision.content_r2_key,
+        newKey: relocateRevisionR2Key(
+          revision.content_r2_key,
+          newPrefix,
+          id,
+          revision.revision_number,
+        ),
+      }));
+      createdKeys.push(
+        ...revisionEntries
+          .filter(({ oldKey, newKey }) => oldKey !== newKey)
+          .map(({ newKey }) => newKey),
+      );
+      // 1 件の失敗で先に抜けると、実行中のコピーが中止の後始末より後に書き込まれ、参照の無い実体が残る。
+      // 全件の完了を待ってから、失敗を送出する。
+      const revisionResults = await Promise.allSettled(
+        revisionEntries.map(({ oldKey, newKey }) =>
+          oldKey === newKey && newKey.startsWith(permanentPrefix)
+            ? c.env.BUCKET.head(oldKey).then((object) => object !== null)
+            : copyR2Object(c.env.BUCKET, oldKey, newKey),
+        ),
+      );
+      const revisionFailure = revisionResults.find(
+        (result) => result.status === 'rejected',
+      );
+      if (revisionFailure) {
+        throw revisionFailure.reason;
+      }
+      const revisionCopied = revisionResults.map(
+        (result) => result.status === 'fulfilled' && result.value,
+      );
+      /** 実体を移せたリビジョンのうち、キーが変わるもの。 */
+      const revisionMigrations = revisionEntries.filter(
+        ({ oldKey, newKey }, index) =>
+          revisionCopied[index] && oldKey !== newKey,
+      );
+
       await c.env.BUCKET.put(newContentKey, updatedContentText, {
         httpMetadata: {
           contentType: 'text/markdown; charset=utf-8',
@@ -2578,6 +2637,12 @@ documentsRouter.post(
             `UPDATE attachments SET r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
           ).bind(migration.newR2Key, migration.id, ...unchanged.params),
         );
+      const revisionStatements = revisionMigrations.map(
+        ({ id: revisionId, newKey }) =>
+          c.env.DB.prepare(
+            `UPDATE document_revisions SET content_r2_key = ? WHERE id = ? AND ${unchanged.sql}`,
+          ).bind(newKey, revisionId, ...unchanged.params),
+      );
       const documentStatement = c.env.DB.prepare(
         `UPDATE documents
         SET expires_at = ?,
@@ -2597,6 +2662,7 @@ documentsRouter.post(
 
       const batchResults = await c.env.DB.batch([
         ...attachmentStatements,
+        ...revisionStatements,
         documentStatement,
       ]);
       if (batchResults.at(-1)?.meta.changes === 0) {
@@ -2605,9 +2671,12 @@ documentsRouter.post(
       }
       isCommitted = true;
 
-      replacedKeys = [...keyMigrations]
-        .filter(([oldKey, newKey]) => oldKey !== newKey)
-        .map(([oldKey]) => oldKey);
+      replacedKeys = [
+        ...[...keyMigrations]
+          .filter(([oldKey, newKey]) => oldKey !== newKey)
+          .map(([oldKey]) => oldKey),
+        ...revisionMigrations.map(({ oldKey }) => oldKey),
+      ];
     } catch (error) {
       await discardCreatedKeys();
       if (error instanceof R2ContentTooLargeError) {

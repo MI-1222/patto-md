@@ -9,6 +9,7 @@
 
 import {
   MAX_DOCUMENT_REVISIONS,
+  extractExpirationPrefix,
   type DocumentRevisionSource,
   type OwnerProvider,
 } from '@patto-md/shared';
@@ -75,6 +76,29 @@ export function buildRevisionR2Key(
   revisionNumber: number,
 ): string {
   return `${prefix}revisions/${documentId}/${revisionNumber}-${crypto.randomUUID()}.md`;
+}
+
+/**
+ * 有効期限の変更で、リビジョンの本文を移す先のキーを決める。
+ *
+ * プレフィックスが変わる場合は、毎回新しい識別子を持つキーにする。
+ * プレフィックスが同じ場合は同じキーを返し、呼び出し側が再 PUT で起算日を更新する。
+ *
+ * @param oldKey - 現在の R2 キー。
+ * @param newPrefix - 変更後のプレフィックス。
+ * @param documentId - 文書 ID。
+ * @param revisionNumber - リビジョンの通し番号。
+ * @returns 移動先のキー。
+ */
+export function relocateRevisionR2Key(
+  oldKey: string,
+  newPrefix: string,
+  documentId: string,
+  revisionNumber: number,
+): string {
+  return extractExpirationPrefix(oldKey) === newPrefix
+    ? oldKey
+    : buildRevisionR2Key(newPrefix, documentId, revisionNumber);
 }
 
 /**
