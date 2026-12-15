@@ -48,6 +48,10 @@ export interface PublishParams {
   allowIncompletePublish?: boolean;
   /** Cloudflare Turnstile ボット検証トークン。 */
   turnstileToken?: string;
+  /** 投稿先のフォルダの ID。省くとフォルダに所属させない。 */
+  folderId?: string;
+  /** 文書に付けるタグ。省く、または空ならタグを付けない。 */
+  tags?: readonly string[];
   /** 公開成功時のコールバック関数。指定時は自動遷移を行わずに呼び出す。 */
   onSuccess?: (response: DocumentCommitResponse) => void;
 }
