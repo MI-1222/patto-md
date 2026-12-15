@@ -19,6 +19,7 @@ import {
   DownloadIcon,
   CheckIcon,
   ClockIcon,
+  FolderIcon,
   PhotoIcon,
 } from '../svg/ActionIcons';
 
@@ -30,6 +31,11 @@ export interface DocumentCardProps {
   document: DocumentListItem;
   /** 閲覧中のブラウザで作成したドキュメントかどうかの真偽値。 */
   isMine?: boolean;
+  /**
+   * 「整理」ボタンを押したときのコールバック。
+   * 渡した場合だけ、フォルダへの移動とタグの付け替えのボタンを出す。
+   */
+  onOrganize?: () => void;
 }
 
 /**
@@ -116,6 +122,7 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
 export const DocumentCard: React.FC<DocumentCardProps> = ({
   document: doc,
   isMine = false,
+  onOrganize,
 }) => {
   const [urlCopied, setUrlCopied] = useState<boolean>(false);
   const [markdownCopied, setMarkdownCopied] = useState<boolean>(false);
@@ -327,6 +334,18 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {onOrganize && (
+              <button
+                type="button"
+                onClick={onOrganize}
+                className="flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100"
+                title="フォルダへの移動とタグの付け替え"
+                aria-label="整理"
+              >
+                <FolderIcon className="size-3.5 text-neutral-400" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleCopyUrl}

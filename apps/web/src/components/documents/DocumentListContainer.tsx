@@ -38,6 +38,7 @@ import {
 } from '../../lib/folders/ownedFolders';
 import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
 import { DocumentCard } from './DocumentCard';
+import { DocumentOrganizeModal } from './DocumentOrganizeModal';
 import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from './useOwnedFolders';
 import { TagFilterChips } from './TagFilterChips';
@@ -191,6 +192,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     initialUser ?? null,
+  );
+  /** 整理のモーダルで開いている文書。開いていなければ `null`。 */
+  const [organizeTarget, setOrganizeTarget] = useState<DocumentListItem | null>(
+    null,
   );
 
   useEffect(() => {
@@ -1100,6 +1105,15 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   key={doc.id}
                   document={doc}
                   isMine={myDocumentIds.includes(doc.id)}
+                  // 編集用トークンを持つ文書と、ログイン中の自分の文書の一覧の文書だけを、整理できる。
+                  // タグが分からない文書は整理させない (タグは全体を置き換えて保存するため)。
+                  onOrganize={
+                    doc.tags !== undefined &&
+                    (Boolean(getDocumentTokens(doc.id)?.editToken) ||
+                      (activeTab === 'mine' && currentUser !== null))
+                      ? () => setOrganizeTarget(doc)
+                      : undefined
+                  }
                 />
               ))}
             </div>
@@ -1137,6 +1151,22 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           )}
         </div>
       </div>
+
+      {organizeTarget && organizeTarget.tags !== undefined && (
+        <DocumentOrganizeModal
+          key={organizeTarget.id}
+          document={{
+            id: organizeTarget.id,
+            title: organizeTarget.title,
+            folder: organizeTarget.folder,
+            tags: organizeTarget.tags,
+          }}
+          token={getDocumentTokens(organizeTarget.id)?.editToken ?? null}
+          isSignedIn={currentUser !== null}
+          onClose={() => setOrganizeTarget(null)}
+          onOrganized={() => window.location.reload()}
+        />
+      )}
     </div>
   );
 };
