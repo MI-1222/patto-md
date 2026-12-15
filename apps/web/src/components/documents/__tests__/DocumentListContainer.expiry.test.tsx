@@ -8,6 +8,7 @@ import type {
   FolderListItem,
 } from '@patto-md/shared';
 import { DocumentListContainer } from '../DocumentListContainer';
+import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../../lib/ui/headerNav';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
 
 // React 19 の act 環境フラグを有効化。
@@ -303,5 +304,24 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
 
     expect(window.location.search).toBe('?mine=1&expiry=grace');
     expect(documentUrls().at(-1)?.searchParams.get('page')).toBe('1');
+  });
+
+  it('絞り込みの URL を書き換えたら、ヘッダーの強調を合わせさせるイベントを送る。', async () => {
+    // 送信の時点で、URL が書き換わった後であることを確かめるため、そのときの検索文字列を控える。
+    const searches: string[] = [];
+    const listener = () => searches.push(window.location.search);
+    window.addEventListener(DOCUMENT_LIST_URL_CHANGED_EVENT, listener);
+    try {
+      await renderList();
+
+      // 初期の URL は `?mine=1` のため、解除すると検索文字列が空になる。
+      await click(button('自分の文書のみ'));
+      expect(searches.at(-1)).toBe('');
+
+      await click(button('自分の文書のみ'));
+      expect(searches.at(-1)).toBe('?mine=1');
+    } finally {
+      window.removeEventListener(DOCUMENT_LIST_URL_CHANGED_EVENT, listener);
+    }
   });
 });

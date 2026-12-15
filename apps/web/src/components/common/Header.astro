@@ -39,6 +39,7 @@ const isMineActive =
     <nav class="flex items-center gap-3 text-sm whitespace-nowrap text-neutral-400 sm:gap-5">
       <a
         href="/documents"
+        data-header-nav="all-documents"
         class:list={[
           'text-xs font-mono transition-colors hover:text-neutral-100',
           isDocumentsActive && !isMineActive
@@ -50,6 +51,7 @@ const isMineActive =
       </a>
       <a
         href="/documents?mine=1"
+        data-header-nav="my-documents"
         class:list={[
           'text-xs font-mono transition-colors hover:text-neutral-100',
           isMineActive ? 'text-blue-400 font-semibold' : 'text-neutral-400',
@@ -85,3 +87,10 @@ const isMineActive =
     </nav>
   </div>
 </header>
+
+<script>
+  // 文書一覧は、自分の文書のみの切り替えで `pushState` するため、ヘッダーの強調を URL の変化に追従させる。
+  import { watchHeaderDocumentsNav } from '../../lib/ui/headerNav';
+
+  watchHeaderDocumentsNav(document, window, () => window.location);
+</script>

@@ -27,6 +27,7 @@ import {
   getDocumentTokens,
   removeDocumentTokens,
 } from '../../lib/storage/tokens';
+import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../lib/ui/headerNav';
 import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
 import { clearTagCandidates } from '../../lib/documents/tagCandidateCache';
 import {
@@ -162,6 +163,8 @@ function syncUrlState(
   } else {
     window.history.pushState(null, '', newUrl);
   }
+  // ヘッダーの強調を、書き換えた URL に合わせさせる。
+  window.dispatchEvent(new Event(DOCUMENT_LIST_URL_CHANGED_EVENT));
 }
 
 /**
