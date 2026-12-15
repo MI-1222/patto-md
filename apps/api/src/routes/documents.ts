@@ -2855,7 +2855,9 @@ documentsRouter.post(
         createdKeys.push(newContentKey);
       }
 
-      const copied = await Promise.all([
+      // 1 件の失敗で先に抜けると、実行中のコピーが中止の後始末より後に書き込まれ、参照の無い実体が残る。
+      // 全件の完了を待ってから、失敗を送出する。
+      const copyResults = await Promise.allSettled([
         ...attachmentCopies.map(([oldKey, newKey]) =>
           copyR2Object(c.env.BUCKET, oldKey, newKey),
         ),
@@ -2864,6 +2866,15 @@ documentsRouter.post(
           async ([key]) => (await c.env.BUCKET.head(key)) !== null,
         ),
       ]);
+      const copyFailure = copyResults.find(
+        (result) => result.status === 'rejected',
+      );
+      if (copyFailure) {
+        throw copyFailure.reason;
+      }
+      const copied = copyResults.map(
+        (result) => result.status === 'fulfilled' && result.value,
+      );
       if (copied.includes(false)) {
         await discardCreatedKeys();
         return await respondMissingSource();

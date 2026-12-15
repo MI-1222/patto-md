@@ -695,6 +695,30 @@ describe('renew を中止したときのコピー先', () => {
     ]);
   });
 
+  test('添付のコピーが 1 件だけ失敗した場合は、実行中の他のコピーの完了後に削除し、コピー先が残らない。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const keys = keysOf('partial-reject');
+    const second = 'exp-7d/uploads/partial-reject-second/b.png';
+    const { id, renew } = await api.publish(keys.content, [keys.image, second]);
+    const before = [...api.objects.keys()].sort();
+    api.hooks.beforePut = async (key) => {
+      if (key.endsWith('/a.png')) {
+        throw new Error('R2 の失敗');
+      }
+      // 失敗した側より遅れて、実行中のコピーが書き込まれる状況を作る。
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+
+    const res = await renew('30days');
+    // 応答の後に、実行中のコピーが書き込まれる場合に備えて待つ。
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    assert.equal(res.status, 500);
+    assert.deepEqual([...api.objects.keys()].sort(), before);
+    api.assertIntact(id);
+  });
+
   test('実行中に文書が変更されて 409 となった場合は、コピー先を削除する。', async () => {
     const api = createApi();
     const keys = keysOf('conflict-cleanup');
