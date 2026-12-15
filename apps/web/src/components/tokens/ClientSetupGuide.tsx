@@ -153,7 +153,7 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
           <div className="space-y-2">
             <p className="text-[11px] leading-relaxed text-neutral-400">
               CLIはnpmへ公開していません。GitHubのReleaseで配布しているパッケージを、次のコマンドでインストールしてください。Node.js
-              18以降が必要です。
+              20以降が必要です。
             </p>
             <div className="relative rounded-lg border border-neutral-800 bg-neutral-900/90 p-3 font-mono text-[11px] text-neutral-200 select-all">
               <pre className="overflow-x-auto pr-20 break-all whitespace-pre-wrap">

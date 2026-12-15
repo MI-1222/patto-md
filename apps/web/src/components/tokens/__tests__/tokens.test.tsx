@@ -753,7 +753,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expect(text).not.toContain('npx');
       expect(text).not.toContain('@patto-md/cli');
       expect(text).toContain('npmへ公開していません');
-      expect(text).toContain('Node.js 18以降');
+      expect(text).toContain('Node.js 20以降');
       expect(text).toContain(installCommand);
       expect(text.indexOf(installCommand)).toBeLessThan(
         text.indexOf('patto-md login --api-url'),
