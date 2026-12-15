@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_TAG_LENGTH,
   MAX_TAGS_PER_DOCUMENT,
+  type FolderCreateResponse,
   type FolderListItem,
 } from '@patto-md/shared';
 import {
   buildOwnedDestinationFolders,
   buildPublishHref,
+  createdFolderToListItem,
   KEEP_FOLDER_VALUE,
   parseTagInput,
   planOrganize,
@@ -252,5 +254,59 @@ describe('整理の計画(`planOrganize`)', () => {
       movesFolder: true,
       changesTags: true,
     });
+  });
+});
+
+describe('作成したフォルダの一覧の項目(`createdFolderToListItem`)', () => {
+  /** 作成の応答を作る。 */
+  const created = (parentId: string | null): FolderCreateResponse => ({
+    id: 'n',
+    slug: 'new-folder',
+    title: '新しい',
+    description: '説明',
+    parentId,
+    depth: parentId ? 1 : 0,
+    visibility: 'unlisted',
+    effectiveVisibility: 'unlisted',
+    isProtected: false,
+    acceptSubmissions: true,
+    tagLimit: null,
+    ownerUserId: '1',
+    ownerProvider: 'github',
+    aliases: [],
+    createdAt: '2026-12-15T00:00:00.000Z',
+    updatedAt: '2026-12-15T00:00:00.000Z',
+    url: '/f/new-folder',
+    editToken: 'x'.repeat(43),
+  });
+
+  it('応答の値を引き継ぎ、文書の数を 0 にする。', () => {
+    expect(createdFolderToListItem(created(null))).toEqual({
+      id: 'n',
+      slug: 'new-folder',
+      title: '新しい',
+      description: '説明',
+      parentId: null,
+      depth: 0,
+      visibility: 'unlisted',
+      effectiveVisibility: 'unlisted',
+      acceptSubmissions: true,
+      documentCount: 0,
+      createdAt: '2026-12-15T00:00:00.000Z',
+    });
+  });
+
+  it('子フォルダは、選択肢で親の下に並び、表示名に親の名前を含める。', () => {
+    const result = buildOwnedDestinationFolders([
+      folder('a', 'あ'),
+      folder('b', 'い'),
+      createdFolderToListItem(created('a')),
+    ]);
+
+    expect(result.map((item) => item.label)).toEqual([
+      'あ',
+      'あ / 新しい',
+      'い',
+    ]);
   });
 });

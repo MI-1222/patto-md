@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { parseFolderReference } from '@patto-md/shared';
+import {
+  parseFolderReference,
+  type FolderCreateResponse,
+  type FolderListItem,
+} from '@patto-md/shared';
 import {
   ApiError,
   fetchFolder,
@@ -8,6 +12,7 @@ import {
 import { fetchOwnedFolders } from '../../lib/api/folderAdmin';
 import {
   buildOwnedDestinationFolders,
+  createdFolderToListItem,
   DESTINATION_FOLDER_QUERY_KEY,
   parseTagInput,
   type DestinationFolder,
@@ -52,6 +57,8 @@ export interface PublishDestinationState {
   selectedFolder: DestinationFolder | null;
   /** フォルダの選択を変える。空文字列でフォルダに入れない。 */
   selectFolder: (folderId: string) => void;
+  /** 作成したフォルダを、自分のフォルダの選択肢に加えて選ぶ。一覧は取り直さない。 */
+  addCreatedFolder: (created: FolderCreateResponse) => void;
   /** 「ほかのフォルダ」の入力欄の文字列。 */
   referenceInput: string;
   /** 「ほかのフォルダ」の入力欄を書き換える。誤りの表示は消す。 */
@@ -106,6 +113,7 @@ function readFolderQuery(): FolderQuery {
  * 公開の画面の投稿先 (フォルダとタグ) の状態を管理する。
  *
  * - ログイン中は、自分のフォルダを 1 回取得し、選択肢にする。
+ * - 公開の画面で作ったフォルダは、取り直さずに選択肢へ加えて選ぶ。取得の途中に作った場合も、取得の結果で消さない。
  * - URL の `?folder=<slug>` を、最初の選択に使う (フォルダのページの「このフォルダへ投稿」から開いた場合)。
  * - 自分のフォルダ以外は、URL を貼って調べる。投稿を受け付けているフォルダだけを、投稿先にできる。
  * - パスコード保護のフォルダは、フォルダのページでパスコードを照合した後でないと、API が投稿を断る。
@@ -124,7 +132,14 @@ export function usePublishDestination(
     initialFolderId = '',
     initialTagsText = '',
   } = options;
-  const [ownedFolders, setOwnedFolders] = useState<DestinationFolder[]>([]);
+  /** 取得した自分のフォルダと、この画面で作ったフォルダ。選択肢はここから組み立てる。 */
+  const [ownedItems, setOwnedItems] = useState<FolderListItem[]>([]);
+  /** この画面で作ったフォルダ。取得の結果に含まれなくても、選択肢に残すために持つ。 */
+  const createdItemsRef = useRef<FolderListItem[]>([]);
+  const ownedFolders = useMemo(
+    () => buildOwnedDestinationFolders(ownedItems),
+    [ownedItems],
+  );
   const [ownedStatus, setOwnedStatus] =
     useState<OwnedFoldersLoadStatus>('idle');
   const [extraFolder, setExtraFolder] = useState<DestinationFolder | null>(
@@ -159,7 +174,7 @@ export function usePublishDestination(
   useEffect(() => {
     if (isSignedIn === null) return;
     if (!isSignedIn) {
-      setOwnedFolders([]);
+      setOwnedItems([]);
       setOwnedStatus('idle');
       return;
     }
@@ -168,13 +183,17 @@ export function usePublishDestination(
     fetchOwnedFolders(apiBaseUrl)
       .then((items) => {
         if (cancelled) return;
-        setOwnedFolders(buildOwnedDestinationFolders(items));
+        const fetchedIds = new Set(items.map((item) => item.id));
+        setOwnedItems([
+          ...items,
+          ...createdItemsRef.current.filter((item) => !fetchedIds.has(item.id)),
+        ]);
         setOwnedStatus('loaded');
       })
       .catch((error) => {
         if (cancelled) return;
         console.warn('自分のフォルダの取得に失敗。', error);
-        setOwnedFolders([]);
+        setOwnedItems([...createdItemsRef.current]);
         setOwnedStatus('error');
       });
     return () => {
@@ -342,6 +361,22 @@ export function usePublishDestination(
     setReferenceError(null);
   }, []);
 
+  const addCreatedFolder = useCallback(
+    (created: FolderCreateResponse) => {
+      const item = createdFolderToListItem(created);
+      createdItemsRef.current = [
+        ...createdItemsRef.current.filter((folder) => folder.id !== item.id),
+        item,
+      ];
+      setOwnedItems((items) => [
+        ...items.filter((folder) => folder.id !== item.id),
+        item,
+      ]);
+      selectFolder(item.id);
+    },
+    [selectFolder],
+  );
+
   const selectedFolder = useMemo(() => {
     if (selectedFolderId === '') return null;
     return (
@@ -367,6 +402,7 @@ export function usePublishDestination(
     selectedFolderId,
     selectedFolder,
     selectFolder,
+    addCreatedFolder,
     referenceInput,
     setReferenceInput,
     addReference,

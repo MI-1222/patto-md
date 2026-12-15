@@ -22,6 +22,7 @@ function createState(
     selectedFolderId: '',
     selectedFolder: null,
     selectFolder: vi.fn(),
+    addCreatedFolder: vi.fn(),
     referenceInput: '',
     setReferenceInput: vi.fn(),
     addReference: vi.fn(async () => {}),
@@ -64,6 +65,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
       legend?: string;
       noneLabel?: string;
       leadingOptions?: readonly { value: string; label: string }[];
+      onCreateFolder?: () => void;
     } = {},
   ) {
     await act(async () => {
@@ -75,6 +77,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
           legend={options.legend}
           noneLabel={options.noneLabel}
           leadingOptions={options.leadingOptions}
+          onCreateFolder={options.onCreateFolder}
         />,
       );
     });
@@ -374,5 +377,44 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
       );
     });
     expect(destination.addReference).toHaveBeenCalledTimes(1);
+  });
+
+  describe('新しいフォルダ', () => {
+    /** 「新しいフォルダ」のボタンを返す。 */
+    const createButton = () =>
+      Array.from(container.querySelectorAll('button')).find(
+        (button) => button.textContent === '＋ 新しいフォルダ',
+      );
+
+    it('ログイン中で onCreateFolder を渡したときだけ出し、押すと呼ぶ。', async () => {
+      const onCreateFolder = vi.fn();
+      await render(createState(), { isSignedIn: true, onCreateFolder });
+
+      await act(async () => {
+        createButton()?.click();
+      });
+
+      expect(onCreateFolder).toHaveBeenCalledTimes(1);
+    });
+
+    it('未ログインと、onCreateFolder を渡さない場合は出さない。', async () => {
+      await render(createState(), {
+        isSignedIn: false,
+        onCreateFolder: vi.fn(),
+      });
+      expect(createButton()).toBeUndefined();
+
+      await render(createState(), { isSignedIn: true });
+      expect(createButton()).toBeUndefined();
+    });
+
+    it('自分のフォルダの読み込みに失敗していても出す。', async () => {
+      await render(createState({ ownedStatus: 'error' }), {
+        isSignedIn: true,
+        onCreateFolder: vi.fn(),
+      });
+
+      expect(createButton()).toBeDefined();
+    });
   });
 });

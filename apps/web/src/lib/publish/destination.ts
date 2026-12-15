@@ -8,6 +8,7 @@ import {
   MAX_TAGS_PER_DOCUMENT,
   splitTagList,
   validateTag,
+  type FolderCreateResponse,
   type FolderListItem,
 } from '@patto-md/shared';
 
@@ -87,6 +88,32 @@ export function buildOwnedDestinationFolders(
   };
   visit(null, '');
   return result;
+}
+
+/**
+ * 作成したフォルダの応答を、自分のフォルダの一覧の 1 件の形にする。
+ *
+ * 公開の画面で作ったフォルダを、一覧を取り直さずに選択肢へ加えるために使う。作ったばかりのため、文書の数は 0 とする。
+ *
+ * @param created - フォルダの作成の応答。
+ * @returns 自分のフォルダの一覧の 1 件。
+ */
+export function createdFolderToListItem(
+  created: FolderCreateResponse,
+): FolderListItem {
+  return {
+    id: created.id,
+    slug: created.slug,
+    title: created.title,
+    description: created.description,
+    parentId: created.parentId,
+    depth: created.depth,
+    visibility: created.visibility,
+    effectiveVisibility: created.effectiveVisibility,
+    acceptSubmissions: created.acceptSubmissions,
+    documentCount: 0,
+    createdAt: created.createdAt,
+  };
 }
 
 /**
