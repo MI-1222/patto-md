@@ -5,6 +5,7 @@ import { organizeDocument } from '../../lib/api/documentAdmin';
 import { KEEP_FOLDER_VALUE, planOrganize } from '../../lib/publish/destination';
 import { PublishDestinationFields } from '../dropzone/PublishDestinationFields';
 import { usePublishDestination } from '../dropzone/usePublishDestination';
+import { useModalFocus } from '../../lib/ui/modalFocus';
 
 /** 整理の対象の文書。 */
 export interface OrganizeTargetDocument {
@@ -64,19 +65,22 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
     initialTagsText: currentTags.join(' '),
   });
   const [submitError, setSubmitError] = useState<string | null>(null);
-  /** モーダルの外枠。開いたときにフォーカスを移す先を探す。 */
+  /** モーダルの外枠 (背景を含む)。背景の不活性化と Tab キーの巡回の基準にする。 */
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** モーダルのカード。開いたときにフォーカスを移す先を探す。 */
   const dialogRef = useRef<HTMLDivElement>(null);
   /** 背景の上で押し始めたか。カードの中から外へドラッグして離したときに、閉じないようにする。 */
   const isBackdropPressedRef = useRef(false);
 
-  // 開いたら、モーダルの中へフォーカスを移し、閉じたら、開く前の要素へ戻す。
+  // 開いている間は Tab キーの移動と背景を閉じ込め、閉じたら、開く前の要素へフォーカスを戻す。
+  useModalFocus(rootRef);
+
+  // 開いたら、モーダルの中へフォーカスを移す。
   useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
     const first =
       dialogRef.current?.querySelector<HTMLElement>('select, input') ??
       dialogRef.current?.querySelector<HTMLElement>('button');
     first?.focus();
-    return () => previouslyFocused?.focus?.();
   }, []);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -144,10 +148,12 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
 
   return (
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="document-organize-title"
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm focus:outline-none"
       onMouseDown={(event) => {
         isBackdropPressedRef.current = event.target === event.currentTarget;
       }}
