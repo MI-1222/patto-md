@@ -3,11 +3,13 @@ import type { FC, ReactNode } from 'react';
 /**
  * 一覧の列の定義。題名、タグ (広い画面だけ)、期限、作成、操作の順に並べる。
  *
- * 各行 (`DocumentRow`) は subgrid でこの列を引き継ぐ。行ごとに操作のボタンの数が違っても、列の位置がそろう。
+ * 題名の列には最小の幅 (12rem) を持たせる。`minmax(0,1fr)` のままでは、ほかの列が先に幅を取り、題名が消える。
+ * タグの列は、題名を押しつぶさないよう上限を 10rem に抑える。
+ * 各行 (`DocumentRow`) は subgrid でこの列を引き継ぐ。行ごとに期限などの幅が違っても、列の位置がそろう。
  * 狭い画面では列を使わず、行の中で折り返す。
  */
 const LIST_GRID_CLASS =
-  'md:grid md:grid-cols-[minmax(0,1fr)_auto_auto_auto] lg:grid-cols-[minmax(0,1fr)_minmax(0,14rem)_auto_auto_auto]';
+  'md:grid md:grid-cols-[minmax(12rem,1fr)_auto_auto_auto] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,10rem)_auto_auto_auto]';
 
 /** 列の見出しのセルに共通のクラス。 */
 const HEADER_CELL_CLASS = 'py-2 font-medium';
@@ -64,7 +66,7 @@ export const DocumentListSkeleton: FC<DocumentListSkeletonProps> = ({
         <div className="hidden h-4 w-24 animate-pulse rounded bg-neutral-800/60 lg:block" />
         <div className="h-5 w-16 animate-pulse rounded-md bg-neutral-800/60" />
         <div className="hidden h-3 w-12 animate-pulse rounded bg-neutral-800/50 sm:block" />
-        <div className="h-7 w-20 animate-pulse rounded-lg bg-neutral-800/50" />
+        <div className="size-7 animate-pulse rounded-lg bg-neutral-800/50" />
       </div>
     ))}
   </div>
