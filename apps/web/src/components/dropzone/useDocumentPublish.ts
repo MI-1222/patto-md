@@ -127,7 +127,8 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
    * ドキュメントの公開処理を実行する。
    *
    * R2への直接アップロードとD1コミットの完了後、発行された `editToken` と `modifyToken` を
-   * `localStorage` へ退避し、管理用URLフラグメント付きパーマリンクへ遷移する。
+   * `localStorage` へ退避し、パーマリンクへ遷移する。
+   * 遷移先の URL には、編集トークンを含めない。
    *
    * @param params - 公開処理パラメータ。
    * @returns コミット結果レスポンス。失敗時は `null`。
@@ -162,13 +163,14 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
         });
         addMyDocumentId(commitResponse.id);
 
-        const adminUrl = `${commitResponse.url}#edit_token=${commitResponse.editToken}`;
-        setPublishedUrl(adminUrl);
+        // 編集トークンは保存済みで、閲覧ページはそこから権限を読む。
+        // URL に載せると、アドレスバーの共有でトークンが渡るため、含めない。
+        setPublishedUrl(commitResponse.url);
 
         if (onSuccess) {
           onSuccess(commitResponse);
         } else if (typeof window !== 'undefined') {
-          window.location.href = adminUrl;
+          window.location.href = commitResponse.url;
         }
 
         return commitResponse;

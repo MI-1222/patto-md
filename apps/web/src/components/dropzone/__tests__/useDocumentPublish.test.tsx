@@ -8,6 +8,7 @@ import {
   type UseDocumentPublishReturn,
 } from '../useDocumentPublish';
 import type { ParsedFiles } from '../types';
+import { getDocumentTokens } from '../../../lib/storage/tokens';
 
 const executePublishPipeline = vi.fn();
 
@@ -79,5 +80,89 @@ describe('useDocumentPublish 投稿先の受け渡し', () => {
     };
     expect(params.folderId).toBe('folder-id-1');
     expect(params.tags).toEqual(['設計', 'メモ']);
+  });
+
+  describe('公開の後の遷移', () => {
+    const originalLocation = window.location;
+    /** 文書の ID の形式 (12 文字) を満たす、コミット成功の応答。 */
+    const VALID_COMMIT_RESPONSE: DocumentCommitResponse = {
+      ...COMMIT_RESPONSE,
+      id: 'testSlug1234',
+      url: '/p/testSlug1234',
+    };
+    let navigatedTo: string | null;
+
+    beforeEach(() => {
+      executePublishPipeline.mockResolvedValue(VALID_COMMIT_RESPONSE);
+      window.localStorage.clear();
+      navigatedTo = null;
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: {
+          get href() {
+            return navigatedTo ?? '';
+          },
+          set href(value: string) {
+            navigatedTo = value;
+          },
+        },
+      });
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      });
+      window.localStorage.clear();
+    });
+
+    it.each([
+      ['パスコード保護の文書', 'secret-passcode'],
+      ['パスコードの無い文書', undefined],
+    ])(
+      '%s を公開した後は、編集トークンを含まない URL へ遷移する。',
+      async (_label, passcode) => {
+        act(() => root.render(<Probe />));
+
+        await act(async () => {
+          await latest!.publish({
+            parsedFiles: {} as ParsedFiles,
+            reconciliation: null,
+            parseResult: null,
+            markdownContent: '# テスト',
+            expiration: '7days',
+            visibility: passcode ? 'protected' : 'public',
+            passcode,
+          });
+        });
+
+        expect(navigatedTo).toBe(VALID_COMMIT_RESPONSE.url);
+        expect(navigatedTo).not.toContain('#');
+        expect(navigatedTo).not.toContain(VALID_COMMIT_RESPONSE.editToken);
+        expect(latest!.publishedUrl).toBe(VALID_COMMIT_RESPONSE.url);
+      },
+    );
+
+    it('遷移の前に、編集トークンを localStorage へ保存する。', async () => {
+      act(() => root.render(<Probe />));
+
+      await act(async () => {
+        await latest!.publish({
+          parsedFiles: {} as ParsedFiles,
+          reconciliation: null,
+          parseResult: null,
+          markdownContent: '# テスト',
+          expiration: '7days',
+        });
+      });
+
+      expect(getDocumentTokens(VALID_COMMIT_RESPONSE.id)?.editToken).toBe(
+        VALID_COMMIT_RESPONSE.editToken,
+      );
+      expect(getDocumentTokens(VALID_COMMIT_RESPONSE.id)?.modifyToken).toBe(
+        VALID_COMMIT_RESPONSE.modifyToken,
+      );
+    });
   });
 });
