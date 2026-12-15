@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useRef,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   AuthUser,
   DocumentVisibility,
@@ -24,6 +25,7 @@ import {
   KeyIcon,
   LockIcon,
   UserCheckIcon,
+  FolderIcon,
 } from '../svg/ActionIcons';
 import {
   claimDocument,
@@ -37,7 +39,12 @@ import {
   getDocumentTokens,
   type DocumentTokenRole,
 } from '../../lib/storage';
+import { fetchOwnedFolders } from '../../lib/api/folderAdmin';
 import { addMyDocumentId } from '../../lib/storage/myDocuments';
+import {
+  DocumentOrganizeModal,
+  type OrganizeTargetDocument,
+} from '../documents/DocumentOrganizeModal';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
 import {
@@ -72,6 +79,13 @@ export interface DocumentActionBarProps {
   ownerUserId?: string | null;
   /** 所有者プロバイダ種別(任意)。 */
   ownerProvider?: OwnerProvider | null;
+  /**
+   * 所属するフォルダ(任意)。所属しない場合は `null`。
+   * 限定公開やパスコード保護のフォルダは応答から省かれるため、分からない場合は省略する。
+   */
+  folder?: { id: string; slug: string; title: string } | null;
+  /** 文書に付けられたタグ(任意)。 */
+  tags?: readonly string[];
   /** 編集ボタン押下時のコールバック(任意)。 */
   onEdit?: () => void;
   /** 有効期限延長ボタン押下時のコールバック(任意)。 */
@@ -161,6 +175,8 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   visibility,
   ownerUserId,
   ownerProvider,
+  folder,
+  tags,
   onEdit,
   onRenew,
   onDelete,
@@ -187,6 +203,16 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   /** 本文が参照する添付があり、画像を同梱した zip を作れるか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
   const [canDownloadArchive, setCanDownloadArchive] = useState(false);
+
+  /** 整理のモーダルを開いているか。 */
+  const [showOrganize, setShowOrganize] = useState(false);
+  /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
+  const [isAuthResolved, setIsAuthResolved] = useState(false);
+  /**
+   * ログイン中のアカウントが、文書の所属先のフォルダの管理者であるか。
+   * 自分のフォルダの一覧に所属先が含まれるときだけ `true` になる。確かめられない場合は `false` のままとする。
+   */
+  const [isFolderAdmin, setIsFolderAdmin] = useState(false);
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
@@ -255,13 +281,17 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         // トークンを持たない端末でも、ログイン中の所有者には編集の権限を与える。
         if (user && !role) {
           const isOwner = await fetchDocumentOwnership(documentId);
-          if (!isCancelled) {
-            setIsSessionOwner(isOwner);
+          if (isCancelled) {
+            return;
           }
+          setIsSessionOwner(isOwner);
         }
       } catch (error) {
         // ログイン状態や所有者を確かめられない場合は、追加の権限を与えず、閲覧のみの表示にする。
         console.warn('ログイン状態または所有者の確認に失敗。', error);
+      }
+      if (!isCancelled) {
+        setIsAuthResolved(true);
       }
     })();
 
@@ -269,6 +299,38 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       isCancelled = true;
     };
   }, [documentId]);
+
+  const folderId = folder?.id;
+  useEffect(() => {
+    // 所有者として整理できる場合は、フォルダの管理者かを確かめる必要が無い。
+    // 所有者の照会が済む前に確かめると、所有者にも余分な取得をしてしまうため、済むまで待つ。
+    if (
+      !isAuthResolved ||
+      !currentUser ||
+      !folderId ||
+      tokenRole === 'edit' ||
+      isSessionOwner
+    ) {
+      setIsFolderAdmin(false);
+      return;
+    }
+    let isCancelled = false;
+    fetchOwnedFolders()
+      .then((items) => {
+        if (!isCancelled) {
+          setIsFolderAdmin(items.some((item) => item.id === folderId));
+        }
+      })
+      .catch((error) => {
+        console.warn('フォルダの管理者かの確認に失敗。', error);
+        if (!isCancelled) {
+          setIsFolderAdmin(false);
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [isAuthResolved, currentUser, folderId, tokenRole, isSessionOwner]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -537,6 +599,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const isOwner = tokenRole === 'edit';
   const isEditor = tokenRole === 'modify';
   const hasManagementPermission = isOwner || isEditor || isSessionOwner;
+  /** 整理 (所属先とタグの付け替え) ができるか。`edit` トークン、ログイン中の所有者、所属先のフォルダの管理者。 */
+  const canOrganize =
+    tags !== undefined && (isOwner || isSessionOwner || isFolderAdmin);
+  /** 整理の対象として、モーダルに渡す文書。タグが分からない文書は、整理させない。 */
+  const organizeTarget = useMemo<OrganizeTargetDocument | null>(
+    () => (tags === undefined ? null : { id: documentId, title, folder, tags }),
+    [documentId, title, folder, tags],
+  );
 
   return (
     <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md">
@@ -610,17 +680,31 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isMounted && hasManagementPermission && (
+          {isMounted && (hasManagementPermission || canOrganize) && (
             <div className="flex items-center gap-1.5 border-r border-neutral-700/60 pr-2">
-              <button
-                type="button"
-                onClick={handleEdit}
-                className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs font-medium text-blue-300 transition-colors hover:border-blue-500/50 hover:bg-blue-500/20 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                title="ドキュメント本文を編集"
-              >
-                <EditIcon className="size-3.5 text-blue-400" />
-                <span>編集</span>
-              </button>
+              {canOrganize && (
+                <button
+                  type="button"
+                  onClick={() => setShowOrganize(true)}
+                  className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  title="フォルダへの移動とタグの付け替え"
+                >
+                  <FolderIcon className="size-3.5 text-neutral-300" />
+                  <span>整理</span>
+                </button>
+              )}
+
+              {hasManagementPermission && (
+                <button
+                  type="button"
+                  onClick={handleEdit}
+                  className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs font-medium text-blue-300 transition-colors hover:border-blue-500/50 hover:bg-blue-500/20 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  title="ドキュメント本文を編集"
+                >
+                  <EditIcon className="size-3.5 text-blue-400" />
+                  <span>編集</span>
+                </button>
+              )}
 
               {isOwner && (
                 <>
@@ -787,6 +871,23 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         画面全体を覆うため、既定の幅と高さの上限、文字色 (`CanvasText`) も打ち消す。
         自身の背景で画面を覆うため、既定の `::backdrop` の半透明の黒は透明にし、重ねて暗くしない。
       */}
+      {/*
+       * 整理のモーダルは、`document.body` へ描画する。
+       * このバーは `backdrop-filter` を持つため、その中の `fixed` の要素は画面ではなくバーを基準にしてしまう。
+       */}
+      {showOrganize &&
+        organizeTarget &&
+        createPortal(
+          <DocumentOrganizeModal
+            document={organizeTarget}
+            token={getDocumentTokens(documentId)?.editToken ?? null}
+            isSignedIn={isAuthResolved ? currentUser !== null : null}
+            onClose={() => setShowOrganize(false)}
+            onOrganized={() => window.location.reload()}
+          />,
+          document.body,
+        )}
+
       {showLoginModal && (
         <dialog
           ref={loginDialogRef}

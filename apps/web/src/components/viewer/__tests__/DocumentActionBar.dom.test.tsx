@@ -16,6 +16,12 @@ import { saveDocumentTokens } from '../../../lib/storage';
 import { APP_ELEMENT_ID_PREFIX } from '../../../lib/viewer/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../../lib/ui/liveRegion';
 
+// 自分のフォルダの取得は、実際の API に接続させず、テストごとに決める。
+const fetchOwnedFolders = vi.fn(async () => [] as { id: string }[]);
+vi.mock('../../../lib/api/folderAdmin', () => ({
+  fetchOwnedFolders: () => fetchOwnedFolders(),
+}));
+
 // React 19 の act 環境フラグを有効化。
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1131,5 +1137,214 @@ describe('DocumentActionBar 期限切れの後の猶予の表示', () => {
     await renderWithExpiryOffsetDays(-10);
 
     expect(findGraceNote()).toBeUndefined();
+  });
+});
+
+describe('DocumentActionBar の文書の整理', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const FOLDER = { id: 'folder-1', slug: 'notes', title: 'メモ' };
+  const USER = {
+    provider: 'github',
+    providerUserId: 'gh-user-1',
+    username: 'user',
+    avatarUrl: null,
+  };
+
+  /**
+   * `fetch` を差し替え、ログインの状態と所有者の照会の応答を決める。
+   *
+   * @param options.user - `/api/auth/me` が返すユーザー。`null` は未ログイン。
+   * @param options.isOwner - 所有者の照会が返す値。
+   */
+  function stubApi(options: { user: object | null; isOwner?: boolean }) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.endsWith('/api/auth/me')) {
+          return Response.json({ user: options.user });
+        }
+        if (url.endsWith('/ownership')) {
+          return Response.json({ isOwner: options.isOwner ?? false });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+  }
+
+  /** 部品を描画する。 */
+  async function renderBar(
+    { folder }: { folder?: typeof FOLDER | null } = { folder: FOLDER },
+  ) {
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          title="見出し"
+          rawMarkdown="# 見出し"
+          attachments={[]}
+          expiresAt={null}
+          createdAt="2026-12-01T00:00:00.000Z"
+          folder={folder}
+          tags={['メモ']}
+        />,
+      );
+    });
+  }
+
+  /** 画面に出ているボタンの文言の一覧。 */
+  function buttonLabels(): string[] {
+    return Array.from(container.querySelectorAll('button')).map((button) =>
+      getVisibleLabel(button),
+    );
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    fetchOwnedFolders.mockReset();
+    fetchOwnedFolders.mockResolvedValue([]);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it('編集用トークンを持つ場合は「整理」を出し、押すと整理のモーダルを開く。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    stubApi({ user: null });
+    await renderBar();
+
+    expect(buttonLabels()).toContain('整理');
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => getVisibleLabel(candidate) === '整理',
+    );
+    await act(async () => button!.click());
+
+    // モーダルは、バーの `backdrop-filter` の影響を避けるため、`document.body` へ描画される。
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('「見出し」を整理');
+    expect(
+      document.body.querySelector<HTMLInputElement>('#destination-tags-input')
+        ?.value,
+    ).toBe('メモ');
+  });
+
+  it('共同編集のトークンだけでは、「整理」を出さない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { modifyToken: MODIFY_TOKEN });
+    stubApi({ user: null });
+    await renderBar();
+
+    expect(buttonLabels()).not.toContain('整理');
+  });
+
+  it('トークンも権限も無い閲覧者には、「整理」を出さない。', async () => {
+    stubApi({ user: null });
+    await renderBar();
+
+    expect(buttonLabels()).not.toContain('整理');
+    expect(fetchOwnedFolders).not.toHaveBeenCalled();
+  });
+
+  it('ログイン中の所有者には、トークンが無くても「整理」を出す。', async () => {
+    stubApi({ user: USER, isOwner: true });
+    await renderBar();
+
+    expect(buttonLabels()).toContain('整理');
+    // 所有者として整理できるため、フォルダの管理者かは確かめない。
+    expect(fetchOwnedFolders).not.toHaveBeenCalled();
+  });
+
+  it('所有者の照会が済むまで待ち、所有者には、自分のフォルダの取得をしない。', async () => {
+    let answerOwnership!: (isOwner: boolean) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.endsWith('/api/auth/me')) {
+          return Response.json({ user: USER });
+        }
+        if (url.endsWith('/ownership')) {
+          const isOwner = await new Promise<boolean>((resolve) => {
+            answerOwnership = resolve;
+          });
+          return Response.json({ isOwner });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    await renderBar();
+    expect(fetchOwnedFolders).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answerOwnership(true);
+    });
+
+    expect(buttonLabels()).toContain('整理');
+    expect(fetchOwnedFolders).not.toHaveBeenCalled();
+  });
+
+  it('タグが分からない文書では、「整理」を出さない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    stubApi({ user: null });
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          title="見出し"
+          rawMarkdown="# 見出し"
+          attachments={[]}
+          expiresAt={null}
+          createdAt="2026-12-01T00:00:00.000Z"
+          folder={FOLDER}
+        />,
+      );
+    });
+
+    expect(buttonLabels()).not.toContain('整理');
+  });
+
+  it('自分のフォルダの取得に失敗したときは、フォルダの管理者として扱わない。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stubApi({ user: USER, isOwner: false });
+    fetchOwnedFolders.mockRejectedValue(new Error('失敗'));
+    await renderBar();
+
+    expect(fetchOwnedFolders).toHaveBeenCalledTimes(1);
+    expect(buttonLabels()).not.toContain('整理');
+  });
+
+  it('所有者でなくても、所属先のフォルダの管理者には「整理」を出す。', async () => {
+    stubApi({ user: USER, isOwner: false });
+    fetchOwnedFolders.mockResolvedValue([{ id: 'folder-1' }]);
+    await renderBar();
+
+    expect(buttonLabels()).toContain('整理');
+    expect(buttonLabels()).not.toContain('編集');
+  });
+
+  it('所有者でも所属先のフォルダの管理者でもないログイン中の閲覧者には、「整理」を出さない。', async () => {
+    stubApi({ user: USER, isOwner: false });
+    fetchOwnedFolders.mockResolvedValue([{ id: 'other-folder' }]);
+    await renderBar();
+
+    expect(fetchOwnedFolders).toHaveBeenCalledTimes(1);
+    expect(buttonLabels()).not.toContain('整理');
+  });
+
+  it('所属先のフォルダが分からない文書では、フォルダの管理者かを確かめない。', async () => {
+    stubApi({ user: USER, isOwner: false });
+    await renderBar({});
+
+    expect(fetchOwnedFolders).not.toHaveBeenCalled();
+    expect(buttonLabels()).not.toContain('整理');
   });
 });
