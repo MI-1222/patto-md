@@ -32,6 +32,34 @@ describe('投稿の受付の案内(`FolderSubmissionNotice`)', () => {
     );
   });
 
+  it('遷移先を渡したときは、「このフォルダへ投稿」のリンクを出す。', () => {
+    act(() =>
+      root.render(
+        <FolderSubmissionNotice acceptSubmissions postHref="/?folder=notes" />,
+      ),
+    );
+    const link = container.querySelector('a');
+    expect(link?.textContent).toBe('このフォルダへ投稿');
+    expect(link?.getAttribute('href')).toBe('/?folder=notes');
+  });
+
+  it('遷移先を渡さないときは、リンクを出さない。', () => {
+    act(() => root.render(<FolderSubmissionNotice acceptSubmissions />));
+    expect(container.querySelector('a')).toBeNull();
+  });
+
+  it('受け付けていないときは、遷移先を渡しても何も出さない。', () => {
+    act(() =>
+      root.render(
+        <FolderSubmissionNotice
+          acceptSubmissions={false}
+          postHref="/?folder=notes"
+        />,
+      ),
+    );
+    expect(container.innerHTML).toBe('');
+  });
+
   it('受け付けていないときは、何も出さない。', () => {
     act(() =>
       root.render(<FolderSubmissionNotice acceptSubmissions={false} />),

@@ -21,6 +21,7 @@ import {
   withViewQuery,
   type FolderPageView,
 } from '../../lib/folders/folderView';
+import { buildPublishHref } from '../../lib/publish/destination';
 import { TagFilterModal } from '../documents/TagFilterModal';
 import {
   FolderContentsTable,
@@ -272,6 +273,7 @@ const FolderWorkspace: FC<{
           />
           <FolderSubmissionNotice
             acceptSubmissions={entry.folder.acceptSubmissions}
+            postHref={buildPublishHref(entry.folder.slug)}
           />
         </div>
         <div className="min-w-0 space-y-3">

@@ -4,6 +4,11 @@ import type { FC } from 'react';
 export interface FolderSubmissionNoticeProps {
   /** 選んでいるフォルダが、他のユーザーからの投稿を受け付けているか。 */
   acceptSubmissions: boolean;
+  /**
+   * 「このフォルダへ投稿」の遷移先。省略した場合は、リンクを出さない。
+   * フォルダのページでは、公開の画面へフォルダを引き継ぐ URL を渡す。
+   */
+  postHref?: string;
 }
 
 /**
@@ -14,6 +19,7 @@ export interface FolderSubmissionNoticeProps {
  */
 export const FolderSubmissionNotice: FC<FolderSubmissionNoticeProps> = ({
   acceptSubmissions,
+  postHref,
 }) => {
   if (!acceptSubmissions) return null;
 
@@ -27,6 +33,16 @@ export const FolderSubmissionNotice: FC<FolderSubmissionNoticeProps> = ({
         このフォルダへの投稿は、フォルダ管理者および AI
         によって整理・統合される場合があります。
       </p>
+      {postHref && (
+        <p className="mt-2">
+          <a
+            href={postHref}
+            className="font-medium text-emerald-300 underline underline-offset-2 hover:text-emerald-200"
+          >
+            このフォルダへ投稿
+          </a>
+        </p>
+      )}
     </aside>
   );
 };

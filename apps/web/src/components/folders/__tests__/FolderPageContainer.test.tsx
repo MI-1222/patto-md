@@ -175,6 +175,65 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     ).toContain('/フォルダ r');
   });
 
+  describe('「このフォルダへ投稿」のリンク', () => {
+    /** 投稿のリンクの href を返す。無ければ `null`。 */
+    const postHref = () =>
+      [...container.querySelectorAll('a')]
+        .find((link) => link.textContent === 'このフォルダへ投稿')
+        ?.getAttribute('href') ?? null;
+
+    /** ツリーで子フォルダ a を選ぶ。 */
+    const selectChild = async () => {
+      const target = container.querySelector<HTMLElement>(
+        '[role="tree"] [data-tree-key="f:a"]',
+      );
+      await act(async () => target?.click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+    };
+
+    it('投稿を受け付けているフォルダでは、公開の画面へそのフォルダを引き継ぐリンクを出す。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+      expect(postHref()).toBe('/?folder=r');
+    });
+
+    it('子フォルダを選ぶと、リンクはその子フォルダのものに変わる。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes['/api/folders/a'] = () =>
+        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+      routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+        json(documents(['d2']));
+      await render({
+        initialDetail: detailOf('r', [
+          { ...child('a', 'r'), acceptSubmissions: true },
+        ]),
+      });
+
+      await selectChild();
+
+      expect(postHref()).toBe('/?folder=a');
+    });
+
+    it('投稿を受け付けていない子フォルダを選ぶと、リンクを出さない。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        json(documents(['d1']));
+      routes['/api/folders/a'] = () =>
+        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+      routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+        json(documents(['d2']));
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+      await selectChild();
+
+      expect(postHref()).toBeNull();
+    });
+  });
+
   it('選んだフォルダをツリーで閉じても、表の中身と再試行は保たれる。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
       json(documents(['d1']));
