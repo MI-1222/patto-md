@@ -47,6 +47,8 @@ import {
   findAncestorIds,
 } from '../../lib/folders/ownedFolders';
 import { FilterIcon, SearchIcon, UserCheckIcon } from '../svg/ActionIcons';
+import { FolderCreateModal } from '../folders/FolderCreateModal';
+import { buildFolderPath } from '../../lib/folders/folderView';
 import { DocumentCard } from './DocumentCard';
 import { DocumentDeleteModal } from './DocumentDeleteModal';
 import { DocumentOrganizeModal } from './DocumentOrganizeModal';
@@ -194,6 +196,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER);
   /** タグの絞り込みのモーダルを開いているか。 */
   const [isTagModalOpen, setIsTagModalOpen] = useState<boolean>(false);
+  /** フォルダの作成のモーダルを開いているか。 */
+  const [isCreateFolderOpen, setIsCreateFolderOpen] = useState<boolean>(false);
   /**
    * 全体の一覧を取得したときのタグの式。いまの絞り込みと違えば、取り直す。
    * 自分の文書で開いた直後は、全体の一覧を取得していないため `null` とする。
@@ -866,6 +870,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               }
               onToggle={handleToggleOwnedFolder}
               onRetry={retryOwnedFolders}
+              onCreateFolder={() => setIsCreateFolderOpen(true)}
             />
           </aside>
         )}
@@ -1293,6 +1298,18 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         </div>
       </div>
 
+      {isCreateFolderOpen && (
+        <FolderCreateModal
+          // 選んでいるフォルダによらず、最上位を初めの親にする。子フォルダはモーダルの中で親を選んで作れる。
+          initialParentId={null}
+          apiBaseUrl={apiBaseUrl ?? getApiBaseUrl()}
+          onClose={() => setIsCreateFolderOpen(false)}
+          onCreated={(created) => {
+            setIsCreateFolderOpen(false);
+            window.location.href = buildFolderPath(created.slug);
+          }}
+        />
+      )}
       {renewTarget && (
         <DocumentRenewModal
           key={renewTarget.id}

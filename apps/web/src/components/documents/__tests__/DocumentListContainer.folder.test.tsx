@@ -368,4 +368,18 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     await click(button('もう一度読み込む'));
     expect(button('議事録')).toBeDefined();
   });
+
+  it('「新しいフォルダ」で、親を最上位にした作成のモーダルを開き、閉じられる。', async () => {
+    window.history.replaceState(null, '', '/documents?mine=1&folder=slug-p');
+    await renderList();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    await click(button('新しいフォルダ'));
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('フォルダを作成');
+    expect(dialog?.querySelector('select')?.value).toBe('');
+
+    await click(button('閉じる'));
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
 });

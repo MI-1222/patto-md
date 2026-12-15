@@ -17,6 +17,8 @@ export interface OwnedFolderTreeProps {
   onToggle: (folderId: string) => void;
   /** 読み込みに失敗したときの「もう一度読み込む」を押したときに呼ぶ。 */
   onRetry: () => void;
+  /** 「新しいフォルダ」を押して、フォルダの作成を始めるときに呼ぶ。 */
+  onCreateFolder: () => void;
 }
 
 /** 1 段ごとの字下げの幅(px)。 */
@@ -26,6 +28,7 @@ const INDENT_PX = 14;
  * マイ文書の左に置く、自分のフォルダのツリー。
  *
  * フォルダを選ぶと、その文書へ絞り込む。開閉は、取得済みの一覧から組み立てるため通信しない。
+ * 末尾の「新しいフォルダ」は、一覧の読み込みの状態によらず出す。最上位のフォルダは親の一覧が無くても作れるためである。
  */
 export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
   rows,
@@ -34,6 +37,7 @@ export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
   onSelect,
   onToggle,
   onRetry,
+  onCreateFolder,
 }) => {
   return (
     <nav aria-label="自分のフォルダ" className="space-y-1 text-xs">
@@ -124,6 +128,14 @@ export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
           })}
         </ul>
       )}
+
+      <button
+        type="button"
+        onClick={onCreateFolder}
+        className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-neutral-400 transition-colors hover:bg-neutral-900 hover:text-neutral-100"
+      >
+        ＋ 新しいフォルダ
+      </button>
     </nav>
   );
 };
