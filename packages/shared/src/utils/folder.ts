@@ -187,3 +187,65 @@ export function validateTag(input: string): TagValidation {
   }
   return { ok: true, tag };
 }
+
+/**
+ * フォルダを指す入力 (slug、または `/f/<slug>` を含む URL) から、正規の形の slug を取り出す。
+ *
+ * 次の形を受け付ける。
+ * - slug だけ。大文字は小文字にそろえる。
+ * - `/f/team-notes` のようなパス。
+ * - `https://example.test/f/team-notes?x=1#y` のような URL。末尾のスラッシュ、クエリ、ハッシュは無視する。
+ *
+ * URL のホストは確かめない。取り出した slug は、呼び出し側が接続している API のフォルダとして引く。
+ * 形式が合わない入力は `null` を返す。slug が存在するかは調べない。予約語は拒否しない (既存のフォルダを引くだけのため)。
+ *
+ * @param input - 利用者が入力または貼り付けた文字列。
+ * @returns 正規化した slug。取り出せない場合は `null`。
+ */
+export function parseFolderReference(input: string): string | null {
+  const text = input.trim();
+  if (text === '') {
+    return null;
+  }
+
+  let candidate = text;
+  if (/^https?:\/\//i.test(text) || text.startsWith('/')) {
+    let pathname: string;
+    try {
+      pathname = new URL(text, 'https://placeholder.invalid').pathname;
+    } catch {
+      return null;
+    }
+    const match = /^\/f\/([^/]+)\/?$/.exec(pathname);
+    if (!match) {
+      return null;
+    }
+    try {
+      candidate = decodeURIComponent(match[1]);
+    } catch {
+      return null;
+    }
+  }
+
+  const result = validateFolderSlug(candidate, { allowReserved: true });
+  return result.ok ? result.slug : null;
+}
+
+/**
+ * タグの一覧の入力を区切る文字。空白 (全角を含む)、カンマ、読点とその互換の文字 (半角の読点、小さい形のカンマと読点) である。
+ * タグ自体はこれらを含められない。
+ */
+const TAG_LIST_SEPARATOR_PATTERN = /[\s,，､、﹐﹑]+/u;
+
+/**
+ * 入力欄などに書かれたタグの一覧を、1 件ずつの文字列に分ける。
+ *
+ * 空白、カンマ、読点で区切り、空の要素を除く。タグはこれらの文字を含められないため、区切っても内容は失われない。
+ * 先頭の `#` は取り除かない。タグの検証 (`validateTag`) と重複の除去は、呼び出し側で行う。
+ *
+ * @param input - 利用者が入力したタグの一覧。
+ * @returns 区切った文字列。入力が空なら空の配列。
+ */
+export function splitTagList(input: string): string[] {
+  return input.split(TAG_LIST_SEPARATOR_PATTERN).filter((tag) => tag !== '');
+}

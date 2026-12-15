@@ -13,6 +13,8 @@ import {
   isReservedFolderSlug,
   normalizeFolderSlug,
   normalizeTag,
+  parseFolderReference,
+  splitTagList,
   validateFolderSlug,
   validateTag,
 } from '../folder.ts';
@@ -334,5 +336,68 @@ describe('validateTag', () => {
   it('大文字小文字違いのタグは、正規化後に同じ値になる。', () => {
     expect(validateTag('AI')).toEqual({ ok: true, tag: 'ai' });
     expect(validateTag('ai')).toEqual({ ok: true, tag: 'ai' });
+  });
+});
+
+describe('parseFolderReference', () => {
+  it.each([
+    ['slug だけ', 'team-notes', 'team-notes'],
+    ['前後の空白と大文字', '  Team-Notes ', 'team-notes'],
+    ['パス', '/f/team-notes', 'team-notes'],
+    ['URL', 'https://patto.example/f/team-notes', 'team-notes'],
+    [
+      'クエリとハッシュ付きの URL',
+      'https://patto.example/f/team-notes?view=settings#top',
+      'team-notes',
+    ],
+    ['末尾のスラッシュ', 'https://patto.example/f/team-notes/', 'team-notes'],
+    ['パーセントエンコードされた slug', '/f/Team%2DNotes', 'team-notes'],
+    ['予約語の slug も引ける', 'admin', 'admin'],
+    ['大文字のスキーム', 'HTTPS://patto.example/f/team-notes', 'team-notes'],
+    ['http のスキーム', 'http://localhost:4321/f/team-notes', 'team-notes'],
+    [
+      '別のホストの URL (ホストは確かめない)',
+      'https://other.example/f/team-notes',
+      'team-notes',
+    ],
+  ])('%sから slug を取り出す。', (_name, input, expected) => {
+    expect(parseFolderReference(input)).toBe(expected);
+  });
+
+  it.each([
+    ['空文字列', ''],
+    ['空白だけ', '   '],
+    ['形式に合わない slug', 'a b'],
+    ['短すぎる slug', 'a'],
+    ['フォルダのページではない URL', 'https://patto.example/p/abcdefgh1234'],
+    ['/f/ の下にさらに階層がある URL', 'https://patto.example/f/a-b/c-d'],
+    ['slug の無い /f/', 'https://patto.example/f/'],
+    ['壊れたパーセントエンコード', '/f/%E0%A4%A'],
+    ['http 以外のスキーム', 'ftp://patto.example/f/team-notes'],
+    ['/f/ が先頭にないパス', '/x/f/team-notes'],
+    ['ホストの無い URL', 'https://'],
+    ['解釈できない URL', 'http://[invalid'],
+  ])('%sは null を返す。', (_name, input) => {
+    expect(parseFolderReference(input)).toBeNull();
+  });
+});
+
+describe('splitTagList', () => {
+  it.each([
+    ['空文字列', '', []],
+    ['空白だけ', '  \n ', []],
+    ['空白区切り', '設計 運用  メモ', ['設計', '運用', 'メモ']],
+    ['半角カンマ区切り', 'a,b, c', ['a', 'b', 'c']],
+    ['全角カンマと読点', '設計，運用、メモ', ['設計', '運用', 'メモ']],
+    ['先頭と末尾の区切り', ',a,', ['a']],
+    ['全角の空白', '設計　運用', ['設計', '運用']],
+    [
+      '半角の読点と小さい形のカンマ',
+      '設計､運用﹐メモ﹑追加',
+      ['設計', '運用', 'メモ', '追加'],
+    ],
+    ['# は取り除かない', '#a b', ['#a', 'b']],
+  ])('%sを分ける。', (_name, input, expected) => {
+    expect(splitTagList(input)).toEqual(expected);
   });
 });
