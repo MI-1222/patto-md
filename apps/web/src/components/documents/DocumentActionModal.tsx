@@ -39,6 +39,7 @@ export interface DocumentActionModalProps {
  *
  * 背景のぼかしの祖先に閉じ込められないよう、呼び出し側は `createPortal` で `document.body` へ描画すること。
  * 開いたらフォーカスをモーダルの中へ移し、閉じたら元の要素へ戻す。Esc と背景のクリックで閉じる (送信中を除く)。
+ * 本文はダイアログの説明 (`aria-describedby`) に結び付け、確認の説明を支援技術が読み上げられるようにする。
  */
 export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   title,
@@ -55,6 +56,8 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   size = 'md',
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
+  /** 本文の入れ物の `id`。ダイアログの説明 (`aria-describedby`) に使う。 */
+  const bodyId = `${titleId}-body`;
   /** 背景の上で押し始めたか。中から外へドラッグして離したときに、閉じないようにする。 */
   const isBackdropPressedRef = useRef(false);
 
@@ -92,6 +95,7 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      aria-describedby={bodyId}
       className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       onMouseDown={(event) => {
         isBackdropPressedRef.current = event.target === event.currentTarget;
@@ -127,7 +131,9 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
-          {children}
+          <div id={bodyId} className="space-y-4">
+            {children}
+          </div>
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"

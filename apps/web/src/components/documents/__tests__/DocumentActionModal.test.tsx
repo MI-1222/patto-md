@@ -89,6 +89,31 @@ describe('文書の操作のモーダルの外枠 (`DocumentActionModal`)', () =
     );
   });
 
+  it('本文を aria-describedby に結び付け、確認の説明をダイアログの説明として読めるようにする。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentActionModal
+          title="見出し"
+          titleId="test-title"
+          isBusy={false}
+          onClose={onClose}
+          onSubmit={onSubmit}
+          canSubmit
+          submitLabel="実行する"
+          busyLabel="実行しています..."
+        >
+          <p>この操作は取り消せません。</p>
+        </DocumentActionModal>,
+      );
+    });
+
+    const describedBy = dialog().getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(container.querySelector(`#${describedBy}`)?.textContent).toContain(
+      'この操作は取り消せません。',
+    );
+  });
+
   it('入力欄が無いときは、「キャンセル」へフォーカスを移す。', async () => {
     opener.focus();
     await act(async () => {
