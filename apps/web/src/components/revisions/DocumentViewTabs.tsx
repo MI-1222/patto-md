@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { getTabKeyTarget } from '../../lib/ui/tabKeys';
 import { useDocumentEditAccess } from '../../lib/viewer/useDocumentEditAccess';
 import {
   DifferenceIcon,
@@ -27,6 +28,9 @@ export interface DocumentViewTabsProps {
 
 /** 表示中のタブ。 */
 type ActiveTab = 'body' | 'history';
+
+/** タブの並び。左から右の順。 */
+const TAB_ORDER: readonly ActiveTab[] = ['body', 'history'];
 
 /** 通知を出しておく時間 (ミリ秒)。 */
 const NOTICE_DISPLAY_MS = 4000;
@@ -61,8 +65,15 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
     const body = document.getElementById(bodyContainerId);
     if (!body) return;
     body.hidden = tab === 'history' && isVisible;
+    // タブが出ている間は、本文の要素を本文のタブのタブパネルとして結び付ける。
+    if (isVisible) {
+      body.setAttribute('role', 'tabpanel');
+      body.setAttribute('aria-labelledby', 'document-tab-body');
+    }
     return () => {
       body.hidden = false;
+      body.removeAttribute('role');
+      body.removeAttribute('aria-labelledby');
     };
   }, [tab, isVisible, bodyContainerId]);
 
@@ -92,14 +103,8 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
 
   /** 矢印キーと Home、End で、タブの選択を移す。 */
   const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const keyToTab: Record<string, ActiveTab> = {
-      ArrowLeft: tab === 'history' ? 'body' : 'history',
-      ArrowRight: tab === 'body' ? 'history' : 'body',
-      Home: 'body',
-      End: 'history',
-    };
-    const next = keyToTab[event.key];
-    if (!next) return;
+    const next = getTabKeyTarget<ActiveTab>(event.key, tab, TAB_ORDER, event);
+    if (next === null) return;
     event.preventDefault();
     setTab(next);
     document.getElementById(`document-tab-${next}`)?.focus();
@@ -126,7 +131,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
             role="tab"
             id="document-tab-body"
             aria-selected={tab === 'body'}
-            aria-controls={tab === 'body' ? bodyContainerId : undefined}
+            aria-controls={bodyContainerId}
             tabIndex={tab === 'body' ? 0 : -1}
             onClick={() => setTab('body')}
             className={tabClass(tab === 'body')}

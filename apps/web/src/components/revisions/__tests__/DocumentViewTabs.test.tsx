@@ -251,6 +251,74 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     root = createRoot(container);
   });
 
+  it('タブが出ている間は、本文の要素を本文のタブのタブパネルとして結び付け、出さないときは付けないことに成功。', async () => {
+    await render(false);
+    expect(body.hasAttribute('role')).toBe(false);
+    expect(body.hasAttribute('aria-labelledby')).toBe(false);
+
+    // `initialRevisionsEnabled` は初期値のため、描画し直して切り替える。
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await render(true);
+    expect(body.getAttribute('role')).toBe('tabpanel');
+    expect(body.getAttribute('aria-labelledby')).toBe('document-tab-body');
+    expect(container.querySelector('#document-tab-body')).not.toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+    expect(body.hasAttribute('role')).toBe(false);
+    expect(body.hasAttribute('aria-labelledby')).toBe(false);
+    root = createRoot(container);
+  });
+
+  it('履歴を保存していない文書でも、権限の判定の後にタブが出たら、本文の要素にタブパネルの属性を付けることに成功。', async () => {
+    loginAsOwner();
+    await render(false);
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    expect(container.querySelector('[role="tab"]')).not.toBeNull();
+    expect(body.getAttribute('role')).toBe('tabpanel');
+    expect(body.getAttribute('aria-labelledby')).toBe('document-tab-body');
+  });
+
+  it('変更履歴のタブを選んでいる間も、本文のタブは本文の要素を指し、その要素のタブパネルの属性は残ることに成功。', async () => {
+    await render(true);
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async () => {
+      tabs[1].click();
+    });
+
+    expect(tabs[0].getAttribute('aria-controls')).toBe('document-body');
+    expect(body.hidden).toBe(true);
+    expect(body.getAttribute('role')).toBe('tabpanel');
+    expect(body.getAttribute('aria-labelledby')).toBe('document-tab-body');
+  });
+
+  it('Alt を押した矢印キーでは、タブを切り替えず、既定の動作を止めないことに成功。', async () => {
+    await render(true);
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    await act(async () => {
+      tabs[0].dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+  });
+
   it('矢印キーでタブを切り替え、選択中のタブだけを Tab キーの対象にすることに成功。', async () => {
     await render(true);
     const tabs = () =>
