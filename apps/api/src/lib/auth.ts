@@ -110,6 +110,8 @@ export function createDocumentAuthMiddleware(
           folder_id,
           revisions_enabled,
           content_size,
+          ogp_image_key,
+          ogp_image_size,
           created_at,
           updated_at
         FROM documents

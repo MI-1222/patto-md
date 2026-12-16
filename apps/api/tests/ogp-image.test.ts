@@ -104,6 +104,10 @@ function createApi() {
     [IMAGE_KEY, { size: 1024, contentType: 'image/png' }],
     [OGP_KEY, { size: 5000, contentType: 'image/png' }],
   ]);
+  /** 削除を指示されたキー。 */
+  const deleted: string[] = [];
+  /** 実体の削除を失敗させる場合は `deletion` を `true` にする。 */
+  const failure = { deletion: false };
   const bucket = {
     head: async (key: string) => {
       const object = objects.get(key);
@@ -116,7 +120,12 @@ function createApi() {
     },
     get: async () => null,
     put: async () => ({}),
-    delete: async () => {},
+    delete: async (key: string) => {
+      if (failure.deletion) {
+        throw new Error('削除の失敗を模した例外。');
+      }
+      deleted.push(key);
+    },
   };
 
   const app = new Hono<AppEnv>();
@@ -150,6 +159,44 @@ function createApi() {
     );
   };
 
+  /** 文書を更新する。 */
+  const update = (
+    id: string,
+    body: Record<string, unknown>,
+    headers: Record<string, string> = {},
+  ) => {
+    clientNumber++;
+    return app.request(
+      `/api/documents/${id}`,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': `198.51.100.${clientNumber % 250}`,
+          ...headers,
+        },
+        body: JSON.stringify({
+          title: '更新後の題名',
+          contentR2Key: CONTENT_KEY,
+          attachments: [],
+          ...body,
+        }),
+      },
+      env,
+    );
+  };
+
+  /** 登録して、文書の ID と管理用トークンを返す。 */
+  const publish = async (body: Record<string, unknown> = {}) => {
+    const res = await commit(body);
+    assert.equal(res.status, 201);
+    const created = (await res.json()) as { id: string; editToken: string };
+    return {
+      id: created.id,
+      headers: { Authorization: `Bearer ${created.editToken}` },
+    };
+  };
+
   /** 保存済みの文書の OGP 画像の列を返す。 */
   const ogpColumns = () =>
     sqlite
@@ -160,7 +207,16 @@ function createApi() {
         ogp_image_size: Number(row.ogp_image_size),
       }));
 
-  return { commit, sqlite, objects, ogpColumns };
+  return {
+    commit,
+    update,
+    publish,
+    sqlite,
+    objects,
+    deleted,
+    failure,
+    ogpColumns,
+  };
 }
 
 /** 拒否の応答のエラー文言を返す。 */
@@ -427,6 +483,346 @@ describe('OGP 画像の登録', () => {
 
     assert.equal(res.status, 409);
     assert.equal(api.ogpColumns().length, 1);
+  });
+});
+
+describe('OGP 画像の更新', () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  /** 差し替え用の OGP 画像のキー。 */
+  const NEXT_OGP_KEY = 'exp-7d/uploads/doc-ogp-next/og.png';
+
+  /** 差し替え用の画像の実体を置く。 */
+  const putNextImage = (api: ReturnType<typeof createApi>) =>
+    api.objects.set(NEXT_OGP_KEY, { size: 6000, contentType: 'image/png' });
+
+  test('新しい OGP 画像を指定すると差し替わり、古い画像の実体は削除。', async () => {
+    const api = createApi();
+    putNextImage(api);
+    const { id, headers } = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+
+    const res = await api.update(
+      id,
+      { ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 } },
+      headers,
+    );
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: NEXT_OGP_KEY, ogp_image_size: 6000 },
+    ]);
+    assert.deepEqual(api.deleted, [OGP_KEY]);
+  });
+
+  test('OGP 画像を省いた更新は、既存の画像を外して実体を削除。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+
+    const res = await api.update(id, {}, headers);
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: null, ogp_image_size: 0 },
+    ]);
+    assert.deepEqual(api.deleted, [OGP_KEY]);
+  });
+
+  test('同じキーの指定し直しは、画像を残して実体を削除しない。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+
+    const res = await api.update(
+      id,
+      { ogpImage: { r2Key: OGP_KEY, fileSize: 5000 } },
+      headers,
+    );
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: OGP_KEY, ogp_image_size: 5000 },
+    ]);
+    assert.deepEqual(api.deleted, []);
+  });
+
+  test('パスコード保護への切り替えは、画像を外して実体を削除し、保護しての画像の指定は 400 で拒否。', async () => {
+    const api = createApi();
+    putNextImage(api);
+    const { id, headers } = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+
+    const rejected = await api.update(
+      id,
+      {
+        visibility: 'protected',
+        passcode: 'abcd1234',
+        ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 },
+      },
+      headers,
+    );
+    assert.equal(rejected.status, 400);
+    assert.match(await errorMessageOf(rejected), /保護/);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: OGP_KEY, ogp_image_size: 5000 },
+    ]);
+
+    const accepted = await api.update(
+      id,
+      { visibility: 'protected', passcode: 'abcd1234' },
+      headers,
+    );
+    assert.equal(accepted.status, 200);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: null, ogp_image_size: 0 },
+    ]);
+    assert.deepEqual(api.deleted, [OGP_KEY]);
+  });
+
+  test('検査に通らない OGP 画像は 400 で拒否し、既存の画像を変えない。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+
+    const res = await api.update(
+      id,
+      { ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 } },
+      headers,
+    );
+
+    assert.equal(res.status, 400);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: OGP_KEY, ogp_image_size: 5000 },
+    ]);
+    assert.deepEqual(api.deleted, []);
+  });
+
+  test('すでに保護の文書への OGP 画像は、公開範囲を省いても 400 で拒否し、公開へ戻す更新では受け付ける。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish({
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+
+    const rejected = await api.update(
+      id,
+      { ogpImage: { r2Key: OGP_KEY, fileSize: 5000 } },
+      headers,
+    );
+    assert.equal(rejected.status, 400);
+    assert.match(await errorMessageOf(rejected), /保護/);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: null, ogp_image_size: 0 },
+    ]);
+
+    const accepted = await api.update(
+      id,
+      {
+        visibility: 'public',
+        ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+      },
+      headers,
+    );
+    assert.equal(accepted.status, 200);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: OGP_KEY, ogp_image_size: 5000 },
+    ]);
+  });
+
+  test('保護のフォルダに属する文書への OGP 画像は、400 で拒否。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish();
+    insertTopLevelFolder(api.sqlite, {
+      id: 'folder-1',
+      slug: 'folder-one',
+      title: 'フォルダ',
+      visibility: 'protected',
+      passcodeHash: 'hash',
+    });
+    api.sqlite
+      .prepare("UPDATE documents SET folder_id = 'folder-1' WHERE id = ?")
+      .run(id);
+
+    const res = await api.update(
+      id,
+      { ogpImage: { r2Key: OGP_KEY, fileSize: 5000 } },
+      headers,
+    );
+
+    assert.equal(res.status, 400);
+    assert.match(await errorMessageOf(res), /保護/);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: null, ogp_image_size: 0 },
+    ]);
+  });
+
+  test('プレフィックス違い、本文と添付とのキーの重複、型の不一致は、理由を示して 400 で拒否。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish();
+    api.objects.set('exp-30d/uploads/x/og.png', {
+      size: 5000,
+      contentType: 'image/png',
+    });
+    api.objects.set(OGP_KEY, { size: 5000, contentType: 'image/jpeg' });
+    const cases: Array<[Record<string, unknown>, RegExp]> = [
+      [
+        { ogpImage: { r2Key: 'exp-30d/uploads/x/og.png', fileSize: 5000 } },
+        /有効期限プレフィックスと一致しません/,
+      ],
+      [
+        { ogpImage: { r2Key: CONTENT_KEY, fileSize: 100 } },
+        /本文と添付に使うことはできません/,
+      ],
+      [
+        {
+          attachments: [imageAttachment(IMAGE_KEY)],
+          ogpImage: { r2Key: IMAGE_KEY, fileSize: 1024 },
+        },
+        /本文と添付に使うことはできません/,
+      ],
+      [{ ogpImage: { r2Key: OGP_KEY, fileSize: 5000 } }, /申告と一致しません/],
+    ];
+
+    for (const [body, reason] of cases) {
+      const res = await api.update(id, body, headers);
+      assert.equal(res.status, 400, reason.source);
+      assert.match(await errorMessageOf(res), reason, reason.source);
+    }
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: null, ogp_image_size: 0 },
+    ]);
+  });
+
+  test('外れた画像のキーを同じ更新で添付に指定し直した場合は、実体を削除しない。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+
+    const res = await api.update(
+      id,
+      {
+        attachments: [{ ...imageAttachment(OGP_KEY), fileSize: 5000 }],
+      },
+      headers,
+    );
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: null, ogp_image_size: 0 },
+    ]);
+    assert.deepEqual(api.deleted, []);
+  });
+
+  test('古い画像の実体の削除に失敗しても、更新は 200 で成功。', async () => {
+    const api = createApi();
+    const { id, headers } = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+    api.failure.deletion = true;
+    mock.method(console, 'warn', () => {});
+
+    const res = await api.update(id, {}, headers);
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(api.ogpColumns(), [
+      { ogp_image_key: null, ogp_image_size: 0 },
+    ]);
+  });
+
+  test('他の文書が使う OGP 画像のキーは 409 で拒否し、行を変えない。', async () => {
+    const api = createApi();
+    putNextImage(api);
+    await api.publish({ ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 } });
+    const secondContentKey = 'exp-7d/uploads/doc-content-2/content.md';
+    api.objects.set(secondContentKey, {
+      size: 100,
+      contentType: 'text/markdown',
+    });
+    const second = await api.publish({ contentR2Key: secondContentKey });
+
+    // 本文のキーの競合と区別するため、自分の本文のキーを指定する。
+    const res = await api.update(
+      second.id,
+      {
+        contentR2Key: secondContentKey,
+        ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 },
+      },
+      second.headers,
+    );
+
+    assert.equal(res.status, 409);
+    assert.deepEqual(
+      api.ogpColumns().map((row) => row.ogp_image_key),
+      [NEXT_OGP_KEY, null],
+    );
+  });
+
+  test('保存容量の上限の確認は、新しい OGP 画像の大きさを含め、この文書の以前の画像は含めない。', async () => {
+    const api = createApi();
+    putNextImage(api);
+    const { token } = await createSessionToken(
+      {
+        provider: 'github',
+        providerUserId: 'owner-a',
+        username: 'owner-a',
+        avatarUrl: null,
+      },
+      'test-jwt-secret',
+    );
+    const cookie = { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
+    const created = await api.commit(
+      { ogpImage: { r2Key: OGP_KEY, fileSize: 5000 } },
+      cookie,
+    );
+    assert.equal(created.status, 201);
+    const { id } = (await created.json()) as { id: string };
+    // 他の文書の使用量を、この文書の更新後 (本文 100 + 画像 6000) でちょうど上限になる値にする。
+    api.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, owner_provider, owner_user_id, content_size, created_at, updated_at)
+         VALUES ('seed-doc-0001', 't', 'exp-7d/uploads/seed/content.md', 'published', 'github', 'owner-a', ?, ?, ?)`,
+      )
+      .run(
+        MAX_STORAGE_BYTES_PER_OWNER - 100 - 6000,
+        new Date().toISOString(),
+        new Date().toISOString(),
+      );
+
+    const fits = await api.update(
+      id,
+      { ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 } },
+      cookie,
+    );
+    assert.equal(fits.status, 200);
+
+    // 保存済みの 6000 バイトの画像を数えると超える状況でも、同じ大きさの画像への更新には成功する。
+    const sameSize = await api.update(
+      id,
+      { ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 } },
+      cookie,
+    );
+    assert.equal(sameSize.status, 200);
+
+    api.sqlite
+      .prepare(
+        "UPDATE documents SET content_size = content_size + 1 WHERE id = 'seed-doc-0001'",
+      )
+      .run();
+    const overflows = await api.update(
+      id,
+      { ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 } },
+      cookie,
+    );
+    assert.equal(overflows.status, 403);
   });
 });
 

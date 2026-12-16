@@ -421,6 +421,13 @@ export const documentUpdateRequestSchema = z
       .optional(),
 
     /**
+     * 新しい版に紐づける OGP 画像(任意)。
+     *
+     * 省略すると、既存の OGP 画像を外す。題名や説明が変わると画像が古くなるため、更新のたびに指定し直す。
+     */
+    ogpImage: documentOgpImageSchema.optional(),
+
+    /**
      * 更新の前提とする、編集の元にした版の更新日時(任意)。
      *
      * 保存済みの更新日時と一致しない場合は、編集の元にした版の後に他の更新があったとして、何も変更せず 409 を返す。

@@ -3,6 +3,7 @@
  */
 
 import { type DocumentOgpImage, OGP_IMAGE_MIME_TYPE } from '@patto-md/shared';
+import { findReferencedR2Keys } from './document-store.ts';
 import {
   headR2Object,
   isValidR2Key,
@@ -68,4 +69,38 @@ export async function checkOgpImage(
     return 'OGP 画像の大きさまたは形式が申告と一致しません。';
   }
   return null;
+}
+
+/**
+ * 文書から外れた OGP 画像の実体を、どの文書も参照していない場合に限って削除する。
+ *
+ * 更新や保護への切り替えなどで文書から外れた画像が、R2 に残り続けるのを防ぐ。
+ * D1 の確定後に呼ぶ。失敗は記録に留め、呼び出し元の応答には影響させない。
+ *
+ * @param db - D1 データベース。
+ * @param bucket - R2 バケットのバインディング。
+ * @param r2Keys - 文書から外れた OGP 画像のキー。
+ */
+export async function discardDetachedOgpImages(
+  db: D1Database,
+  bucket: R2Bucket,
+  r2Keys: string[],
+): Promise<void> {
+  if (r2Keys.length === 0) {
+    return;
+  }
+  try {
+    const referenced = await findReferencedR2Keys(db, r2Keys);
+    const deletions = await Promise.allSettled(
+      r2Keys
+        .filter((key) => !referenced.has(key))
+        .map((key) => bucket.delete(key)),
+    );
+    const failure = deletions.find((result) => result.status === 'rejected');
+    if (failure) {
+      throw failure.reason;
+    }
+  } catch (error) {
+    console.warn('不要になった OGP 画像の削除に失敗しました。', error);
+  }
 }

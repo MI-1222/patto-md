@@ -75,6 +75,12 @@ export interface AuthenticatedDocument {
   /** 本文の大きさ (バイト)。取得する問い合わせによっては含まれない。 */
   content_size?: number;
 
+  /** OGP 画像の R2 キー。無い場合は `null`。取得する問い合わせによっては含まれない。 */
+  ogp_image_key?: string | null;
+
+  /** OGP 画像の大きさ (バイト)。取得する問い合わせによっては含まれない。 */
+  ogp_image_size?: number | null;
+
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
 

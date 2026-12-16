@@ -132,6 +132,7 @@ import {
 import { hashClientIp } from '../lib/ip-hash.ts';
 import {
   checkOgpImage,
+  discardDetachedOgpImages,
   OGP_IMAGE_PROTECTED_MESSAGE,
 } from '../lib/ogp-image.ts';
 import {
@@ -1924,6 +1925,7 @@ documentsRouter.put(
       attachments,
       visibility,
       passcode,
+      ogpImage,
       expectedUpdatedAt,
     } = parsed.data;
 
@@ -2005,6 +2007,29 @@ documentsRouter.put(
       }
     }
 
+    // 保護された文書の情報は画像に出せないため、OGP 画像は公開と限定公開の文書に限る。
+    if (ogpImage) {
+      let isFolderProtected = false;
+      if (authDoc.folder_id) {
+        try {
+          const folder = await findFolderById(c.env.DB, authDoc.folder_id);
+          isFolderProtected = folder?.effective_visibility === 'protected';
+        } catch (error) {
+          console.error('D1フォルダ参照エラー:', error);
+          return c.json(
+            { error: { message: 'データベースの参照に失敗しました。' } },
+            500,
+          );
+        }
+      }
+      if (
+        (visibility ?? authDoc.visibility) === 'protected' ||
+        isFolderProtected
+      ) {
+        return c.json({ error: { message: OGP_IMAGE_PROTECTED_MESSAGE } }, 400);
+      }
+    }
+
     const r2Creds = resolveR2FallbackCredentials(c.env);
 
     const contentObject = await headR2Object(
@@ -2074,7 +2099,23 @@ documentsRouter.put(
       }
     }
 
-    // 所有者のいる文書は、この文書の以前の分を除いた使用量に、新しい本文と添付を足して確かめる。
+    if (ogpImage) {
+      const rejection = await checkOgpImage({
+        bucket: c.env.BUCKET,
+        credentials: r2Creds,
+        ogpImage,
+        expectedPrefix,
+        reservedKeys: [
+          contentR2Key,
+          ...attachments.map((attachment) => attachment.r2Key),
+        ],
+      });
+      if (rejection) {
+        return c.json({ error: { message: rejection } }, 400);
+      }
+    }
+
+    // 所有者のいる文書は、この文書の以前の分を除いた使用量に、新しい本文と添付と OGP 画像を足して確かめる。
     if (authDoc.owner_user_id && authDoc.owner_provider) {
       const rejected = await respondIfStorageQuotaExceeded(
         c,
@@ -2087,6 +2128,7 @@ documentsRouter.put(
           bytes:
             contentObject.size +
             attachments.reduce((sum, att) => sum + att.fileSize, 0) +
+            (ogpImage?.fileSize ?? 0) +
             // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
             (authDoc.revisions_enabled === 1 ? (authDoc.content_size ?? 0) : 0),
         },
@@ -2135,6 +2177,7 @@ documentsRouter.put(
     const keysUnused = buildR2KeysUnusedCondition(id, [
       contentR2Key,
       ...attachments.map((attachment) => attachment.r2Key),
+      ...(ogpImage ? [ogpImage.r2Key] : []),
     ]);
 
     // 認可した後に文書が変更された場合や、公開中でなくなった場合は、どの文も行を変更しない。
@@ -2155,7 +2198,9 @@ documentsRouter.put(
           content_r2_key = ?,
           ${changesProtection ? 'visibility = ?, passcode_hash = ?,' : ''}
           updated_at = ?,
-          content_size = ?
+          content_size = ?,
+          ogp_image_key = ?,
+          ogp_image_size = ?
       WHERE id = ? AND ${keysUnused.sql} AND ${unchanged.sql}`,
     ).bind(
       title,
@@ -2164,6 +2209,9 @@ documentsRouter.put(
       ...(changesProtection ? [finalVisibility, finalPasscodeHash] : []),
       updatedAt,
       contentObject.size,
+      // 省略された更新は、題名や説明と食い違う古い画像を外す。
+      ogpImage?.r2Key ?? null,
+      ogpImage?.fileSize ?? 0,
       id,
       ...keysUnused.params,
       ...unchanged.params,
@@ -2330,6 +2378,13 @@ documentsRouter.put(
       await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
         revision.contentR2Key,
         ...revision.purgedR2Keys,
+      ]);
+    }
+
+    // 文書から外れた古い OGP 画像を削除する。同じキーの指定し直しは、削除しない。
+    if (authDoc.ogp_image_key && authDoc.ogp_image_key !== ogpImage?.r2Key) {
+      await discardDetachedOgpImages(c.env.DB, c.env.BUCKET, [
+        authDoc.ogp_image_key,
       ]);
     }
 
