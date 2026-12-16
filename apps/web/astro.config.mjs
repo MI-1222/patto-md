@@ -4,6 +4,39 @@ import cloudflare from '@astrojs/cloudflare';
 import tailwindcss from '@tailwindcss/vite';
 
 /**
+ * Web Worker のバンドルで、`decode-named-character-reference` を DOM を使わない実装へ向ける Vite プラグイン。
+ *
+ * このパッケージは `browser` 条件で DOM を使う実装 (`index.dom.js`) を選ぶが、Web Worker には `document` が無く、
+ * 読み込みの時点で `ReferenceError` になる。`worker` 条件が指す実装 (`index.js`) へ置き換える。
+ * 効くのは本番のビルドだけである。開発サーバー (`astro dev`) は、事前にまとめた依存を配信するため効かず、
+ * Web Worker での描画は失敗して、原文の表示になる。
+ *
+ * @returns Vite プラグイン。
+ */
+function useWorkerSafeEntityDecoder() {
+  return {
+    name: 'use-worker-safe-entity-decoder',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (source !== 'decode-named-character-reference') {
+        return null;
+      }
+      const resolved = await this.resolve(source, importer, {
+        ...options,
+        skipSelf: true,
+      });
+      if (resolved?.id.endsWith('index.dom.js')) {
+        return {
+          ...resolved,
+          id: resolved.id.replace(/index\.dom\.js$/, 'index.js'),
+        };
+      }
+      return resolved;
+    },
+  };
+}
+
+/**
  * Astro 設定ファイル。
  * Cloudflare Pages/Workers 上でのエッジSSR、Reactアイランド、およびTailwind CSS v4を有効化する。
  */
@@ -17,6 +50,9 @@ export default defineConfig({
   integrations: [react()],
   vite: {
     plugins: [tailwindcss()],
+    worker: {
+      plugins: () => [useWorkerSafeEntityDecoder()],
+    },
     build: {
       rollupOptions: {
         onwarn(warning, warn) {
