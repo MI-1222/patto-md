@@ -107,6 +107,12 @@ export interface ExecuteUpdatePipelineParams {
   allowedMissingPaths?: ReadonlySet<string>;
   /** Cloudflare Turnstile ボット検証トークン。 */
   turnstileToken?: string;
+  /**
+   * 編集の元にした版の更新日時。
+   * 指定すると、保存済みの更新日時と一致しない場合 (他の更新があった場合) に、API が更新を断る (409)。
+   * 断られた場合の統合は、呼び出し側で行う。
+   */
+  expectedUpdatedAt?: string;
   /** 接続先APIベースURL。 */
   baseUrl?: string;
   /** 進捗コールバックハンドラー。 */
@@ -505,6 +511,9 @@ export async function executeUpdatePipeline(
       description: docDescription ?? undefined,
       contentR2Key: markdownSign.r2Key,
       attachments: finalAttachments,
+      ...(params.expectedUpdatedAt !== undefined
+        ? { expectedUpdatedAt: params.expectedUpdatedAt }
+        : {}),
     },
     token ?? null,
     baseUrl,
