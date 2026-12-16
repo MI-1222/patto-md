@@ -10,6 +10,7 @@ import {
   documentOrganizeRequestSchema,
   documentRenewRequestSchema,
   documentReportRequestSchema,
+  DOCUMENT_MODIFIED_REASON,
   documentUpdateRequestSchema,
   documentVerifyPasscodeRequestSchema,
   MAX_DOCUMENT_LIST_IDS,
@@ -162,6 +163,25 @@ import type { AppEnv } from '../types.ts';
 
 /** ドキュメント管理関連のサブルーター。 */
 export const documentsRouter = new Hono<AppEnv>();
+
+/**
+ * 編集の元にした版の後に文書が更新されていた場合の、409 の応答を返す。
+ *
+ * @param c - 要求のコンテキスト。
+ * @returns 何も変更していない旨と、統合が要る旨を示す応答。
+ */
+function respondDocumentModified(c: Context<AppEnv>) {
+  return c.json(
+    {
+      error: {
+        message:
+          '編集の元にした版の後に、文書が更新されています。最新の内容を取得し、他の更新を反映してから更新してください。',
+        details: { reason: DOCUMENT_MODIFIED_REASON },
+      },
+    },
+    409,
+  );
+}
 
 /**
  * 所有者の保存容量と文書数の上限を確かめ、超える場合は 403、確かめられない場合は 500 の応答を返す。
@@ -1814,6 +1834,9 @@ documentsRouter.patch(
  * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
  * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
  * 認可の後に文書が変更された場合 (有効期限の延長など) も、何も変更せず 409 を返す。
+ * `expectedUpdatedAt` を指定し、保存済みの更新日時と一致しない場合も、何も変更せず 409 を返す。
+ * このときの応答は、`error.details.reason` が `document_modified` である。
+ * 未指定の更新は、他の更新を検知せず上書きする。
  * 認可の後に削除された場合は 404、凍結された場合は 403 を返す。
  * 回数は、IP と PAT の利用者の単位で制限する。
  * 更新完了後は `Cache-Control: no-store` を返却する。
@@ -1869,6 +1892,7 @@ documentsRouter.put(
       attachments,
       visibility,
       passcode,
+      expectedUpdatedAt,
     } = parsed.data;
 
     // 指定を黙って無視すると、変更に成功したように見えるため、拒否する。
@@ -1884,6 +1908,14 @@ documentsRouter.put(
         },
         403,
       );
+    }
+
+    // 編集の元にした版の後に更新されている場合は、他の検証や書き込みより前に断る。
+    if (
+      expectedUpdatedAt !== undefined &&
+      expectedUpdatedAt !== authDoc.updated_at
+    ) {
+      return respondDocumentModified(c);
     }
 
     if (!isValidR2Key(contentR2Key)) {
@@ -2219,6 +2251,10 @@ documentsRouter.put(
           current.status !== 'published' ||
           current.updated_at !== authDoc.updated_at
         ) {
+          // 編集の元にした版を示した更新は、後の更新との統合が要るため、他の競合と区別して返す。
+          if (expectedUpdatedAt !== undefined) {
+            return respondDocumentModified(c);
+          }
           return c.json(
             {
               error: {

@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
-import type { DocumentCommitResponse } from '@patto-md/shared';
+import {
+  DOCUMENT_MODIFIED_REASON,
+  type DocumentCommitResponse,
+} from '@patto-md/shared';
 import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
@@ -261,5 +264,139 @@ describe('更新の書き込みの条件', () => {
     assert.equal(res.status, 200);
     assert.equal(readDocument(api.sqlite, id).title, '更新後');
     assert.equal(readAttachmentKeys(api.sqlite, id).includes(added), true);
+  });
+});
+
+describe('編集の元にした版の更新日時 (`expectedUpdatedAt`) の検査', () => {
+  /** 応答の `error.details.reason` を返す。 */
+  async function readReason(res: Response): Promise<unknown> {
+    const json = (await res.json()) as {
+      error?: { details?: { reason?: unknown } };
+    };
+    return json.error?.details?.reason;
+  }
+
+  test('保存済みの更新日時と一致する場合は、更新に成功。', async () => {
+    const api = createApi();
+    const { id, update } = await createEditable(api);
+    const current = String(readDocument(api.sqlite, id).updated_at);
+
+    const res = await update({ expectedUpdatedAt: current });
+
+    assert.equal(res.status, 200);
+    assert.equal(readDocument(api.sqlite, id).title, '更新後');
+  });
+
+  test('保存済みの更新日時と一致しない場合は 409 となり、何も書き込まない。', async () => {
+    const api = createApi();
+    const { id, keys, update } = await createEditable(api);
+
+    const res = await update({
+      expectedUpdatedAt: '2000-01-01T00:00:00.000Z',
+    });
+
+    assert.equal(res.status, 409);
+    assert.equal(await readReason(res), DOCUMENT_MODIFIED_REASON);
+    const row = readDocument(api.sqlite, id);
+    assert.equal(row.title, '更新の整合');
+    assert.deepEqual(readAttachmentKeys(api.sqlite, id), [keys.image]);
+  });
+
+  test('一致しない場合は、本文のキーの検証より前に 409 を返す。', async () => {
+    const api = createApi();
+    const { update } = await createEditable(api);
+
+    const res = await update({
+      contentR2Key: '../不正なキー',
+      expectedUpdatedAt: '2000-01-01T00:00:00.000Z',
+    });
+
+    assert.equal(res.status, 409);
+  });
+
+  test('指定しない更新は、他の更新を検知せず、従来どおり成功。', async () => {
+    const api = createApi();
+    const { id, update } = await createEditable(api);
+    api.sqlite
+      .prepare(
+        `UPDATE documents SET updated_at = '2999-01-01T00:00:00.000Z' WHERE id = ?`,
+      )
+      .run(id);
+
+    const res = await update();
+
+    assert.equal(res.status, 200);
+  });
+
+  test('認可の後、書き込みの前に別の操作が更新した場合も、判別できる 409 を返す。', async () => {
+    const api = createApi();
+    const { id, update } = await createEditable(api);
+    const current = String(readDocument(api.sqlite, id).updated_at);
+    api.hooks.beforeHead = () =>
+      api.sqlite
+        .prepare(
+          `UPDATE documents SET updated_at = '2999-01-01T00:00:00.000Z' WHERE id = ?`,
+        )
+        .run(id);
+
+    const res = await update({ expectedUpdatedAt: current });
+
+    assert.equal(res.status, 409);
+    assert.equal(await readReason(res), DOCUMENT_MODIFIED_REASON);
+    assert.equal(readDocument(api.sqlite, id).title, '更新の整合');
+  });
+
+  test('指定しない更新の競合は、統合を促す理由を付けない。', async () => {
+    const api = createApi();
+    const { id, update } = await createEditable(api);
+    api.hooks.beforeHead = () =>
+      api.sqlite
+        .prepare(
+          `UPDATE documents SET updated_at = '2999-01-01T00:00:00.000Z' WHERE id = ?`,
+        )
+        .run(id);
+
+    const res = await update();
+
+    assert.equal(res.status, 409);
+    assert.equal(await readReason(res), undefined);
+  });
+
+  test('指定した更新でも、他の文書とのキーの重複は、統合を促す理由を付けない 409 を返す。', async () => {
+    const api = createApi();
+    const { id, update } = await createEditable(api);
+    const current = String(readDocument(api.sqlite, id).updated_at);
+    const sharedKey = 'exp-7d/uploads/shared-doc/content.md';
+    const other = keysOf('other');
+    const otherRes = await api.send('POST', '/api/documents', {
+      title: '別の文書',
+      contentR2Key: other.content,
+      attachments: [],
+      expiration: '7days',
+    });
+    assert.equal(otherRes.status, 201);
+    const { id: otherId } = (await otherRes.json()) as DocumentCommitResponse;
+    api.hooks.beforeHead = () =>
+      api.sqlite
+        .prepare('UPDATE documents SET content_r2_key = ? WHERE id = ?')
+        .run(sharedKey, otherId);
+
+    const res = await update({
+      contentR2Key: sharedKey,
+      expectedUpdatedAt: current,
+    });
+
+    assert.equal(res.status, 409);
+    assert.equal(await readReason(res), undefined);
+    assert.equal(readDocument(api.sqlite, id).title, '更新の整合');
+  });
+
+  test('空の更新日時は、400 で拒否。', async () => {
+    const api = createApi();
+    const { update } = await createEditable(api);
+
+    const res = await update({ expectedUpdatedAt: '' });
+
+    assert.equal(res.status, 400);
   });
 });

@@ -347,6 +347,14 @@ export const documentListResponseSchema = z.object({
 /** ドキュメント一覧取得レスポンスの型。 */
 export type DocumentListResponse = z.infer<typeof documentListResponseSchema>;
 
+/**
+ * 更新(`PUT /api/documents/:id`)の 409 の応答で、`error.details.reason` に入る値。
+ *
+ * 更新の要求の `expectedUpdatedAt` が、保存済みの更新日時と一致しなかった (編集の元にした版の後に更新された) ことを示す。
+ * クライアントは、他の競合と区別して、最新の本文との統合へ進むために使う。
+ */
+export const DOCUMENT_MODIFIED_REASON = 'document_modified';
+
 /** ドキュメント更新要求(`PUT /api/documents/:id`)のバリデーションスキーマ。 */
 export const documentUpdateRequestSchema = z
   .object({
@@ -385,6 +393,14 @@ export const documentUpdateRequestSchema = z
         `パスコードは${MAX_PASSCODE_LENGTH}文字以下である必要がある。`,
       )
       .optional(),
+
+    /**
+     * 更新の前提とする、編集の元にした版の更新日時(任意)。
+     *
+     * 保存済みの更新日時と一致しない場合は、編集の元にした版の後に他の更新があったとして、何も変更せず 409 を返す。
+     * 未指定の更新は、他の更新を検知せず上書きする。形式は、取得と更新の応答が返す値をそのまま受け取るため、検査しない。
+     */
+    expectedUpdatedAt: z.string().min(1).max(64).optional(),
   })
   .refine(
     (data) => {
