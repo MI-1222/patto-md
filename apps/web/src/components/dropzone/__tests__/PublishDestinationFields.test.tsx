@@ -41,6 +41,7 @@ function createState(
     setTagsText: vi.fn(),
     tagResult: { tags: [], error: null },
     folderId: undefined,
+    isFolderProtected: false,
     tags: [],
     isPending: false,
     isValid: true,
@@ -106,6 +107,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
             label: '親',
             isOwned: true,
             acceptSubmissions: false,
+            isProtected: false,
           },
           {
             id: 'b',
@@ -114,6 +116,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
             label: '親 / 子',
             isOwned: true,
             acceptSubmissions: false,
+            isProtected: false,
           },
         ],
         extraFolder: {
@@ -123,6 +126,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
           label: '共有',
           isOwned: false,
           acceptSubmissions: true,
+          isProtected: false,
         },
       }),
       { isSignedIn: true },
@@ -155,6 +159,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
       label: '共有',
       isOwned: false,
       acceptSubmissions: true,
+      isProtected: false,
     };
     await render(
       createState({
@@ -179,6 +184,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
           label: '自分用',
           isOwned: true,
           acceptSubmissions: false,
+          isProtected: false,
         },
       }),
     );
@@ -349,6 +355,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
           label: 'い',
           isOwned: true,
           acceptSubmissions: false,
+          isProtected: false,
         },
       ],
     });
@@ -437,6 +444,7 @@ describe('投稿先の入力欄 (`PublishDestinationFields`)', () => {
       label: 'チームのメモ',
       isOwned: true,
       acceptSubmissions: false,
+      isProtected: false,
     };
 
     /** 最後に渡された範囲。 */

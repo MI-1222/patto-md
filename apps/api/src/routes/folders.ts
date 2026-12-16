@@ -332,17 +332,16 @@ foldersRouter.get('/', async (c) => {
   }
 
   try {
-    const { rows, total } = await listFolders(
+    const { rows, hasNext } = await listFolders(
       c.env.DB,
       { owner, page, limit },
       new Date(),
     );
     const payload: FolderListResponse = {
       items: rows.map(toFolderListItem),
-      total,
       page,
       limit,
-      totalPages: Math.ceil(total / limit),
+      hasNext,
     };
     return c.json(payload, 200);
   } catch (error) {

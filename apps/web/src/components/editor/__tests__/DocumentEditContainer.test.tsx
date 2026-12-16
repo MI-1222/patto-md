@@ -430,6 +430,43 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     },
   );
 
+  it.each([
+    [false, false],
+    [true, true],
+    [undefined, undefined],
+  ])(
+    'OGP 画像を設定できるか (%s) を、保存の処理へそのまま渡す。',
+    async (allowed, expected) => {
+      saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+      globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+
+      await act(async () => {
+        root.render(
+          <DocumentEditContainer
+            initialDocument={{
+              ...unlockedDocument,
+              visibility: 'public',
+              content: '公開の本文',
+              attachments: [],
+              ogpImageAllowed: allowed,
+            }}
+            turnstileSiteKey=""
+            apiBaseUrl={API_BASE_URL}
+          />,
+        );
+      });
+      const saveButton = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button'),
+      ).find((button) => button.textContent?.includes('保存'));
+      await act(async () => {
+        saveButton!.click();
+      });
+
+      const params = vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0];
+      expect(params?.ogpImageAllowed).toBe(expected);
+    },
+  );
+
   it('未解決の画像で保存できなかった場合は、未解決のパスを示し、同意すると、そのパスに限って未解決のまま保存する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     globalThis.fetch = createFetchMock() as unknown as typeof fetch;

@@ -3,6 +3,7 @@ import {
   MAX_TOTAL_FILE_SIZE,
   resolveFileMimeType as sharedResolveFileMimeType,
   type DocumentAttachmentCommit,
+  type DocumentCommitRequest,
   type DocumentCommitResponse,
   type DocumentVisibility,
   type ExpirationPreset,
@@ -23,6 +24,11 @@ import {
 } from '../storage';
 import type { ParsedFiles } from '../../components/dropzone/types';
 import { assessPublishFiles } from './publishFiles';
+import {
+  isOgpImageRejectedError,
+  prepareOgpImage,
+  uploadOgpImage,
+} from './ogpImage';
 import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 
 /** パイプライン進行進捗情報の定義。 */
@@ -61,6 +67,11 @@ export interface ExecutePublishPipelineParams {
   turnstileToken?: string;
   /** 投稿先のフォルダの ID。省くとフォルダに所属させない。 */
   folderId?: string;
+  /**
+   * OGP 画像を付けてよいか。保護のフォルダへ投稿する場合は `false` にして、画像を生成しない。省くと `true`。
+   * `true` のまま保護を理由に API が画像を断った場合は、画像なしでやり直す。
+   */
+  ogpImageAllowed?: boolean;
   /** 文書に付けるタグ。省く、または空ならタグを付けない。 */
   tags?: readonly string[];
   /** 接続先APIベースURL。 */
@@ -113,6 +124,7 @@ export async function executePublishPipeline(
     allowIncompletePublish = false,
     turnstileToken,
     folderId,
+    ogpImageAllowed = true,
     tags,
     baseUrl,
     onProgress,
@@ -237,6 +249,23 @@ export async function executePublishPipeline(
     );
   }
 
+  const docTitle =
+    parseResult?.title ||
+    markdownFile.file.name.replace(/\.[^/.]+$/, '').trim() ||
+    'Untitled';
+
+  const finalTitle = docTitle.slice(0, MAX_TITLE_LENGTH);
+  const docDescription = extractDescription(markdownContent, 160) || null;
+
+  // 保護の文書やフォルダの情報は画像に出せないため、画像は生成しない。生成に失敗した場合も、画像なしで公開する。
+  const ogpImage =
+    visibility === 'protected' || !ogpImageAllowed
+      ? null
+      : await prepareOgpImage({
+          title: finalTitle,
+          description: docDescription,
+        });
+
   onProgress?.({
     stage: 'signing',
     current: 0,
@@ -259,6 +288,8 @@ export async function executePublishPipeline(
     baseUrl,
     turnstileToken,
     expiration,
+    undefined,
+    ogpImage?.signRequest,
   );
   const signedFiles = signResponse.files;
 
@@ -323,6 +354,11 @@ export async function executePublishPipeline(
     percent: 30,
   });
 
+  // 画像の送信の失敗は、公開を止めない。本体の送信と並行して行う。
+  const ogpUpload = ogpImage
+    ? uploadOgpImage(ogpImage, signResponse.ogpImage)
+    : Promise.resolve(null);
+
   await Promise.all(
     uploadTasks.map(async (task) => {
       await uploadToR2(task.uploadUrl, task.body, task.mimeType);
@@ -346,14 +382,6 @@ export async function executePublishPipeline(
     percent: 85,
   });
 
-  const docTitle =
-    parseResult?.title ||
-    markdownFile.file.name.replace(/\.[^/.]+$/, '').trim() ||
-    'Untitled';
-
-  const finalTitle = docTitle.slice(0, MAX_TITLE_LENGTH);
-  const docDescription = extractDescription(markdownContent, 160) || null;
-
   const attachmentsPayload: DocumentAttachmentCommit[] =
     uniqueResolvedAssets.map((asset) => {
       const sign = assetSignMap.get(asset.relativePath)!;
@@ -371,20 +399,34 @@ export async function executePublishPipeline(
       };
     });
 
-  const commitResponse = await commitDocument(
-    {
-      title: finalTitle,
-      description: docDescription ?? undefined,
-      contentR2Key: markdownSign.r2Key,
-      attachments: attachmentsPayload,
-      expiration,
-      visibility,
-      passcode: visibility === 'protected' ? passcode : undefined,
-      folderId: folderId || undefined,
-      tags: tags && tags.length > 0 ? [...tags] : undefined,
-    },
-    baseUrl,
-  );
+  const uploadedOgpImage = await ogpUpload;
+
+  const commitPayload: DocumentCommitRequest = {
+    title: finalTitle,
+    description: docDescription ?? undefined,
+    contentR2Key: markdownSign.r2Key,
+    attachments: attachmentsPayload,
+    expiration,
+    visibility,
+    passcode: visibility === 'protected' ? passcode : undefined,
+    folderId: folderId || undefined,
+    tags: tags && tags.length > 0 ? [...tags] : undefined,
+  };
+  let commitResponse: DocumentCommitResponse;
+  try {
+    commitResponse = await commitDocument(
+      uploadedOgpImage
+        ? { ...commitPayload, ogpImage: uploadedOgpImage }
+        : commitPayload,
+      baseUrl,
+    );
+  } catch (error) {
+    // 保護のフォルダへの投稿など、画面が事前に知れない場合は、画像なしでやり直す。
+    if (!uploadedOgpImage || !isOgpImageRejectedError(error)) {
+      throw error;
+    }
+    commitResponse = await commitDocument(commitPayload, baseUrl);
+  }
 
   onProgress?.({
     stage: 'committing',

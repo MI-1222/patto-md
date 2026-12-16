@@ -401,6 +401,86 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
     expect(ogp.cardType).toBe('summary');
   });
 
+  it('文書ごとの OGP 画像がある場合は、本文と添付の先頭画像より優先し、`summary_large_image` にすること。', () => {
+    const doc: OgpDocumentSource = {
+      id: 'abc123xyz789',
+      title: 'テストドキュメント',
+      content: '![サンプル](/api/assets/exp-7d/photo.png)',
+      attachments: [{ r2Key: 'exp-7d/attach.png', mimeType: 'image/png' }],
+      visibility: 'public',
+      isProtected: false,
+      updatedAt: '2026-11-02T10:00:00.000Z',
+      ogpImageKey: 'exp-7d/uploads/uuid-ogp/og.png',
+    };
+
+    const ogp = resolveDocumentOgp(doc, defaultOptions);
+
+    // 画像が変わるときはキーも変わるため、キャッシュバスターは付かない。
+    expect(ogp.imageUrl).toBe(
+      'https://api.patto.md/api/assets/exp-7d/uploads/uuid-ogp/og.png',
+    );
+    expect(ogp.cardType).toBe('summary_large_image');
+  });
+
+  it('本文に画像が無く、添付だけがある文書でも、文書ごとの OGP 画像を優先すること。', () => {
+    const ogp = resolveDocumentOgp(
+      {
+        id: 'abc123xyz789',
+        title: '添付だけの文書',
+        content: '文字だけの本文。',
+        attachments: [{ r2Key: 'exp-7d/attach.png', mimeType: 'image/png' }],
+        visibility: 'public',
+        isProtected: false,
+        ogpImageKey: 'exp-7d/uploads/uuid-ogp/og.png',
+      },
+      defaultOptions,
+    );
+
+    expect(ogp.imageUrl).toBe(
+      'https://api.patto.md/api/assets/exp-7d/uploads/uuid-ogp/og.png',
+    );
+  });
+
+  it('本文に画像が無い文書でも、文書ごとの OGP 画像があれば使うこと。', () => {
+    const ogp = resolveDocumentOgp(
+      {
+        id: 'abc123xyz789',
+        title: '画像の無い文書',
+        content: '文字だけの本文。',
+        visibility: 'unlisted',
+        isProtected: false,
+        ogpImageKey: 'permanent/uploads/uuid-ogp/og.png',
+      },
+      defaultOptions,
+    );
+
+    expect(ogp.imageUrl).toBe(
+      'https://api.patto.md/api/assets/permanent/uploads/uuid-ogp/og.png',
+    );
+    expect(ogp.cardType).toBe('summary_large_image');
+  });
+
+  it('パスコード保護の文書は、文書ごとの OGP 画像があっても、既定の画像で伏せること。', () => {
+    for (const protectedDoc of [
+      { isProtected: true, visibility: 'public' as const },
+      { isProtected: false, visibility: 'protected' as const },
+    ]) {
+      const ogp = resolveDocumentOgp(
+        {
+          id: 'abc123xyz789',
+          title: '秘密の題名',
+          ogpImageKey: 'exp-7d/uploads/uuid-ogp/og.png',
+          ...protectedDoc,
+        },
+        defaultOptions,
+      );
+
+      expect(ogp.imageUrl).toBe('https://patto.md/ogp.jpeg');
+      expect(ogp.cardType).toBe('summary');
+      expect(ogp.title).toBe(MASKED_OGP_TITLE);
+    }
+  });
+
   it('解析できない画像 URL の後ろに有効な画像があれば、それを OGP 画像に使う。', () => {
     const doc: OgpDocumentSource = {
       id: 'abc123xyz789',

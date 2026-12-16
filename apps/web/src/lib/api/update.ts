@@ -4,6 +4,7 @@ import {
   MAX_TOTAL_FILE_SIZE,
   resolveExpirationPresetFromKey,
   type DocumentAttachmentCommit,
+  type DocumentUpdateRequest,
   type DocumentUpdateResponse,
   type ExpirationPreset,
   type UploadSignFileItem,
@@ -25,6 +26,11 @@ import {
 } from '../storage';
 import { resolveFileMimeType } from './publish';
 import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
+import {
+  isOgpImageRejectedError,
+  prepareOgpImage,
+  uploadOgpImage,
+} from './ogpImage';
 
 /** 更新パイプラインの進行進捗情報の定義。 */
 export interface UpdateProgressInfo {
@@ -98,6 +104,11 @@ export interface ExecuteUpdatePipelineParams {
   expiresAt?: string | null;
   /** 作成日時(任意、`expiration` と既存添付ファイルから判定できない際のフォールバック用)。 */
   createdAt?: string;
+  /**
+   * OGP 画像を付けてよいか。API の応答に含まれる値を渡す。`false` の場合は、画像を生成しない。
+   * 省くと `true` として、画像を付けて送り、保護を理由に断られたら画像なしでやり直す。
+   */
+  ogpImageAllowed?: boolean;
   /** 未解決画像のリンク切れ更新を容認するかどうかの真偽値。真の場合は、どの画像が未解決でも保存する。 */
   allowIncompletePublish?: boolean;
   /**
@@ -347,6 +358,16 @@ export async function executeUpdatePipeline(
     resolvedExpiration,
   );
 
+  // 更新後の題名と説明を描いた画像を作る。保護の文書やフォルダの情報は画像に出せないため、生成しない。
+  // 画像の生成に失敗した場合は、画像なしで更新する (既存の画像は外れる)。
+  const ogpImage =
+    params.ogpImageAllowed === false
+      ? null
+      : await prepareOgpImage({
+          title: normalizedTitle.slice(0, MAX_TITLE_LENGTH),
+          description: extractDescription(markdownContent, 160) || null,
+        });
+
   onProgress?.({
     stage: 'signing',
     current: 0,
@@ -373,6 +394,7 @@ export async function executeUpdatePipeline(
     turnstileToken,
     resolvedExpiration,
     resolvedExpiration === 'never' && token ? { documentId, token } : undefined,
+    ogpImage?.signRequest,
   );
   const signedFiles = signResponse.files;
 
@@ -443,6 +465,11 @@ export async function executeUpdatePipeline(
     percent: 30,
   });
 
+  // 画像の送信の失敗は、更新を止めない。本体の送信と並行して行う。
+  const ogpUpload = ogpImage
+    ? uploadOgpImage(ogpImage, signResponse.ogpImage)
+    : Promise.resolve(null);
+
   await Promise.all(
     uploadTasks.map(async (task) => {
       await uploadToR2(task.uploadUrl, task.body, task.mimeType);
@@ -503,21 +530,40 @@ export async function executeUpdatePipeline(
   /** ドキュメント本文から抽出した要約テキスト。 */
   const docDescription = extractDescription(replacedMarkdown, 160) || null;
 
+  const uploadedOgpImage = await ogpUpload;
+
+  const updatePayload: DocumentUpdateRequest = {
+    title: normalizedTitle.slice(0, MAX_TITLE_LENGTH),
+    description: docDescription ?? undefined,
+    contentR2Key: markdownSign.r2Key,
+    attachments: finalAttachments,
+    ...(params.expectedUpdatedAt !== undefined
+      ? { expectedUpdatedAt: params.expectedUpdatedAt }
+      : {}),
+  };
   /** D1メタデータ更新コミットのレスポンス。 */
-  const updateResponse = await updateDocument(
-    documentId,
-    {
-      title: normalizedTitle.slice(0, MAX_TITLE_LENGTH),
-      description: docDescription ?? undefined,
-      contentR2Key: markdownSign.r2Key,
-      attachments: finalAttachments,
-      ...(params.expectedUpdatedAt !== undefined
-        ? { expectedUpdatedAt: params.expectedUpdatedAt }
-        : {}),
-    },
-    token ?? null,
-    baseUrl,
-  );
+  let updateResponse: DocumentUpdateResponse;
+  try {
+    updateResponse = await updateDocument(
+      documentId,
+      uploadedOgpImage
+        ? { ...updatePayload, ogpImage: uploadedOgpImage }
+        : updatePayload,
+      token ?? null,
+      baseUrl,
+    );
+  } catch (error) {
+    // 保護のフォルダの文書など、画面が事前に知れない場合は、画像なしでやり直す。
+    if (!uploadedOgpImage || !isOgpImageRejectedError(error)) {
+      throw error;
+    }
+    updateResponse = await updateDocument(
+      documentId,
+      updatePayload,
+      token ?? null,
+      baseUrl,
+    );
+  }
 
   onProgress?.({
     stage: 'committing',

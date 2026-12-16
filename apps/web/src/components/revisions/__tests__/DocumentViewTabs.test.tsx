@@ -153,6 +153,39 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     expect(bodyHiddenAtRefit).toEqual([false]);
   });
 
+  it('印刷のメディアクエリの変化だけでも、本文を表示して数式を収め直し、印刷の後に隠し直すことに成功。', async () => {
+    const changeListeners = new Set<(event: { matches: boolean }) => void>();
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
+      () =>
+        ({
+          matches: false,
+          addEventListener: (
+            _type: string,
+            listener: (event: { matches: boolean }) => void,
+          ) => changeListeners.add(listener),
+          removeEventListener: (
+            _type: string,
+            listener: (event: { matches: boolean }) => void,
+          ) => changeListeners.delete(listener),
+        }) as unknown as MediaQueryList,
+    );
+    await render(true);
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    await act(async () => {
+      tabs[1].click();
+    });
+    expect(body.hidden).toBe(true);
+
+    changeListeners.forEach((listener) => listener({ matches: true }));
+    expect(body.hidden).toBe(false);
+    expect(bodyHiddenAtRefit).toEqual([false]);
+
+    changeListeners.forEach((listener) => listener({ matches: false }));
+    expect(body.hidden).toBe(true);
+    expect(matchMediaSpy).toHaveBeenCalledWith('print');
+    matchMediaSpy.mockRestore();
+  });
+
   it('本文のタブでの印刷の前後で、本文は表示されたままである。', async () => {
     await render(true);
 

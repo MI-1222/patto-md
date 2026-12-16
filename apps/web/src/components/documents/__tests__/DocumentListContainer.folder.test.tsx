@@ -111,8 +111,7 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
                 items: OWNED_FOLDERS,
                 page: 1,
                 limit: 100,
-                total: OWNED_FOLDERS.length,
-                totalPages: 1,
+                hasNext: false,
               }
             : url.pathname === '/api/tags'
               ? { items: [], basis: 'all' }

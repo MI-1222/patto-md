@@ -452,17 +452,14 @@ export const folderListResponseSchema = z.object({
   /** フォルダの一覧。 */
   items: z.array(folderListItemSchema),
 
-  /** 条件に合う総件数。 */
-  total: z.number().int().nonnegative(),
-
   /** 現在のページ番号 (1 始まり)。 */
   page: z.number().int().positive(),
 
   /** 1 ページあたりの最大件数。 */
   limit: z.number().int().positive(),
 
-  /** 総ページ数。 */
-  totalPages: z.number().int().nonnegative(),
+  /** 次のページがあるか。総件数は数えない。 */
+  hasNext: z.boolean(),
 });
 
 /** フォルダ一覧の応答の型。 */

@@ -1315,24 +1315,19 @@ export interface FolderListRow extends FolderRecord {
  * @param db - D1 データベース。
  * @param options - 一覧の条件。
  * @param now - 文書の期限を判定する現在日時。
- * @returns 該当ページの行と、条件に合う総件数。
+ * @returns 該当ページの行と、次のページの有無。総件数は数えない。
  */
 export async function listFolders(
   db: D1Database,
   options: ListFoldersOptions,
   now: Date,
-): Promise<{ rows: FolderListRow[]; total: number }> {
+): Promise<{ rows: FolderListRow[]; hasNext: boolean }> {
   const where = options.owner
     ? 'f.owner_provider = ? AND f.owner_user_id = ?'
     : "f.effective_visibility = 'public'";
   const whereParams = options.owner
     ? [options.owner.ownerProvider, options.owner.ownerUserId]
     : [];
-
-  const totalRow = await db
-    .prepare(`SELECT COUNT(*) AS total FROM folders f WHERE ${where}`)
-    .bind(...whereParams)
-    .first<{ total: number }>();
 
   const { results } = await db
     .prepare(
@@ -1350,12 +1345,14 @@ export async function listFolders(
     .bind(
       now.toISOString(),
       ...whereParams,
-      options.limit,
+      options.limit + 1,
       (options.page - 1) * options.limit,
     )
     .all<FolderListRow>();
 
-  return { rows: results, total: totalRow?.total ?? 0 };
+  // 次のページの有無は、1 件多く読んで判定する。
+  const hasNext = results.length > options.limit;
+  return { rows: hasNext ? results.slice(0, options.limit) : results, hasNext };
 }
 
 /** 子フォルダの 1 行。文書の件数と、さらに下の子フォルダの数を含む。 */

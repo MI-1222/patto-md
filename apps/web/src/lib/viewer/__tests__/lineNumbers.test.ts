@@ -233,6 +233,20 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
       );
     });
 
+    it('隠れた要素の中にある対象へは、スクロールしない。', () => {
+      const scrollSpy = vi
+        .spyOn(window, 'scrollTo')
+        .mockImplementation(() => {});
+      const hiddenParent = document.createElement('div');
+      hiddenParent.hidden = true;
+      const target = document.createElement('p');
+      hiddenParent.appendChild(target);
+
+      scrollToLineElement(target);
+
+      expect(scrollSpy).not.toHaveBeenCalled();
+    });
+
     it('動きを減らす設定が無ければ、滑らかに (`smooth`) スクロールする。', () => {
       mockReducedMotion(false);
       const scrollSpy = vi
@@ -601,6 +615,112 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
         expect(() => window.dispatchEvent(new Event('load'))).not.toThrow();
         expect(scrollSpy).toHaveBeenCalledTimes(1);
 
+        scrollSpy.mockRestore();
+        cleanup();
+      });
+
+      it('読み込みの完了後に初期化した場合は、未読み込みの画像の読み込みごとに、対象へ再びスクロールする。', () => {
+        const article = container.querySelector('article');
+        const image = document.createElement('img');
+        Object.defineProperty(image, 'complete', { value: false });
+        const loadedImage = document.createElement('img');
+        Object.defineProperty(loadedImage, 'complete', { value: true });
+        article?.prepend(image, loadedImage);
+        const target = document.createElement('p');
+        target.id = 'target';
+        article?.appendChild(target);
+        window.history.replaceState(null, '', '#target');
+        const cleanup = initLineNumbersViewer(container);
+        const scrollSpy = vi
+          .spyOn(window, 'scrollTo')
+          .mockImplementation(() => {});
+
+        loadedImage.dispatchEvent(new Event('load'));
+        expect(scrollSpy).not.toHaveBeenCalled();
+        image.dispatchEvent(new Event('load'));
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+        cleanup();
+        image.dispatchEvent(new Event('load'));
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+        scrollSpy.mockRestore();
+      });
+
+      it.each(['wheel', 'touchstart', 'keydown', 'pointerdown'])(
+        '読者の操作 (%s) の後は、画像の読み込みで位置を引き戻さない。',
+        (eventName) => {
+          const article = container.querySelector('article');
+          const image = document.createElement('img');
+          Object.defineProperty(image, 'complete', { value: false });
+          article?.prepend(image);
+          const target = document.createElement('p');
+          target.id = 'target';
+          article?.appendChild(target);
+          window.history.replaceState(null, '', '#target');
+          const cleanup = initLineNumbersViewer(container);
+          const scrollSpy = vi
+            .spyOn(window, 'scrollTo')
+            .mockImplementation(() => {});
+
+          window.dispatchEvent(new Event(eventName));
+          image.dispatchEvent(new Event('load'));
+
+          expect(scrollSpy).not.toHaveBeenCalled();
+          scrollSpy.mockRestore();
+          cleanup();
+        },
+      );
+
+      it('読み込みの完了前に初期化した場合は、画像の読み込みでは補正せず、`load` に任せる。', () => {
+        Object.defineProperty(document, 'readyState', {
+          value: 'loading',
+          configurable: true,
+        });
+        try {
+          const article = container.querySelector('article');
+          const image = document.createElement('img');
+          Object.defineProperty(image, 'complete', { value: false });
+          article?.prepend(image);
+          const target = document.createElement('p');
+          target.id = 'target';
+          article?.appendChild(target);
+          window.history.replaceState(null, '', '#target');
+          const cleanup = initLineNumbersViewer(container);
+          const scrollSpy = vi
+            .spyOn(window, 'scrollTo')
+            .mockImplementation(() => {});
+
+          image.dispatchEvent(new Event('load'));
+
+          expect(scrollSpy).not.toHaveBeenCalled();
+          scrollSpy.mockRestore();
+          cleanup();
+        } finally {
+          Reflect.deleteProperty(document, 'readyState');
+        }
+      });
+
+      it('本文が隠れている間は、画像の読み込みで位置を補正しない。', () => {
+        const article = container.querySelector('article');
+        const image = document.createElement('img');
+        Object.defineProperty(image, 'complete', { value: false });
+        article?.prepend(image);
+        const target = document.createElement('p');
+        target.id = 'target';
+        article?.appendChild(target);
+        window.history.replaceState(null, '', '#target');
+        const cleanup = initLineNumbersViewer(container);
+        const scrollSpy = vi
+          .spyOn(window, 'scrollTo')
+          .mockImplementation(() => {});
+
+        const wrapper = document.createElement('div');
+        container.replaceWith(wrapper);
+        wrapper.appendChild(container);
+        wrapper.hidden = true;
+        image.dispatchEvent(new Event('load'));
+
+        expect(scrollSpy).not.toHaveBeenCalled();
         scrollSpy.mockRestore();
         cleanup();
       });

@@ -291,17 +291,26 @@ export function resolveDocumentOgp(
   /** 先頭画像の相対パスを解決するベースURL。解析可否の判定と絶対URLへの変換で同じ値を使う。 */
   const assetBase = options.assetBaseUrl || origin;
 
-  /** 本文または添付ファイルから検出された先頭画像パス。 */
-  const firstImage = extractFirstImageUrl(
-    doc.content,
-    doc.attachments,
-    assetBase,
-  );
+  /**
+   * 文書ごとの OGP 画像のパス。
+   * 題名と説明を描いた画像のため、本文の先頭画像より優先する。画像が変わるときはキーも変わるため、キャッシュバスターは付けない。
+   */
+  const generatedImage = doc.ogpImageKey
+    ? `/api/assets/${doc.ogpImageKey}`
+    : null;
+
+  /** 本文または添付ファイルから検出された先頭画像パス。文書ごとの画像がある場合は探さない。 */
+  const firstImage = generatedImage
+    ? null
+    : extractFirstImageUrl(doc.content, doc.attachments, assetBase);
 
   let imageUrl: string;
   let cardType: 'summary' | 'summary_large_image';
 
-  if (firstImage) {
+  if (generatedImage) {
+    imageUrl = toAbsoluteUrl(generatedImage, assetBase);
+    cardType = 'summary_large_image';
+  } else if (firstImage) {
     const resolvedImageUrl = toAbsoluteUrl(firstImage, assetBase);
     imageUrl = appendCacheBuster(resolvedImageUrl, doc.updatedAt);
     cardType = 'summary_large_image';

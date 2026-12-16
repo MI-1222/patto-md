@@ -7,6 +7,7 @@ import {
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_DESCRIPTION_LENGTH,
   MAX_FILE_NAME_LENGTH,
+  MAX_OGP_IMAGE_SIZE,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -99,6 +100,28 @@ const documentAttachmentListSchema = z
   )
   .default([]);
 
+/**
+ * 登録と更新の要求に含まれる OGP 画像のスキーマ。
+ * 署名で得た R2 キーと、申告する大きさ。型は PNG に固定で、API が実体と照合する。
+ */
+export const documentOgpImageSchema = z.object({
+  /** 署名で得た R2 オブジェクトキー。 */
+  r2Key: z.string().min(1, 'OGP 画像の R2 キーは必須である。'),
+
+  /** 申告する大きさ (バイト)。 */
+  fileSize: z
+    .number()
+    .int('OGP 画像のサイズは整数である必要がある。')
+    .positive('OGP 画像のサイズは正数である必要がある。')
+    .max(
+      MAX_OGP_IMAGE_SIZE,
+      `OGP 画像のサイズは最大${MAX_OGP_IMAGE_SIZE / 1024}KBまでである。`,
+    ),
+});
+
+/** 登録と更新の要求に含まれる OGP 画像の型。 */
+export type DocumentOgpImage = z.infer<typeof documentOgpImageSchema>;
+
 /** 文書の所属先のフォルダの ID のスキーマ。 */
 export const documentFolderIdSchema = z
   .string()
@@ -132,6 +155,9 @@ export const documentCommitRequestSchema = z
 
     /** ドキュメントに紐づく添付ファイル情報の一覧。 */
     attachments: documentAttachmentListSchema,
+
+    /** ブラウザが生成した OGP 画像 (任意)。パスコード保護の文書には指定できない。 */
+    ogpImage: documentOgpImageSchema.optional(),
 
     /** 有効期限プリセット指定。 */
     expiration: z.enum(EXPIRATION_PRESETS, {
@@ -287,6 +313,18 @@ export const documentResponseSchema = z.object({
 
   /** 履歴 (更新で置き換えられた版) を保存する設定かどうか。保護文書の伏せた応答には含まれない。 */
   revisionsEnabled: z.boolean().optional(),
+
+  /**
+   * OGP 画像の R2 キー。`/api/assets/` に続けて配信する。
+   * 画像が無い文書と、パスコード保護の文書と、保護のフォルダの文書には含めない。
+   */
+  ogpImageKey: z.string().optional(),
+
+  /**
+   * この文書に OGP 画像を設定できるか。
+   * パスコード保護の文書と、保護のフォルダの文書では `false`。更新の画面が、画像を生成するかの判断に使う。
+   */
+  ogpImageAllowed: z.boolean().optional(),
 });
 
 /** ドキュメント詳細閲覧レスポンスの型。 */
@@ -393,6 +431,13 @@ export const documentUpdateRequestSchema = z
         `パスコードは${MAX_PASSCODE_LENGTH}文字以下である必要がある。`,
       )
       .optional(),
+
+    /**
+     * 新しい版に紐づける OGP 画像(任意)。
+     *
+     * 省略すると、既存の OGP 画像を外す。題名や説明が変わると画像が古くなるため、更新のたびに指定し直す。
+     */
+    ogpImage: documentOgpImageSchema.optional(),
 
     /**
      * 更新の前提とする、編集の元にした版の更新日時(任意)。

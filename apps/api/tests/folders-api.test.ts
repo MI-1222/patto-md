@@ -492,7 +492,7 @@ describe('GET /api/folders', () => {
       body.items.map((item) => item.slug),
       ['public-one'],
     );
-    assert.equal(body.total, 1);
+    assert.equal(body.hasNext, false);
     assert.equal(body.items[0].documentCount, 0);
     assert.equal(body.items[0].parentId, null);
     assert.equal(body.items[0].depth, 0);
@@ -504,11 +504,16 @@ describe('GET /api/folders', () => {
     for (let i = 0; i < 3; i += 1) {
       await createOwnedFolder(api, { slug: `folder-${i}` });
     }
+    const page1 = folderListResponseSchema.parse(
+      await (await api.send('GET', '/api/folders?page=1&limit=2')).json(),
+    );
+    assert.equal(page1.items.length, 2);
+    assert.equal(page1.hasNext, true);
     const page2 = folderListResponseSchema.parse(
       await (await api.send('GET', '/api/folders?page=2&limit=2')).json(),
     );
     assert.equal(page2.items.length, 1);
-    assert.equal(page2.totalPages, 2);
+    assert.equal(page2.hasNext, false);
     assert.equal(page2.page, 2);
     const huge = folderListResponseSchema.parse(
       await (await api.send('GET', '/api/folders?limit=1000')).json(),

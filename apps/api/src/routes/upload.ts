@@ -81,7 +81,12 @@ uploadRouter.post(
       );
     }
 
-    const { files, expiration = '7days', documentId } = parseResult.data;
+    const {
+      files,
+      ogpImage,
+      expiration = '7days',
+      documentId,
+    } = parseResult.data;
 
     // 無期限のキーは R2 のライフサイクルで消えないため、利用者を特定できる要求に限る。
     // 登録と同じく、PAT (ミドルウェアで検証済み) があれば PAT の利用者 ID を、無ければセッションを見る。
@@ -136,33 +141,40 @@ uploadRouter.post(
 
     try {
       // 各ファイルに対してUUID採番およびPresigned URLを生成する。
-      const signedFiles: UploadSignFileResponseItem[] = await Promise.all(
-        files.map(async (file) => {
-          const fileId = crypto.randomUUID();
-          const r2Key = generateR2Key(fileId, file.name, expiration);
+      const signFile = async (file: {
+        name: string;
+        size: number;
+        type: string;
+      }): Promise<UploadSignFileResponseItem> => {
+        const fileId = crypto.randomUUID();
+        const r2Key = generateR2Key(fileId, file.name, expiration);
 
-          const uploadUrl = await createPresignedPutUrl({
-            accountId,
-            accessKeyId,
-            secretAccessKey,
-            bucketName,
-            r2Key,
-            contentType: file.type,
-            // 本文は、画像の URL を置換した後の大きさをクライアントが申告する。
-            contentLength: file.size,
-          });
+        const uploadUrl = await createPresignedPutUrl({
+          accountId,
+          accessKeyId,
+          secretAccessKey,
+          bucketName,
+          r2Key,
+          contentType: file.type,
+          // 本文は、画像の URL を置換した後の大きさをクライアントが申告する。
+          contentLength: file.size,
+        });
 
-          return {
-            fileId,
-            fileName: file.name,
-            r2Key,
-            uploadUrl,
-          };
-        }),
-      );
+        return {
+          fileId,
+          fileName: file.name,
+          r2Key,
+          uploadUrl,
+        };
+      };
+      const [signedFiles, signedOgpImage] = await Promise.all([
+        Promise.all(files.map(signFile)),
+        ogpImage ? signFile(ogpImage) : undefined,
+      ]);
 
       const responsePayload: UploadSignResponse = {
         files: signedFiles,
+        ...(signedOgpImage ? { ogpImage: signedOgpImage } : {}),
       };
 
       return c.json(responsePayload, 200);

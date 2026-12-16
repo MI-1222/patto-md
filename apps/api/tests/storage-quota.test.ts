@@ -338,6 +338,32 @@ describe('所有者の使用量の集計', () => {
     );
   });
 
+  test('OGP 画像の大きさを合計し、集計から除く文書の画像は数えない。', async () => {
+    const api = createApi();
+    const [first, second] = api.seed(2, 100);
+    api.sqlite
+      .prepare(
+        'UPDATE documents SET ogp_image_key = ?, ogp_image_size = ? WHERE id = ?',
+      )
+      .run('exp-7d/uploads/uuid-a/og.png', 30, first);
+    api.sqlite
+      .prepare('UPDATE documents SET ogp_image_size = ? WHERE id = ?')
+      .run(7, second);
+    const owner = {
+      ownerProvider: OWNER.provider,
+      ownerUserId: OWNER.providerUserId,
+    };
+
+    assert.deepEqual(await getOwnerStorageUsage(api.db, owner, new Date()), {
+      documentCount: 2,
+      totalBytes: 237,
+    });
+    assert.deepEqual(
+      await getOwnerStorageUsage(api.db, owner, new Date(), first),
+      { documentCount: 1, totalBytes: 107 },
+    );
+  });
+
   test('猶予の期間の終わりの前後で、集計に数えるかが切り替わる。', async () => {
     const api = createApi();
     const now = new Date('2026-12-14T00:00:00.000Z');

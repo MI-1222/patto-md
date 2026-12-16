@@ -26,6 +26,7 @@ import {
   type FolderResponse,
   type TagCountResponse,
   type UploadSignFileItem,
+  type UploadSignOgpImage,
   type UploadSignResponse,
   type UserApiTokenListResponse,
 } from '@patto-md/shared';
@@ -208,6 +209,7 @@ export interface UploadSignDocumentAuth {
  * @param turnstileToken - Cloudflare Turnstile ボット検証トークン。
  * @param expiration - 有効期限プリセット。指定時は対応するプレフィックスが付与されたキーを発行する。
  * @param documentAuth - 更新する文書の ID とトークン。無期限の文書を、ログインせずにトークンで更新するときに指定する。
+ * @param ogpImage - OGP 画像の署名の要求。添付とは別に署名される。
  * @returns 署名発行レスポンス。
  */
 export async function requestUploadSign(
@@ -216,6 +218,7 @@ export async function requestUploadSign(
   turnstileToken?: string,
   expiration?: ExpirationPreset,
   documentAuth?: UploadSignDocumentAuth,
+  ogpImage?: UploadSignOgpImage,
 ): Promise<UploadSignResponse> {
   const url = `${baseUrl}/api/upload/sign`;
 
@@ -238,6 +241,7 @@ export async function requestUploadSign(
         files,
         ...(expiration ? { expiration } : {}),
         ...(documentAuth ? { documentId: documentAuth.documentId } : {}),
+        ...(ogpImage ? { ogpImage } : {}),
       }),
       // API は別のオリジンにあるため、登録の要求と同じく、セッションの Cookie を明示して送る。
       credentials: 'include',

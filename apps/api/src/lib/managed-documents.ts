@@ -74,8 +74,8 @@ export interface ManagedDocumentRow {
 export interface ManagedDocumentPage {
   /** 該当ページの行。 */
   rows: ManagedDocumentRow[];
-  /** 条件に合う総件数。 */
-  total: number;
+  /** 次のページがあるか。総件数は数えない。 */
+  hasNext: boolean;
   /** 文書 ID ごとのタグ (タグ順)。 */
   tagsByDocument: Map<string, string[]>;
 }
@@ -125,7 +125,7 @@ export function buildManagedScope(
  *
  * @param db - D1 データベース。
  * @param query - 引く条件。
- * @returns 該当ページの行、総件数、行ごとのタグ。
+ * @returns 該当ページの行、次のページの有無、行ごとのタグ。
  */
 export async function listManagedDocuments(
   db: D1Database,
@@ -157,11 +157,6 @@ export async function listManagedDocuments(
     ? 'd.expires_at ASC, d.created_at DESC, d.id'
     : 'd.created_at DESC, d.id';
 
-  const totalRow = await db
-    .prepare(`SELECT COUNT(*) AS total FROM documents d WHERE ${where}`)
-    .bind(...params)
-    .first<{ total: number }>();
-
   const { results } = await db
     .prepare(
       `SELECT
@@ -185,9 +180,12 @@ export async function listManagedDocuments(
       ORDER BY ${orderBy}
       LIMIT ? OFFSET ?`,
     )
-    .bind(...params, query.limit, (query.page - 1) * query.limit)
+    .bind(...params, query.limit + 1, (query.page - 1) * query.limit)
     .all<ManagedDocumentRow>();
-  const rows = results ?? [];
+  // 次のページの有無は、1 件多く読んで判定する。総件数は数えない。
+  const fetchedRows = results ?? [];
+  const hasNext = fetchedRows.length > query.limit;
+  const rows = hasNext ? fetchedRows.slice(0, query.limit) : fetchedRows;
 
   const tagsByDocument = new Map<string, string[]>();
   if (rows.length > 0) {
@@ -206,5 +204,5 @@ export async function listManagedDocuments(
     }
   }
 
-  return { rows, total: totalRow?.total ?? 0, tagsByDocument };
+  return { rows, hasNext, tagsByDocument };
 }

@@ -8,7 +8,11 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import type { DocumentCommitResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createDocument, R2KeyInUseError } from '../src/lib/document-store.ts';
+import {
+  createDocument,
+  findReferencedR2Keys,
+  R2KeyInUseError,
+} from '../src/lib/document-store.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 
@@ -186,6 +190,35 @@ describe('登録時の R2 キーの所有', () => {
 
     assert.equal(count('documents'), 1);
     assert.equal(count('attachments'), 1);
+  });
+
+  test('他の文書の OGP 画像のキーを、添付に指定する登録は 409。', async () => {
+    const { commit, count, sqlite } = createApi();
+    const victim = keysOf('victim');
+    assert.equal((await commit(victim.content)).status, 201);
+    const ogpKey = 'exp-7d/uploads/victim-ogp/og.png';
+    sqlite.prepare('UPDATE documents SET ogp_image_key = ?').run(ogpKey);
+
+    const asAttachment = await commit(keysOf('attacker').content, [ogpKey]);
+
+    assert.equal(asAttachment.status, 409);
+    assert.equal(count('documents'), 1);
+    assert.equal(count('attachments'), 0);
+  });
+
+  test('削除前の参照の確認は、OGP 画像のキーも参照として数える。', async () => {
+    const { commit, sqlite, db } = createApi();
+    const doc = keysOf('doc');
+    assert.equal((await commit(doc.content)).status, 201);
+    const ogpKey = 'exp-7d/uploads/doc-ogp/og.png';
+    sqlite.prepare('UPDATE documents SET ogp_image_key = ?').run(ogpKey);
+
+    const referenced = await findReferencedR2Keys(db, [
+      ogpKey,
+      'exp-7d/uploads/unused/a.png',
+    ]);
+
+    assert.deepEqual([...referenced], [ogpKey]);
   });
 
   for (const [state, assignment] of [

@@ -14,6 +14,7 @@ import {
   HistoryOffIcon,
 } from '../svg/ActionIcons';
 import { refitDisplayMathForPrint } from '../../lib/math/renderer';
+import { subscribePrintEvents } from '../../lib/viewer/printEvents';
 import { RevisionHistoryPanel } from './RevisionHistoryPanel';
 import { RevisionSettingsModal } from './RevisionSettingsModal';
 
@@ -41,7 +42,7 @@ const NOTICE_DISPLAY_MS = 4000;
  *
  * 履歴を保存している文書では、閲覧者にも「変更履歴」のタブを出す。保存していない文書は、
  * 閲覧者には何も出さず、編集の権限を持つ人にだけ、履歴を有効にする入口として出す。
- * 本文はサーバーで描画した要素のままにして、変更履歴のタブの間だけ、その要素を隠す。
+ * 本文は描画済みの要素のまま (大きい文書はブラウザで描画した結果) にして、変更履歴のタブの間だけ、その要素を隠す。
  * 変更履歴のタブは、開いたときに初めて履歴を取得する。
  */
 export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
@@ -81,11 +82,12 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
     const restoreAfterPrint = () => {
       body.hidden = shouldHide;
     };
-    window.addEventListener('beforeprint', showForPrint);
-    window.addEventListener('afterprint', restoreAfterPrint);
+    const unsubscribePrint = subscribePrintEvents(window, {
+      onBeforePrint: showForPrint,
+      onAfterPrint: restoreAfterPrint,
+    });
     return () => {
-      window.removeEventListener('beforeprint', showForPrint);
-      window.removeEventListener('afterprint', restoreAfterPrint);
+      unsubscribePrint();
       body.hidden = false;
       body.removeAttribute('role');
       body.removeAttribute('aria-labelledby');

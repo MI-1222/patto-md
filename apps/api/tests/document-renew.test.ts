@@ -12,6 +12,7 @@ import {
   type ExpirationPreset,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { MAX_STORAGE_BYTES_PER_OWNER } from '../src/lib/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 
@@ -768,5 +769,196 @@ describe('renew を中止したときのコピー先', () => {
     assert.equal(res.status, 500);
     assertRelocated(api.stored(id).attachmentKeys[0], 'exp-30d/', keys.image);
     api.assertIntact(id);
+  });
+});
+
+describe('renew と OGP 画像', () => {
+  /** 文書に OGP 画像を持たせ、実体を置く。 */
+  const attachOgpImage = (
+    api: ReturnType<typeof createApi>,
+    id: string,
+    key: string,
+  ) => {
+    api.objects.set(key, `OGP ${key}`);
+    api.sqlite
+      .prepare(
+        'UPDATE documents SET ogp_image_key = ?, ogp_image_size = 4321 WHERE id = ?',
+      )
+      .run(key, id);
+  };
+
+  /** 文書の OGP 画像の列を返す。 */
+  const ogpColumns = (api: ReturnType<typeof createApi>, id: string) => {
+    const row = api.sqlite
+      .prepare(
+        'SELECT ogp_image_key, ogp_image_size FROM documents WHERE id = ?',
+      )
+      .get(id);
+    return {
+      key: row?.ogp_image_key as string | null,
+      size: Number(row?.ogp_image_size),
+    };
+  };
+
+  test('有効期限のプレフィックスが変わる再公開は、画像を新しいプレフィックスへ移して旧キーを削除。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-move');
+    const oldOgpKey = 'exp-7d/uploads/ogp-move-image/og.png';
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, oldOgpKey);
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 200);
+    const { key, size } = ogpColumns(api, id);
+    assertRelocated(String(key), 'exp-30d/', oldOgpKey);
+    assert.equal(size, 4321);
+    assert.equal(api.objects.has(String(key)), true);
+    assert.equal(api.objects.has(oldOgpKey), false);
+  });
+
+  test('同じ有効期限での再公開は、画像のキーを保って書き直す。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-same');
+    const ogpKey = 'exp-7d/uploads/ogp-same-image/og.png';
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, ogpKey);
+    const written: string[] = [];
+    api.hooks.beforePut = (key) => {
+      written.push(key);
+    };
+
+    const res = await renew('7days');
+
+    assert.equal(res.status, 200);
+    assert.equal(ogpColumns(api, id).key, ogpKey);
+    assert.equal(written.includes(ogpKey), true);
+    assert.equal(api.objects.has(ogpKey), true);
+  });
+
+  test('permanent/ どうしの再公開は、画像の実体を書き直さない。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-permanent');
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, 'exp-7d/uploads/ogp-permanent-image/og.png');
+    assert.equal((await renew('never')).status, 200);
+    const permanentKey = String(ogpColumns(api, id).key);
+    assert.match(permanentKey, /^permanent\//);
+    const written: string[] = [];
+    api.hooks.beforePut = (key) => {
+      written.push(key);
+    };
+
+    const res = await renew('never');
+
+    assert.equal(res.status, 200);
+    assert.equal(ogpColumns(api, id).key, permanentKey);
+    assert.equal(written.includes(permanentKey), false);
+    assert.equal(api.objects.has(permanentKey), true);
+  });
+
+  test('画像の実体が無い場合は、再公開を止めず画像だけを外す。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-lost');
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, 'exp-7d/uploads/ogp-lost-image/og.png');
+    api.objects.delete('exp-7d/uploads/ogp-lost-image/og.png');
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(ogpColumns(api, id), { key: null, size: 0 });
+    assert.equal(
+      [...api.objects.keys()].some((key) => key.endsWith('/og.png')),
+      false,
+    );
+  });
+
+  test('permanent/ どうしの再公開で画像の実体が無い場合も、再公開を止めず画像だけを外す。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-permanent-lost');
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, 'exp-7d/uploads/ogp-permanent-lost-image/og.png');
+    assert.equal((await renew('never')).status, 200);
+    api.objects.delete(String(ogpColumns(api, id).key));
+
+    const res = await renew('never');
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(ogpColumns(api, id), { key: null, size: 0 });
+  });
+
+  test('画像のコピーが例外で失敗した場合は、欠落と扱わず 500 となり、D1 も画像も変わらない。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi();
+    const keys = keysOf('ogp-copy-failure');
+    const ogpKey = 'exp-7d/uploads/ogp-copy-failure-image/og.png';
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, ogpKey);
+    api.hooks.beforePut = (key) => {
+      if (key.endsWith('/og.png')) {
+        throw new Error('R2 の失敗');
+      }
+    };
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 500);
+    assert.deepEqual(ogpColumns(api, id), { key: ogpKey, size: 4321 });
+    assert.equal(api.objects.has(ogpKey), true);
+  });
+
+  test('画像の無い文書の再公開は、画像の列を空のまま保つ。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-none');
+    const { id, renew } = await api.publish(keys.content);
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(ogpColumns(api, id), { key: null, size: 0 });
+  });
+
+  test('実行中に文書が変更されて 409 となった場合は、画像のコピー先を削除し、文書の画像は変わらない。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-conflict');
+    const ogpKey = 'exp-7d/uploads/ogp-conflict-image/og.png';
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, ogpKey);
+    const before = [...api.objects.keys()].sort();
+    api.hooks.beforeBatch = () => {
+      api.sqlite
+        .prepare('UPDATE documents SET updated_at = ? WHERE id = ?')
+        .run('2030-01-01T00:00:00.000Z', id);
+    };
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 409);
+    assert.deepEqual([...api.objects.keys()].sort(), before);
+    assert.equal(ogpColumns(api, id).key, ogpKey);
+  });
+
+  test('保存容量の上限の確認は、既存の画像の大きさを含める。', async () => {
+    const api = createApi();
+    const keys = keysOf('ogp-quota');
+    const { id, renew } = await api.publish(keys.content);
+    attachOgpImage(api, id, 'exp-7d/uploads/ogp-quota-image/og.png');
+    // 本文 (0 バイト) と画像 (4321 バイト) を足すと上限を 1 バイト超える使用量にする。
+    api.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, owner_provider, owner_user_id, content_size, created_at, updated_at)
+         VALUES ('seed-doc-0001', 't', 'exp-7d/uploads/seed/content.md', 'published', 'github', 'owner', ?, ?, ?)`,
+      )
+      .run(
+        MAX_STORAGE_BYTES_PER_OWNER - 4321 + 1,
+        new Date().toISOString(),
+        new Date().toISOString(),
+      );
+
+    const res = await renew('30days');
+
+    assert.equal(res.status, 403);
+    assert.equal(ogpColumns(api, id).size, 4321);
   });
 });

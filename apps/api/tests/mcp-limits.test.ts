@@ -596,6 +596,56 @@ describe('MCP の保存の上限', () => {
     assert.equal(putKeys.length, 0);
   });
 
+  test('OGP 画像を持つ文書の update_document は、引き続き使う画像の大きさも数えて、上限を超える場合に失敗。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = {
+      ...(await createProtectedDocument('QUOTAdoc0004')),
+      visibility: 'public' as const,
+      passcode_hash: null,
+      ogp_image_key: 'exp-7d/uploads/quota-ogp/og.png',
+      ogp_image_size: 100,
+    };
+    const content = '本文';
+    const { app, putKeys } = createTestApp([record], [doc], 6, {
+      document_count: 0,
+      total_bytes:
+        MAX_STORAGE_BYTES_PER_OWNER - Buffer.byteLength(content) - 100 + 1,
+    });
+
+    const rejected = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content,
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /保存容量の上限/);
+    assert.equal(putKeys.length, 0);
+  });
+
+  test('OGP 画像を外す update_document は、外す画像の大きさを数えず、上限ちょうどで成功。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = {
+      ...(await createProtectedDocument('QUOTAdoc0005')),
+      visibility: 'public' as const,
+      passcode_hash: null,
+      ogp_image_key: 'exp-7d/uploads/quota-ogp-drop/og.png',
+      ogp_image_size: 100,
+    };
+    const content = '本文';
+    const { app } = createTestApp([record], [doc], 6, {
+      document_count: 0,
+      total_bytes: MAX_STORAGE_BYTES_PER_OWNER - Buffer.byteLength(content),
+    });
+
+    const accepted = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      title: '別の題名',
+      content,
+    });
+
+    assert.equal(accepted.isError, false);
+  });
+
   test('上限ちょうどの update_document は成功。', async () => {
     const { token, record } = await createToken('github:owner');
     const doc = await createProtectedDocument('QUOTAdoc0002');

@@ -760,8 +760,12 @@ describe('listFolders', () => {
     sqlite
       .prepare('UPDATE folders SET created_at = ? WHERE id = ?')
       .run('2026-12-02T00:00:00.000Z', last.folder.id);
-    const { rows, total } = await listFolders(db, { page: 1, limit: 10 }, NOW);
-    assert.equal(total, 2);
+    const { rows, hasNext } = await listFolders(
+      db,
+      { page: 1, limit: 10 },
+      NOW,
+    );
+    assert.equal(hasNext, false);
     assert.deepEqual(
       rows.map((row) => row.slug),
       ['last', 'first'],
@@ -784,12 +788,12 @@ describe('listFolders', () => {
     });
     await createFolder(db, { ...BASE_INPUT, slug: 'theirs', owner: OWNER_B });
     await createFolder(db, { ...BASE_INPUT, slug: 'anonymous' });
-    const { rows, total } = await listFolders(
+    const { rows, hasNext } = await listFolders(
       db,
       { owner: OWNER_A, page: 1, limit: 10 },
       NOW,
     );
-    assert.equal(total, 2);
+    assert.equal(hasNext, false);
     assert.deepEqual(rows.map((row) => row.slug).sort(), [
       'mine-locked',
       'mine-public',
@@ -836,7 +840,7 @@ describe('listFolders', () => {
     assert.equal(rows[0].document_count, 2);
   });
 
-  test('ページを分けて返し、総件数は全ページで同じになる。', async () => {
+  test('ページを分けて返し、次のページの有無を示す。', async () => {
     const { db, sqlite } = createSqliteD1();
     for (let i = 0; i < 5; i += 1) {
       const { folder } = await createFolder(db, {
@@ -859,8 +863,52 @@ describe('listFolders', () => {
       ['folder-0'],
     );
     assert.equal(page4.rows.length, 0);
-    assert.equal(page1.total, 5);
-    assert.equal(page4.total, 5);
+    assert.equal(page1.hasNext, true);
+    assert.equal(page3.hasNext, false);
+    assert.equal(page4.hasNext, false);
+  });
+});
+
+describe('listFolders: 次のページの判定', () => {
+  const NOW = new Date('2026-12-14T00:00:00.000Z');
+
+  test('残りがちょうど 1 ページ分のときは、次のページが無い。', async () => {
+    const { db } = createSqliteD1();
+    for (let i = 0; i < 4; i += 1) {
+      await createFolder(db, { ...BASE_INPUT, slug: `folder-${i}` });
+    }
+    const first = await listFolders(db, { page: 1, limit: 2 }, NOW);
+    const second = await listFolders(db, { page: 2, limit: 2 }, NOW);
+    assert.equal(first.rows.length, 2);
+    assert.equal(first.hasNext, true);
+    assert.equal(second.rows.length, 2);
+    assert.equal(second.hasNext, false);
+  });
+
+  test('総件数を数える問い合わせを発行しない。', async () => {
+    const { db } = createSqliteD1();
+    await createFolder(db, { ...BASE_INPUT, slug: 'folder-0' });
+    const queries: string[] = [];
+    const recordingDb = new Proxy(db, {
+      get(target, property, receiver) {
+        if (property === 'prepare') {
+          return (query: string) => {
+            queries.push(query);
+            return target.prepare(query);
+          };
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    await listFolders(recordingDb, { page: 1, limit: 10 }, NOW);
+    assert.ok(
+      queries.some((query) => query.includes('LIMIT ? OFFSET ?')),
+      '一覧の問い合わせが見つかりません。',
+    );
+    assert.ok(
+      !queries.some((query) => query.includes('COUNT(*) AS total')),
+      '総件数を数えています。',
+    );
   });
 });
 

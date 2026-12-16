@@ -1007,10 +1007,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
             { ...child('r', 'x'), parentId: null, depth: 0 },
             child('a', 'r'),
           ],
-          total: 2,
           page: 1,
           limit: 50,
-          totalPages: 1,
+          hasNext: false,
         });
       await render({
         initialDetail: {
@@ -1051,7 +1050,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         json({ user: { provider: 'github', providerUserId: '42' } });
       routes['/api/folders/r'] = () => json(ownedDetail());
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({ items: [], total: 0, page: 1, limit: 50, totalPages: 0 });
+        json({ items: [], page: 1, limit: 50, hasNext: false });
     }
 
     it('設定でタグを削除したら、設定を離れたときに再読み込みして、表のタグを合わせる。', async () => {
@@ -1484,10 +1483,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
         json({
           items: [{ ...child('top', 'x'), slug: 'top-slug', parentId: null }],
-          total: 1,
           page: 1,
           limit: 50,
-          totalPages: 1,
+          hasNext: false,
         });
       routes['/api/folders/r'] = () =>
         json({ ...ownedDetail(), parentId: 'top' });
@@ -1539,7 +1537,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       routes['/api/auth/me'] = () =>
         json({ user: { provider: 'github', providerUserId: '42' } });
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({ items: [], total: 0, page: 1, limit: 50, totalPages: 0 });
+        json({ items: [], page: 1, limit: 50, hasNext: false });
       await render({ initialDetail: ownedDetail() });
       await act(async () =>
         container
@@ -1570,10 +1568,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
             { ...child('r', 'x'), parentId: 'top', depth: 1 },
             { ...child('top', 'x'), parentId: null, depth: 0 },
           ],
-          total: 2,
           page: 1,
           limit: 50,
-          totalPages: 1,
+          hasNext: false,
         });
       routes['/api/folders/r/move'] = () => json(detailOf('r'));
       await render({ initialDetail: ownedDetail() });
@@ -1622,7 +1619,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       routes['/api/auth/me'] = () =>
         json({ user: { provider: 'github', providerUserId: '42' } });
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({ items: [], total: 0, page: 1, limit: 50, totalPages: 0 });
+        json({ items: [], page: 1, limit: 50, hasNext: false });
       routes['/api/folders'] = () =>
         json({ ...detailOf('n'), slug: 'new-slug' }, 201);
       await render({ initialDetail: ownedDetail() });

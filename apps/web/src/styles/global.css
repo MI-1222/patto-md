@@ -585,8 +585,10 @@ h6.line-highlight {
     color: #09090b;
   }
 
+  /* 改ページの抑制には、旧形式の `page-break-*` を併記する。`break-*` の `avoid` を解釈しない可能性があるブラウザ (Safari) に備えるためで、実機での効果は確かめていない。 */
   article.prose :is(h1, h2, h3, h4, h5, h6) {
     break-after: avoid;
+    page-break-after: avoid;
   }
 
   /* 文書の題名 (ヘッダーの見出し)。 */
@@ -619,6 +621,7 @@ h6.line-highlight {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     break-inside: avoid;
+    page-break-inside: avoid;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -702,6 +705,7 @@ h6.line-highlight {
     border-color: #d4d4d8;
     backdrop-filter: none;
     break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .mermaid-block .mermaid-rendered {
@@ -727,6 +731,7 @@ h6.line-highlight {
   article.prose img,
   article.prose blockquote {
     break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .table-scroll {
@@ -746,6 +751,7 @@ h6.line-highlight {
 
   article.prose tr {
     break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   article.prose img {
