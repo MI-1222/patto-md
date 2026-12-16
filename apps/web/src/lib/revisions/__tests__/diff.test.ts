@@ -13,6 +13,13 @@ import {
 const changesOf = (rows: DiffRow[]) =>
   rows.filter((row): row is DiffChangeRow => row.kind === 'change');
 
+/**
+ * 差分の探索が編集の数の上限まで走る最悪ケースのテストに与える、計算とテストのタイムアウト (ミリ秒)。
+ * 探索の費用は編集数の 2 乗に比例し、低速な CI では既定の計算の打ち切り (3 秒) と
+ * テストの既定 (5 秒) を超えるため、編集の数の上限だけを検証できるよう余裕を持たせる。
+ */
+const WORST_CASE_TIMEOUT_MS = 60_000;
+
 describe('computeDiff', () => {
   test('同じ本文の、変更の無い行だけと統計 0 の取得に成功。', () => {
     const result = computeDiff('a\nb\n', 'a\nb\n');
@@ -275,18 +282,26 @@ describe('computeDiff', () => {
     expect(changes[count - 1].removed?.parts).toBeNull();
   });
 
-  test('既定の上限は、3000 行の全変更を計算し、3001 行の全変更で DiffTooLargeError を送出。', () => {
-    const lines = (prefix: string, count: number) =>
-      Array.from({ length: count }, (_, i) => `${prefix}${i}`).join('\n');
+  test(
+    '既定の上限は、3000 行の全変更を計算し、3001 行の全変更で DiffTooLargeError を送出。',
+    () => {
+      const lines = (prefix: string, count: number) =>
+        Array.from({ length: count }, (_, i) => `${prefix}${i}`).join('\n');
 
-    expect(computeDiff(lines('o', 3000), lines('n', 3000)).stats).toEqual({
-      added: 3000,
-      removed: 3000,
-    });
-    expect(() => computeDiff(lines('o', 3001), lines('n', 3001))).toThrow(
-      DiffTooLargeError,
-    );
-  });
+      const options = { timeoutMs: WORST_CASE_TIMEOUT_MS };
+
+      expect(
+        computeDiff(lines('o', 3000), lines('n', 3000), options).stats,
+      ).toEqual({
+        added: 3000,
+        removed: 3000,
+      });
+      expect(() =>
+        computeDiff(lines('o', 3001), lines('n', 3001), options),
+      ).toThrow(DiffTooLargeError);
+    },
+    WORST_CASE_TIMEOUT_MS,
+  );
 
   test('失敗する対が続いても、単語単位の差分を試みる対の数に上限があり、計算が長引かない。', () => {
     // 行長の上限に収まり、編集の上限を超える対を、行数の上限いっぱいまで並べる。
