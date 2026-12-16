@@ -13,20 +13,43 @@ import {
   discardCapabilityTokens,
   consumeTokenFromUrlHash,
 } from '../../lib/storage';
-import { ApiError, fetchDocument, fetchDocumentOwnership } from '../../lib/api';
+import {
+  ApiError,
+  fetchDocument,
+  fetchDocumentOwnership,
+  isDocumentModifiedError,
+} from '../../lib/api';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
   UnresolvedImagesError,
 } from '../../lib/api/update';
 import { renderMarkdown } from '../../lib/markdown';
+import {
+  findDanglingAssetReferences,
+  remapAssetKeys,
+} from '../../lib/merge/assetReferences';
+import { mergeAttachments } from '../../lib/merge/mergeAttachments';
+import {
+  countSeparatorLines,
+  hasConflictMarkers,
+  mergeText,
+  renderMergedText,
+} from '../../lib/merge/mergeText';
+import {
+  startDiff,
+  WORKER_MAX_EDIT_LENGTH,
+  WORKER_TIMEOUT_MS,
+} from '../../lib/revisions/diffClient';
+import type { DiffResult } from '../../lib/revisions/diff';
 import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
 import { renderAllMathBlocks } from '../../lib/math';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
-import { TurnstileWidget } from '../turnstile';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from './uniqueFileNames';
 import { buildImageMarkdown } from './imageMarkdown';
+import { UpdateConflictPanel } from './UpdateConflictPanel';
 
 /**
  * 更新 API が、送ったトークンの無効を示すエラーとして返すメッセージ。
@@ -83,6 +106,63 @@ const MANUAL_TOKEN_NOTICE_ID = 'manual-token-notice';
 
 /** 手動入力のトークンのエラー表示の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
 const MANUAL_TOKEN_ERROR_ID = 'manual-token-error';
+
+/** 最新の本文の取得を待つ時間の上限 (ミリ秒)。応答が無い間も編集が止まったままにならないようにする。 */
+const LATEST_DOCUMENT_FETCH_TIMEOUT_MS = 20_000;
+
+/**
+ * 最新の本文の取得に使う `fetch`。
+ * 公開文書の応答には、短い間のキャッシュが付く。古い更新日時を受け取ると、統合の後の保存が、再び断られるため、
+ * キャッシュを使わずに取得する。
+ */
+const fetchWithoutCache: typeof fetch = (input, init) =>
+  fetch(input, {
+    ...init,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(LATEST_DOCUMENT_FETCH_TIMEOUT_MS),
+  });
+
+/** 衝突の印が残ったまま保存しようとしたときの案内。 */
+const CONFLICT_MARKERS_REMAIN_MESSAGE =
+  '本文に、衝突の印 (<<<<<<<、=======、>>>>>>> の行) が残っています。どちらの内容を残すかを決めて、印の行を消してから、保存してください。';
+
+/** 統合を取り込んだ後に表示する案内。 */
+const MERGE_APPLIED_NOTICE =
+  '統合した本文を取り込みました。内容を確かめてから、保存してください。';
+
+/** 衝突の印を含む統合を取り込んだ後に表示する案内。 */
+const MERGE_APPLIED_WITH_CONFLICT_NOTICE =
+  '統合した本文を取り込みました。衝突した箇所には印が入っています。印の行を消して、残す内容を決めてから、保存してください。';
+
+/** 更新の競合の統合の確認の、確認文。 */
+const KEEP_MINE_CONFIRM_MESSAGE =
+  '最新の本文に加えられた変更が、保存すると失われます。自分の本文で上書きする編集を続けますか？';
+
+/** 最新の本文を採用する確認の、確認文。 */
+const USE_LATEST_CONFIRM_MESSAGE =
+  '自分の編集が破棄されます。最新の本文を採用しますか？';
+
+/** 更新が、編集の元にした版の後の更新のために断られたときに、統合の方法を選ばせるための状態。 */
+interface UpdateConflictState {
+  /** 取得した最新の文書。取り込むと、編集の元にした版になる。 */
+  latest: DocumentResponse;
+  /** キーを付け替えた、自分の本文。自分の本文で上書きするときに使う。 */
+  mineText: string;
+  /** 統合した本文。衝突の印を含みうる。 */
+  mergedText: string;
+  /** 統合した題名。 */
+  mergedTitle: string;
+  /** 統合した添付。 */
+  mergedAttachments: ExistingAttachmentItem[];
+  /** 衝突の数。 */
+  conflictCount: number;
+  /** 最新の本文から自分の本文への差分。求められなかった場合は `null`。 */
+  diff: DiffResult | null;
+  /** 題名について知らせる文。 */
+  titleNotice: string | null;
+  /** 統合した本文と自分の本文が参照する、統合した添付に無いキー。 */
+  danglingAssetKeys: string[];
+}
 
 /** `DocumentEditContainer` コンポーネントのプロパティ定義。 */
 export interface DocumentEditContainerProps {
@@ -160,12 +240,48 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const [allowedMissingPaths, setAllowedMissingPaths] =
     useState<ReadonlySet<string> | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string>('');
+  /** 更新の競合の最新の本文を取得し、統合を計算している間か。この間は、離脱の警告を保つ。 */
+  const [isOpeningConflict, setIsOpeningConflict] = useState<boolean>(false);
+  /** 更新の競合の統合の状態。競合が無ければ `null`。 */
+  const [conflict, setConflict] = useState<UpdateConflictState | null>(null);
+  /** 統合を取り込んだ後の案内。 */
+  const [mergeNotice, setMergeNotice] = useState<string | null>(null);
+  /** 衝突の印を含む統合を取り込んだか。取り込んだ場合は、印が残る間、保存を止める。 */
+  const [hasImportedConflict, setHasImportedConflict] =
+    useState<boolean>(false);
+  /**
+   * 衝突を取り込んだ直後の、衝突の印を除いた区切りの行 (`=======`) の数。
+   * 利用者が開始と終了の行だけを消した場合に、残った区切りの行を、印の消し忘れとして検出する基準にする。
+   */
+  const [allowedSeparatorCount, setAllowedSeparatorCount] = useState<number>(0);
+  /** 区切りの行の消し忘れを検査中か。印を解消したら止める。解消の後に書いた見出しの下線を、印と取り違えないためである。 */
+  const [isSeparatorCheckActive, setIsSeparatorCheckActive] =
+    useState<boolean>(false);
+  /** 本文の入力欄へのフォーカスの要求。値が増えるたびに、描画の後でフォーカスを移す。 */
+  const [focusEditorRequest, setFocusEditorRequest] = useState<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** Turnstile ウィジェットの操作ハンドル。保存で使ったトークンは使い捨てのため、保存の開始時にリセットする。 */
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
+  /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
+  const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
   /** リアルタイムプレビューDOM要素への参照。 */
   const previewContainerRef = useRef<HTMLDivElement>(null);
   /** トークンの手動入力欄への参照。 */
   const manualTokenInputRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * 編集を止めているか。
+   * 保存の間と、更新の競合の統合の方法を選ぶ間は、統合の元にした内容が変わらないよう、編集を受け付けない。
+   */
+  const isEditingLocked = isSubmitting || conflict !== null;
+
+  /** 取り込んだ衝突の印が、本文に残っているか。 */
+  const hasUnresolvedConflict =
+    hasImportedConflict &&
+    (hasConflictMarkers(markdownContent) ||
+      (isSeparatorCheckActive &&
+        countSeparatorLines(markdownContent) > allowedSeparatorCount));
 
   /** 未保存変更が存在するかどうかの判定フラグ。 */
   const isDirty =
@@ -339,7 +455,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (isDirty && !isSubmitting) {
+      if (isDirty && (!isSubmitting || isOpeningConflict)) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -349,7 +465,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [isDirty, isSubmitting]);
+  }, [isDirty, isSubmitting, isOpeningConflict]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -458,26 +574,37 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   ]);
 
   /** 画像ファイルのドラッグ＆ドロップを受け付けるハンドラー。 */
-  const handleFileDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const droppedFiles = Array.from(e.dataTransfer.files).filter((file) =>
-        file.type.startsWith('image/'),
-      );
-      if (droppedFiles.length > 0) {
-        setNewFiles((prev) => [
-          ...prev,
-          ...assignUniqueFileNames(prev, droppedFiles),
-        ]);
+  const handleFileDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isEditingLocked) {
+        return;
       }
-    }
-  }, []);
+
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        const droppedFiles = Array.from(e.dataTransfer.files).filter((file) =>
+          file.type.startsWith('image/'),
+        );
+        if (droppedFiles.length > 0) {
+          setNewFiles((prev) => [
+            ...prev,
+            ...assignUniqueFileNames(prev, droppedFiles),
+          ]);
+        }
+      }
+    },
+    [isEditingLocked],
+  );
 
   /** ファイル選択ダイアログからの画像追加ハンドラー。 */
   const handleFileInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
+      const input = e.target;
+      if (isEditingLocked) {
+        input.value = '';
+        return;
+      }
       if (e.target.files && e.target.files.length > 0) {
         const selected = Array.from(e.target.files).filter((file) =>
           file.type.startsWith('image/'),
@@ -490,18 +617,30 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         }
       }
     },
-    [],
+    [isEditingLocked],
   );
 
   /** 新規追加された画像ファイルを一覧から除外するハンドラー。 */
-  const handleRemoveNewFile = useCallback((index: number) => {
-    setNewFiles((prev) => prev.filter((_, i) => i !== index));
-  }, []);
+  const handleRemoveNewFile = useCallback(
+    (index: number) => {
+      if (isEditingLocked) {
+        return;
+      }
+      setNewFiles((prev) => prev.filter((_, i) => i !== index));
+    },
+    [isEditingLocked],
+  );
 
   /** 既存の添付ファイルを維持対象から除外するハンドラー。 */
-  const handleRemoveExistingAttachment = useCallback((id: string) => {
-    setExistingAttachments((prev) => prev.filter((att) => att.id !== id));
-  }, []);
+  const handleRemoveExistingAttachment = useCallback(
+    (id: string) => {
+      if (isEditingLocked) {
+        return;
+      }
+      setExistingAttachments((prev) => prev.filter((att) => att.id !== id));
+    },
+    [isEditingLocked],
+  );
 
   /**
    * 画像のMarkdown参照リンクを本文末尾に挿入するハンドラー。
@@ -509,13 +648,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
    */
   const handleInsertImageLink = useCallback(
     (fileName: string, isExisting: boolean = false, r2Key?: string) => {
+      if (isEditingLocked) {
+        return;
+      }
       const imageMarkdown = buildImageMarkdown(
         fileName,
         isExisting ? r2Key : undefined,
       );
       setMarkdownContent((prev) => `${prev}\n\n${imageMarkdown}\n`);
     },
-    [],
+    [isEditingLocked],
   );
 
   /** 編集を破棄して閲覧画面へ戻るキャンセルハンドラー。 */
@@ -528,6 +670,199 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     }
     window.location.href = `/p/${initialDocument.id}`;
   }, [isDirty, initialDocument.id]);
+
+  /**
+   * 更新が、編集の元にした版の後の更新のために断られたとき、最新の本文を取得して、統合の方法を選ばせる。
+   *
+   * 本文は、編集の元にした版、自分の編集後の本文、最新の本文の 3 つで統合する。
+   * 題名は、自分が変更していれば自分のものを、していなければ最新のものを使う。
+   * 添付は、最新の一覧から、自分が外したものだけを除く。
+   *
+   * @param token - 更新に使った認可トークン。トークンを持たない所有者は `undefined`。
+   */
+  const openUpdateConflict = useCallback(
+    async (token: string | undefined) => {
+      setProgressMessage('最新の本文を取得中...');
+      setIsOpeningConflict(true);
+      try {
+        // トークンがある場合は、Cookie の閲覧用の認可と混ざらないよう、トークンだけで取得する。
+        const { document: latest } = await fetchDocument(
+          initialDocument.id,
+          apiBaseUrl,
+          fetchWithoutCache,
+          token
+            ? { token, omitCredentials: true, allowMasked: true }
+            : { includeCredentials: true, allowMasked: true },
+        );
+        if (latest.isProtected) {
+          throw new Error('最新の本文の取得が認可されませんでした。');
+        }
+
+        // 有効期限の延長などで、最新の側が添付のキーを付け替えている場合に備えて、自分の本文の参照も付け替える。
+        const mineText = remapAssetKeys(
+          markdownContent,
+          baseDocument.attachments,
+          latest.attachments,
+        );
+        const merge = mergeText(baseDocument.content, mineText, latest.content);
+        const mergedAttachments = mergeAttachments({
+          base: baseDocument.attachments,
+          mine: existingAttachments,
+          theirs: latest.attachments,
+        });
+        const mergedText = renderMergedText(merge);
+        const isMineTitleChanged = title !== baseDocument.title;
+        const isLatestTitleChanged = latest.title !== baseDocument.title;
+        let titleNotice: string | null = null;
+        if (
+          isMineTitleChanged &&
+          isLatestTitleChanged &&
+          title !== latest.title
+        ) {
+          titleNotice = `題名は、自分の編集を残します。最新の題名は「${latest.title}」です。`;
+        } else if (!isMineTitleChanged && isLatestTitleChanged) {
+          titleNotice = '題名は、最新の題名に更新します。';
+        }
+
+        // 差分が大きすぎる場合は、差分を示さずに、統合の方法だけを選ばせる。
+        let diff: DiffResult | null = null;
+        try {
+          diff = await startDiff(latest.content, mineText, {
+            deferWordDiff: true,
+            // Web Worker で計算するため、履歴の画面と同じ上限にする。
+            maxEditLength: WORKER_MAX_EDIT_LENGTH,
+            timeoutMs: WORKER_TIMEOUT_MS,
+          }).result;
+        } catch {
+          diff = null;
+        }
+
+        setConflict({
+          latest,
+          mineText,
+          mergedText,
+          mergedTitle: isMineTitleChanged ? title : latest.title,
+          mergedAttachments,
+          conflictCount: merge.segments.filter(
+            (segment) => segment.kind === 'conflict',
+          ).length,
+          diff,
+          titleNotice,
+          // 統合した本文と、自分の本文のどちらを保存しても、添付の無い参照を知らせられるようにする。
+          danglingAssetKeys: [
+            ...new Set([
+              ...findDanglingAssetReferences(mergedText, mergedAttachments),
+              ...findDanglingAssetReferences(mineText, mergedAttachments),
+            ]),
+          ],
+        });
+        setErrorMessage(null);
+      } catch (error) {
+        console.error('最新の本文の取得エラー:', error);
+        const detail =
+          error instanceof Error ? error.message : '原因は不明です。';
+        setErrorMessage(
+          `編集の開始後に文書が更新されていたため、保存できませんでした。最新の本文の取得にも失敗しました。${detail}`,
+        );
+      } finally {
+        setIsOpeningConflict(false);
+        setIsSubmitting(false);
+      }
+    },
+    [
+      apiBaseUrl,
+      baseDocument.attachments,
+      baseDocument.content,
+      baseDocument.title,
+      existingAttachments,
+      initialDocument.id,
+      markdownContent,
+      title,
+    ],
+  );
+
+  /**
+   * 統合の方法を選んだ結果を、編集の状態へ反映する。
+   * 最新の文書を編集の元にした版にし、次の保存が、最新の更新日時を前提にするようにする。
+   *
+   * @param resolution - 選んだ方法。
+   */
+  const handleResolveConflict = useCallback(
+    (resolution: 'merged' | 'mine' | 'latest') => {
+      if (!conflict) {
+        return;
+      }
+      if (resolution === 'mine' && !window.confirm(KEEP_MINE_CONFIRM_MESSAGE)) {
+        return;
+      }
+      if (
+        resolution === 'latest' &&
+        !window.confirm(USE_LATEST_CONFIRM_MESSAGE)
+      ) {
+        return;
+      }
+
+      setBaseDocument(conflict.latest);
+      if (resolution === 'merged') {
+        setTitle(conflict.mergedTitle);
+        setMarkdownContent(conflict.mergedText);
+        setExistingAttachments(conflict.mergedAttachments);
+        const hasConflict = conflict.conflictCount > 0;
+        setHasImportedConflict(hasConflict);
+        setAllowedSeparatorCount(
+          countSeparatorLines(conflict.mergedText) - conflict.conflictCount,
+        );
+        setIsSeparatorCheckActive(hasConflict);
+        setMergeNotice(
+          hasConflict
+            ? MERGE_APPLIED_WITH_CONFLICT_NOTICE
+            : MERGE_APPLIED_NOTICE,
+        );
+      } else if (resolution === 'mine') {
+        // 題名は、自分が変更していなければ最新のものを使う。
+        // 添付は、最新の側で外されたものと、付け替えられたキーを、自分の本文で上書きしても反映する。
+        setTitle(conflict.mergedTitle);
+        setMarkdownContent(conflict.mineText);
+        setExistingAttachments(conflict.mergedAttachments);
+        setHasImportedConflict(false);
+        setMergeNotice(null);
+      } else {
+        setTitle(conflict.latest.title);
+        setMarkdownContent(conflict.latest.content);
+        setExistingAttachments(conflict.latest.attachments);
+        setNewFiles([]);
+        setHasImportedConflict(false);
+        setMergeNotice(null);
+      }
+      setUnresolvedPaths(null);
+      setAllowedMissingPaths(null);
+      setErrorMessage(null);
+      setConflict(null);
+      setActiveTab('edit');
+      setFocusEditorRequest((count) => count + 1);
+    },
+    [conflict],
+  );
+
+  /** 統合の方法を選ばずに、パネルを閉じる。編集を再開できるよう、本文の入力欄へフォーカスを戻す。 */
+  const handleCloseConflict = useCallback(() => {
+    setConflict(null);
+    setActiveTab('edit');
+    setFocusEditorRequest((count) => count + 1);
+  }, []);
+
+  // 印を解消したら、区切りの行の検査を止める。開始と終了の行の検査は、印が戻された場合に備えて残す。
+  useEffect(() => {
+    if (isSeparatorCheckActive && !hasUnresolvedConflict) {
+      setIsSeparatorCheckActive(false);
+    }
+  }, [isSeparatorCheckActive, hasUnresolvedConflict]);
+
+  useEffect(() => {
+    if (focusEditorRequest > 0) {
+      markdownTextareaRef.current?.focus();
+    }
+  }, [focusEditorRequest]);
 
   /** 更新パイプラインを実行してドキュメントを更新保存するハンドラー。 */
   const handleSave = useCallback(async () => {
@@ -549,6 +884,11 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       return;
     }
 
+    if (hasUnresolvedConflict) {
+      stopWithError(CONFLICT_MARKERS_REMAIN_MESSAGE);
+      return;
+    }
+
     const totalAttachmentSize =
       existingAttachments.reduce((sum, att) => sum + att.fileSize, 0) +
       newFiles.reduce((sum, file) => sum + file.size, 0);
@@ -565,8 +905,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       return;
     }
 
+    // 使ったトークンは再利用できないため、保存の再試行に備えて、ここでリセットする。
+    const currentTurnstileToken = turnstileToken;
+    setTurnstileToken('');
+    turnstileRef.current?.reset();
+
     setIsSubmitting(true);
     setErrorMessage(null);
+    setMergeNotice(null);
+    setConflict(null);
     setUnresolvedPaths(null);
     setProgressMessage('更新処理を開始中...');
     setProgressPercent(5);
@@ -583,7 +930,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         expiration: baseDocument.expiration,
         expiresAt: initialDocument.expiresAt,
         createdAt: initialDocument.createdAt,
-        turnstileToken: turnstileToken || undefined,
+        turnstileToken: currentTurnstileToken || undefined,
+        expectedUpdatedAt: baseDocument.updatedAt,
         baseUrl: apiBaseUrl,
         onProgress: (p) => {
           setProgressMessage(p.message);
@@ -594,6 +942,12 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       window.location.href = `/p/${initialDocument.id}?t=${Date.now()}`;
     } catch (error) {
       console.error('更新保存エラー:', error);
+      if (isDocumentModifiedError(error)) {
+        // 編集中の内容は state に残る。最新の本文を取得して、統合の方法を選ばせる。
+        setAllowedMissingPaths(null);
+        await openUpdateConflict(token);
+        return;
+      }
       if (isTokenRejectedError(error)) {
         // 編集中の本文は state に残るため、トークンの入力し直しの後に保存を続けられる。
         if (token) {
@@ -631,6 +985,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   }, [
     allowedMissingPaths,
     baseDocument.expiration,
+    baseDocument.updatedAt,
+    hasUnresolvedConflict,
+    openUpdateConflict,
     title,
     markdownContent,
     initialDocument.id,
@@ -773,6 +1130,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             data-keep-font-size
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            readOnly={isEditingLocked}
             maxLength={MAX_TITLE_LENGTH}
             placeholder="ドキュメントのタイトルを入力..."
             className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-xl font-bold text-neutral-100 placeholder-neutral-500 focus:border-blue-500 focus:outline-none"
@@ -791,7 +1149,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            disabled={isSubmitting}
+            disabled={isEditingLocked}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 disabled:opacity-50"
           >
             {isSubmitting ? (
@@ -846,6 +1204,31 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             </>
           )}
         </div>
+      )}
+
+      {conflict && (
+        <UpdateConflictPanel
+          latestUpdatedAt={conflict.latest.updatedAt}
+          hasConflict={conflict.conflictCount > 0}
+          conflictCount={conflict.conflictCount}
+          diff={conflict.diff}
+          titleNotice={conflict.titleNotice}
+          danglingAssetKeys={conflict.danglingAssetKeys}
+          onApplyMerged={() => handleResolveConflict('merged')}
+          onKeepMine={() => handleResolveConflict('mine')}
+          onUseLatest={() => handleResolveConflict('latest')}
+          onClose={handleCloseConflict}
+        />
+      )}
+
+      {mergeNotice && (
+        <p
+          role="status"
+          data-merge-notice
+          className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 text-sm leading-relaxed text-neutral-300"
+        >
+          {mergeNotice}
+        </p>
       )}
 
       {isSubmitting && (
@@ -908,8 +1291,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
           <textarea
             id="markdown-editor-textarea"
+            ref={markdownTextareaRef}
             value={markdownContent}
             onChange={(e) => setMarkdownContent(e.target.value)}
+            readOnly={isEditingLocked}
             rows={18}
             className="w-full resize-y rounded-xl border border-neutral-800 bg-neutral-950 p-4 font-mono text-sm leading-relaxed text-neutral-200 placeholder-neutral-600 focus:border-blue-500 focus:outline-none"
             placeholder="Markdownを入力..."
@@ -918,7 +1303,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleFileDrop}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!isEditingLocked) fileInputRef.current?.click();
+            }}
             className="cursor-pointer rounded-xl border-2 border-dashed border-neutral-800 bg-neutral-900/30 p-4 text-center transition-colors hover:border-neutral-600"
           >
             <input
@@ -961,14 +1348,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleInsertImageLink(file.name, false)}
-                        className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700"
+                        disabled={isEditingLocked}
+                        className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
                       >
                         末尾に挿入
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRemoveNewFile(idx)}
-                        className="p-1 text-neutral-500 transition-colors hover:text-rose-400"
+                        disabled={isEditingLocked}
+                        className="p-1 text-neutral-500 transition-colors hover:text-rose-400 disabled:opacity-50"
                         aria-label="削除"
                       >
                         <TrashIcon className="size-4" />
@@ -1005,14 +1394,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                         onClick={() =>
                           handleInsertImageLink(att.fileName, true, att.r2Key)
                         }
-                        className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700"
+                        disabled={isEditingLocked}
+                        className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
                       >
                         末尾に挿入
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRemoveExistingAttachment(att.id)}
-                        className="p-1 text-neutral-500 transition-colors hover:text-rose-400"
+                        disabled={isEditingLocked}
+                        className="p-1 text-neutral-500 transition-colors hover:text-rose-400 disabled:opacity-50"
                         aria-label="削除"
                       >
                         <TrashIcon className="size-4" />
@@ -1054,6 +1445,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       {turnstileSiteKey && (
         <div className="flex justify-end pt-2">
           <TurnstileWidget
+            ref={turnstileRef}
             siteKey={turnstileSiteKey}
             onSuccess={(token) => setTurnstileToken(token)}
             onExpire={() => setTurnstileToken('')}

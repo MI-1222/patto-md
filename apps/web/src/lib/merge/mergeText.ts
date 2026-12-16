@@ -353,3 +353,16 @@ export function hasConflictMarkers(
     (line) => line === startLine || line === endLine,
   );
 }
+
+/**
+ * 本文にある、区切りの行 (`=======`) の数を返す。
+ *
+ * 区切りの行は、Markdown の見出しの下線と同じ形のため、`hasConflictMarkers` の判定には使わない。
+ * 呼び出し側は、衝突を取り込んだ直後の数を基準にし、それを超えて残る場合に、印の消し忘れとして扱える。
+ *
+ * @param text - 本文。
+ * @returns 区切りの行の数。
+ */
+export function countSeparatorLines(text: string): number {
+  return splitLines(text).filter((line) => line === MARKER_SEPARATOR).length;
+}

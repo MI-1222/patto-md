@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hasConflictMarkers, mergeText, renderMergedText } from '../mergeText';
+import {
+  countSeparatorLines,
+  hasConflictMarkers,
+  mergeText,
+  renderMergedText,
+} from '../mergeText';
 
 /** 行の並びを改行でつないだ本文を作る。 */
 const lines = (...items: string[]) => items.join('\n') + '\n';
@@ -475,5 +480,13 @@ describe('renderMergedText 衝突の印の出力', () => {
     expect(rendered.length).toBe(300_002);
     expect(rendered[0]).toBe('先頭の追記');
     expect(rendered.at(-1)).toBe('末尾の追記');
+  });
+
+  it('区切りの行の数を、見出しの下線を含めて数えることに成功。', () => {
+    expect(
+      countSeparatorLines(lines('題', '=======', '本文', '=======', '末')),
+    ).toBe(2);
+    expect(countSeparatorLines('====== \n========\n')).toBe(0);
+    expect(countSeparatorLines('')).toBe(0);
   });
 });
