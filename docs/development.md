@@ -1,0 +1,183 @@
+# 開発
+
+patto-mdの 構成, データの持ち方, 開発環境, 検証, デプロイ をまとめる。
+
+## 構成
+
+Web, API の2つの Cloudflare Workers で動く。ブラウザとCLIは、ファイルの実体をR2へ直接アップロードする。APIは 署名の発行, メタデータの登録, 権限の判定, 配信 を受け持つ。MCPから公開する場合だけは、APIが本文と画像をR2に書き込む。
+
+```mermaid
+flowchart LR
+  Browser["ブラウザ"]
+  CLI["CLI（packages/cli）"]
+  Agent["AIエージェント（MCP クライアント）"]
+  Web["patto-md-web（Astro on Workers）"]
+  API["patto-md-api（Hono on Workers）"]
+  D1[("D1（メタデータ）")]
+  R2[("R2（本文・画像）")]
+  OAuth["GitHub / Discord（OAuth）"]
+  Turnstile["Turnstile"]
+
+  Browser -->|ページの取得| Web
+  Web -->|Service Binding| API
+  Browser -->|署名・登録・更新| API
+  CLI -->|PAT| API
+  Agent -->|Streamable HTTP（PAT）| API
+  Browser -->|署名付きURLでアップロード| R2
+  CLI -->|署名付きURLでアップロード| R2
+  API --> D1
+  API --> R2
+  API --> OAuth
+  API --> Turnstile
+```
+
+| パッケージ        | 内容                                                                                           | テスト      |
+| :---------------- | :--------------------------------------------------------------------------------------------- | :---------- |
+| `apps/api`        | HonoのAPI。D1のマイグレーション(`migrations/`), OAuth, PAT, Remote MCP                         | `node:test` |
+| `apps/web`        | Astro(`@astrojs/cloudflare`)のサーバー描画とReactのIsland, Tailwind CSS v4                     | Vitest      |
+| `packages/cli`    | CLI(`patto-md`)。tsupで依存ごと1つのファイルにまとめる                                         | Vitest      |
+| `packages/shared` | zodのスキーマ, 定数, モデル, ユーティリティ。Markdownの解析(`@patto-md/shared/markdown`)も含む | Vitest      |
+
+依存の向きは`packages/shared`から`apps/api`, `apps/web`, `packages/cli` への一方向で、アプリどうしは参照しない。
+
+## データの持ち方
+
+### D1
+
+| テーブル             | 内容                                                                                                     |
+| :------------------- | :------------------------------------------------------------------------------------------------------- |
+| `documents`          | 文書のメタデータ。公開範囲, 有効期限, トークンとパスコードのハッシュ, 所有者, 所属フォルダ, OGP用の画像  |
+| `attachments`        | 文書の添付                                                                                               |
+| `document_tags`      | 文書のタグ                                                                                               |
+| `document_revisions` | 履歴の版。更新で置き換えられた版の 題名, 本文のキー, 実行した人 を持つ。履歴を保存する文書だけに行が入る |
+| `folders`            | フォルダ。親子の関係, 経路, 深さ, 実効の公開範囲                                                         |
+| `folder_aliases`     | フォルダの別名                                                                                           |
+| `user_api_tokens`    | PATのハッシュ, 末尾の4文字, スコープ                                                                     |
+| `abuse_reports`      | 通報。通報した人のIPアドレスは、ハッシュにして保存する                                                   |
+
+- 利用者のテーブルは無い。文書とフォルダは、所有者をOAuthの 提供元, 利用者ID の2列で持つ。PATは`<提供元>:<利用者ID>`の1列で持つ
+- トークンとパスコードは、ハッシュだけを保存する
+- タグの種類の上限と、フォルダの別名の重複は、D1のトリガーで検査する
+
+### R2
+
+キーは有効期限の種類ごとのプレフィックスで始まる。
+
+| 有効期限 | プレフィックス |
+| :------- | :------------- |
+| 24時間   | `exp-1d/`      |
+| 7日間    | `exp-7d/`      |
+| 30日間   | `exp-30d/`     |
+| 無期限   | `permanent/`   |
+
+- 本文と添付のキーは`<プレフィックス>uploads/<UUID>/<ファイル名>`である。署名付きURLには`If-None-Match: *`を含め、既存のキーへの上書きを拒否する
+- 履歴の版の本文は`<プレフィックス>revisions/<文書ID>/...`に置く
+- 有効期限を選び直して公開し直すと(`renew`)、新しいプレフィックスのキーへ実体をコピーし、本文の画像の参照を書き換えてから、古いキーを削除する。プレフィックスが変わらないときは、同じキーに書き直してライフサイクルの起点を新しくする。履歴の版の本文にある画像の参照は書き換えない
+- 有期のプレフィックスの実体は、R2のライフサイクルルールで削除する(`exp-1d/`は8日, `exp-7d/`は14日, `exp-30d/`は37日。起点はアップロードの時点)
+- APIがその場で削除するのは、再公開で置き換えた古いキー, 上限を超えた履歴や保存をやめた履歴の本文, 文書から外れたOGP用の画像 である
+- 文書の削除はD1の状態を変えるだけで、R2の実体を消さない。更新で置き換えた本文と添付も消さない。`permanent/`の実体は、これらの場合に残り続ける
+
+## 無料枠を前提にした設計
+
+Cloudflareの無料枠の範囲で運用することを前提に、Workersの CPU時間と、D1の 読み取り, 書き込み を抑えている。
+
+- 公開と更新の時点の Markdownの解析, 画像の突き合わせ, 画像の変換, OGP用の画像の生成 と、差分の計算は、ブラウザで行う
+- ブラウザとCLIは、ファイルの実体をWorkersを通さずにR2へ直接アップロードする
+- 閲覧ページは小さい文書だけをサーバーで描画し、大きい文書と入れ子の深い文書はブラウザで描画する
+- 有効期限は閲覧の時点で判定する。期限切れの文書を探す定期処理(Cron)と、常駐のサーバーは置かない
+- 一覧は総件数を数えず、1件多く読んで次のページの有無を返す。公開一覧は部分インデックスで先頭だけを読む
+- 画像の配信は、D1で 公開中の文書の添付, OGP用の画像 のキーかを確かめてから、R2を読む。登録されていないキーの要求はR2に届かない
+- レート制限はWorkersの Cache API に回数を記録する(D1とKVを使わない)
+- PATの最終使用日時は5分以上たったときだけ更新する
+
+## 開発環境
+
+### 必要なもの
+
+- Node.js 22(22.23.4 以降)、24(24.11 以降)、または26 以降。23と25は依存の動作条件から外れる。CIは Node.js 22 で動く
+- pnpm 10(`packageManager`は`pnpm@10.33.0`)
+- ローカルで公開を試すには、実際のR2のバケットとアクセスキーが要る。署名付きURLのアップロード先が実際のストレージになるため
+
+### セットアップ
+
+```sh
+pnpm install
+cp apps/api/.dev.vars.example apps/api/.dev.vars
+cp apps/web/.env.example apps/web/.env
+pnpm --filter @patto-md/api db:migrate:local
+```
+
+`apps/api/.dev.vars`に値を入れる。キーの意味は`.dev.vars.example`のコメントにある。
+
+| キー                                                                                     | 用途                                                                             |
+| :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
+| `ENVIRONMENT`                                                                            | ローカルでは`development`にする                                                  |
+| `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`    | R2の署名付きURLの発行                                                            |
+| `FRONTEND_ORIGIN`                                                                        | Webのオリジン。CORS, ログイン後の転送先, MCPが返す公開URL                        |
+| `TURNSTILE_SECRET_KEY`                                                                   | Turnstileの検証(ローカルはCloudflareの試験用のキー)                              |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | OAuth                                                                            |
+| `AUTH_REDIRECT_BASE_URL`                                                                 | OAuthのコールバックのオリジン(任意)                                              |
+| `JWT_SECRET`                                                                             | ログインのセッションと閲覧の許可の署名。通報した人のIPアドレスのハッシュにも使う |
+
+`apps/web/.env`には`PUBLIC_API_URL`と`PUBLIC_TURNSTILE_SITE_KEY`を書く。
+
+### 起動
+
+別々の端末で起動する。
+
+```sh
+pnpm dev:api   # http://localhost:8787
+pnpm dev:web   # http://localhost:4321
+```
+
+`astro dev`では、閲覧ページのブラウザでの描画(Web Worker)が動かない。大きい文書と入れ子の深い文書は、原文の表示になる。
+
+### スクリプト
+
+| コマンド                                            | 内容                                                      |
+| :-------------------------------------------------- | :-------------------------------------------------------- |
+| `pnpm --filter @patto-md/api db:migrate:local`      | ローカルのD1にマイグレーションを当てる                    |
+| `pnpm --filter @patto-md/api db:expire:local <ID>`  | ローカルの文書の有効期限を過去にする(期限切れの確認用)    |
+| `pnpm --filter @patto-md/api db:suspend:local <ID>` | ローカルの文書を停止する(`db:unsuspend:local <ID>`で戻す) |
+
+## 検証
+
+リポジトリのルートで実行する。CIも同じ内容を`format:check`, `lint`, `typecheck`, `test`, `build` の順で実行する。
+
+```sh
+pnpm run format:check   # 整形の確認 (Prettier)
+pnpm run lint           # ESLint
+pnpm run typecheck      # 型の検査
+pnpm run test           # 単体テスト
+pnpm run build          # 全パッケージのビルド
+```
+
+APIの`build`は`wrangler deploy --dry-run`で、デプロイはしない。
+
+## デプロイ
+
+GitHub Actions のワークフローで行う。
+
+| ワークフロー      | 契機                                                     | 内容                                                                                                  |
+| :---------------- | :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
+| `ci.yml`          | `main`と`release/**`へのPR。ほかのワークフローからも呼ぶ | 検証のコマンドを実行する                                                                              |
+| `deploy.yml`      | `main`へのpush, 手動の実行                               | CIの後に、Webをビルドし、API, Web の順にデプロイする                                                  |
+| `release-cli.yml` | `v*`のタグのpush                                         | CIの後にCLIをビルドし、Node.js 22と20で起動を確かめて、`patto-md-cli.tgz`を GitHub Release に添付する |
+
+- `release-cli.yml`は、タグの版と`packages/cli/package.json`の`version`が一致しないと失敗する
+- Releaseを新しく作るとき、`-`を含むタグはプレリリースになる。プレリリースは`releases/latest`の対象にならない
+
+デプロイには次の値を使う。ソースコードには運用する環境のドメインを書かず、これらの値で渡す。
+
+| 種類                        | 名前                                                                                                                                                                                       |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub Actions の Secrets   | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`                                                                                                                                            |
+| GitHub Actions の Variables | `FRONTEND_ORIGIN`, `PUBLIC_API_URL`, `PUBLIC_TURNSTILE_SITE_KEY`                                                                                                                           |
+| APIの Workers の secret     | `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TURNSTILE_SECRET_KEY`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_SECRET`, `JWT_SECRET`, `AUTH_REDIRECT_BASE_URL`(任意) |
+
+- `ENVIRONMENT`, `GITHUB_CLIENT_ID`, `DISCORD_CLIENT_ID`, `R2_BUCKET_NAME` は`apps/api/wrangler.jsonc`の`vars`にある。`ENVIRONMENT`をsecretに登録しない
+- 自分の環境に構築するときは、`apps/api/wrangler.jsonc`の D1の`database_id`, R2のバケット名, OAuthのクライアントID と、`apps/web/wrangler.jsonc`の Turnstileのサイトキー を自分のものに変える。WebのService Bindingは、APIのWorker名`patto-md-api`を前提にしている
+- D1のマイグレーションはデプロイに含まれない。マイグレーションを含む版は、デプロイの前に`pnpm --filter @patto-md/api db:migrate:remote`で本番のD1に当てる。当て忘れると、足りない列やテーブルを参照するAPIがエラーになる
+- R2のライフサイクルルール(上の日数)と、ブラウザからのアップロードを許すCORSは、バケットの設定として手で入れる。CORSでは、`PUT`と、署名に含めるヘッダー(`Content-Type`, `If-None-Match`)を許可する。ライフサイクルルールが無いと、期限の切れたファイルの実体が削除されない
+- `FRONTEND_ORIGIN`が空のとき、APIは、要求先が`patto-md-api.<アカウント>.workers.dev`ならWebのオリジンを`patto-md-web.<アカウント>.workers.dev`と推定する。それ以外では`http://localhost:4321`になる
+- Webは`workers.dev`で受けた要求を`FRONTEND_ORIGIN`(`https`のオリジン)へ転送する。`/migrate`と静的ファイルは転送しない。`/migrate`は、`workers.dev`のブラウザに保存したトークンと作成した文書の一覧を、正規のドメインへ移す画面である
