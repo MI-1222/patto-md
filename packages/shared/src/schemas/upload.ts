@@ -5,8 +5,10 @@ import {
   EXPIRATION_PRESETS,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_FILE_NAME_LENGTH,
+  MAX_OGP_IMAGE_SIZE,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
+  OGP_IMAGE_MIME_TYPE,
   SLUG_PATTERN,
 } from '../constants/limits.ts';
 
@@ -39,6 +41,33 @@ export const uploadSignFileItemSchema = z.object({
 
 /** アップロード署名要求における単一ファイルの型。 */
 export type UploadSignFileItem = z.infer<typeof uploadSignFileItemSchema>;
+
+/**
+ * アップロード署名要求における OGP 画像のスキーマ。
+ * ブラウザが生成する PNG に限り、大きさは `MAX_OGP_IMAGE_SIZE` 以下とする。添付の件数と別に数える。
+ */
+export const uploadSignOgpImageSchema = z.object({
+  /** ファイル名(拡張子を含む)。 */
+  name: uploadSignFileItemSchema.shape.name,
+
+  /** ファイルサイズ(バイト単位)。 */
+  size: z
+    .number()
+    .int('ファイルサイズは整数である必要がある。')
+    .positive('ファイルサイズは正数である必要がある。')
+    .max(
+      MAX_OGP_IMAGE_SIZE,
+      `OGP 画像のサイズは最大${MAX_OGP_IMAGE_SIZE / 1024}KBまでである。`,
+    ),
+
+  /** ファイルのMIMEタイプ。 */
+  type: z.literal(OGP_IMAGE_MIME_TYPE, {
+    error: 'OGP 画像は PNG に限る。',
+  }),
+});
+
+/** アップロード署名要求における OGP 画像の型。 */
+export type UploadSignOgpImage = z.infer<typeof uploadSignOgpImageSchema>;
 
 /** ファイルがテキスト (本文の型) かを返す。 */
 function isTextFile(file: UploadSignFileItem): boolean {
@@ -77,6 +106,12 @@ export const uploadSignRequestSchema = z.object({
         message: `合計ファイルサイズは最大${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MBまでである。`,
       },
     ),
+
+  /**
+   * OGP 画像 (任意)。Web からの公開と更新で、ブラウザが生成した PNG を添付とは別に署名する。
+   * 添付の件数と合計サイズの上限には数えない (大きさは `MAX_OGP_IMAGE_SIZE` 以下に限る)。
+   */
+  ogpImage: uploadSignOgpImageSchema.optional(),
 
   /** 有効期限プリセット指定(任意)。未指定時は既定の有効期限が適用される。 */
   expiration: z
@@ -124,6 +159,9 @@ export type UploadSignFileResponseItem = z.infer<
 export const uploadSignResponseSchema = z.object({
   /** 署名済みURL情報の一覧。 */
   files: z.array(uploadSignFileResponseItemSchema),
+
+  /** OGP 画像の署名済みURL情報。要求に OGP 画像を含めた場合だけ返す。 */
+  ogpImage: uploadSignFileResponseItemSchema.optional(),
 });
 
 /** R2 Presigned PUT 署名発行レスポンスの型。 */

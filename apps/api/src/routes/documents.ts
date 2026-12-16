@@ -131,6 +131,10 @@ import {
 } from '../lib/rate-limit.ts';
 import { hashClientIp } from '../lib/ip-hash.ts';
 import {
+  checkOgpImage,
+  OGP_IMAGE_PROTECTED_MESSAGE,
+} from '../lib/ogp-image.ts';
+import {
   buildR2KeysUnusedCondition,
   createDocument,
   DuplicateAttachmentIdError,
@@ -279,6 +283,7 @@ documentsRouter.post(
       passcode,
       folderId: requestedFolderId,
       tags,
+      ogpImage,
     } = parseResult.data;
 
     // 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とする。
@@ -329,6 +334,8 @@ documentsRouter.post(
 
     // 投稿先のフォルダは、R2 の確認より前に確かめる。投稿できない要求で R2 を読ませない。
     let folderId: string | null = null;
+    /** 投稿先のフォルダの閲覧がパスコードで保護されている場合に `true`。 */
+    let isFolderProtected = false;
     if (requestedFolderId) {
       try {
         const folder = await findFolderById(c.env.DB, requestedFolderId);
@@ -343,6 +350,7 @@ documentsRouter.post(
           return postCheck.response;
         }
         folderId = folder.id;
+        isFolderProtected = folder.effective_visibility === 'protected';
       } catch (error) {
         console.error('D1フォルダ参照エラー:', error);
         return c.json(
@@ -350,6 +358,11 @@ documentsRouter.post(
           500,
         );
       }
+    }
+
+    // 保護された文書の情報は画像に出せないため、OGP 画像は公開と限定公開の文書に限る。
+    if (ogpImage && (visibility === 'protected' || isFolderProtected)) {
+      return c.json({ error: { message: OGP_IMAGE_PROTECTED_MESSAGE } }, 400);
     }
 
     // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる要求に限る。
@@ -451,6 +464,23 @@ documentsRouter.post(
       }
       contentSize = contentObject.size;
 
+      // OGP 画像のキーと実体の検査。
+      if (ogpImage) {
+        const rejection = await checkOgpImage({
+          bucket: c.env.BUCKET,
+          credentials: r2Creds,
+          ogpImage,
+          expectedPrefix,
+          reservedKeys: [
+            contentR2Key,
+            ...attachments.map((attachment) => attachment.r2Key),
+          ],
+        });
+        if (rejection) {
+          return c.json({ error: { message: rejection } }, 400);
+        }
+      }
+
       // 添付ファイル群の実体確認と照合。
       if (attachments.length > 0) {
         const checkResults = await Promise.all(
@@ -513,7 +543,8 @@ documentsRouter.post(
           documents: 1,
           bytes:
             contentSize +
-            attachments.reduce((sum, att) => sum + att.fileSize, 0),
+            attachments.reduce((sum, att) => sum + att.fileSize, 0) +
+            (ogpImage?.fileSize ?? 0),
         },
       );
       if (rejected) {
@@ -537,6 +568,7 @@ documentsRouter.post(
         attachments,
         folderId,
         tags,
+        ogpImage,
       });
     } catch (error) {
       if (isForeignKeyError(error)) {

@@ -8,6 +8,12 @@ export const MAX_SINGLE_FILE_SIZE = 10 * 1024 * 1024;
 /** ドキュメント全体の合計最大ファイルサイズ(バイト単位、30MB)。 */
 export const MAX_TOTAL_FILE_SIZE = 30 * 1024 * 1024;
 
+/** OGP 画像 (ブラウザが生成する PNG) の最大サイズ (バイト単位、300KB)。 */
+export const MAX_OGP_IMAGE_SIZE = 300 * 1024;
+
+/** OGP 画像の MIME タイプ。 */
+export const OGP_IMAGE_MIME_TYPE = 'image/png';
+
 /** 1 つの文書に紐づけられる添付ファイルの最大件数。 */
 export const MAX_ATTACHMENTS_PER_DOCUMENT = 50;
 

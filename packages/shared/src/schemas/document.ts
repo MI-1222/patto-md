@@ -7,6 +7,7 @@ import {
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_DESCRIPTION_LENGTH,
   MAX_FILE_NAME_LENGTH,
+  MAX_OGP_IMAGE_SIZE,
   MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TITLE_LENGTH,
@@ -99,6 +100,28 @@ const documentAttachmentListSchema = z
   )
   .default([]);
 
+/**
+ * 登録と更新の要求に含まれる OGP 画像のスキーマ。
+ * 署名で得た R2 キーと、申告する大きさ。型は PNG に固定で、API が実体と照合する。
+ */
+export const documentOgpImageSchema = z.object({
+  /** 署名で得た R2 オブジェクトキー。 */
+  r2Key: z.string().min(1, 'OGP 画像の R2 キーは必須である。'),
+
+  /** 申告する大きさ (バイト)。 */
+  fileSize: z
+    .number()
+    .int('OGP 画像のサイズは整数である必要がある。')
+    .positive('OGP 画像のサイズは正数である必要がある。')
+    .max(
+      MAX_OGP_IMAGE_SIZE,
+      `OGP 画像のサイズは最大${MAX_OGP_IMAGE_SIZE / 1024}KBまでである。`,
+    ),
+});
+
+/** 登録と更新の要求に含まれる OGP 画像の型。 */
+export type DocumentOgpImage = z.infer<typeof documentOgpImageSchema>;
+
 /** 文書の所属先のフォルダの ID のスキーマ。 */
 export const documentFolderIdSchema = z
   .string()
@@ -132,6 +155,9 @@ export const documentCommitRequestSchema = z
 
     /** ドキュメントに紐づく添付ファイル情報の一覧。 */
     attachments: documentAttachmentListSchema,
+
+    /** ブラウザが生成した OGP 画像 (任意)。パスコード保護の文書には指定できない。 */
+    ogpImage: documentOgpImageSchema.optional(),
 
     /** 有効期限プリセット指定。 */
     expiration: z.enum(EXPIRATION_PRESETS, {

@@ -54,6 +54,8 @@ export interface CreateDocumentInput {
   folderId?: string | null;
   /** 付けるタグ(省略時は付けない)。検証と正規化の済んだ値を渡す。 */
   tags?: string[];
+  /** OGP 画像 (省略時は無し)。実体と型の検査は、呼び出し側が済ませる。 */
+  ogpImage?: { r2Key: string; fileSize: number };
   /** 作成日時(ISO 8601、省略時は現在日時)。 */
   createdAt?: string;
 }
@@ -201,6 +203,7 @@ export async function createDocument(
     attachments = [],
     folderId = null,
     tags = [],
+    ogpImage,
     createdAt: inputCreatedAt,
   } = input;
 
@@ -235,6 +238,7 @@ export async function createDocument(
   const r2Keys = [
     contentR2Key,
     ...attachments.map((attachment) => attachment.r2Key),
+    ...(ogpImage ? [ogpImage.r2Key] : []),
   ];
 
   let committedSlug: string | null = null;
@@ -262,8 +266,10 @@ export async function createDocument(
         created_at,
         updated_at,
         content_size,
-        folder_id
-      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        folder_id,
+        ogp_image_key,
+        ogp_image_size
+      ) SELECT ?, ?, ?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE ${keysUnused.sql}`,
       )
       .bind(
@@ -282,6 +288,8 @@ export async function createDocument(
         updatedAt,
         contentSize,
         folderId,
+        ogpImage?.r2Key ?? null,
+        ogpImage?.fileSize ?? 0,
         ...keysUnused.params,
       );
 
