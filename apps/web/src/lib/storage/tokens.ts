@@ -531,6 +531,45 @@ export function savePasscodeViewToken(documentId: string, token: string): void {
   writeTokenMap(map);
 }
 
+/** フォルダの ID の形式。`Cookie` 名へ埋め込むため、英数字、ハイフン、アンダースコアに限る。 */
+const FOLDER_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * パスコード保護のフォルダの閲覧用署名トークン(`JWT`)を、Web 側の `Cookie` に保存する。
+ *
+ * Web と API が別オリジンの構成では、API が設定する `Cookie` は API のホストにしか付かず、
+ * 保護のフォルダにある文書を描画する SSR へ届かない。
+ * 文書のパスコードと同じく、Web 側の `document.cookie` に設定して SSR へ中継させる。
+ * `Cookie` 名は、API が閲覧認証の確認に使う名前 (`patto_doc_auth_folder_<フォルダ ID>`) と一致させる。
+ *
+ * @param folderId - パスコードを照合した境界のフォルダの ID。
+ * @param token - フォルダのパスコード照合 API が発行した閲覧用 `JWT`。
+ */
+export function saveFolderPasscodeViewToken(
+  folderId: string,
+  token: string,
+): void {
+  if (
+    typeof window === 'undefined' ||
+    !folderId ||
+    !FOLDER_ID_PATTERN.test(folderId) ||
+    !token
+  ) {
+    return;
+  }
+
+  const cookieParts = [
+    `${PASSCODE_AUTH_COOKIE_PREFIX}folder_${folderId}=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${VIEW_TOKEN_EXPIRATION_SECONDS}`,
+    'SameSite=Lax',
+  ];
+  if (window.location.protocol === 'https:') {
+    cookieParts.push('Secure');
+  }
+  document.cookie = cookieParts.join('; ');
+}
+
 /**
  * 指定されたドキュメントの閲覧用署名トークン(`JWT`)を取得する。
  *

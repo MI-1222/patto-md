@@ -1,7 +1,6 @@
 /** フォルダの作成、取得、更新、削除、別名の管理 API。 */
 
 import {
-  type DocumentVerifyPasscodeResponse,
   type FolderCreateResponse,
   type FolderDeleteResponse,
   type FolderDetailResponse,
@@ -10,6 +9,7 @@ import {
   type FolderRecord,
   type FolderResolveResponse,
   type FolderTagRemoveResponse,
+  type FolderVerifyPasscodeResponse,
   RATE_LIMIT_DOCUMENT_LIST_LIMIT,
   RATE_LIMIT_DOCUMENT_LIST_WINDOW_SECONDS,
   RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
@@ -614,10 +614,11 @@ foldersRouter.post(
       'Set-Cookie',
       buildFolderPasscodeSetCookieHeader(folder.id, token),
     );
-    const payload: DocumentVerifyPasscodeResponse = {
+    const payload: FolderVerifyPasscodeResponse = {
       success: true,
       token,
       expiresAt,
+      folderId: folder.id,
     };
     return c.json(payload, 200);
   },

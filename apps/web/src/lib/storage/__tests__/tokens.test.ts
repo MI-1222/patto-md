@@ -11,6 +11,7 @@ import {
   clearStaleTokens,
   consumeTokenFromUrlHash,
   savePasscodeViewToken,
+  saveFolderPasscodeViewToken,
   getPasscodeViewToken,
   removePasscodeViewToken,
 } from '../tokens.ts';
@@ -40,6 +41,8 @@ class MemoryStorage {
 describe('クライアント側トークン管理 (`tokens`)', () => {
   let mockStorage: MemoryStorage;
   let mockCookie = '';
+  /** `document.cookie` へ最後に代入された文字列 (属性を含む)。 */
+  let lastCookieAssignment = '';
   const validEditToken = `pt_edt_${'a'.repeat(43)}`;
   const validModifyToken = `pt_mod_${'b'.repeat(43)}`;
   const validSlug = 'abc123def456';
@@ -47,6 +50,7 @@ describe('クライアント側トークン管理 (`tokens`)', () => {
   beforeEach(() => {
     mockStorage = new MemoryStorage();
     mockCookie = '';
+    lastCookieAssignment = '';
     (
       globalThis as unknown as {
         document?: { cookie: string };
@@ -73,6 +77,7 @@ describe('クライアント側トークン管理 (`tokens`)', () => {
       },
       set cookie(val: string) {
         // 簡易 Cookie ストア実装
+        lastCookieAssignment = val;
         const [cookiePair] = val.split(';');
         const [k, v] = cookiePair.split('=');
         if (val.includes('Max-Age=0')) {
@@ -353,6 +358,29 @@ describe('クライアント側トークン管理 (`tokens`)', () => {
       expect(Object.keys(parsed).length).toBe(100);
       expect(parsed[makeSlug('vew', 0)]).toBeUndefined();
       expect(parsed[makeSlug('vew', 100)].viewToken).toBe('view-token-100');
+    });
+  });
+
+  describe('`saveFolderPasscodeViewToken` (保護のフォルダの閲覧トークン)', () => {
+    it('API が確認に使う名前の Cookie へ、閲覧トークンを保存すること。', () => {
+      saveFolderPasscodeViewToken('folder-root-1', 'header.payload.signature');
+      expect(mockCookie).toContain(
+        'patto_doc_auth_folder_folder-root-1=header.payload.signature',
+      );
+    });
+
+    it('どのページの SSR にも届くよう、Path=/ と有効期間を付けて保存すること。', () => {
+      saveFolderPasscodeViewToken('folder-root-1', 'header.payload.signature');
+      expect(lastCookieAssignment).toContain('; Path=/;');
+      expect(lastCookieAssignment).toContain('Max-Age=86400');
+      expect(lastCookieAssignment).toContain('SameSite=Lax');
+    });
+
+    it('Cookie 名を壊せるフォルダの ID と、空のトークンは保存しないこと。', () => {
+      saveFolderPasscodeViewToken('a=b; Path=/x', 'token');
+      saveFolderPasscodeViewToken('', 'token');
+      saveFolderPasscodeViewToken('folder-root-1', '');
+      expect(mockCookie).toBe('');
     });
   });
 

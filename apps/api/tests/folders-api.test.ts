@@ -1333,6 +1333,19 @@ describe('POST /api/folders/:slug/verify-passcode', () => {
     assert.ok(setCookie.includes(encodeURIComponent(body.token)));
   });
 
+  test('照合の応答は、閲覧認証の Cookie 名に使うフォルダ自身の ID を本文で返す。', async () => {
+    const api = createApi();
+    const created = await createProtected(api);
+    const verified = await verify(api, 'abcd1234');
+    const body = (await verified.json()) as { folderId?: string };
+    assert.equal(body.folderId, created.id);
+    assert.ok(
+      (verified.headers.get('Set-Cookie') ?? '').startsWith(
+        `patto_doc_auth_folder_${body.folderId}=`,
+      ),
+    );
+  });
+
   test('照合済みの Cookie と Bearer のどちらでも、保護のフォルダを取得できる。', async () => {
     const api = createApi();
     await createProtected(api);
@@ -1622,6 +1635,19 @@ describe('階層のフォルダでの保護の継承', () => {
       );
       assert.equal(response.status, 200, slug);
     }
+  });
+
+  test('子の URL での照合の応答は、閲覧認証の Cookie 名に使う、境界の親のフォルダ ID を本文で返す。', async () => {
+    const api = createApi();
+    const parent = await createOwnedFolder(api, {
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    await createChild(api, 'team-notes', { slug: 'child-a' });
+    const verified = await verify(api, 'child-a', 'abcd1234');
+    assert.equal(verified.status, 200);
+    const body = (await verified.json()) as { folderId?: string };
+    assert.equal(body.folderId, parent.id);
   });
 
   test('子が自分のパスコードを持つ場合、親のパスコードでは子を開けず、子のパスコードでは親を開けない。', async () => {

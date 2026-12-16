@@ -1,5 +1,6 @@
 import { useState, type FC, type FormEvent } from 'react';
 import { ApiError, verifyFolderPasscode } from '../../lib/api/client';
+import { saveFolderPasscodeViewToken } from '../../lib/storage/tokens';
 import { EyeIcon, EyeSlashIcon, LockIcon } from '../svg/ActionIcons';
 import { SpinnerSvg } from '../svg/FileIcons';
 
@@ -11,7 +12,7 @@ export interface FolderPasscodeFormProps {
   slug: string;
   /** 接続先 API のベース URL。 */
   apiBaseUrl: string;
-  /** 照合に成功したときに呼ぶ。認証の Cookie は、API が設定する。 */
+  /** 照合に成功したときに呼ぶ。認証の Cookie は、API のホストには API が、Web のホストには本コンポーネントが設定する。 */
   onUnlocked: () => void;
   /** 照合の後も、認証が確認できなかったときの案内。 */
   notice?: string | null;
@@ -20,7 +21,9 @@ export interface FolderPasscodeFormProps {
 /**
  * パスコードで保護されたフォルダの、閲覧の認証の入力欄。
  *
- * 照合に成功すると、認証の Cookie が設定されるため、呼び出し側がフォルダを取り直す。
+ * 照合に成功すると、API が API のホストへ認証の Cookie を設定する。
+ * 別オリジンの構成では、それが Web の SSR へ届かないため、同じ閲覧トークンを Web 側の Cookie にも保存する。
+ * そのうえで、呼び出し側がフォルダや文書を取り直す。
  */
 export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
   title,
@@ -42,7 +45,10 @@ export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
     setIsVerifying(true);
     setErrorMessage(null);
     try {
-      await verifyFolderPasscode(slug, trimmed, apiBaseUrl);
+      const result = await verifyFolderPasscode(slug, trimmed, apiBaseUrl);
+      if (result.token && result.folderId) {
+        saveFolderPasscodeViewToken(result.folderId, result.token);
+      }
       setIsVerifying(false);
       onUnlocked();
     } catch (error) {
