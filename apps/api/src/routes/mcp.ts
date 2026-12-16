@@ -138,6 +138,7 @@ import {
   findReferencedR2Keys,
   SlugCollisionError,
 } from '../lib/document-store.ts';
+import { discardDetachedOgpImages } from '../lib/ogp-image.ts';
 import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
 import {
   checkRateLimit,
@@ -838,6 +839,15 @@ mcpRouter.post('/', async (c) => {
       const nextVisibility =
         visibility !== undefined ? visibility : doc.visibility;
 
+      // OGP 画像には題名と説明が描かれている。これらが変わる更新と、保護への切り替えでは、画像を外す。
+      // MCP は画像を生成できないため、古い題名の画像を残さない。
+      const oldOgpKey = doc.ogp_image_key ?? null;
+      const dropsOgpImage =
+        oldOgpKey !== null &&
+        (nextTitle !== doc.title ||
+          nextDescription !== (doc.description || null) ||
+          nextVisibility === 'protected');
+
       // 更新後の公開範囲が protected なら、公開範囲を省いた更新でもパスコードを変える。
       let nextPasscodeHash = doc.passcode_hash;
       if (nextVisibility === 'protected' && passcode) {
@@ -953,6 +963,8 @@ mcpRouter.post('/', async (c) => {
               contentSize +
               keptBytes +
               newAttachments.reduce((sum, att) => sum + att.fileSize, 0) +
+              // 外さない OGP 画像は、この文書の以前の分から引き続き使う。
+              (dropsOgpImage ? 0 : (doc.ogp_image_size ?? 0)) +
               // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
               (doc.revisions_enabled === 1 ? (doc.content_size ?? 0) : 0),
           },
@@ -1030,7 +1042,9 @@ mcpRouter.post('/', async (c) => {
           visibility = ?,
           passcode_hash = ?,
           folder_id = ?,
-          updated_at = ?
+          updated_at = ?,
+          ogp_image_key = ?,
+          ogp_image_size = ?
         WHERE id = ? AND ${unchanged.sql}`,
       ).bind(
         nextTitle,
@@ -1041,6 +1055,9 @@ mcpRouter.post('/', async (c) => {
         nextPasscodeHash,
         nextFolderId,
         updatedAt,
+        // 読み取り以降に文書が変わった場合は、上の条件で何も書かれないため、読み取った値を書き戻せる。
+        dropsOgpImage ? null : oldOgpKey,
+        dropsOgpImage ? 0 : (doc.ogp_image_size ?? 0),
         id,
         ...unchanged.params,
       );
@@ -1229,6 +1246,11 @@ mcpRouter.post('/', async (c) => {
         }
       } catch (error) {
         console.warn('旧本文の削除に失敗しました。', error);
+      }
+
+      // 外した OGP 画像の実体を、どの文書も参照していない場合に限って削除する。
+      if (dropsOgpImage && oldOgpKey) {
+        await discardDetachedOgpImages(c.env.DB, c.env.BUCKET, [oldOgpKey]);
       }
 
       const publicUrl = resolvePublicUrl(c.req.url, c.env.FRONTEND_ORIGIN, id);

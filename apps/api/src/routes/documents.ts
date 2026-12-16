@@ -2713,6 +2713,7 @@ documentsRouter.delete(
  * 旧キーの実体は D1 の更新後に削除し、いずれかの文書が参照するキーは残す。削除の失敗は応答に影響しない。
  *
  * 本文か添付の実体が無い場合は 410、処理中に文書が変更された場合は 409 を返す。
+ * OGP 画像は本文から再生成できる派生物のため、実体が無い場合は再公開を止めず、画像だけを外す。
  * 本文が上限を超える場合 (画像の URL の置換で超える場合を含む) は、何も書き込まずに 413 を返す。
  * 所有者のいない文書を無期限 (`never`) へ再公開する要求は、何も書き込まずに 403 を返す。
  * いずれの場合も D1 は変更せず、旧キーを削除しない。中止した場合は、この要求が作ったコピー先を削除する。
@@ -2946,7 +2947,8 @@ documentsRouter.post(
             documents: 1,
             bytes:
               newContentSize +
-              attachments.reduce((sum, att) => sum + att.file_size, 0),
+              attachments.reduce((sum, att) => sum + att.file_size, 0) +
+              (authDoc.ogp_image_size ?? 0),
           },
           id,
         );
@@ -2954,6 +2956,10 @@ documentsRouter.post(
           return rejected;
         }
       }
+
+      /** OGP 画像の移動先のキー。画像が無い文書では `null`。 */
+      const oldOgpKey = authDoc.ogp_image_key ?? null;
+      let newOgpKey = oldOgpKey ? relocateR2Key(oldOgpKey, newPrefix) : null;
 
       /** 本文以外の添付。本文は画像 URL を置換して保存するため、別に扱う。 */
       const attachmentEntries = [...keyMigrations].filter(
@@ -2977,6 +2983,9 @@ documentsRouter.post(
       if (newContentKey !== oldContentKey) {
         createdKeys.push(newContentKey);
       }
+      if (oldOgpKey && newOgpKey && oldOgpKey !== newOgpKey) {
+        createdKeys.push(newOgpKey);
+      }
 
       // 1 件の失敗で先に抜けると、実行中のコピーが中止の後始末より後に書き込まれ、参照の無い実体が残る。
       // 全件の完了を待ってから、失敗を送出する。
@@ -2989,7 +2998,17 @@ documentsRouter.post(
           async ([key]) => (await c.env.BUCKET.head(key)) !== null,
         ),
       ]);
-      const copyFailure = copyResults.find(
+      // OGP 画像は本文から再生成できる派生物のため、実体が無くても再公開は止めず、画像だけを外す。
+      // 期限切れの文書は、ライフサイクルで画像が先に消えていることがある。
+      const ogpResult =
+        oldOgpKey && newOgpKey
+          ? await Promise.allSettled([
+              oldOgpKey === newOgpKey && newOgpKey.startsWith(permanentPrefix)
+                ? c.env.BUCKET.head(oldOgpKey).then((object) => object !== null)
+                : copyR2Object(c.env.BUCKET, oldOgpKey, newOgpKey),
+            ])
+          : [];
+      const copyFailure = [...copyResults, ...ogpResult].find(
         (result) => result.status === 'rejected',
       );
       if (copyFailure) {
@@ -3050,6 +3069,16 @@ documentsRouter.post(
         },
       });
 
+      // OGP 画像の実体が無かった場合は、画像を外す。コピー先は作られていない。
+      const hasOgpImage =
+        oldOgpKey !== null &&
+        newOgpKey !== null &&
+        ogpResult[0]?.status === 'fulfilled' &&
+        ogpResult[0].value;
+      if (!hasOgpImage) {
+        newOgpKey = null;
+      }
+
       // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
       // 文書の更新は `updated_at` を変えるため、最後に実行する。
       const unchanged = {
@@ -3080,13 +3109,17 @@ documentsRouter.post(
             status = 'published',
             updated_at = ?,
             content_r2_key = ?,
-            content_size = ?
+            content_size = ?,
+            ogp_image_key = ?,
+            ogp_image_size = ?
         WHERE id = ? AND ${unchanged.sql}`,
       ).bind(
         newExpiresAt,
         updatedAt,
         newContentKey,
         newContentSize,
+        newOgpKey,
+        newOgpKey ? (authDoc.ogp_image_size ?? 0) : 0,
         id,
         ...unchanged.params,
       );
@@ -3107,6 +3140,7 @@ documentsRouter.post(
           .filter(([oldKey, newKey]) => oldKey !== newKey)
           .map(([oldKey]) => oldKey),
         ...revisionMigrations.map(({ oldKey }) => oldKey),
+        ...(oldOgpKey && oldOgpKey !== newOgpKey ? [oldOgpKey] : []),
       ];
     } catch (error) {
       await discardCreatedKeys();

@@ -2359,3 +2359,148 @@ describe('MCP update_document のパスコード、添付の上限と参照', ()
     assert.equal(mockDb._attachmentStore.length, 1);
   });
 });
+
+describe('MCP update_document ツールと OGP 画像', () => {
+  const OGP_KEY = 'exp-7d/uploads/uuid-ogp/og.png';
+  const CONTENT_KEY = 'exp-7d/uploads/uuid-ogp-doc/content.md';
+
+  /** OGP 画像を持つ文書と、実体を載せた MCP のアプリを作る。 */
+  async function setup() {
+    const mockDb = createMockD1Database(
+      [
+        {
+          id: 'token-a',
+          user_id: USER_A_ID,
+          name: 'User A',
+          token_hash: await hashPat(TEST_VALID_PAT_ALL),
+          token_last4: '2345',
+          scopes: '["documents:read","documents:write"]',
+          expires_at: null,
+          last_used_at: null,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      [
+        {
+          id: 'slugOgp00001',
+          title: '更新前タイトル',
+          description: '更新前概要',
+          content_r2_key: CONTENT_KEY,
+          status: 'published',
+          expires_at: null,
+          edit_token_hash: null,
+          modify_token_hash: null,
+          visibility: 'unlisted',
+          passcode_hash: null,
+          owner_user_id: '123456',
+          owner_provider: 'github',
+          ogp_image_key: OGP_KEY,
+          ogp_image_size: 4321,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    );
+    const mockR2 = createMockR2Bucket();
+    await mockR2.put(CONTENT_KEY, '# 旧本文');
+    await mockR2.put(OGP_KEY, 'PNG');
+    const app = createTestApp(mockDb, mockR2);
+
+    const update = async (args: Record<string, unknown>) => {
+      const res = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'update_document',
+            arguments: { id: 'slugOgp00001', ...args },
+          },
+        }),
+      });
+      const json = (await res.json()) as {
+        result: { isError?: boolean; content: Array<{ text: string }> };
+      };
+      assert.notEqual(json.result.isError, true, json.result.content[0].text);
+    };
+    const ogpColumns = () => {
+      const doc = mockDb._docStore.find((d) => d.id === 'slugOgp00001');
+      return { key: doc?.ogp_image_key, size: doc?.ogp_image_size };
+    };
+    return { update, ogpColumns, mockR2, mockDb, app };
+  }
+
+  for (const [name, args] of [
+    ['題名を変える', { title: '別の題名' }],
+    ['説明を変える', { description: '別の概要' }],
+    ['説明を空にする', { description: '' }],
+    [
+      'パスコード保護に切り替える',
+      { visibility: 'protected', passcode: 'abcd1234' },
+    ],
+  ] as const) {
+    test(`${name}更新は、OGP 画像を外して実体を削除。`, async () => {
+      const { update, ogpColumns, mockR2 } = await setup();
+
+      await update({ content: '# 新本文', ...args });
+
+      assert.deepEqual(ogpColumns(), { key: null, size: 0 });
+      assert.equal(mockR2._store.has(OGP_KEY), false);
+    });
+  }
+
+  test('更新が競合して中止された場合は、OGP 画像の列も実体も変えない。', async () => {
+    const { app, mockDb, mockR2, ogpColumns } = await setup();
+    mockDb._state.beforeBatch = () => {
+      const doc = mockDb._docStore.find((d) => d.id === 'slugOgp00001');
+      if (doc) {
+        doc.updated_at = '2030-01-01T00:00:00.000Z';
+      }
+    };
+
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'update_document',
+          arguments: { id: 'slugOgp00001', title: '別の題名', content: '# 新' },
+        },
+      }),
+    });
+    const json = (await res.json()) as { result: { isError?: boolean } };
+
+    assert.equal(json.result.isError, true);
+    assert.deepEqual(ogpColumns(), { key: OGP_KEY, size: 4321 });
+    assert.equal(mockR2._store.has(OGP_KEY), true);
+  });
+
+  for (const [name, args] of [
+    ['本文だけ', {}],
+    [
+      '同じ題名と同じ説明を指定',
+      { title: '更新前タイトル', description: '更新前概要' },
+    ],
+    ['公開範囲を公開に変える', { visibility: 'public' }],
+  ] as const) {
+    test(`${name}の更新は、OGP 画像を保つ。`, async () => {
+      const { update, ogpColumns, mockR2 } = await setup();
+
+      await update({ content: '# 新本文', ...args });
+
+      assert.deepEqual(ogpColumns(), { key: OGP_KEY, size: 4321 });
+      assert.equal(mockR2._store.has(OGP_KEY), true);
+    });
+  }
+});
