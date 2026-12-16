@@ -3,6 +3,7 @@
  * ドキュメント閲覧画面のエントリーポイント。
  *
  * エッジSSR上でAPIからMarkdown本文とメタデータを取得し、サーバーサイドでサニタイズ済みHTMLに変換して配信する。
+ * 大きい文書と深い入れ子の文書は、CPU時間とスタックの溢れを避けるため、サーバーでは描画せず、原文を返してブラウザの Web Worker で描画させる。
  * パスコード保護ドキュメントの場合は認証状態を判定し、未認証時は本文レンダリングを遮断してロック画面を表示する。
  * 有効期限または保護状態に応じた `Cache-Control` ヘッダーの設定と、動的OGPメタタグの高度な出力を行う。
  */
@@ -16,6 +17,14 @@ import {
   resolveServerApiBaseUrl,
 } from '../../../lib/api';
 import { renderMarkdown } from '../../../lib/markdown';
+import { decideRenderPlacement } from '../../../lib/markdown/renderPlacement';
+import {
+  ASSET_BASE_URL_ATTRIBUTE,
+  BROWSER_RENDER_ATTRIBUTE,
+  ORIGINAL_TEXT_MESSAGE,
+  SOURCE_ATTRIBUTE,
+  STATUS_ATTRIBUTE,
+} from '../../../lib/viewer/browserRenderedArticle';
 import { resolveDocumentOgp } from '../../../lib/ogp';
 import {
   DocumentActionBar,
@@ -71,14 +80,42 @@ const ogp = resolveDocumentOgp(doc, {
   assetBaseUrl: apiBaseUrl,
 });
 
-/** サーバーサイドでHTMLに変換されたMarkdown本文 (保護時は空文字列)。 */
+/** サーバーサイドでHTMLに変換されたMarkdown本文 (保護時と、ブラウザで描画する場合は空文字列)。 */
 let renderedHtml = '';
+/** 本文の描画をブラウザの Web Worker に任せるか。 */
+let renderInBrowser = false;
 if (!isProtected && doc.content) {
-  const rendered = await renderMarkdown(doc.content, {
-    assetBaseUrl: apiBaseUrl,
-  });
-  renderedHtml = rendered.html;
+  if (decideRenderPlacement(doc.content).placement === 'browser') {
+    renderInBrowser = true;
+  } else {
+    try {
+      const rendered = await renderMarkdown(doc.content, {
+        assetBaseUrl: apiBaseUrl,
+      });
+      renderedHtml = rendered.html;
+    } catch (error) {
+      // 上限に収まる本文でも、想定外の構造でスタックが溢れうる。500 にせず、ブラウザでの描画に切り替える。
+      console.error('SSR renderMarkdown エラー:', error);
+      renderInBrowser = true;
+    }
+  }
 }
+
+/**
+ * ブラウザで描画する本文の原文。
+ * `<pre>` は開始タグの直後の改行を 1 つ読み捨てるため、先頭に改行を足して、本文の先頭の改行を保つ。
+ */
+const browserRenderSource = `\n${doc.content ?? ''}`;
+
+/** ブラウザで描画する `<article>` に付ける属性。 */
+const browserRenderAttributes = {
+  [BROWSER_RENDER_ATTRIBUTE]: 'browser',
+  [ASSET_BASE_URL_ATTRIBUTE]: apiBaseUrl,
+};
+
+/** 本文の `<article>` に付けるクラス。 */
+const articleClass =
+  'prose prose-invert max-w-none pl-3.5 sm:pl-6 text-neutral-200 [&>h1:first-child]:hidden prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-img:rounded-lg prose-table:overflow-x-auto';
 ---
 
 <BaseLayout
@@ -164,11 +201,24 @@ if (!isProtected && doc.content) {
         />
 
         <div id="document-body" class="px-4 py-6 sm:px-8 sm:py-10 print:p-0">
-          <!-- eslint-disable-next-line astro/no-set-html-directive -->
-          <article
-            class="prose prose-invert max-w-none pl-3.5 sm:pl-6 text-neutral-200 [&>h1:first-child]:hidden prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-img:rounded-lg prose-table:overflow-x-auto"
-            set:html={renderedHtml}
-          />
+          {renderInBrowser ? (
+            <article class:list={articleClass} {...browserRenderAttributes}>
+              <p
+                {...{ [STATUS_ATTRIBUTE]: '' }}
+                role="status"
+                class="not-prose mb-4 text-sm text-neutral-400"
+              >
+                {ORIGINAL_TEXT_MESSAGE}
+              </p>
+              <pre
+                {...{ [SOURCE_ATTRIBUTE]: '' }}
+                class="whitespace-pre-wrap wrap-break-word"
+                set:text={browserRenderSource}
+              />
+            </article>
+          ) : (
+            <article class:list={articleClass} set:html={renderedHtml} />
+          )}
         </div>
 
         <footer class="border-t border-neutral-800/60 bg-neutral-950/20 px-6 py-4 sm:px-8 print:hidden">
@@ -184,20 +234,38 @@ if (!isProtected && doc.content) {
   import { MATH_SOURCE_CLASS, renderAllMathBlocks } from '../../../lib/math';
   import { initLineNumbersViewer } from '../../../lib/viewer/lineNumbers';
   import { createLineLinkToast } from '../../../lib/viewer/lineLinkToast';
+  import {
+    isBrowserRenderPending,
+    mountBrowserRender,
+  } from '../../../lib/viewer/browserRenderedArticle';
 
-  const article = document.querySelector('article.prose');
-  if (article instanceof HTMLElement) {
+  /** 描画済みの本文に、行番号リンク、Mermaid、数式の描画を適用する。 */
+  function initRenderedArticle(article: HTMLElement) {
     const lineLinkToast = createLineLinkToast(document);
     initLineNumbersViewer(article, (message) => {
       lineLinkToast.show(message);
     });
+
+    if (document.querySelector('.mermaid-block')) {
+      void renderAllMermaidBlocks();
+    }
+
+    if (document.querySelector(`.${MATH_SOURCE_CLASS}`)) {
+      void renderAllMathBlocks();
+    }
   }
 
-  if (document.querySelector('.mermaid-block')) {
-    void renderAllMermaidBlocks();
-  }
-
-  if (document.querySelector(`.${MATH_SOURCE_CLASS}`)) {
-    void renderAllMathBlocks();
+  const article = document.querySelector('article.prose');
+  if (article instanceof HTMLElement) {
+    if (isBrowserRenderPending(article)) {
+      // サーバーで描画しなかった本文を、Web Worker で描画して差し替える。
+      void mountBrowserRender(article).then((isMounted) => {
+        if (isMounted) {
+          initRenderedArticle(article);
+        }
+      });
+    } else {
+      initRenderedArticle(article);
+    }
   }
 </script>

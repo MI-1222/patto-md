@@ -245,6 +245,10 @@ export function scrollToLineElement(
   if (!targetElement) {
     return;
   }
+  // 隠れた要素は位置を測れず、先頭へ向かってスクロールしてしまう。変更履歴のタブなどで本文が隠れている間は動かさない。
+  if (targetElement.closest('[hidden]') !== null) {
+    return;
+  }
 
   const rect = targetElement.getBoundingClientRect();
   const targetTop = rect.top + window.scrollY - offset;
@@ -517,10 +521,48 @@ export function initLineNumbersViewer(
 
   window.addEventListener('load', handleWindowLoad);
 
+  /**
+   * 読み込みの完了後に本文を差し替えた場合 (ブラウザで描画した本文) は、`load` が来ない。
+   * 未読み込みの画像ごとに、読み込みの後で同じ補正を行う。
+   * 読者が操作を始めた後は、読んでいる位置から引き戻さないよう、補正をやめる。
+   * 本文が隠れている間 (変更履歴のタブなど) も、位置を測れないため補正しない。
+   */
+  const pendingImages =
+    document.readyState === 'complete'
+      ? Array.from(container.querySelectorAll('img')).filter(
+          (image) => !image.complete,
+        )
+      : [];
+  let hasUserInteracted = false;
+  const markUserInteracted = () => {
+    hasUserInteracted = true;
+  };
+  const handleImageLoad = () => {
+    if (hasUserInteracted || container.closest('[hidden]') !== null) {
+      return;
+    }
+    handleWindowLoad();
+  };
+  const interactionEvents = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+  if (pendingImages.length > 0) {
+    for (const eventName of interactionEvents) {
+      window.addEventListener(eventName, markUserInteracted, { passive: true });
+    }
+  }
+  for (const image of pendingImages) {
+    image.addEventListener('load', handleImageLoad);
+  }
+
   return () => {
     container.removeEventListener('click', handleClick);
     container.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('hashchange', handleHashChangeEvent);
     window.removeEventListener('load', handleWindowLoad);
+    for (const image of pendingImages) {
+      image.removeEventListener('load', handleImageLoad);
+    }
+    for (const eventName of interactionEvents) {
+      window.removeEventListener(eventName, markUserInteracted);
+    }
   };
 }
