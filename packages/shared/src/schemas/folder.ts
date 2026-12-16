@@ -23,7 +23,11 @@ import {
   normalizeTag,
   validateFolderSlug,
 } from '../utils/folder.ts';
-import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
+import {
+  documentFolderIdSchema,
+  documentVerifyPasscodeResponseSchema,
+  passcodeInputSchema,
+} from './document.ts';
 import { tagFilterSchema, tagSchema } from './tag.ts';
 
 /** slug の検証で拒否された理由ごとの文言。 */
@@ -707,3 +711,24 @@ export const tagCountResponseSchema = z.object({
 
 /** タグの件数の一覧の応答の型。 */
 export type TagCountResponse = z.infer<typeof tagCountResponseSchema>;
+
+/**
+ * フォルダのパスコード照合レスポンス(`POST /api/folders/:slug/verify-passcode`)のスキーマ。
+ *
+ * 文書の照合の応答に、閲覧認証の対象のフォルダの ID を足す。
+ * Web と API が別オリジンの構成では、API が設定する `Cookie` が Web の SSR へ届かない。
+ * そのため Web は、この ID を `Cookie` 名に使い、閲覧トークンを Web 側の `Cookie` に保存する。
+ */
+export const folderVerifyPasscodeResponseSchema =
+  documentVerifyPasscodeResponseSchema.extend({
+    /**
+     * パスコードを照合した境界のフォルダの ID。
+     * 保護を継承する子孫のフォルダの URL で照合した場合も、自分を含めて最も近い保護のフォルダの ID になる。
+     */
+    folderId: z.string(),
+  });
+
+/** フォルダのパスコード照合レスポンスの型。 */
+export type FolderVerifyPasscodeResponse = z.infer<
+  typeof folderVerifyPasscodeResponseSchema
+>;

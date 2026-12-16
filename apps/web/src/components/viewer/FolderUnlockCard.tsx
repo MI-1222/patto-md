@@ -18,7 +18,8 @@ export interface FolderUnlockCardProps {
  * パスコードで保護されたフォルダの中にある文書の、閲覧の認証の入力欄。
  *
  * 求めるのは文書ではなくフォルダのパスコードのため、フォルダの照合 API を呼ぶ。
- * 照合に成功すると、API が認証の Cookie を設定する。続けてページを再読み込みして、文書を取り直す。
+ * 照合に成功すると、API が API のホストへ認証の Cookie を設定し、入力欄が同じ閲覧トークンを Web 側の Cookie にも保存する。
+ * 別オリジンの構成でも、SSR がその Cookie を API へ中継できる。続けてページを再読み込みして、文書を取り直す。
  */
 export const FolderUnlockCard: FC<FolderUnlockCardProps> = ({
   folderSlug,

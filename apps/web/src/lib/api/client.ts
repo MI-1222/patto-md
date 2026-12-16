@@ -21,6 +21,7 @@ import {
   type DocumentUpdateRequest,
   type DocumentUpdateResponse,
   type DocumentVerifyPasscodeResponse,
+  type FolderVerifyPasscodeResponse,
   type ExpirationPreset,
   type FolderDetailResponse,
   type FolderResponse,
@@ -975,7 +976,7 @@ export async function verifyFolderPasscode(
   slug: string,
   passcode: string,
   baseUrl: string = getApiBaseUrl(),
-): Promise<DocumentVerifyPasscodeResponse> {
+): Promise<FolderVerifyPasscodeResponse> {
   const url = `${baseUrl}/api/folders/${encodeURIComponent(slug)}/verify-passcode`;
 
   let response: Response;
@@ -1008,7 +1009,7 @@ export async function verifyFolderPasscode(
     throw new ApiError(errorMessage, response.status, details);
   }
 
-  return (await response.json()) as DocumentVerifyPasscodeResponse;
+  return (await response.json()) as FolderVerifyPasscodeResponse;
 }
 
 /**

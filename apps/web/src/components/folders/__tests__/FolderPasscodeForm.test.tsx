@@ -43,6 +43,9 @@ describe('フォルダのパスコードの入力欄(`FolderPasscodeForm`)', () 
     fetchMock = vi.fn();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     onUnlocked = vi.fn<() => void>();
+    // 前のテストが保存した閲覧トークンの Cookie を、残さない。
+    window.document.cookie =
+      'patto_doc_auth_folder_folder-root-1=; Path=/; Max-Age=0';
   });
 
   afterEach(() => {
@@ -112,6 +115,44 @@ describe('フォルダのパスコードの入力欄(`FolderPasscodeForm`)', () 
     );
     expect(JSON.parse(init.body)).toEqual({ passcode: 'abcd' });
     expect(init.credentials).toBe('include');
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it('成功したら、別オリジンの API の Cookie が届かない SSR のため、Web 側の Cookie に閲覧トークンを保存する。', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: true,
+          token: 'header.payload.signature',
+          folderId: 'folder-root-1',
+        }),
+        { status: 200 },
+      ),
+    );
+    render();
+    typeInto(input(), 'abcd');
+    await act(async () => {
+      submit().click();
+    });
+    expect(window.document.cookie).toContain(
+      'patto_doc_auth_folder_folder-root-1=header.payload.signature',
+    );
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it('フォルダの ID が無い応答 (旧 API) では、Cookie を保存せず、通知だけを行う。', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ success: true, token: 'header.payload.signature' }),
+        { status: 200 },
+      ),
+    );
+    render();
+    typeInto(input(), 'abcd');
+    await act(async () => {
+      submit().click();
+    });
+    expect(window.document.cookie).not.toContain('patto_doc_auth_folder_');
     expect(onUnlocked).toHaveBeenCalledTimes(1);
   });
 
