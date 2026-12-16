@@ -4,7 +4,7 @@ import {
   resolveUpdateExpiration,
   UnresolvedImagesError,
 } from '../update';
-import { updateDocument } from '../client';
+import { ApiError, isDocumentModifiedError, updateDocument } from '../client';
 import {
   buildPng,
   mockCanvasEncodingEnvironment,
@@ -15,6 +15,7 @@ import { visit } from 'unist-util-visit';
 import { parseMarkdown } from '../../markdown';
 import { buildImageMarkdown } from '../../../components/editor/imageMarkdown';
 import {
+  DOCUMENT_MODIFIED_REASON,
   generateR2Key,
   type DocumentUpdateResponse,
   type ExpirationPreset,
@@ -161,6 +162,105 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
     expect(req.attachments.length).toBe(2);
     expect(req.attachments[0].fileName).toBe('old.png');
     expect(req.attachments[1].fileName).toBe('new-diagram.png');
+  });
+
+  it('編集の元にした版の更新日時を指定した場合は、更新の要求に含めることに成功。', async () => {
+    const documentId = 'test-slug-789';
+    let updateRequestBody: Record<string, unknown> | null = null;
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          const response: UploadSignResponse = {
+            files: [
+              {
+                fileId: 'sign-md-2',
+                fileName: 'content.md',
+                r2Key: 'temp/uploads/sign-md-2/content.md',
+                uploadUrl: 'https://r2.example.com/upload/sign-md-2/content.md',
+              },
+            ],
+          };
+          return new Response(JSON.stringify(response), { status: 200 });
+        }
+        if (url.includes('https://r2.example.com/upload/')) {
+          return new Response(null, { status: 200 });
+        }
+        updateRequestBody = JSON.parse(init?.body as string);
+        const response: DocumentUpdateResponse = {
+          id: documentId,
+          url: `https://example.com/p/${documentId}`,
+          title: '題',
+          visibility: 'public',
+          description: null,
+          expiresAt: null,
+          createdAt: '2026-10-31T00:00:00.000Z',
+          updatedAt: '2026-10-31T10:00:00.000Z',
+        };
+        return new Response(JSON.stringify(response), { status: 200 });
+      });
+
+    await executeUpdatePipeline({
+      documentId,
+      token: 'patto_edit_0123456789abcdef0123456789abcdef',
+      title: '題',
+      markdownContent: '# 題\n本文。',
+      existingAttachments: [],
+      expectedUpdatedAt: '2026-10-31T00:00:00.000Z',
+      baseUrl: 'https://api.example.com',
+    });
+
+    expect(updateRequestBody).toMatchObject({
+      expectedUpdatedAt: '2026-10-31T00:00:00.000Z',
+    });
+  });
+
+  it('編集の元にした版の更新日時を指定しない場合は、更新の要求に含めないことに成功。', async () => {
+    const documentId = 'test-slug-790';
+    let updateRequestBody: Record<string, unknown> | null = null;
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/api/upload/sign')) {
+          const response: UploadSignResponse = {
+            files: [
+              {
+                fileId: 'sign-md-3',
+                fileName: 'content.md',
+                r2Key: 'temp/uploads/sign-md-3/content.md',
+                uploadUrl: 'https://r2.example.com/upload/sign-md-3/content.md',
+              },
+            ],
+          };
+          return new Response(JSON.stringify(response), { status: 200 });
+        }
+        if (url.includes('https://r2.example.com/upload/')) {
+          return new Response(null, { status: 200 });
+        }
+        updateRequestBody = JSON.parse(init?.body as string);
+        const response: DocumentUpdateResponse = {
+          id: documentId,
+          url: `https://example.com/p/${documentId}`,
+          title: '題',
+          visibility: 'public',
+          description: null,
+          expiresAt: null,
+          createdAt: '2026-10-31T00:00:00.000Z',
+          updatedAt: '2026-10-31T10:00:00.000Z',
+        };
+        return new Response(JSON.stringify(response), { status: 200 });
+      });
+
+    await executeUpdatePipeline({
+      documentId,
+      token: 'patto_edit_0123456789abcdef0123456789abcdef',
+      title: '題',
+      markdownContent: '# 題\n本文。',
+      existingAttachments: [],
+      baseUrl: 'https://api.example.com',
+    });
+
+    expect(updateRequestBody).not.toHaveProperty('expectedUpdatedAt');
   });
 
   it('新規画像なしで本文のみ更新する場合も正常に完了すること', async () => {
@@ -547,6 +647,57 @@ describe('updateDocument クライアントAPI関数の検証', () => {
         'https://api.example.com',
       ),
     ).rejects.toThrow('更新権限がありません。');
+  });
+});
+
+describe('更新の統合の要否の判定 (`isDocumentModifiedError`)', () => {
+  it('編集の元にした版の後の更新による 409 は、統合が要ると判定することに成功。', () => {
+    const error = new ApiError('更新されています。', 409, {
+      reason: DOCUMENT_MODIFIED_REASON,
+    });
+
+    expect(isDocumentModifiedError(error)).toBe(true);
+  });
+
+  it('理由の無い 409、他の状態、他の種類のエラーは、統合が要らないと判定することに成功。', () => {
+    expect(isDocumentModifiedError(new ApiError('競合。', 409))).toBe(false);
+    expect(
+      isDocumentModifiedError(new ApiError('競合。', 409, { reason: 'other' })),
+    ).toBe(false);
+    expect(
+      isDocumentModifiedError(
+        new ApiError('権限なし。', 403, { reason: DOCUMENT_MODIFIED_REASON }),
+      ),
+    ).toBe(false);
+    expect(isDocumentModifiedError(new Error('失敗。'))).toBe(false);
+    expect(isDocumentModifiedError(null)).toBe(false);
+  });
+
+  it('更新の応答の 409 から、統合が要る断りを読み取ることに成功。', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            message: '更新されています。',
+            details: { reason: DOCUMENT_MODIFIED_REASON },
+          },
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    try {
+      const error = await updateDocument(
+        'test-id',
+        { title: 'T', contentR2Key: 'k.md', attachments: [] },
+        'token',
+        'https://api.example.com',
+      ).catch((caught: unknown) => caught);
+
+      expect(isDocumentModifiedError(error)).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

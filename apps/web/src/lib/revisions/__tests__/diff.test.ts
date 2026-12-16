@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   computeDiff,
+  computeWordParts,
   DiffTooLargeError,
   foldContextRows,
   type DiffChangeRow,
@@ -11,6 +12,13 @@ import {
 /** 変更の行だけを取り出す。 */
 const changesOf = (rows: DiffRow[]) =>
   rows.filter((row): row is DiffChangeRow => row.kind === 'change');
+
+/**
+ * 差分の探索が編集の数の上限まで走る最悪ケースのテストに与える、計算とテストのタイムアウト (ミリ秒)。
+ * 探索の費用は編集数の 2 乗に比例し、低速な CI では既定の計算の打ち切り (3 秒) と
+ * テストの既定 (5 秒) を超えるため、編集の数の上限だけを検証できるよう余裕を持たせる。
+ */
+const WORST_CASE_TIMEOUT_MS = 60_000;
 
 describe('computeDiff', () => {
   test('同じ本文の、変更の無い行だけと統計 0 の取得に成功。', () => {
@@ -274,18 +282,26 @@ describe('computeDiff', () => {
     expect(changes[count - 1].removed?.parts).toBeNull();
   });
 
-  test('既定の上限は、3000 行の全変更を計算し、3001 行の全変更で DiffTooLargeError を送出。', () => {
-    const lines = (prefix: string, count: number) =>
-      Array.from({ length: count }, (_, i) => `${prefix}${i}`).join('\n');
+  test(
+    '既定の上限は、3000 行の全変更を計算し、3001 行の全変更で DiffTooLargeError を送出。',
+    () => {
+      const lines = (prefix: string, count: number) =>
+        Array.from({ length: count }, (_, i) => `${prefix}${i}`).join('\n');
 
-    expect(computeDiff(lines('o', 3000), lines('n', 3000)).stats).toEqual({
-      added: 3000,
-      removed: 3000,
-    });
-    expect(() => computeDiff(lines('o', 3001), lines('n', 3001))).toThrow(
-      DiffTooLargeError,
-    );
-  });
+      const options = { timeoutMs: WORST_CASE_TIMEOUT_MS };
+
+      expect(
+        computeDiff(lines('o', 3000), lines('n', 3000), options).stats,
+      ).toEqual({
+        added: 3000,
+        removed: 3000,
+      });
+      expect(() =>
+        computeDiff(lines('o', 3001), lines('n', 3001), options),
+      ).toThrow(DiffTooLargeError);
+    },
+    WORST_CASE_TIMEOUT_MS,
+  );
 
   test('失敗する対が続いても、単語単位の差分を試みる対の数に上限があり、計算が長引かない。', () => {
     // 行長の上限に収まり、編集の上限を超える対を、行数の上限いっぱいまで並べる。
@@ -329,6 +345,152 @@ describe('computeDiff', () => {
     expect(() =>
       computeDiff(oldText, newText, { maxEditLength: 100_000, timeoutMs: 1 }),
     ).toThrow(DiffTooLargeError);
+  });
+});
+
+describe('computeDiff の先頭と末尾の一致する行の除外', () => {
+  /** 行の並びから、比較元と比較先の本文を復元する。 */
+  const restore = (rows: DiffRow[]) => {
+    const oldLines: string[] = [];
+    const newLines: string[] = [];
+    for (const row of rows) {
+      if (row.kind === 'context') {
+        oldLines.push(row.text);
+        newLines.push(row.text);
+      } else {
+        if (row.removed) oldLines.push(row.removed.text);
+        if (row.added) newLines.push(row.added.text);
+      }
+    }
+    return { oldLines, newLines };
+  };
+
+  test('先頭と末尾が一致する本文で、中間の変更の行番号が、元の本文での位置になる。', () => {
+    const result = computeDiff('a\nb\nc\nd\ne\n', 'a\nb\nX\nd\ne\n');
+
+    expect(result.rows).toEqual([
+      { kind: 'context', oldLine: 1, newLine: 1, text: 'a' },
+      { kind: 'context', oldLine: 2, newLine: 2, text: 'b' },
+      expect.objectContaining({
+        kind: 'change',
+        removed: expect.objectContaining({ lineNumber: 3, text: 'c' }),
+        added: expect.objectContaining({ lineNumber: 3, text: 'X' }),
+      }),
+      { kind: 'context', oldLine: 4, newLine: 4, text: 'd' },
+      { kind: 'context', oldLine: 5, newLine: 5, text: 'e' },
+    ]);
+  });
+
+  test('行数が変わる変更で、末尾の変更の無い行の行番号が、比較元と比較先で別々になる。', () => {
+    const result = computeDiff('a\nb\nz\n', 'a\nb\nx\ny\nz\n');
+
+    expect(result.stats).toEqual({ added: 2, removed: 0 });
+    const tail = result.rows.at(-1);
+    expect(tail).toEqual({
+      kind: 'context',
+      oldLine: 3,
+      newLine: 5,
+      text: 'z',
+    });
+  });
+
+  test('同じ行が繰り返される本文でも、行の並びから両方の本文を復元できる。', () => {
+    const oldText = 'x\nx\nx\ny\nx\nx\n';
+    const newText = 'x\nx\nz\nx\nx\nx\n';
+
+    const { oldLines, newLines } = restore(computeDiff(oldText, newText).rows);
+
+    expect(oldLines.join('\n') + '\n').toBe(oldText);
+    expect(newLines.join('\n') + '\n').toBe(newText);
+  });
+
+  test('比較元が比較先の先頭の部分だけの場合は、残りがすべて追加になる。', () => {
+    const result = computeDiff('a\nb\n', 'a\nb\nc\nd\n');
+
+    expect(result.stats).toEqual({ added: 2, removed: 0 });
+    expect(result.rows.slice(0, 2).every((row) => row.kind === 'context')).toBe(
+      true,
+    );
+  });
+});
+
+describe('computeDiff の単語単位の差分の後回し (`deferWordDiff`)', () => {
+  test('対の行は parts が null で、wordDiffPending が true になる。', () => {
+    const result = computeDiff('abc def\n', 'abc xyz\n', {
+      deferWordDiff: true,
+    });
+
+    const [change] = changesOf(result.rows);
+    expect(change.removed?.parts).toBeNull();
+    expect(change.added?.parts).toBeNull();
+    expect(change.wordDiffPending).toBe(true);
+  });
+
+  test('対にならない行と、指定しない場合の対の行には、wordDiffPending が付かない。', () => {
+    const deferred = changesOf(
+      computeDiff('a\n', 'a\nb\n', { deferWordDiff: true }).rows,
+    );
+    expect(deferred[0].wordDiffPending).toBeUndefined();
+
+    const eager = changesOf(computeDiff('abc def\n', 'abc xyz\n').rows);
+    expect(eager[0].wordDiffPending).toBeUndefined();
+    expect(eager[0].added?.parts).not.toBeNull();
+  });
+
+  test('後回しにしても、行の本文と行番号と統計は変わらない。', () => {
+    const oldText = 'a\nb\nc\nd\n';
+    const newText = 'a\nB\nc\nD\nE\n';
+    /** 単語単位の差分と、後回しの印を除いた、行の内容。 */
+    const essence = (rows: DiffRow[]) =>
+      rows.map((row) =>
+        row.kind === 'context'
+          ? row
+          : {
+              removed: row.removed && [
+                row.removed.lineNumber,
+                row.removed.text,
+              ],
+              added: row.added && [row.added.lineNumber, row.added.text],
+            },
+      );
+
+    const eager = computeDiff(oldText, newText);
+    const deferred = computeDiff(oldText, newText, { deferWordDiff: true });
+
+    expect(deferred.stats).toEqual(eager.stats);
+    expect(essence(deferred.rows)).toEqual(essence(eager.rows));
+  });
+
+  test('片側だけが増える本文は、編集の数の上限にかからず、すべて追加になる。', () => {
+    const lines = Array.from({ length: 50 }, (_, i) => `l${i}`).join('\n');
+
+    const result = computeDiff('head\ntail', `head\n${lines}\ntail`, {
+      maxEditLength: 1,
+    });
+
+    expect(result.stats).toEqual({ added: 50, removed: 0 });
+  });
+});
+
+describe('computeWordParts', () => {
+  test('対の行の、変更された語の部分を求める。', () => {
+    const parts = computeWordParts('abc def', 'abc xyz');
+
+    expect(parts?.removedParts).toEqual([
+      { text: 'abc ', changed: false },
+      { text: 'def', changed: true },
+    ]);
+    expect(parts?.addedParts).toEqual([
+      { text: 'abc ', changed: false },
+      { text: 'xyz', changed: true },
+    ]);
+  });
+
+  test('長い行の対と、打ち切りの時間が 0 の場合は、null を返す。', () => {
+    expect(
+      computeWordParts('あ '.repeat(1500) + 'x', 'あ '.repeat(1500) + 'y'),
+    ).toBeNull();
+    expect(computeWordParts('abc def', 'abc xyz', 0)).toBeNull();
   });
 });
 

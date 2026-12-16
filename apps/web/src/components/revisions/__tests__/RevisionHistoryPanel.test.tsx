@@ -38,6 +38,23 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
   const onRequestEnable = vi.fn();
 
   beforeEach(() => {
+    // 単語単位の差分は、行が画面の近くに入った時点で求める。ここでは、すべての行がすぐに入ったことにする。
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          queueMicrotask(() =>
+            this.callback(
+              [{ target, isIntersecting: true } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            ),
+          );
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -55,11 +72,12 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
     vi.unstubAllGlobals();
   });
 
-  /** 非同期の取得が落ち着くまで待つ。 */
+  /** 非同期の取得と、差分の計算 (Worker が無い環境ではタイマー) が落ち着くまで待つ。 */
   const flush = async () => {
     for (let i = 0; i < 5; i++) {
       await act(async () => {
         await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
     }
   };
@@ -337,7 +355,7 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
     expect(container.textContent).toContain('+1');
   });
 
-  it('差分が大きすぎる場合は、表示を諦める旨を表示することに成功。', async () => {
+  it('差分が大きすぎる場合 (Worker の無い環境の、メインスレッドの上限) は、表示を諦める旨を表示することに成功。', async () => {
     const lines = (prefix: string) =>
       Array.from({ length: 3001 }, (_, i) => `${prefix}${i}`).join('\n');
     fetchRevisionList.mockResolvedValue({ enabled: true, items: [item(1)] });

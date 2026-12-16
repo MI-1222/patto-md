@@ -13,6 +13,7 @@ import {
   HistoryIcon,
   HistoryOffIcon,
 } from '../svg/ActionIcons';
+import { refitDisplayMathForPrint } from '../../lib/math/renderer';
 import { RevisionHistoryPanel } from './RevisionHistoryPanel';
 import { RevisionSettingsModal } from './RevisionSettingsModal';
 
@@ -64,13 +65,27 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
   useEffect(() => {
     const body = document.getElementById(bodyContainerId);
     if (!body) return;
-    body.hidden = tab === 'history' && isVisible;
+    const shouldHide = tab === 'history' && isVisible;
+    body.hidden = shouldHide;
     // タブが出ている間は、本文の要素を本文のタブのタブパネルとして結び付ける。
     if (isVisible) {
       body.setAttribute('role', 'tabpanel');
       body.setAttribute('aria-labelledby', 'document-tab-body');
     }
+    // 履歴のタブから印刷しても、本文が紙面に出るようにする。`hidden` は印刷用の CSS で上書きできないため、印刷の間だけ外す。
+    const showForPrint = () => {
+      body.hidden = false;
+      // 数式の収め直しは、本文が表示されていないと幅を測れない。表示した後に、改めて行う。
+      refitDisplayMathForPrint(document);
+    };
+    const restoreAfterPrint = () => {
+      body.hidden = shouldHide;
+    };
+    window.addEventListener('beforeprint', showForPrint);
+    window.addEventListener('afterprint', restoreAfterPrint);
     return () => {
+      window.removeEventListener('beforeprint', showForPrint);
+      window.removeEventListener('afterprint', restoreAfterPrint);
       body.hidden = false;
       body.removeAttribute('role');
       body.removeAttribute('aria-labelledby');
@@ -118,7 +133,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
     }`;
 
   return (
-    <div className="border-b border-neutral-800 bg-neutral-900/30">
+    <div className="border-b border-neutral-800 bg-neutral-900/30 print:hidden">
       <div className="flex items-center justify-between gap-3 px-4 sm:px-6">
         <div
           role="tablist"

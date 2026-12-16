@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_MODIFIED_REASON,
   documentOwnershipResponseSchema,
   MAX_DOCUMENT_LIST_IDS,
   PRESIGNED_PUT_CONDITION_HEADER,
@@ -128,6 +129,25 @@ export class ApiError extends Error {
     this.details = details;
     this.retryAfterSeconds = options.retryAfterSeconds;
   }
+}
+
+/**
+ * 更新が、編集の元にした版の後に他の更新があったために断られた (409) エラーか判定する。
+ *
+ * 更新の要求に `expectedUpdatedAt` を指定した場合に限り、API が返す。
+ * 他の 409 (他の操作との競合、キーの重複) は含めない。
+ *
+ * @param error - 捕捉したエラー。
+ * @returns 統合が要る断りなら `true`。
+ */
+export function isDocumentModifiedError(error: unknown): error is ApiError {
+  if (!(error instanceof ApiError) || error.status !== 409) return false;
+  const details = error.details;
+  return (
+    typeof details === 'object' &&
+    details !== null &&
+    (details as { reason?: unknown }).reason === DOCUMENT_MODIFIED_REASON
+  );
 }
 
 /**

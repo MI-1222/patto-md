@@ -1856,3 +1856,91 @@ describe('DocumentActionBar の再公開と削除', () => {
     expect(container.contains(dialog)).toBe(false);
   });
 });
+
+describe('DocumentActionBar の印刷', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 401 })),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** 操作のバーを描画する。 */
+  async function renderBar(): Promise<void> {
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          title="設計メモ"
+          rawMarkdown="# 設計メモ"
+          attachments={[]}
+          expiresAt={null}
+          createdAt="2026-12-01T00:00:00.000Z"
+        />,
+      );
+    });
+  }
+
+  /** 印刷のボタンを探す。 */
+  const findPrintButton = (): HTMLButtonElement | null =>
+    container.querySelector<HTMLButtonElement>(
+      'button[title="印刷、またはPDFとして保存"]',
+    );
+
+  it('「印刷 / PDF」を押すと、ページの題名を文書の題名にして印刷を開く。', async () => {
+    const titlesDuringPrint: string[] = [];
+    const print = vi.fn(() => {
+      titlesDuringPrint.push(document.title);
+    });
+    vi.stubGlobal('print', print);
+    await renderBar();
+
+    const button = findPrintButton();
+    expect(button).not.toBeNull();
+    await act(async () => button?.click());
+
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(titlesDuringPrint).toEqual(['設計メモ']);
+  });
+
+  it('操作のバーは、印刷の紙面には出さない。', async () => {
+    await renderBar();
+
+    const bar = findPrintButton()?.closest('.print\\:hidden');
+    expect(bar).not.toBeNull();
+  });
+
+  it('印刷が失敗しても、画面は壊れず、失敗を知らせる。', async () => {
+    vi.stubGlobal(
+      'print',
+      vi.fn(() => {
+        throw new Error('印刷に失敗。');
+      }),
+    );
+    await renderBar();
+
+    await act(async () => findPrintButton()?.click());
+
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      '印刷を開けませんでした。',
+    );
+  });
+});

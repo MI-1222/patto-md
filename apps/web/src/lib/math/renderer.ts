@@ -32,6 +32,9 @@ let temmlModulePromise: Promise<TemmlModule> | null = null;
 /** コピーの処理を登録済みの文書。 */
 const documentsWithCopyHandler = new WeakSet<Document>();
 
+/** 印刷の前後の数式の収め直しを登録済みの文書。 */
+const documentsWithPrintFit = new WeakSet<Document>();
+
 /**
  * 数式の描画に共通のオプション。
  *
@@ -171,7 +174,9 @@ export async function renderAllMathBlocks(
     return;
   }
 
-  installMathCopyHandler((root as Node).ownerDocument ?? (root as Document));
+  const ownerDocument = (root as Node).ownerDocument ?? (root as Document);
+  installMathCopyHandler(ownerDocument);
+  installMathPrintFit(ownerDocument);
 
   for (const sourceEl of sources) {
     if (!sourceEl.isConnected) {
@@ -183,6 +188,16 @@ export async function renderAllMathBlocks(
     }
   }
 }
+
+/**
+ * 印刷のときに、別行立ての数式を収める幅 (px)。
+ * 印刷の紙面の幅は、紙の大きさと余白で決まり、印刷が始まる前には測れない。
+ * A4 の縦 (余白 14mm) の本文の幅は約 688px で、Letter の縦はそれより広いため、狭い方の値から少し引いた値にする。
+ */
+export const PRINT_DISPLAY_MATH_MAX_WIDTH_PX = 680;
+
+/** 字下げを引いた後の、印刷のときに数式を収める幅の下限 (px)。 */
+const MIN_PRINT_DISPLAY_MATH_WIDTH_PX = 200;
 
 /** 別行立ての数式を縮める大きさの計算に使う測定値。 */
 export interface DisplayMathMeasure {
@@ -227,8 +242,12 @@ export function computeDisplayMathFontSize(
  * 下限 (`MIN_DISPLAY_MATH_SCALE`) で収まらない分は、横のスクロールに任せる。
  *
  * @param displayEl - `div.math-display` の要素。
+ * @param targetWidth - 収める幅 (px)。既定は要素の幅 (`clientWidth`)。印刷の紙面の幅など、要素の幅と別の幅に収めるときに指定する。
  */
-export function fitDisplayMath(displayEl: HTMLElement): void {
+export function fitDisplayMath(
+  displayEl: HTMLElement,
+  targetWidth: number = displayEl.clientWidth,
+): void {
   const math = displayEl.querySelector('math');
   const content = math?.firstElementChild;
   const view = displayEl.ownerDocument.defaultView;
@@ -237,7 +256,7 @@ export function fitDisplayMath(displayEl: HTMLElement): void {
   }
   math.style.fontSize = '';
   const baseFontSize = parseFloat(view.getComputedStyle(math).fontSize);
-  const availableWidth = displayEl.clientWidth;
+  const availableWidth = targetWidth;
   let fontSize = computeDisplayMathFontSize({
     baseFontSize,
     availableWidth,
@@ -422,6 +441,65 @@ export function createMathCopyHandler(
     event.clipboardData.setData('text/plain', replaceMathWithTex(fragment));
     event.preventDefault();
   };
+}
+
+/**
+ * 印刷の前後で、別行立ての数式を紙面の幅に収め直す処理を、文書に 1 回だけ登録する。
+ *
+ * 画面の幅に合わせて縮めた数式は、画面より狭い紙面ではみ出す。
+ * 印刷の前に紙面の幅 (`PRINT_DISPLAY_MATH_MAX_WIDTH_PX`) に収め直し、印刷の後に画面の幅へ戻す。
+ * 印刷の紙面の幅では `ResizeObserver` が通知されないため、`beforeprint` と `afterprint` を使う。
+ *
+ * @param doc - 登録先の文書。
+ */
+export function installMathPrintFit(doc: Document): void {
+  const view = doc.defaultView;
+  if (!view || documentsWithPrintFit.has(doc)) {
+    return;
+  }
+  documentsWithPrintFit.add(doc);
+  view.addEventListener('beforeprint', () => refitDisplayMathForPrint(doc));
+  view.addEventListener('afterprint', () => refitDisplayMathAfterPrint(doc));
+}
+
+/**
+ * 文書の別行立ての数式を、印刷の紙面の幅 (`PRINT_DISPLAY_MATH_MAX_WIDTH_PX`) に収め直す。
+ *
+ * 画面が紙面より狭い端末でも、紙面の幅に合わせて大きさを決める。数式が非表示 (本文のタブを隠している間など) だと
+ * 幅を測れないため、本文を表示してから呼ぶ。
+ *
+ * @param doc - 対象の文書。
+ */
+export function refitDisplayMathForPrint(doc: Document): void {
+  for (const displayEl of doc.querySelectorAll<HTMLElement>(
+    `.${MATH_DISPLAY_CLASS}`,
+  )) {
+    // 箇条書きや引用の中の数式は、本文より狭い。本文の幅との差 (字下げ) を、紙面の幅から引く。
+    const article = displayEl.closest('article');
+    const indent = article
+      ? Math.max(0, article.clientWidth - displayEl.clientWidth)
+      : 0;
+    fitDisplayMath(
+      displayEl,
+      Math.max(
+        MIN_PRINT_DISPLAY_MATH_WIDTH_PX,
+        PRINT_DISPLAY_MATH_MAX_WIDTH_PX - indent,
+      ),
+    );
+  }
+}
+
+/**
+ * 印刷の後に、文書の別行立ての数式を、本文の幅に収め直す。
+ *
+ * @param doc - 対象の文書。
+ */
+export function refitDisplayMathAfterPrint(doc: Document): void {
+  for (const displayEl of doc.querySelectorAll<HTMLElement>(
+    `.${MATH_DISPLAY_CLASS}`,
+  )) {
+    fitDisplayMath(displayEl);
+  }
 }
 
 /**

@@ -523,3 +523,247 @@ h6.line-highlight {
 .math-display.math-error {
   border-color: #7f1d1d;
 }
+
+/*
+ * 印刷と PDF の保存。
+ * 画面の配色は暗い背景を前提にしているため、印刷では CSS 変数と各部の色を明るい配色で上書きする。
+ * ブラウザの自動の色の変換 (`print-color-adjust: economy`) には頼らない。背景色を印刷しない設定でも読める配色にする。
+ * `@layer` の外に置くため、Tailwind のユーティリティ (`text-neutral-200` など) より優先される。
+ * Mermaid の図 (`--pele-*`) は、描画済みの SVG が CSS 変数を参照するため、変数の上書きだけで明るくなる。
+ */
+@page {
+  margin: 14mm;
+}
+
+@media print {
+  :root,
+  .pele,
+  .mermaid-block,
+  .mermaid-container {
+    color-scheme: light;
+    --pele-bg: transparent;
+    --pele-fg: #18181b;
+    --pele-muted: #52525b;
+    --pele-line: #52525b;
+    --pele-surface: #f4f4f5;
+    --pele-surface-alt: #e4e4e7;
+    --pele-border: #a1a1aa;
+    --pele-accent: #1d4ed8;
+    --pele-error: #b91c1c;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #18181b !important;
+  }
+
+  /* 本文の色。`prose-invert` が参照する変数を、明るい配色の値に替える。 */
+  article.prose {
+    --tw-prose-body: #27272a;
+    --tw-prose-headings: #09090b;
+    --tw-prose-lead: #3f3f46;
+    --tw-prose-links: #1d4ed8;
+    --tw-prose-bold: #09090b;
+    --tw-prose-counters: #52525b;
+    --tw-prose-bullets: #71717a;
+    --tw-prose-hr: #d4d4d8;
+    --tw-prose-quotes: #18181b;
+    --tw-prose-quote-borders: #d4d4d8;
+    --tw-prose-captions: #52525b;
+    --tw-prose-kbd: #18181b;
+    --tw-prose-code: #18181b;
+    --tw-prose-pre-code: #24292f;
+    --tw-prose-pre-bg: #f6f8fa;
+    --tw-prose-th-borders: #a1a1aa;
+    --tw-prose-td-borders: #d4d4d8;
+    color: #27272a;
+    padding-left: 0;
+  }
+
+  article.prose :is(h1, h2, h3, h4, h5, h6, th) {
+    color: #09090b;
+  }
+
+  article.prose :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+
+  /* 文書の題名 (ヘッダーの見出し)。 */
+  header h1 {
+    color: #09090b;
+  }
+
+  article.prose a {
+    color: #1d4ed8;
+    text-decoration: underline;
+  }
+
+  article.prose :not(pre) > code {
+    background-color: #f4f4f5;
+    color: #18181b;
+  }
+
+  /* 行のアンカーとコードの行のホバーなど、操作のための表示は印刷しない。 */
+  .line-anchor {
+    display: none;
+  }
+
+  /* コードブロック。長い行は折り返し、ページをまたいで切れないようにする。 */
+  pre[class*='language-'],
+  article.prose pre {
+    background-color: #f6f8fa;
+    border-color: #d0d7de;
+    color: #24292f;
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /*
+   * `pre` の中の `code`。言語の指定が無いコードブロックは `language-*` の class が付かず、
+   * `prose-code` の文字色と背景 (暗い配色) が残るため、`pre` の配色を引き継がせる。
+   */
+  article.prose pre code,
+  code[class*='language-'] {
+    background: transparent;
+    padding: 0;
+    color: #24292f;
+  }
+
+  pre code::before,
+  pre code::after {
+    content: none;
+  }
+
+  .line-number {
+    color: #8c959f;
+  }
+
+  .token.comment,
+  .token.prolog,
+  .token.doctype,
+  .token.cdata {
+    color: #6e7781;
+  }
+
+  .token.punctuation {
+    color: #57606a;
+  }
+
+  .token.property,
+  .token.tag,
+  .token.boolean,
+  .token.number,
+  .token.constant,
+  .token.symbol,
+  .token.deleted {
+    color: #cf222e;
+  }
+
+  .token.selector,
+  .token.attr-name,
+  .token.string,
+  .token.char,
+  .token.builtin,
+  .token.inserted {
+    color: #116329;
+  }
+
+  .token.operator,
+  .token.entity,
+  .token.url {
+    color: #0550ae;
+  }
+
+  .token.atrule,
+  .token.attr-value,
+  .token.keyword {
+    color: #8250df;
+  }
+
+  .token.function,
+  .token.class-name {
+    color: #0550ae;
+  }
+
+  .token.regex,
+  .token.important,
+  .token.variable {
+    color: #953800;
+  }
+
+  /* 図、表、数式、画像は、ページの途中で切らず、幅を超えるものは縮める。高さの上限は、A4 の横向き (余白を除いて約 182mm) に収まる値にする。 */
+  .mermaid-block {
+    background-color: transparent;
+    border-color: #d4d4d8;
+    backdrop-filter: none;
+    break-inside: avoid;
+  }
+
+  .mermaid-block .mermaid-rendered {
+    overflow: visible;
+  }
+
+  /* 描画前の図の原文を、途中で切らずに出す。 */
+  .mermaid-block:not([data-mermaid-rendered='true']) pre.mermaid {
+    max-height: none;
+    overflow: visible;
+    opacity: 1;
+    color: #52525b;
+  }
+
+  .mermaid-block .mermaid-rendered svg {
+    max-width: 100%;
+    max-height: 170mm;
+    height: auto;
+  }
+
+  .table-container,
+  .math-container,
+  article.prose img,
+  article.prose blockquote {
+    break-inside: avoid;
+  }
+
+  .table-scroll {
+    overflow: visible;
+  }
+
+  article.prose table {
+    width: 100%;
+    table-layout: auto;
+    font-size: 0.85em;
+  }
+
+  article.prose th,
+  article.prose td {
+    overflow-wrap: anywhere;
+  }
+
+  article.prose tr {
+    break-inside: avoid;
+  }
+
+  article.prose img {
+    max-width: 100%;
+    max-height: 170mm;
+    height: auto;
+    object-fit: contain;
+  }
+
+  .math-display,
+  .math-inline math {
+    overflow: visible;
+  }
+
+  .math-display.math-source,
+  .math-display.math-error {
+    background-color: #f6f8fa;
+    border-color: #d0d7de;
+    color: #24292f;
+  }
+}

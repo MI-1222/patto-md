@@ -329,3 +329,101 @@ describe('数式のスタイル (`global.css`)', () => {
     expect(baseIndexes.filter((index) => index > mobileIndex)).toEqual([]);
   });
 });
+
+describe('印刷のスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  const printBodies = collectAtRuleBodies(css, /@media\s+print/);
+
+  it('印刷用の規則は `@media print` に 1 か所だけ置く。', () => {
+    expect(printBodies).toHaveLength(1);
+  });
+
+  it('Mermaid の図の配色変数を、明るい配色の値で上書きする。', () => {
+    const body = printBodies[0];
+    for (const name of [
+      '--pele-fg',
+      '--pele-line',
+      '--pele-surface',
+      '--pele-border',
+    ]) {
+      expect(body).toContain(`${name}:`);
+    }
+    expect(body).toMatch(/--pele-fg:\s*#1[0-9a-f]{5}/i);
+  });
+
+  it('本文の配色変数 (`--tw-prose-*`) を、暗い背景向けの値から明るい値へ替える。', () => {
+    expect(printBodies[0]).toMatch(/--tw-prose-body:\s*#2/);
+    expect(printBodies[0]).toMatch(/--tw-prose-pre-bg:\s*#f/i);
+  });
+
+  it('コード、表、数式、図は、ページの途中で切らない。', () => {
+    const rules = collectRules(printBodies[0]);
+    for (const selector of [
+      '.table-container',
+      '.math-container',
+      '.mermaid-block',
+    ]) {
+      const declarations = rules
+        .filter((candidate) => candidate.selectors.includes(selector))
+        .flatMap((candidate) => candidate.declarations);
+      expect(declarations, selector).toContain('break-inside: avoid');
+    }
+    const codeDeclarations = rules
+      .filter((candidate) =>
+        candidate.selectors.includes("pre[class*='language-']"),
+      )
+      .flatMap((candidate) => candidate.declarations);
+    expect(codeDeclarations).toContain('break-inside: avoid');
+    expect(codeDeclarations).toContain('white-space: pre-wrap');
+  });
+
+  it('言語の指定が無いコードブロックでも、`pre` の中の `code` を明るい配色にする。', () => {
+    const declarations = collectRules(printBodies[0])
+      .filter((candidate) =>
+        candidate.selectors.includes('article.prose pre code'),
+      )
+      .flatMap((candidate) => candidate.declarations);
+
+    expect(declarations).toContain('background: transparent');
+    expect(declarations).toContain('padding: 0');
+    expect(
+      declarations.find((declaration) => declaration.startsWith('color:')),
+    ).toMatch(/#2[0-9a-f]{5}/i);
+  });
+
+  it('Mermaid の配色変数は、画面と同じ要素 (`:root` と図の入れ物) を対象にして上書きする。', () => {
+    const rule = collectRules(printBodies[0]).find((candidate) =>
+      candidate.declarations.some((declaration) =>
+        declaration.startsWith('--pele-fg:'),
+      ),
+    );
+
+    expect(rule?.selectors).toEqual(
+      expect.arrayContaining([':root', '.mermaid-block', '.mermaid-container']),
+    );
+  });
+
+  it('描画前の Mermaid の原文は、高さの上限と切り取りを外して出す。', () => {
+    const declarations = collectRules(printBodies[0])
+      .filter((candidate) =>
+        candidate.selectors.includes(
+          ".mermaid-block:not([data-mermaid-rendered='true']) pre.mermaid",
+        ),
+      )
+      .flatMap((candidate) => candidate.declarations);
+
+    expect(declarations).toContain('max-height: none');
+    expect(declarations).toContain('overflow: visible');
+  });
+
+  it('行のアンカーは印刷しない。', () => {
+    const rule = collectRules(printBodies[0]).find((candidate) =>
+      candidate.selectors.includes('.line-anchor'),
+    );
+    expect(rule?.declarations).toContain('display: none');
+  });
+
+  it('ページの余白を `@page` で定める。', () => {
+    expect(css).toMatch(/@page\s*\{[^}]*margin:/);
+  });
+});
