@@ -367,6 +367,7 @@ describe('印刷のスタイル (`global.css`)', () => {
         .filter((candidate) => candidate.selectors.includes(selector))
         .flatMap((candidate) => candidate.declarations);
       expect(declarations, selector).toContain('break-inside: avoid');
+      expect(declarations, selector).toContain('page-break-inside: avoid');
     }
     const codeDeclarations = rules
       .filter((candidate) =>
@@ -375,6 +376,14 @@ describe('印刷のスタイル (`global.css`)', () => {
       .flatMap((candidate) => candidate.declarations);
     expect(codeDeclarations).toContain('break-inside: avoid');
     expect(codeDeclarations).toContain('white-space: pre-wrap');
+  });
+
+  it('見出しは、次の要素との間で改ページしない (旧形式の指定を併記する)。', () => {
+    const rule = collectRules(printBodies[0]).find((candidate) =>
+      candidate.declarations.includes('break-after: avoid'),
+    );
+    expect(rule).toBeDefined();
+    expect(rule?.declarations).toContain('page-break-after: avoid');
   });
 
   it('言語の指定が無いコードブロックでも、`pre` の中の `code` を明るい配色にする。', () => {

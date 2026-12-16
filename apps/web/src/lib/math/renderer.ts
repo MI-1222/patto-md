@@ -9,6 +9,7 @@
  * 選択した数式をコピーしたときに、MathML の文字ではなく TeX の原文がクリップボードに入るようにする処理も持つ。
  */
 
+import { subscribePrintEvents } from '../viewer/printEvents';
 import {
   MATH_DISPLAY_CLASS,
   MATH_ERROR_CLASS,
@@ -448,7 +449,7 @@ export function createMathCopyHandler(
  *
  * 画面の幅に合わせて縮めた数式は、画面より狭い紙面ではみ出す。
  * 印刷の前に紙面の幅 (`PRINT_DISPLAY_MATH_MAX_WIDTH_PX`) に収め直し、印刷の後に画面の幅へ戻す。
- * 印刷の紙面の幅では `ResizeObserver` が通知されないため、`beforeprint` と `afterprint` を使う。
+ * 印刷の紙面の幅では `ResizeObserver` が通知されないため、印刷の前後の通知 (`subscribePrintEvents`) を使う。
  *
  * @param doc - 登録先の文書。
  */
@@ -458,8 +459,10 @@ export function installMathPrintFit(doc: Document): void {
     return;
   }
   documentsWithPrintFit.add(doc);
-  view.addEventListener('beforeprint', () => refitDisplayMathForPrint(doc));
-  view.addEventListener('afterprint', () => refitDisplayMathAfterPrint(doc));
+  subscribePrintEvents(view, {
+    onBeforePrint: () => refitDisplayMathForPrint(doc),
+    onAfterPrint: () => refitDisplayMathAfterPrint(doc),
+  });
 }
 
 /**

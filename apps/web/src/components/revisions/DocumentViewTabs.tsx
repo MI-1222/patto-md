@@ -14,6 +14,7 @@ import {
   HistoryOffIcon,
 } from '../svg/ActionIcons';
 import { refitDisplayMathForPrint } from '../../lib/math/renderer';
+import { subscribePrintEvents } from '../../lib/viewer/printEvents';
 import { RevisionHistoryPanel } from './RevisionHistoryPanel';
 import { RevisionSettingsModal } from './RevisionSettingsModal';
 
@@ -81,11 +82,12 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
     const restoreAfterPrint = () => {
       body.hidden = shouldHide;
     };
-    window.addEventListener('beforeprint', showForPrint);
-    window.addEventListener('afterprint', restoreAfterPrint);
+    const unsubscribePrint = subscribePrintEvents(window, {
+      onBeforePrint: showForPrint,
+      onAfterPrint: restoreAfterPrint,
+    });
     return () => {
-      window.removeEventListener('beforeprint', showForPrint);
-      window.removeEventListener('afterprint', restoreAfterPrint);
+      unsubscribePrint();
       body.hidden = false;
       body.removeAttribute('role');
       body.removeAttribute('aria-labelledby');
