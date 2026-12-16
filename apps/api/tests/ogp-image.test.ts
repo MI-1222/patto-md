@@ -123,7 +123,7 @@ function createApi() {
         : null;
     },
     get: async (key: string) =>
-      key === CONTENT_KEY || key === SECOND_CONTENT_KEY
+      key.endsWith('/content.md')
         ? { body: '# 本文', size: 10, text: async () => '# 本文' }
         : null,
     put: async () => ({}),
@@ -839,6 +839,10 @@ describe('OGP 画像の更新', () => {
 });
 
 describe('OGP 画像の取得', () => {
+  /** 取得した文書の、OGP 画像を設定できるかの値。 */
+  const ogpImageAllowedOf = async (res: Response) =>
+    ((await res.json()) as { ogpImageAllowed?: boolean }).ogpImageAllowed;
+
   /** 取得した文書の OGP 画像のキー。 */
   const ogpImageKeyOf = async (res: Response) =>
     ((await res.json()) as { ogpImageKey?: string }).ogpImageKey;
@@ -857,6 +861,37 @@ describe('OGP 画像の取得', () => {
       await ogpImageKeyOf(await api.read(withoutImage.id)),
       undefined,
     );
+  });
+
+  test('画像を設定できるかを示し、保護の文書と保護のフォルダの文書では設定できないと示すこと。', async () => {
+    const api = createApi();
+    const publicDoc = await api.publish();
+    const protectedDoc = await api.publish({
+      contentR2Key: SECOND_CONTENT_KEY,
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const thirdContentKey = 'exp-7d/uploads/doc-content-3/content.md';
+    api.objects.set(thirdContentKey, {
+      size: 100,
+      contentType: 'text/markdown',
+    });
+    const inFolder = await api.publish({ contentR2Key: thirdContentKey });
+    insertTopLevelFolder(api.sqlite, {
+      id: 'folder-1',
+      slug: 'folder-one',
+      title: 'フォルダ',
+      visibility: 'protected',
+      passcodeHash: 'hash',
+    });
+    api.sqlite
+      .prepare("UPDATE documents SET folder_id = 'folder-1' WHERE id = ?")
+      .run(inFolder.id);
+
+    assert.equal(await ogpImageAllowedOf(await api.read(publicDoc.id)), true);
+    for (const { id, headers } of [protectedDoc, inFolder]) {
+      assert.equal(await ogpImageAllowedOf(await api.read(id, headers)), false);
+    }
   });
 
   test('限定公開の文書と、公開のフォルダの文書の詳細も、画像のキーを含む。', async () => {

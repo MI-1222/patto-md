@@ -77,6 +77,8 @@ export interface PublishDestinationState {
   tagResult: TagInputResult;
   /** 登録に使うフォルダの ID。フォルダに入れない場合は `undefined`。 */
   folderId: string | undefined;
+  /** 選んだフォルダが保護されているか。保護のフォルダの文書には、OGP 画像を付けられない。 */
+  isFolderProtected: boolean;
   /** 登録に使うタグ (検査を通ったもの)。 */
   tags: string[];
   /** 投稿先の確認の途中か (URL の指定の解決待ち、またはフォルダの指定の確認中)。 */
@@ -254,6 +256,7 @@ export function usePublishDestination(
           label: data.title,
           isOwned: false,
           acceptSubmissions: data.acceptSubmissions,
+          isProtected: data.isProtected,
         });
         setSelectedFolderId(data.id);
         return true;
@@ -412,6 +415,7 @@ export function usePublishDestination(
     setTagsText,
     tagResult,
     folderId: selectedFolder?.id,
+    isFolderProtected: selectedFolder?.isProtected ?? false,
     tags: tagResult.tags,
     isPending,
     isValid: tagResult.error === null && !isPending,

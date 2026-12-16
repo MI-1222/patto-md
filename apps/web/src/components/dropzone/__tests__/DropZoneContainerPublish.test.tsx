@@ -134,6 +134,7 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
         slug: 'team-notes',
         title: 'チームのメモ',
         acceptSubmissions: true,
+        isProtected: false,
       },
       cacheControl: null,
     } as Awaited<ReturnType<typeof fetchFolder>>);
@@ -152,8 +153,36 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
     expect(publishSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         folderId: 'team-id',
+        ogpImageAllowed: true,
         tags: ['設計', '運用'],
       }),
+    );
+  });
+
+  it('保護のフォルダを投稿先にした場合は、OGP 画像を付けないよう公開の処理に渡す。', async () => {
+    window.history.replaceState({}, '', '/?folder=team-notes');
+    vi.mocked(fetchFolder).mockResolvedValue({
+      data: {
+        id: 'team-id',
+        slug: 'team-notes',
+        title: 'チームのメモ',
+        acceptSubmissions: true,
+        isProtected: true,
+      },
+      cacheControl: null,
+    } as Awaited<ReturnType<typeof fetchFolder>>);
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectMarkdown();
+
+    const button = await findPublishButton();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(publishSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ folderId: 'team-id', ogpImageAllowed: false }),
     );
   });
 
@@ -247,7 +276,11 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
     });
 
     expect(publishSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ folderId: undefined, tags: [] }),
+      expect.objectContaining({
+        folderId: undefined,
+        ogpImageAllowed: true,
+        tags: [],
+      }),
     );
   });
 

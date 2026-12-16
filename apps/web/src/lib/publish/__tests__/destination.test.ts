@@ -54,6 +54,24 @@ describe('投稿先の選択肢(`buildOwnedDestinationFolders`)', () => {
     expect(result.every((item) => item.isOwned)).toBe(true);
   });
 
+  it('祖先から引き継いだ保護を含め、実効の公開範囲が保護のフォルダを、保護と示す。', () => {
+    const result = buildOwnedDestinationFolders([
+      folder('a', 'あ'),
+      { ...folder('b', 'い'), effectiveVisibility: 'protected' },
+      {
+        ...folder('c', 'う', 'b'),
+        visibility: 'public',
+        effectiveVisibility: 'protected',
+      },
+    ]);
+
+    expect(result.map((item) => [item.id, item.isProtected])).toEqual([
+      ['a', false],
+      ['b', true],
+      ['c', true],
+    ]);
+  });
+
   it('同じ親の下を名前の順に並べ、slug と投稿受付の状態を引き継ぐ。', () => {
     const result = buildOwnedDestinationFolders([
       folder('x', 'ろ', null, true),

@@ -319,6 +319,12 @@ export const documentResponseSchema = z.object({
    * 画像が無い文書と、パスコード保護の文書と、保護のフォルダの文書には含めない。
    */
   ogpImageKey: z.string().optional(),
+
+  /**
+   * この文書に OGP 画像を設定できるか。
+   * パスコード保護の文書と、保護のフォルダの文書では `false`。更新の画面が、画像を生成するかの判断に使う。
+   */
+  ogpImageAllowed: z.boolean().optional(),
 });
 
 /** ドキュメント詳細閲覧レスポンスの型。 */

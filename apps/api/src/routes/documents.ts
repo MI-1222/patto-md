@@ -1432,7 +1432,9 @@ documentsRouter.get('/:id', async (c) => {
       calculateGraceEndsAt(doc.expires_at) ?? undefined;
   }
   // OGP 画像には題名と説明が描かれているため、パスコード保護の文書と、保護のフォルダの文書には含めない。
-  if (doc.ogp_image_key && doc.visibility !== 'protected' && !protectedFolder) {
+  const ogpImageAllowed = doc.visibility !== 'protected' && !protectedFolder;
+  responsePayload.ogpImageAllowed = ogpImageAllowed;
+  if (doc.ogp_image_key && ogpImageAllowed) {
     responsePayload.ogpImageKey = doc.ogp_image_key;
   }
   // 限定公開とパスコード保護のフォルダの slug は、フォルダへ入る手がかりになるため、応答に含めない。

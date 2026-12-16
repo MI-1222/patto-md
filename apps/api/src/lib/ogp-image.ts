@@ -2,7 +2,11 @@
  * 登録と更新の要求に含まれる OGP 画像 (ブラウザが生成した PNG) の検査。
  */
 
-import { type DocumentOgpImage, OGP_IMAGE_MIME_TYPE } from '@patto-md/shared';
+import {
+  type DocumentOgpImage,
+  OGP_IMAGE_MIME_TYPE,
+  OGP_IMAGE_PROTECTED_MESSAGE,
+} from '@patto-md/shared';
 import { findReferencedR2Keys } from './document-store.ts';
 import {
   headR2Object,
@@ -11,9 +15,7 @@ import {
   type R2ClientCredentials,
 } from './r2.ts';
 
-/** パスコード保護の文書に OGP 画像を指定したときの文言。 */
-export const OGP_IMAGE_PROTECTED_MESSAGE =
-  'パスコード保護の文書には、OGP 画像を設定できません。';
+export { OGP_IMAGE_PROTECTED_MESSAGE };
 
 /** 検査の入力。 */
 export interface CheckOgpImageParams {

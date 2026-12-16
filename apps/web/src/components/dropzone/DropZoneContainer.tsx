@@ -226,6 +226,7 @@ export function DropZoneContainer() {
                 allowIncompletePublish,
                 turnstileToken,
                 folderId: destination.folderId,
+                ogpImageAllowed: !destination.isFolderProtected,
                 tags: destination.tags,
               });
             }}

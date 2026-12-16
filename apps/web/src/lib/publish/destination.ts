@@ -26,6 +26,8 @@ export interface DestinationFolder {
   isOwned: boolean;
   /** 他のユーザーからの投稿を受け付けているか。 */
   acceptSubmissions: boolean;
+  /** 閲覧がパスコードで保護されているか (祖先の保護を引き継ぐ場合を含む)。保護のフォルダの文書には、OGP 画像を付けられない。 */
+  isProtected: boolean;
 }
 
 /** タグの入力の検査の結果。 */
@@ -82,6 +84,7 @@ export function buildOwnedDestinationFolders(
         label,
         isOwned: true,
         acceptSubmissions: folder.acceptSubmissions,
+        isProtected: folder.effectiveVisibility === 'protected',
       });
       visit(folder.id, label);
     }

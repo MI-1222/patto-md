@@ -928,6 +928,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         newFiles,
         allowedMissingPaths: allowedMissingPaths ?? undefined,
         expiration: baseDocument.expiration,
+        ogpImageAllowed: baseDocument.ogpImageAllowed,
         expiresAt: initialDocument.expiresAt,
         createdAt: initialDocument.createdAt,
         turnstileToken: currentTurnstileToken || undefined,
@@ -985,6 +986,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   }, [
     allowedMissingPaths,
     baseDocument.expiration,
+    baseDocument.ogpImageAllowed,
     baseDocument.updatedAt,
     hasUnresolvedConflict,
     openUpdateConflict,

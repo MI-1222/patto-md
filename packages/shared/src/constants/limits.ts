@@ -14,6 +14,13 @@ export const MAX_OGP_IMAGE_SIZE = 300 * 1024;
 /** OGP 画像の MIME タイプ。 */
 export const OGP_IMAGE_MIME_TYPE = 'image/png';
 
+/**
+ * パスコード保護の文書とフォルダに OGP 画像を指定したときの、API のエラーの文言。
+ * 画像には題名と説明が描かれるため、保護の文書には付けられない。クライアントは、この文言を見て画像なしでやり直す。
+ */
+export const OGP_IMAGE_PROTECTED_MESSAGE =
+  'パスコード保護の文書には、OGP 画像を設定できません。';
+
 /** 1 つの文書に紐づけられる添付ファイルの最大件数。 */
 export const MAX_ATTACHMENTS_PER_DOCUMENT = 50;
 
