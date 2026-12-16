@@ -105,6 +105,7 @@ import { countTags } from '../lib/tag-counts.ts';
 import {
   formatFolder,
   formatManagedDocument,
+  formatPageSummary,
   toSingleLine,
 } from '../lib/mcp-format.ts';
 import { authorizeFolderPost } from '../lib/folder-access.ts';
@@ -1678,15 +1679,18 @@ mcpRouter.post('/', async (c) => {
           limit,
           now,
         });
-        const totalPages = Math.max(1, Math.ceil(result.total / limit));
 
         return {
           content: [
             {
               type: 'text',
               text: [
-                `該当: ${result.total}件 (ページ ${page} / ${totalPages}、1 ページ ${limit}件)`,
-                page > totalPages ? '指定のページは範囲外です。' : '',
+                ...formatPageSummary({
+                  page,
+                  limit,
+                  count: result.rows.length,
+                  hasNext: result.hasNext,
+                }),
                 result.rows.length === 0
                   ? ''
                   : result.rows

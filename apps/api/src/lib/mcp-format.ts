@@ -27,6 +27,36 @@ export function toSingleLine(value: string): string {
 }
 
 /**
+ * 一覧のページの状況を、利用者向けの文面にする。
+ *
+ * 総件数は数えないため、このページの件数と、次のページの有無だけを示す。
+ *
+ * @param options - ページ番号、1 ページの件数、このページの件数、次のページの有無。
+ * @returns 状況を表す行 (空の行は含まない)。
+ */
+export function formatPageSummary(options: {
+  page: number;
+  limit: number;
+  count: number;
+  hasNext: boolean;
+}): string[] {
+  const { page, limit, count, hasNext } = options;
+  if (count === 0) {
+    return page === 1
+      ? ['該当: 0件']
+      : [
+          `ページ ${page} (1 ページ ${limit}件): 指定のページは範囲外です。page: 1 から確認してください。`,
+        ];
+  }
+  return [
+    `ページ ${page} (このページ ${count}件、1 ページ ${limit}件)`,
+    hasNext
+      ? `次のページがあります (page: ${page + 1} を指定)。`
+      : 'これが最後のページです。',
+  ];
+}
+
+/**
  * 有効期限の状態を、利用者向けの 1 行の文面にする。
  *
  * @param expiresAt - 有効期限の ISO 8601 文字列。無期限は `null`。

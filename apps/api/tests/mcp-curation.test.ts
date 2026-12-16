@@ -317,7 +317,7 @@ describe('MCP list_documents ツール', () => {
     const result = await api.call(pat, 'list_documents');
 
     assert.strictEqual(result.isError, false);
-    assert.match(result.text, /該当: 3件/);
+    assert.match(result.text, /このページ 3件/);
     assert.match(result.text, /ID: doc-active-01/);
     assert.match(result.text, /ID: doc-never-001/);
     assert.match(result.text, /ID: doc-grace-001/);
@@ -494,7 +494,7 @@ describe('MCP list_documents ツール', () => {
       folder: 'slug-folder-1',
     });
 
-    assert.match(own.text, /該当: 1件/);
+    assert.match(own.text, /このページ 1件/);
     assert.doesNotMatch(own.text, /doc-discord-01/);
     assert.strictEqual(folder.isError, true);
   });
@@ -539,7 +539,7 @@ describe('MCP list_documents ツール', () => {
 
     const result = await api.call(pat, 'list_documents', { tag: 'Memo' });
 
-    assert.match(result.text, /該当: 1件/);
+    assert.match(result.text, /このページ 1件/);
     assert.match(result.text, /ID: doc-tagged-01/);
     assert.match(result.text, /タグ: design, memo/);
     assert.doesNotMatch(result.text, /doc-plain-001/);
@@ -598,21 +598,21 @@ describe('MCP list_documents ツール', () => {
       const result = await api.call(pat, 'list_documents', {
         expiry: 'approaching',
       });
-      assert.match(result.text, /該当: 1件/);
+      assert.match(result.text, /このページ 1件/);
       assert.match(result.text, /doc-near-0001/);
     });
 
     test('grace は、期限を過ぎて猶予の期間内の文書だけを返す。', async () => {
       const { api, pat } = await seed();
       const result = await api.call(pat, 'list_documents', { expiry: 'grace' });
-      assert.match(result.text, /該当: 1件/);
+      assert.match(result.text, /このページ 1件/);
       assert.match(result.text, /doc-grace-001/);
     });
 
     test('never は、無期限の文書だけを返す。', async () => {
       const { api, pat } = await seed();
       const result = await api.call(pat, 'list_documents', { expiry: 'never' });
-      assert.match(result.text, /該当: 1件/);
+      assert.match(result.text, /このページ 1件/);
       assert.match(result.text, /doc-never-001/);
     });
 
@@ -673,7 +673,7 @@ describe('MCP list_documents ツール', () => {
         folder: 'slug-folder-1',
       });
 
-      assert.match(result.text, /該当: 3件/);
+      assert.match(result.text, /このページ 3件/);
       assert.match(result.text, /doc-own-0001/);
       assert.match(result.text, /doc-post-001/);
       assert.match(result.text, /doc-grace-001/);
@@ -780,13 +780,13 @@ describe('MCP list_documents ツール', () => {
         expiry: 'grace',
       });
 
-      assert.match(result.text, /該当: 1件/);
+      assert.match(result.text, /このページ 1件/);
       assert.match(result.text, /doc-match-001/);
     });
   });
 
   describe('ページ送り', () => {
-    test('件数とページを指定でき、総件数とページ数を示す。', async () => {
+    test('件数とページを指定でき、このページの件数と次のページの有無を示す。', async () => {
       const api = createMcpApi();
       const pat = await api.issuePat('github:user-a');
       // ID の昇順と新着順が逆になるように、ID の大きい文書ほど新しくする。
@@ -799,22 +799,66 @@ describe('MCP list_documents ツール', () => {
       const first = await api.call(pat, 'list_documents', { limit: 2 });
       const last = await api.call(pat, 'list_documents', { limit: 2, page: 3 });
 
-      assert.match(first.text, /該当: 5件 \(ページ 1 \/ 3、1 ページ 2件\)/);
+      assert.match(first.text, /ページ 1 \(このページ 2件、1 ページ 2件\)/);
+      assert.match(first.text, /次のページがあります \(page: 2 を指定\)。/);
       assert.match(first.text, /doc-page-0004/);
       assert.match(first.text, /doc-page-0003/);
       assert.doesNotMatch(first.text, /doc-page-0002/);
-      assert.match(last.text, /ページ 3 \/ 3/);
+      assert.match(last.text, /ページ 3 \(このページ 1件、1 ページ 2件\)/);
+      assert.match(last.text, /これが最後のページです。/);
+      assert.doesNotMatch(last.text, /次のページがあります/);
       assert.match(last.text, /doc-page-0000/);
+    });
+
+    test('中間のページは、次のページの番号を示す。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      for (let index = 0; index < 5; index++) {
+        await api.seedDocument(`doc-mid-000${index}`, {
+          createdAt: daysFromNow(index - 10),
+        });
+      }
+      const middle = await api.call(pat, 'list_documents', {
+        limit: 2,
+        page: 2,
+      });
+      assert.match(middle.text, /次のページがあります \(page: 3 を指定\)。/);
+      assert.match(middle.text, /doc-mid-0002/);
+      assert.match(middle.text, /doc-mid-0001/);
+      assert.doesNotMatch(middle.text, /doc-mid-0000/);
+    });
+
+    test('総件数を数える問い合わせを発行しない。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedDocument('doc-count-0001');
+      const queries: string[] = [];
+      api.hooks.onPrepare = (query) => queries.push(query);
+      await api.call(pat, 'list_documents');
+      assert.ok(
+        queries.some((query) => query.includes('LIMIT ? OFFSET ?')),
+        '一覧の問い合わせが見つかりません。',
+      );
+      assert.ok(
+        !queries.some((query) => query.includes('COUNT(*) AS total')),
+        '総件数を数えています。',
+      );
     });
 
     test('件数を省くと、既定の件数で返す。', async () => {
       const api = createMcpApi();
       const pat = await api.issuePat('github:user-a');
+      for (let index = 0; index < MCP_LIST_DEFAULT_LIMIT + 1; index++) {
+        await api.seedDocument(`doc-def-${String(index).padStart(4, '0')}`);
+      }
       const result = await api.call(pat, 'list_documents');
       assert.match(
         result.text,
-        new RegExp(`1 ページ ${MCP_LIST_DEFAULT_LIMIT}件`),
+        new RegExp(
+          `このページ ${MCP_LIST_DEFAULT_LIMIT}件、1 ページ ${MCP_LIST_DEFAULT_LIMIT}件`,
+        ),
       );
+      assert.match(result.text, /次のページがあります/);
     });
 
     test('上限を超える件数は拒否する。', async () => {
@@ -825,11 +869,22 @@ describe('MCP list_documents ツール', () => {
       assert.match(result.text, /件数は最大50件までです。/);
     });
 
-    test('該当が 0 件の場合は、ページ 1 / 1 と示す。', async () => {
+    test('件数がちょうど 1 ページに収まる場合は、次のページが無いと示す。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      for (let index = 0; index < 2; index++) {
+        await api.seedDocument(`doc-exact-000${index}`);
+      }
+      const result = await api.call(pat, 'list_documents', { limit: 2 });
+      assert.match(result.text, /このページ 2件/);
+      assert.match(result.text, /これが最後のページです。/);
+    });
+
+    test('該当が 0 件の場合は、0 件と示す。', async () => {
       const api = createMcpApi();
       const pat = await api.issuePat('github:user-a');
       const result = await api.call(pat, 'list_documents');
-      assert.match(result.text, /該当: 0件 \(ページ 1 \/ 1、/);
+      assert.match(result.text, /該当: 0件/);
       assert.doesNotMatch(result.text, /範囲外/);
     });
 
@@ -838,9 +893,22 @@ describe('MCP list_documents ツール', () => {
       const pat = await api.issuePat('github:user-a');
       await api.seedDocument('doc-page-0001');
       const result = await api.call(pat, 'list_documents', { page: 9 });
-      assert.match(result.text, /該当: 1件 \(ページ 9 \/ 1、/);
+      assert.match(result.text, /ページ 9 \(1 ページ \d+件\)/);
       assert.match(result.text, /指定のページは範囲外です。/);
       assert.doesNotMatch(result.text, /doc-page-0001/);
+    });
+
+    test('件数がちょうど 1 ページ分のとき、次のページは範囲外と示す。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('github:user-a');
+      await api.seedDocument('doc-edge-0001');
+      await api.seedDocument('doc-edge-0002');
+      const result = await api.call(pat, 'list_documents', {
+        limit: 2,
+        page: 2,
+      });
+      assert.match(result.text, /指定のページは範囲外です。/);
+      assert.doesNotMatch(result.text, /doc-edge-000/);
     });
   });
 });
@@ -3247,12 +3315,12 @@ describe('MCP の階層フォルダ', () => {
     const direct = await api.call(pat, 'list_documents', {
       folder: 'slug-folder-1',
     });
-    assert.match(direct.text, /該当: 1件/);
+    assert.match(direct.text, /このページ 1件/);
     const withChildren = await api.call(pat, 'list_documents', {
       folder: 'slug-folder-1',
       descendants: true,
     });
-    assert.match(withChildren.text, /該当: 3件/);
+    assert.match(withChildren.text, /このページ 3件/);
     for (const id of ['doc-parent-01', 'doc-child-001', 'doc-grand-001']) {
       assert.match(withChildren.text, new RegExp(id));
     }
