@@ -9,6 +9,12 @@ import {
 /** 行の並びを改行でつないだ本文を作る。 */
 const lines = (...items: string[]) => items.join('\n') + '\n';
 
+/**
+ * 差分の探索が上限まで走る最悪ケースのテストに与えるタイムアウト (ミリ秒)。
+ * 探索の費用は編集数の 2 乗に比例し、低速な CI では既定の 5 秒を超えるため、余裕を持たせる。
+ */
+const WORST_CASE_TIMEOUT_MS = 30_000;
+
 describe('mergeText 3 方向の統合', () => {
   const base = lines('見出し', '', '一段落目', '二段落目', '三段落目');
 
@@ -306,33 +312,41 @@ describe('mergeText 3 方向の統合', () => {
     ]);
   });
 
-  it('編集の数が探索の上限を超える大きな書き換えは、捨てずに取り込むことに成功。', () => {
-    const many = Array.from({ length: 6000 }, (_, i) => `元 ${i}`);
-    const rewritten = many.map((_, i) => `最新 ${i}`);
-    const bigBase = lines(...many);
-    const bigTheirs = lines(...rewritten);
+  it(
+    '編集の数が探索の上限を超える大きな書き換えは、捨てずに取り込むことに成功。',
+    () => {
+      const many = Array.from({ length: 6000 }, (_, i) => `元 ${i}`);
+      const rewritten = many.map((_, i) => `最新 ${i}`);
+      const bigBase = lines(...many);
+      const bigTheirs = lines(...rewritten);
 
-    const result = mergeText(bigBase, bigBase, bigTheirs);
+      const result = mergeText(bigBase, bigBase, bigTheirs);
 
-    expect(result.hasConflict).toBe(false);
-    expect(renderMergedText(result)).toBe(bigTheirs);
-  });
+      expect(result.hasConflict).toBe(false);
+      expect(renderMergedText(result)).toBe(bigTheirs);
+    },
+    WORST_CASE_TIMEOUT_MS,
+  );
 
-  it('編集の数が探索の上限を超える書き換えを双方が行った場合は、衝突として両方を保つことに成功。', () => {
-    const many = Array.from({ length: 6000 }, (_, i) => `元 ${i}`);
-    const bigBase = lines(...many);
-    const bigMine = lines(...many.map((_, i) => `自分 ${i}`));
-    const bigTheirs = lines(...many.map((_, i) => `最新 ${i}`));
+  it(
+    '編集の数が探索の上限を超える書き換えを双方が行った場合は、衝突として両方を保つことに成功。',
+    () => {
+      const many = Array.from({ length: 6000 }, (_, i) => `元 ${i}`);
+      const bigBase = lines(...many);
+      const bigMine = lines(...many.map((_, i) => `自分 ${i}`));
+      const bigTheirs = lines(...many.map((_, i) => `最新 ${i}`));
 
-    const result = mergeText(bigBase, bigMine, bigTheirs);
+      const result = mergeText(bigBase, bigMine, bigTheirs);
 
-    expect(result.hasConflict).toBe(true);
-    const conflict = result.segments.find((s) => s.kind === 'conflict');
-    expect(conflict).toMatchObject({
-      mine: expect.arrayContaining(['自分 0', '自分 5999']),
-      theirs: expect.arrayContaining(['最新 0', '最新 5999']),
-    });
-  });
+      expect(result.hasConflict).toBe(true);
+      const conflict = result.segments.find((s) => s.kind === 'conflict');
+      expect(conflict).toMatchObject({
+        mine: expect.arrayContaining(['自分 0', '自分 5999']),
+        theirs: expect.arrayContaining(['最新 0', '最新 5999']),
+      });
+    },
+    WORST_CASE_TIMEOUT_MS,
+  );
 
   it('双方が同じ段落を追加し、片側が別の行も変更した場合は、段落を重複させないことに成功。', () => {
     const doc = lines('見出し', '', '末尾の段落', '最終行');
