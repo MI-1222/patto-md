@@ -70,6 +70,12 @@ export interface OgpDocumentSource {
 
   /** ドキュメントに紐づく添付ファイル一覧。 */
   attachments?: OgpAttachmentItem[];
+
+  /**
+   * 文書ごとに生成された OGP 画像の R2 キー。
+   * 本文や添付の画像より優先して `og:image` に使う。パスコード保護の文書と、保護のフォルダの文書では、API が含めない。
+   */
+  ogpImageKey?: string;
 }
 
 /** OGPメタデータ解決オプション。 */
