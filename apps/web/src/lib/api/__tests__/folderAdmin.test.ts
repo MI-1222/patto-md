@@ -68,19 +68,17 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
         .mockResolvedValueOnce(
           json({
             items: [item('a')],
-            total: 2,
             page: 1,
             limit: 50,
-            totalPages: 2,
+            hasNext: true,
           }),
         )
         .mockResolvedValueOnce(
           json({
             items: [item('b')],
-            total: 2,
             page: 2,
             limit: 50,
-            totalPages: 2,
+            hasNext: false,
           }),
         );
       const result = await fetchOwnedFolders(BASE);
@@ -265,10 +263,9 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
     fetchMock.mockImplementation(async () =>
       json({
         items: [item('a')],
-        total: 9999,
         page: 1,
         limit: 50,
-        totalPages: 9999,
+        hasNext: true,
       }),
     );
     const result = await fetchOwnedFolders(BASE);

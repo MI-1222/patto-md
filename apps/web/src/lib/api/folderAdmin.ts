@@ -138,7 +138,7 @@ export async function fetchOwnedFolders(
       operation: 'フォルダ一覧の取得',
     });
     items.push(...result.items);
-    if (page >= result.totalPages) break;
+    if (!result.hasNext) break;
   }
   return items;
 }

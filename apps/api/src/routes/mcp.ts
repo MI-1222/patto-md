@@ -1775,7 +1775,7 @@ mcpRouter.post('/', async (c) => {
       }
 
       try {
-        const { rows, total } = await listFolders(
+        const { rows, hasNext } = await listFolders(
           c.env.DB,
           {
             owner: {
@@ -1788,15 +1788,18 @@ mcpRouter.post('/', async (c) => {
           new Date(),
         );
         const origin = resolveFrontendOrigin(c.req.url, c.env.FRONTEND_ORIGIN);
-        const totalPages = Math.max(1, Math.ceil(total / limit));
 
         return {
           content: [
             {
               type: 'text',
               text: [
-                `該当: ${total}件 (ページ ${page} / ${totalPages}、1 ページ ${limit}件)`,
-                page > totalPages ? '指定のページは範囲外です。' : '',
+                ...formatPageSummary({
+                  page,
+                  limit,
+                  count: rows.length,
+                  hasNext,
+                }),
                 ...rows.map((row) => formatFolder(row, origin)),
               ]
                 .filter((line) => line !== '')

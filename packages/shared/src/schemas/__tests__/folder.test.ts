@@ -464,22 +464,25 @@ describe('応答のスキーマ', () => {
             createdAt: '2026-12-14T00:00:00.000Z',
           },
         ],
-        total: 1,
         page: 1,
         limit: 12,
-        totalPages: 1,
+        hasNext: false,
       }).success,
     ).toBe(true);
     const validList = {
       items: [],
-      total: 0,
       page: 1,
       limit: 12,
-      totalPages: 0,
+      hasNext: false,
     };
     expect(folderListResponseSchema.safeParse(validList).success).toBe(true);
+    const { hasNext: _omitted, ...withoutHasNext } = validList;
+    expect(folderListResponseSchema.safeParse(withoutHasNext).success).toBe(
+      false,
+    );
     expect(
-      folderListResponseSchema.safeParse({ ...validList, total: -1 }).success,
+      folderListResponseSchema.safeParse({ ...validList, hasNext: 'yes' })
+        .success,
     ).toBe(false);
     expect(
       folderListResponseSchema.safeParse({

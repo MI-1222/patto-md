@@ -92,8 +92,7 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
                 items: OWNED_FOLDERS,
                 page: 1,
                 limit: 100,
-                total: OWNED_FOLDERS.length,
-                totalPages: 1,
+                hasNext: false,
               }
             : url.pathname === '/api/tags'
               ? { items: [], basis: 'all' }
@@ -221,7 +220,7 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
           url.pathname === '/api/auth/me'
             ? { user: USER }
             : url.pathname === '/api/folders'
-              ? { items: [], page: 1, limit: 100, total: 0, totalPages: 0 }
+              ? { items: [], page: 1, limit: 100, hasNext: false }
               : EMPTY_LIST;
         return new Response(JSON.stringify(body), { status: 200 });
       });

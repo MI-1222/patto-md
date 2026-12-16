@@ -928,7 +928,7 @@ describe('MCP list_folders ツール', () => {
     const result = await api.call(pat, 'list_folders');
 
     assert.strictEqual(result.isError, false);
-    assert.match(result.text, /該当: 3件/);
+    assert.match(result.text, /このページ 3件/);
     assert.match(result.text, /- ID: folder-pub\n/);
     assert.match(result.text, /- ID: folder-unl\n/);
     assert.match(result.text, /- ID: folder-pro\n/);
@@ -946,7 +946,7 @@ describe('MCP list_folders ツール', () => {
 
     const result = await api.call(pat, 'list_folders');
 
-    assert.match(result.text, /該当: 1件/);
+    assert.match(result.text, /このページ 1件/);
     assert.doesNotMatch(result.text, /folder-dis/);
   });
 
@@ -1012,10 +1012,25 @@ describe('MCP list_folders ツール', () => {
     }
     const paged = await api.call(pat, 'list_folders', { limit: 2, page: 2 });
 
-    assert.match(empty.text, /該当: 0件 \(ページ 1 \/ 1、/);
+    assert.match(empty.text, /該当: 0件/);
     assert.doesNotMatch(empty.text, /範囲外/);
-    assert.match(paged.text, /該当: 3件 \(ページ 2 \/ 2、1 ページ 2件\)/);
+    assert.match(paged.text, /ページ 2 \(このページ 1件、1 ページ 2件\)/);
+    assert.match(paged.text, /これが最後のページです。/);
     assert.strictEqual((paged.text.match(/^- ID: /gm) ?? []).length, 1);
+  });
+
+  test('件数がちょうど 1 ページ分のときは、次のページが無いと示す。', async () => {
+    const api = createMcpApi();
+    const pat = await api.issuePat('github:user-a');
+    for (let index = 0; index < 4; index++) {
+      await api.seedFolder(`folder-e${index}`);
+    }
+
+    const first = await api.call(pat, 'list_folders', { limit: 2 });
+    const second = await api.call(pat, 'list_folders', { limit: 2, page: 2 });
+
+    assert.match(first.text, /次のページがあります \(page: 2 を指定\)。/);
+    assert.match(second.text, /これが最後のページです。/);
   });
 
   test('範囲外のページは、範囲外と示す。', async () => {
@@ -1025,7 +1040,7 @@ describe('MCP list_folders ツール', () => {
 
     const result = await api.call(pat, 'list_folders', { page: 5 });
 
-    assert.match(result.text, /該当: 1件 \(ページ 5 \/ 1、/);
+    assert.match(result.text, /ページ 5 \(1 ページ \d+件\)/);
     assert.match(result.text, /指定のページは範囲外です。/);
     assert.doesNotMatch(result.text, /folder-1/);
   });
@@ -1042,9 +1057,10 @@ describe('MCP list_folders ツール', () => {
     assert.match(
       result.text,
       new RegExp(
-        `該当: ${MCP_LIST_DEFAULT_LIMIT + 1}件 \\(ページ 1 / 2、1 ページ ${MCP_LIST_DEFAULT_LIMIT}件\\)`,
+        `このページ ${MCP_LIST_DEFAULT_LIMIT}件、1 ページ ${MCP_LIST_DEFAULT_LIMIT}件`,
       ),
     );
+    assert.match(result.text, /次のページがあります \(page: 2 を指定\)。/);
     assert.strictEqual(
       (result.text.match(/^- ID: /gm) ?? []).length,
       MCP_LIST_DEFAULT_LIMIT,
