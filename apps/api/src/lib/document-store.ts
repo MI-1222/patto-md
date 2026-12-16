@@ -108,7 +108,7 @@ export class R2KeyInUseError extends Error {
  * 削除済みや期限切れの文書の参照も対象とする。
  *
  * @param documentId 書き込み対象の文書 ID。この文書自身の参照は除く。
- * @param r2Keys 本文と添付の R2 キー。束縛数の上限を避けるため、JSON 配列 1 つにまとめて渡す。
+ * @param r2Keys 本文、添付、OGP 画像の R2 キー。束縛数の上限を避けるため、JSON 配列 1 つにまとめて渡す。
  * @returns 条件の SQL と、`?` の順に束縛する値。
  */
 export function buildR2KeysUnusedCondition(
@@ -124,15 +124,18 @@ export function buildR2KeysUnusedCondition(
       UNION ALL
       SELECT 1 FROM attachments
       WHERE r2_key IN (SELECT value FROM json_each(?)) AND document_id <> ?
+      UNION ALL
+      SELECT 1 FROM documents
+      WHERE ogp_image_key IN (SELECT value FROM json_each(?)) AND id <> ?
     )`,
-    params: [keys, documentId, keys, documentId],
+    params: [keys, documentId, keys, documentId, keys, documentId],
   };
 }
 
 /**
  * 指定した R2 キーのうち、いずれかの文書が参照しているものを返す。
  *
- * 本文と添付の両方を調べ、削除済みや期限切れの文書の参照も含める。
+ * 本文、添付、OGP 画像を調べ、削除済みや期限切れの文書の参照も含める。
  * 実体を削除する前の確認に使う。
  *
  * @param db D1データベースインスタンス。
@@ -150,9 +153,12 @@ export async function findReferencedR2Keys(
       WHERE content_r2_key IN (SELECT value FROM json_each(?))
       UNION
       SELECT r2_key FROM attachments
-      WHERE r2_key IN (SELECT value FROM json_each(?))`,
+      WHERE r2_key IN (SELECT value FROM json_each(?))
+      UNION
+      SELECT ogp_image_key AS r2_key FROM documents
+      WHERE ogp_image_key IN (SELECT value FROM json_each(?))`,
     )
-    .bind(keys, keys)
+    .bind(keys, keys, keys)
     .all<{ r2_key: string }>();
 
   return new Set(results.map((row) => row.r2_key));

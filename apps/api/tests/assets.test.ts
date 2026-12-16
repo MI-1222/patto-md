@@ -56,6 +56,10 @@ interface SeedDocument {
   contentKey?: string;
   /** 所属するフォルダの ID。 */
   folderId?: string;
+  /** 文書の公開範囲。省くと公開。 */
+  visibility?: 'public' | 'unlisted' | 'protected';
+  /** 文書の OGP 画像のキー。 */
+  ogpImageKey?: string;
 }
 
 /** テスト用の D1 と R2 を持つ環境。 */
@@ -130,8 +134,8 @@ function createTestEnv(
     const id = document.id ?? `doc-${documentNumber}`;
     sqlite
       .prepare(
-        `INSERT INTO documents (id, title, content_r2_key, status, expires_at, folder_id)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO documents (id, title, content_r2_key, status, expires_at, folder_id, visibility, ogp_image_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -140,6 +144,8 @@ function createTestEnv(
         document.status ?? 'published',
         document.expiresAt ?? null,
         document.folderId ?? null,
+        document.visibility ?? 'public',
+        document.ogpImageKey ?? null,
       );
     for (const [index, key] of (document.attachmentKeys ?? []).entries()) {
       sqlite
@@ -343,17 +349,91 @@ describe('アセット配信の可否', () => {
     assert.deepStrictEqual(bucketReads, []);
   });
 
-  test('キーの照会は、添付と文書の索引だけを使い、全件を走査しないこと。', () => {
+  test('キーの照会は、添付と文書の索引だけを使い、表の全件を走査しないこと。', () => {
     const { sqlite } = createTestEnv('image/png');
+    const now = new Date().toISOString();
     const plan = sqlite
       .prepare(`EXPLAIN QUERY PLAN ${SERVABLE_ASSET_SQL}`)
-      .all(ASSET_KEY, new Date().toISOString())
+      .all(ASSET_KEY, now, ASSET_KEY, now)
       .map((row) => String(row.detail));
 
     assert.ok(
-      plan.every((detail) => !/^SCAN /.test(detail)),
+      // 2 つの索引の結果をまとめた小さな副問い合わせの走査は、表の全件の走査ではない。
+      plan.every((detail) => !/^SCAN (?!\(subquery)/.test(detail)),
       plan.join(' / '),
     );
+  });
+});
+
+describe('OGP 画像の配信の可否', () => {
+  /** OGP 画像のキーの例。 */
+  const OGP_KEY = 'exp-7d/uploads/uuid-9/og.png';
+
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  test('公開中の文書の OGP 画像は、添付として登録されていなくても配信すること。', async () => {
+    const { env, seed, bucketReads } = createTestEnv('image/png');
+    seed({ ogpImageKey: OGP_KEY });
+
+    const res = await app.request(`/api/assets/${OGP_KEY}`, {}, env);
+
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(bucketReads, [OGP_KEY]);
+  });
+
+  test('限定公開の文書の OGP 画像は、配信すること。', async () => {
+    const { env, seed } = createTestEnv('image/png');
+    seed({ ogpImageKey: OGP_KEY, visibility: 'unlisted' });
+
+    const res = await app.request(`/api/assets/${OGP_KEY}`, {}, env);
+
+    assert.strictEqual(res.status, 200);
+  });
+
+  test('パスコード保護の文書の OGP 画像は、R2 を読まずに 404 を返すこと。', async () => {
+    const { env, seed, bucketReads } = createTestEnv('image/png');
+    seed({ ogpImageKey: OGP_KEY, visibility: 'protected' });
+
+    const res = await app.request(`/api/assets/${OGP_KEY}`, {}, env);
+
+    assert.strictEqual(res.status, 404);
+    assert.deepStrictEqual(bucketReads, []);
+  });
+
+  test('凍結済みの文書と、猶予の期間内の期限切れの文書の OGP 画像は、一般の利用者に 404 を返すこと。', async () => {
+    for (const document of [
+      { status: 'suspended' },
+      { expiresAt: new Date(Date.now() - 86_400_000).toISOString() },
+    ] as const) {
+      const { env, seed, bucketReads } = createTestEnv('image/png');
+      seed({ ...document, ogpImageKey: OGP_KEY });
+
+      const res = await app.request(`/api/assets/${OGP_KEY}`, {}, env);
+
+      assert.strictEqual(res.status, 404, JSON.stringify(document));
+      assert.deepStrictEqual(bucketReads, []);
+    }
+  });
+
+  test('削除済みと期限切れの文書の OGP 画像は、404 を返すこと。', async () => {
+    const { env, seed, bucketReads } = createTestEnv('image/png');
+    seed({ ogpImageKey: 'exp-7d/uploads/uuid-9/a.png', status: 'deleted' });
+    seed({
+      ogpImageKey: 'exp-7d/uploads/uuid-9/b.png',
+      expiresAt: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+    });
+
+    for (const key of ['a.png', 'b.png']) {
+      const res = await app.request(
+        `/api/assets/exp-7d/uploads/uuid-9/${key}`,
+        {},
+        env,
+      );
+      assert.strictEqual(res.status, 404, key);
+    }
+    assert.deepStrictEqual(bucketReads, []);
   });
 });
 
@@ -444,6 +524,25 @@ describe('フォルダに所属する文書のアセット配信', () => {
       await createViewToken(subject, resolveViewTokenSecret(env, passcodeHash))
     ).token;
   }
+
+  test('保護のフォルダ内の文書の OGP 画像は、認証が無ければ R2 を読まずに 401 を返し、公開のフォルダでは配信すること。', async () => {
+    const ogpKey = 'exp-7d/uploads/uuid-9/og.png';
+    for (const [visibility, status] of [
+      ['protected', 401],
+      ['public', 200],
+    ] as const) {
+      const { env, sqlite, seed, bucketReads } = createTestEnv('image/png');
+      await seedFolder(sqlite, 'folder-1', visibility);
+      seed({ ogpImageKey: ogpKey, folderId: 'folder-1' });
+
+      const res = await app.request(`/api/assets/${ogpKey}`, {}, env);
+
+      assert.strictEqual(res.status, status, visibility);
+      if (status === 401) {
+        assert.deepStrictEqual(bucketReads, []);
+      }
+    }
+  });
 
   test('公開と限定公開のフォルダの添付は、認証なしで、共有キャッシュ可で配信すること。', async () => {
     for (const visibility of ['public', 'unlisted'] as const) {
