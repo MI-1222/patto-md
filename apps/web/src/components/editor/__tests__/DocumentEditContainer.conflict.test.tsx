@@ -236,6 +236,20 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     return container.querySelector('[data-update-conflict]') !== null;
   }
 
+  /**
+   * 競合のパネルが表示されるまで、タスクを 1 つずつ進めて待つ。
+   *
+   * 差分の計算は、取得の完了後に登録されるタイマーで行われる。待機用のタイマーが先に満了すると、
+   * 1 回の待機では計算が終わらないことがあるため、表示を確認しながら繰り返す。
+   */
+  async function waitForConflictPanel() {
+    for (let attempt = 0; attempt < 50 && !hasConflictPanel(); attempt++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  }
+
   /** 最後の更新の呼び出しの引数を返す。 */
   function lastUpdateParams() {
     return vi.mocked(executeUpdatePipeline).mock.calls.at(-1)![0];
@@ -736,8 +750,8 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
         headers: new Headers(),
         json: async () => latestDocument,
       } as unknown as Response);
-      await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    await waitForConflictPanel();
     expect(hasConflictPanel()).toBe(true);
   });
 
