@@ -39,6 +39,9 @@ let clientNumber = 0;
 /** 本文のキー。 */
 const CONTENT_KEY = 'exp-7d/uploads/doc-content/content.md';
 
+/** 2 件目の文書の本文のキー。 */
+const SECOND_CONTENT_KEY = 'exp-7d/uploads/doc-content-2/content.md';
+
 /** OGP 画像のキー。 */
 const OGP_KEY = 'exp-7d/uploads/doc-ogp/og.png';
 
@@ -101,6 +104,7 @@ function createApi() {
   /** キーごとの実体。 */
   const objects = new Map<string, StoredObject>([
     [CONTENT_KEY, { size: 100, contentType: 'text/markdown' }],
+    [SECOND_CONTENT_KEY, { size: 100, contentType: 'text/markdown' }],
     [IMAGE_KEY, { size: 1024, contentType: 'image/png' }],
     [OGP_KEY, { size: 5000, contentType: 'image/png' }],
   ]);
@@ -118,7 +122,10 @@ function createApi() {
           }
         : null;
     },
-    get: async () => null,
+    get: async (key: string) =>
+      key === CONTENT_KEY || key === SECOND_CONTENT_KEY
+        ? { body: '# 本文', size: 10, text: async () => '# 本文' }
+        : null,
     put: async () => ({}),
     delete: async (key: string) => {
       if (failure.deletion) {
@@ -197,6 +204,21 @@ function createApi() {
     };
   };
 
+  /** 文書の詳細を取得する。 */
+  const read = (id: string, headers: Record<string, string> = {}) => {
+    clientNumber++;
+    return app.request(
+      `/api/documents/${id}`,
+      {
+        headers: {
+          'cf-connecting-ip': `203.0.113.${clientNumber % 250}`,
+          ...headers,
+        },
+      },
+      env,
+    );
+  };
+
   /** 保存済みの文書の OGP 画像の列を返す。 */
   const ogpColumns = () =>
     sqlite
@@ -209,6 +231,7 @@ function createApi() {
 
   return {
     commit,
+    read,
     update,
     publish,
     sqlite,
@@ -470,14 +493,8 @@ describe('OGP 画像の登録', () => {
       201,
     );
 
-    const otherContentKey = 'exp-7d/uploads/doc-content-2/content.md';
-    api.objects.set(otherContentKey, {
-      size: 100,
-      contentType: 'text/markdown',
-    });
-
     const res = await api.commit({
-      contentR2Key: otherContentKey,
+      contentR2Key: SECOND_CONTENT_KEY,
       ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
     });
 
@@ -742,18 +759,13 @@ describe('OGP 画像の更新', () => {
     const api = createApi();
     putNextImage(api);
     await api.publish({ ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 } });
-    const secondContentKey = 'exp-7d/uploads/doc-content-2/content.md';
-    api.objects.set(secondContentKey, {
-      size: 100,
-      contentType: 'text/markdown',
-    });
-    const second = await api.publish({ contentR2Key: secondContentKey });
+    const second = await api.publish({ contentR2Key: SECOND_CONTENT_KEY });
 
     // 本文のキーの競合と区別するため、自分の本文のキーを指定する。
     const res = await api.update(
       second.id,
       {
-        contentR2Key: secondContentKey,
+        contentR2Key: SECOND_CONTENT_KEY,
         ogpImage: { r2Key: NEXT_OGP_KEY, fileSize: 6000 },
       },
       second.headers,
@@ -823,6 +835,113 @@ describe('OGP 画像の更新', () => {
       cookie,
     );
     assert.equal(overflows.status, 403);
+  });
+});
+
+describe('OGP 画像の取得', () => {
+  /** 取得した文書の OGP 画像のキー。 */
+  const ogpImageKeyOf = async (res: Response) =>
+    ((await res.json()) as { ogpImageKey?: string }).ogpImageKey;
+
+  test('画像を持つ文書の詳細は、画像のキーを含み、持たない文書の詳細は含まない。', async () => {
+    const api = createApi();
+    const withImage = await api.publish({
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+    const withoutImage = await api.publish({
+      contentR2Key: SECOND_CONTENT_KEY,
+    });
+
+    assert.equal(await ogpImageKeyOf(await api.read(withImage.id)), OGP_KEY);
+    assert.equal(
+      await ogpImageKeyOf(await api.read(withoutImage.id)),
+      undefined,
+    );
+  });
+
+  test('限定公開の文書と、公開のフォルダの文書の詳細も、画像のキーを含む。', async () => {
+    const api = createApi();
+    const unlisted = await api.publish({
+      visibility: 'unlisted',
+      ogpImage: { r2Key: OGP_KEY, fileSize: 5000 },
+    });
+    const inFolder = await api.publish({ contentR2Key: SECOND_CONTENT_KEY });
+    insertTopLevelFolder(api.sqlite, {
+      id: 'folder-1',
+      slug: 'folder-one',
+      title: 'フォルダ',
+      visibility: 'public',
+    });
+    api.sqlite
+      .prepare(
+        "UPDATE documents SET folder_id = 'folder-1', ogp_image_key = ? WHERE id = ?",
+      )
+      .run(OGP_KEY, inFolder.id);
+
+    assert.equal(await ogpImageKeyOf(await api.read(unlisted.id)), OGP_KEY);
+    assert.equal(await ogpImageKeyOf(await api.read(inFolder.id)), OGP_KEY);
+  });
+
+  test('認証を通らず 401 を返す保護の応答は、画像のキーを含まない。', async () => {
+    const api = createApi();
+    const protectedDoc = await api.publish({
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    const inFolder = await api.publish({ contentR2Key: SECOND_CONTENT_KEY });
+    insertTopLevelFolder(api.sqlite, {
+      id: 'folder-1',
+      slug: 'folder-one',
+      title: 'フォルダ',
+      visibility: 'protected',
+      passcodeHash: 'hash',
+    });
+    api.sqlite
+      .prepare('UPDATE documents SET ogp_image_key = ? WHERE id = ?')
+      .run(OGP_KEY, protectedDoc.id);
+    api.sqlite
+      .prepare(
+        "UPDATE documents SET folder_id = 'folder-1', ogp_image_key = ? WHERE id = ?",
+      )
+      .run(OGP_KEY, inFolder.id);
+
+    for (const { id } of [protectedDoc, inFolder]) {
+      const res = await api.read(id);
+      assert.equal(res.status, 401, id);
+      assert.equal(JSON.stringify(await res.json()).includes(OGP_KEY), false);
+    }
+  });
+
+  test('パスコード保護の文書と、保護のフォルダの文書の詳細は、閲覧できても画像のキーを含まない。', async () => {
+    const api = createApi();
+    const protectedDoc = await api.publish({
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    api.sqlite
+      .prepare('UPDATE documents SET ogp_image_key = ? WHERE id = ?')
+      .run(OGP_KEY, protectedDoc.id);
+    const inFolder = await api.publish({
+      contentR2Key: SECOND_CONTENT_KEY,
+    });
+    insertTopLevelFolder(api.sqlite, {
+      id: 'folder-1',
+      slug: 'folder-one',
+      title: 'フォルダ',
+      visibility: 'protected',
+      passcodeHash: 'hash',
+    });
+    api.sqlite
+      .prepare(
+        "UPDATE documents SET folder_id = 'folder-1', ogp_image_key = ? WHERE id = ?",
+      )
+      .run(OGP_KEY, inFolder.id);
+
+    for (const { id, headers } of [protectedDoc, inFolder]) {
+      const res = await api.read(id, headers);
+      assert.equal(res.status, 200, id);
+      assert.equal(await ogpImageKeyOf(res), undefined, id);
+    }
   });
 });
 

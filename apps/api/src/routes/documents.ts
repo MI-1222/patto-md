@@ -637,6 +637,8 @@ interface DocumentDetailExtras {
   tags_json: string | null;
   /** 公開のフォルダの要約の JSON。所属しない場合と、公開でないフォルダの場合は `null`。 */
   folder_json: string | null;
+  /** OGP 画像の R2 キー。無い場合は `null`。 */
+  ogp_image_key: string | null;
 }
 
 /**
@@ -1207,6 +1209,7 @@ documentsRouter.get('/:id', async (c) => {
         passcode_hash,
         folder_id,
         revisions_enabled,
+        ogp_image_key,
         created_at,
         updated_at,
         (SELECT json_group_array(tag) FROM (
@@ -1427,6 +1430,10 @@ documentsRouter.get('/:id', async (c) => {
   if (isExpired && doc.expires_at) {
     responsePayload.graceEndsAt =
       calculateGraceEndsAt(doc.expires_at) ?? undefined;
+  }
+  // OGP 画像には題名と説明が描かれているため、パスコード保護の文書と、保護のフォルダの文書には含めない。
+  if (doc.ogp_image_key && doc.visibility !== 'protected' && !protectedFolder) {
+    responsePayload.ogpImageKey = doc.ogp_image_key;
   }
   // 限定公開とパスコード保護のフォルダの slug は、フォルダへ入る手がかりになるため、応答に含めない。
   if (!doc.folder_id) {

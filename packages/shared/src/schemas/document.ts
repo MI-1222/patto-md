@@ -313,6 +313,12 @@ export const documentResponseSchema = z.object({
 
   /** 履歴 (更新で置き換えられた版) を保存する設定かどうか。保護文書の伏せた応答には含まれない。 */
   revisionsEnabled: z.boolean().optional(),
+
+  /**
+   * OGP 画像の R2 キー。`/api/assets/` に続けて配信する。
+   * 画像が無い文書と、パスコード保護の文書と、保護のフォルダの文書には含めない。
+   */
+  ogpImageKey: z.string().optional(),
 });
 
 /** ドキュメント詳細閲覧レスポンスの型。 */
