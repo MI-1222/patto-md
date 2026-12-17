@@ -2,46 +2,16 @@
 /**
  * マイページ画面のエントリーポイント。
  *
+ * ビルドで静的な HTML にし、Worker を通さずに返す。
  * 外部連携用パーソナルアクセストークン(PAT)の発行・管理を提供する。
- * 自分の文書の一覧は文書一覧画面(`/documents?mine=1`)へ移ったため、
- * トークン管理(`tab=tokens`)以外へのアクセスは、旧来のリンクとブックマークを壊さないよう転送する。
+ * ログイン中のユーザーの取得と、旧 `/my`(マイドキュメント)の文書一覧への転送は、
+ * ブラウザだけで描画する React Island が行う。
  */
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import {
-  fetchCurrentUser,
-  getFetcher,
-  resolveServerApiBaseUrl,
-} from '../../lib/api';
-import { buildLegacyMyRedirect } from '../../lib/documents/listUrl';
+import { getApiBaseUrl } from '../../lib/api';
 import { MyPageContainer } from '../../components/my';
-import type { AuthUser } from '@patto-md/shared';
 
-/** 旧 `/my`(マイドキュメント)へのアクセスの転送先。転送しないなら `null`。 */
-const redirectTo = buildLegacyMyRedirect(Astro.url.search);
-if (redirectTo) {
-  return Astro.redirect(redirectTo, 301);
-}
-
-/** サーバーサイド実行時に解決されたAPIベースURL。 */
-const apiBaseUrl = resolveServerApiBaseUrl(Astro.locals);
-/** サーバーサイド実行時に解決されたFetcher(Service Binding優先)。 */
-const fetcher = getFetcher(Astro.locals);
-
-/**
- * SSR時に解決を試みるセッションユーザー情報。
- *
- * セッションのCookieはAPIのホストに発行されるため、APIとWebのホストが異なる構成では、
- * Webへのリクエストに含まれずSSRでは解決できない。
- * 解決できなかった場合は未ログインと確定せず `undefined` とし、クライアント側での再取得に委ねる。
- */
-let initialUser: AuthUser | undefined;
-try {
-  const cookieHeader = Astro.request.headers.get('cookie') || undefined;
-  initialUser =
-    (await fetchCurrentUser(apiBaseUrl, fetcher, cookieHeader)) ?? undefined;
-} catch (error) {
-  console.error('SSRにおけるユーザー認証セッション解決でエラーが発生。', error);
-}
+export const prerender = true;
 
 /** ページタイトル。 */
 const pageTitle = 'マイページ - patto-md';
@@ -52,10 +22,13 @@ const description =
 
 <BaseLayout title={pageTitle} description={description}>
   <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-    <MyPageContainer
-      client:load
-      apiBaseUrl={apiBaseUrl}
-      initialUser={initialUser}
-    />
+    <MyPageContainer client:only="react" apiBaseUrl={getApiBaseUrl()} />
+    <noscript>
+      <p class="text-sm text-neutral-300">
+        この画面の表示には JavaScript が必要です。自分の文書は
+        <a class="underline" href="/documents?mine=1">文書一覧</a>
+        から開けます。
+      </p>
+    </noscript>
   </main>
 </BaseLayout>

@@ -1,14 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AuthUser } from '@patto-md/shared';
 import { UserTokensContainer } from '../tokens';
+import { buildLegacyMyRedirect } from '../../lib/documents/listUrl';
 
 /** マイページメインコンテナの `props` 定義。 */
 export interface MyPageContainerProps {
   /** APIベースURL。 */
   apiBaseUrl?: string;
   /**
-   * SSR側で解決された初期ログインユーザー情報(任意)。
-   * SSRで解決できなかった場合は `undefined` とし、トークン管理にクライアント側での取得を任せる。
+   * 解決済みの初期ログインユーザー情報(任意)。
+   * 省略した場合 (静的な画面) は、トークン管理がクライアント側で取得する。
    */
   initialUser?: AuthUser | null;
 }
@@ -18,11 +19,30 @@ export interface MyPageContainerProps {
  *
  * 外部連携用のAPIトークン(PAT)の発行・管理を提供する。
  * 自分の文書の一覧は、文書一覧画面(`/documents?mine=1`)が担う。
+ * 旧 `/my`(マイドキュメント)のリンクとブックマークは、ブラウザで文書一覧画面へ転送する
+ * (トークン管理の `tab=tokens` は転送しない)。ブラウザだけで描画する前提である。
  */
 export const MyPageContainer: React.FC<MyPageContainerProps> = ({
   apiBaseUrl,
   initialUser,
 }) => {
+  /** 旧 `/my` へのアクセスの転送先。転送しないなら `null`。 */
+  const [redirectTo] = useState<string | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : buildLegacyMyRedirect(window.location.search),
+  );
+
+  useEffect(() => {
+    if (redirectTo) {
+      window.location.replace(redirectTo);
+    }
+  }, [redirectTo]);
+
+  if (redirectTo) {
+    return null;
+  }
+
   return (
     <div className="space-y-6">
       <div className="border-b border-neutral-800 pb-4">

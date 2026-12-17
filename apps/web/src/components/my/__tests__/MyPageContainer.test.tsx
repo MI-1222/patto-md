@@ -148,4 +148,46 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
 
     expect(authMeCallCount).toBe(0);
   });
+
+  describe('旧 /my(マイドキュメント)からの転送', () => {
+    /** `window.location.replace` に渡された転送先を集めるスパイ。 */
+    let replaceSpy: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      replaceSpy = vi.fn();
+    });
+
+    /** 指定のクエリで `/my` を開いた状態にして、描画する。 */
+    const renderWithSearch = async (search: string) => {
+      vi.spyOn(window, 'location', 'get').mockReturnValue({
+        search,
+        replace: replaceSpy,
+      } as unknown as Location);
+      await act(async () => {
+        root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
+      });
+    };
+
+    it('tab の無い /my は、mine=1 の文書一覧へ転送し、何も描画しない。', async () => {
+      await renderWithSearch('');
+
+      expect(replaceSpy).toHaveBeenCalledWith('/documents?mine=1');
+      expect(container.textContent).toBe('');
+    });
+
+    it('旧 /my の page と tag は、転送先へ引き継ぐ。', async () => {
+      await renderWithSearch('?page=2&tag=rust');
+
+      expect(replaceSpy).toHaveBeenCalledWith(
+        '/documents?mine=1&page=2&tag=rust',
+      );
+    });
+
+    it('tab=tokens の /my は、転送せずに描画する。', async () => {
+      await renderWithSearch('?tab=tokens');
+
+      expect(replaceSpy).not.toHaveBeenCalled();
+      expect(container.textContent).toContain('マイページ');
+    });
+  });
 });
