@@ -360,7 +360,7 @@ describe('閲覧ページの殻の応答', () => {
     expect(await handleViewerShell(createRequest(), env)).toBeNull();
   });
 
-  it('OGP 画像が無い文書は、本文の先頭の画像を `og:image` にする。', async () => {
+  it('OGP 画像が無い文書は、本文の先頭の画像を使わず、既定の画像を `og:image` にする。', async () => {
     const { env } = createEnv({
       api: async () =>
         jsonResponse(
@@ -373,7 +373,8 @@ describe('閲覧ページの殻の応答', () => {
 
     const html = await (await handleViewerShell(createRequest(), env))!.text();
 
-    expect(html).toContain('/api/assets/exp-7d/uploads/doc/a.png');
+    expect(html).not.toContain('/api/assets/exp-7d/uploads/doc/a.png');
+    expect(html).toContain('/ogp.jpeg');
   });
 
   it('保護の文書は、共通の伏せた題名を入れる。', async () => {

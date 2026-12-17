@@ -299,10 +299,11 @@ export function resolveDocumentOgp(
     ? `/api/assets/${doc.ogpImageKey}`
     : null;
 
-  /** 本文または添付ファイルから検出された先頭画像パス。文書ごとの画像がある場合は探さない。 */
-  const firstImage = generatedImage
-    ? null
-    : extractFirstImageUrl(doc.content, doc.attachments, assetBase);
+  /** 本文または添付ファイルから検出された先頭画像パス。文書ごとの画像がある場合と、`useFirstImage` が偽の場合は探さない。 */
+  const firstImage =
+    generatedImage || !options.useFirstImage
+      ? null
+      : extractFirstImageUrl(doc.content, doc.attachments, assetBase);
 
   let imageUrl: string;
   let cardType: 'summary' | 'summary_large_image';
