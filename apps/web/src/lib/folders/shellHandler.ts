@@ -23,7 +23,7 @@ import type { ViewerShellEnv } from '../viewer/shellHandler';
 import { buildFolderPath, parseFolderSlugFromPath } from './folderView';
 
 /** 殻の HTML の、資産としてのパス。`src/pages/folder-shell.astro` がビルドで作る。 */
-export const FOLDER_SHELL_ASSET_PATH = '/folder-shell/';
+export const FOLDER_SHELL_ASSET_PATH = '/folder-shell';
 
 /** 存在しないフォルダに返す、静的な 404 のページの、資産としてのパス。 */
 const NOT_FOUND_ASSET_PATH = '/404';

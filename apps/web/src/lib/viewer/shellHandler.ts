@@ -16,7 +16,7 @@ import {
 import { buildShellHtml } from './shellTemplate';
 
 /** 殻の HTML の、資産としてのパス。`src/pages/viewer-shell.astro` がビルドで作る。 */
-export const VIEWER_SHELL_ASSET_PATH = '/viewer-shell/';
+export const VIEWER_SHELL_ASSET_PATH = '/viewer-shell';
 
 /** 閲覧ページのパス。 */
 const VIEWER_PATH_PATTERN = /^\/p\/([^/]+)\/?$/;
