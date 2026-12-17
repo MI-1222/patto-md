@@ -139,3 +139,24 @@ function parseHttpsOrigin(value: string | undefined): URL | null {
     return null;
   }
 }
+
+/** 転送の応答をブラウザやキャッシュが保持する秒数。転送先を変えた場合に、1 日で切り替わるようにする。 */
+const REDIRECT_MAX_AGE_SECONDS = 86_400;
+
+/**
+ * 正規のオリジンへの転送の応答を作る。
+ *
+ * @param redirect - `resolveCanonicalRedirect` が返した転送の内容。
+ * @returns 転送の応答。
+ */
+export function createCanonicalRedirectResponse(
+  redirect: CanonicalRedirect,
+): Response {
+  return new Response(null, {
+    status: redirect.status,
+    headers: {
+      Location: redirect.location,
+      'Cache-Control': `public, max-age=${REDIRECT_MAX_AGE_SECONDS}`,
+    },
+  });
+}

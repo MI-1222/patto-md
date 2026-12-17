@@ -1,8 +1,8 @@
 import { defineMiddleware } from 'astro:middleware';
-import { resolveCanonicalRedirect } from './lib/site/canonical-redirect';
-
-/** 転送の応答をブラウザやキャッシュが保持する秒数。転送先を変えた場合に、1 日で切り替わるようにする。 */
-const REDIRECT_MAX_AGE_SECONDS = 86_400;
+import {
+  createCanonicalRedirectResponse,
+  resolveCanonicalRedirect,
+} from './lib/site/canonical-redirect';
 
 /**
  * すべての SSR の要求に先立って動くミドルウェア。
@@ -24,11 +24,5 @@ export const onRequest = defineMiddleware((context, next) => {
   if (!redirect) {
     return next();
   }
-  return new Response(null, {
-    status: redirect.status,
-    headers: {
-      Location: redirect.location,
-      'Cache-Control': `public, max-age=${REDIRECT_MAX_AGE_SECONDS}`,
-    },
-  });
+  return createCanonicalRedirectResponse(redirect);
 });
