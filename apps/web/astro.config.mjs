@@ -41,6 +41,9 @@ function useWorkerSafeEntityDecoder() {
  * Cloudflare Pages/Workers 上でのエッジSSR、Reactアイランド、およびTailwind CSS v4を有効化する。
  */
 export default defineConfig({
+  // 静的なページ (`prerender`) の `og:url` と `og:image` は、ビルドの時点の `Astro.url` で決まる。
+  // Web の正規のオリジンを、ビルド時の環境変数 `FRONTEND_ORIGIN` で渡す。未設定なら、ローカルの URL になる。
+  site: process.env.FRONTEND_ORIGIN?.trim() || undefined,
   output: 'server',
   adapter: cloudflare({
     imageService: 'compile',

@@ -43,6 +43,8 @@ jobs:
         env:
           PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.PUBLIC_TURNSTILE_SITE_KEY }}
           PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
+          # 静的なページの `og:url` と `og:image` に使う。
+          FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN }}
 
       # Web のオリジンは運用者ごとに異なるため、`wrangler.jsonc` には書かず、変数から渡す。
       # 変数が未設定なら空の値になり、API が `workers.dev` のホスト名から Web のオリジンを導く。

@@ -4,6 +4,9 @@
  * 存在しないドキュメントまたは有効期限が切れたドキュメントへのアクセス時に表示する。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+
+/** 静的な HTML にする。存在しないパスは、Worker を通さずにこのページで返す。 */
+export const prerender = true;
 ---
 
 <BaseLayout

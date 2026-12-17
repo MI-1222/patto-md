@@ -8,6 +8,9 @@
  * 例外の内容 (`Astro.props.error`) は利用者に見せない。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+
+/** 静的な HTML にする。Astro が、資産として保存したこのページを取り出して返す。 */
+export const prerender = true;
 ---
 
 <BaseLayout

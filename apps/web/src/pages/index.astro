@@ -5,6 +5,9 @@
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { DropZoneContainer } from '../components/dropzone/DropZoneContainer';
+
+/** サーバーで取るデータが無いため、ビルドで静的な HTML にし、Worker を通さずに返す。 */
+export const prerender = true;
 ---
 
 <BaseLayout includeTurnstile={true}>
