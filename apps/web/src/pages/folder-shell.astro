@@ -1,0 +1,27 @@
+---
+/**
+ * フォルダのページの殻。ビルドで静的な HTML にし、Worker がフォルダごとのメタタグを差し込んで返す。
+ *
+ * 題名や OGP の値には、フォルダによらない目印の文字列を入れる。置き換えは `lib/viewer/shellTemplate.ts` が行う。
+ * フォルダの中身と周辺の画面は、ブラウザだけで描画する island (`FolderPageShell`) が、API から取って組み立てる。
+ * この URL (`/folder-shell/`) 自体は、検索エンジンの巡回を拒む。
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { FolderPageShell } from '../components/folders';
+import { SHELL_TOKENS } from '../lib/viewer/shellTemplate';
+
+export const prerender = true;
+---
+
+<BaseLayout
+  title={SHELL_TOKENS.title}
+  description={SHELL_TOKENS.description}
+  image={SHELL_TOKENS.imageUrl}
+  canonicalUrl={SHELL_TOKENS.canonicalUrl}
+  twitterCard={SHELL_TOKENS.cardType as 'summary'}
+  noindex={true}
+>
+  <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+    <FolderPageShell client:only="react" />
+  </div>
+</BaseLayout>

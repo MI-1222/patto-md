@@ -442,6 +442,31 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     expect(container.textContent).toContain('このフォルダは空です。');
   });
 
+  it('ブラウザで取得したとき、タブの題名をフォルダの名前に合わせる。', async () => {
+    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents([]));
+    await render();
+
+    expect(document.title).toBe('フォルダ r - patto-md');
+  });
+
+  it('別名で開いて取得したとき、クエリとフラグメントを保ち、アドレスを正規の slug へ置き換える。', async () => {
+    (
+      window as unknown as { happyDOM: { setURL: (url: string) => void } }
+    ).happyDOM.setURL('https://web.example.test/f/old-name?tag=rust#x');
+    routes['/api/folders/old-name'] = () => json(detailOf('r'));
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      json(documents([]));
+    const historyLength = window.history.length;
+    await render({ slug: 'old-name' });
+
+    expect(window.location.pathname).toBe('/f/r');
+    expect(window.location.search).toBe('?tag=rust');
+    expect(window.location.hash).toBe('#x');
+    expect(window.history.length).toBe(historyLength);
+  });
+
   it('パスコードが必要なときは、フォルダの名前と保護されている旨を出す。', async () => {
     routes['/api/folders/r'] = () =>
       json(
@@ -456,6 +481,25 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     });
     expect(container.querySelector('h1')?.textContent).toBe('秘密');
     expect(container.textContent).toContain('パスコードで保護されています。');
+  });
+
+  it('保護のフォルダを別名で開いたときも、アドレスを正規の slug へ置き換え、タブの題名を名前に合わせる。', async () => {
+    (
+      window as unknown as { happyDOM: { setURL: (url: string) => void } }
+    ).happyDOM.setURL('https://web.example.test/f/old-name?tag=rust');
+    routes['/api/folders/old-name'] = () =>
+      json(
+        {
+          error: { message: '認証が必要です。' },
+          folder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
+        },
+        401,
+      );
+    await render({ slug: 'old-name' });
+
+    expect(window.location.pathname).toBe('/f/r');
+    expect(window.location.search).toBe('?tag=rust');
+    expect(document.title).toBe('秘密 - patto-md');
   });
 
   describe('題名の検索', () => {

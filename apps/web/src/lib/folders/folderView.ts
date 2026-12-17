@@ -1,7 +1,7 @@
 /**
  * フォルダのページの表示に使う、純粋な関数と定数。
  */
-import type { FolderVisibility } from '@patto-md/shared';
+import { validateFolderSlug, type FolderVisibility } from '@patto-md/shared';
 import type { FolderTreeState, TreeFolder } from './folderTree';
 
 /** フォルダの公開範囲の表示名。 */
@@ -63,6 +63,40 @@ export function describeFolderCounts(folder: TreeFolder): string {
  */
 export function buildFolderPath(slug: string): string {
   return `/f/${encodeURIComponent(slug)}`;
+}
+
+/**
+ * フォルダのページのパス (`/f/<slug>`) から、slug を取り出す。
+ *
+ * 末尾のスラッシュは許す。slug は URL 符号化を戻す。形式 (長さと文字種) の検査は、
+ * 共有の規則 (`validateFolderSlug`、予約語は許す) に一致し、正規化で変わらない slug だけを受け取る。
+ *
+ * @param pathname - URL のパス。
+ * @returns slug。フォルダのページのパスでない場合や、形式が正しくない場合は `null`。
+ */
+export function parseFolderSlugFromPath(pathname: string): string | null {
+  const match = /^\/f\/([^/]+)\/?$/.exec(pathname);
+  if (!match) {
+    return null;
+  }
+  let slug: string;
+  try {
+    slug = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  return isFolderSlug(slug) ? slug : null;
+}
+
+/**
+ * フォルダの slug として、長さと文字種が正しいかを判定する。
+ *
+ * @param slug - 検査する文字列。
+ * @returns 正しければ `true`。
+ */
+export function isFolderSlug(slug: string): boolean {
+  const result = validateFolderSlug(slug, { allowReserved: true });
+  return result.ok && result.slug === slug;
 }
 
 /**
