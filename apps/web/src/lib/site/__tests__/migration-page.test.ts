@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { initMigrationPage } from '../migration-page';
+import { initMigrationPage, prepareMigrationPage } from '../migration-page';
 import { encodeMigrationHash } from '../../storage/migration';
 import { getMyDocumentIds } from '../../storage/myDocuments';
 import { getDocumentTokens, saveDocumentTokens } from '../../storage/tokens';
@@ -169,5 +169,120 @@ describe('移行の画面の操作', () => {
 
     expect(window.location.hash).toBe('');
     expect(parts(section).action.hidden).toBe(true);
+  });
+});
+
+describe('静的な移行の画面の準備 (`prepareMigrationPage`)', () => {
+  const WORKERS_DEV_PAGE = 'https://patto-md-web.example.workers.dev/migrate';
+  const CUSTOM_DOMAIN_PAGE = 'https://docs.example.com/migrate';
+
+  /**
+   * 静的な HTML と同じ、3 つの区画を持つ画面を作る。
+   *
+   * @param siteOrigin - `data-site-origin` に埋める正規のオリジン。
+   */
+  function renderStaticPage(siteOrigin: string): void {
+    document.body.innerHTML = `
+      <div data-site-origin="${siteOrigin}">
+        <p data-migration-missing hidden>移行先なし</p>
+        <section data-migration-export hidden>
+          <p data-migration-summary>確認中</p>
+          <button type="button" data-migration-action hidden>移す</button>
+          <a href="/" data-migration-home>開く</a>
+        </section>
+        <section data-migration-import hidden>
+          <p data-migration-summary>受け取りなし</p>
+          <button type="button" data-migration-action hidden>取り込む</button>
+          <a href="/documents?mine=1" data-migration-done hidden>開く</a>
+        </section>
+      </div>
+    `;
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('workers.dev で正規のオリジンがあれば、移行元だけを残し、移行先の URL を設定する。', () => {
+    renderStaticPage('https://docs.example.com');
+
+    prepareMigrationPage(document, WORKERS_DEV_PAGE);
+
+    const section = document.querySelector<HTMLElement>(
+      '[data-migration-export]',
+    );
+    expect(section?.hidden).toBe(false);
+    expect(section?.dataset.target).toBe('https://docs.example.com/migrate');
+    expect(
+      section?.querySelector<HTMLAnchorElement>('[data-migration-home]')?.href,
+    ).toBe('https://docs.example.com/');
+    expect(document.querySelector('[data-migration-import]')).toBeNull();
+    expect(document.querySelector('[data-migration-missing]')).toBeNull();
+  });
+
+  it('workers.dev で正規のオリジンが無ければ、移行先が無い旨だけを残す。', () => {
+    renderStaticPage('');
+
+    prepareMigrationPage(document, WORKERS_DEV_PAGE);
+
+    expect(
+      document.querySelector<HTMLElement>('[data-migration-missing]')?.hidden,
+    ).toBe(false);
+    expect(document.querySelector('[data-migration-export]')).toBeNull();
+    expect(document.querySelector('[data-migration-import]')).toBeNull();
+  });
+
+  it.each(['', 'not-a-url', 'http://docs.example.com'])(
+    'workers.dev で正規のオリジン「%s」が無効なら、移行先が無い旨だけを残す。',
+    (origin) => {
+      renderStaticPage(origin);
+
+      prepareMigrationPage(document, WORKERS_DEV_PAGE);
+
+      expect(document.querySelector('[data-migration-missing]')).not.toBeNull();
+      expect(document.querySelector('[data-migration-export]')).toBeNull();
+    },
+  );
+
+  it('正規のオリジンの要素が無い場合は、workers.dev でも移行先が無い旨を残す。', () => {
+    renderStaticPage('https://docs.example.com');
+    document.querySelector('[data-site-origin]')?.removeAttribute(
+      'data-site-origin',
+    );
+
+    prepareMigrationPage(document, WORKERS_DEV_PAGE);
+
+    expect(document.querySelector('[data-migration-missing]')).not.toBeNull();
+    expect(document.querySelector('[data-migration-export]')).toBeNull();
+  });
+
+  it('それ以外のアドレスでは、移行先だけを残す。', () => {
+    renderStaticPage('https://docs.example.com');
+
+    prepareMigrationPage(document, CUSTOM_DOMAIN_PAGE);
+
+    expect(
+      document.querySelector<HTMLElement>('[data-migration-import]')?.hidden,
+    ).toBe(false);
+    expect(document.querySelector('[data-migration-export]')).toBeNull();
+    expect(document.querySelector('[data-migration-missing]')).toBeNull();
+  });
+
+  it('準備の後の初期化で、移行先は受け取った情報を取り込める。', () => {
+    renderStaticPage('https://docs.example.com');
+    window.localStorage.clear();
+    const hash = encodeMigrationHash({
+      documents: [{ id: DOCUMENT_ID, editToken: EDIT_TOKEN }],
+      documentIds: [DOCUMENT_ID],
+    });
+    window.history.replaceState(null, '', `/migrate#${hash}`);
+
+    prepareMigrationPage(document, CUSTOM_DOMAIN_PAGE);
+    initMigrationPage(document);
+
+    const action = document.querySelector<HTMLButtonElement>(
+      '[data-migration-import] [data-migration-action]',
+    );
+    expect(action?.hidden).toBe(false);
   });
 });

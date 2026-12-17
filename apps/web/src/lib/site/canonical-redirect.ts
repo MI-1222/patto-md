@@ -5,6 +5,7 @@ const WORKERS_DEV_SUFFIX = '.workers.dev';
  * 移行の画面のパス。
  *
  * `workers.dev` のオリジンに保存した情報を正規のオリジンへ移すため、このパスだけは転送しない。
+ * 移行の画面は静的な資産として返り、Worker を通らないため、この除外は、静的でない配信に戻した場合の備えである。
  */
 export const MIGRATION_PATH = '/migrate';
 
