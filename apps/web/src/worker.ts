@@ -1,7 +1,8 @@
 /**
  * Worker の入口。
  *
- * Astro が生成する既定の入口を包み、閲覧ページの殻の経路 (`handleViewerShell`) を先に処理する。
+ * Astro が生成する既定の入口を包み、閲覧ページとフォルダのページの殻の経路
+ * (`handleViewerShell`、`handleFolderShell`) を先に処理する。
  * 殻で扱わない要求は、そのまま Astro へ渡す。
  */
 
@@ -11,6 +12,7 @@ import {
   handleViewerShell,
   type ViewerShellEnv,
 } from './lib/viewer/shellHandler';
+import { handleFolderShell } from './lib/folders/shellHandler';
 
 /**
  * Astro の既定の入口を包んだ入口を作る。
@@ -29,10 +31,9 @@ export function createExports(manifest: SSRManifest) {
         env: Parameters<typeof astroFetch>[1] & ViewerShellEnv,
         context: Parameters<typeof astroFetch>[2],
       ) {
-        const shell = await handleViewerShell(
-          request as unknown as Request,
-          env,
-        );
+        const shell =
+          (await handleViewerShell(request as unknown as Request, env)) ??
+          (await handleFolderShell(request as unknown as Request, env));
         return shell ?? astroFetch(request, env, context);
       },
     },
