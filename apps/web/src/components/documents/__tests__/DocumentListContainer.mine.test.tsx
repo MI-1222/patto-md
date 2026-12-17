@@ -101,6 +101,38 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     expect(container.querySelector('h1')?.textContent).toBe('マイ文書');
   });
 
+  it('初期データが無いとき、URL が mine=1 なら最初の描画から自分の文書の見出しと読み込み中の表示にし、マウント後に取得する。', async () => {
+    window.history.replaceState(null, '', '/documents?mine=1');
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          apiBaseUrl="http://localhost:8787"
+          initialUser={USER}
+        />,
+      );
+    });
+
+    expect(container.querySelector('h1')?.textContent).toBe('マイ文書');
+    expect(documentUrls().at(-1)?.searchParams.get('mine')).toBe('true');
+  });
+
+  it('初期データが無いとき、URL に絞り込みが無くても全体の一覧をマウント後に取得する。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+
+    expect(documentUrls()).toHaveLength(1);
+    expect(documentUrls()[0].searchParams.get('mine')).toBeNull();
+    expect(container.querySelector('h1')?.textContent).toBe(
+      '公開ドキュメント一覧',
+    );
+  });
+
   it('initialMine を渡すと、サーバー側の描画から自分の文書の見出しと読み込み中の表示にする。', () => {
     const html = renderToString(
       <DocumentListContainer
