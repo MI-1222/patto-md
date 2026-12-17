@@ -11,6 +11,12 @@ export const MAX_TOTAL_FILE_SIZE = 30 * 1024 * 1024;
 /** OGP 画像 (ブラウザが生成する PNG) の最大サイズ (バイト単位、300KB)。 */
 export const MAX_OGP_IMAGE_SIZE = 300 * 1024;
 
+/**
+ * 文書のメタデータだけを求めたときに、本文から読む先頭のバイト数。
+ * 説明文の抽出と先頭画像の検出に使い、大きい文書でも読む量を一定に抑える。
+ */
+export const DOCUMENT_META_EXCERPT_BYTES = 8 * 1024;
+
 /** OGP 画像の MIME タイプ。 */
 export const OGP_IMAGE_MIME_TYPE = 'image/png';
 

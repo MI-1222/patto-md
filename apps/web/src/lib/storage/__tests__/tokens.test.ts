@@ -12,6 +12,7 @@ import {
   consumeTokenFromUrlHash,
   savePasscodeViewToken,
   saveFolderPasscodeViewToken,
+  getFolderPasscodeViewToken,
   getPasscodeViewToken,
   removePasscodeViewToken,
 } from '../tokens.ts';
@@ -381,6 +382,29 @@ describe('クライアント側トークン管理 (`tokens`)', () => {
       saveFolderPasscodeViewToken('', 'token');
       saveFolderPasscodeViewToken('folder-root-1', '');
       expect(mockCookie).toBe('');
+    });
+
+    it('保存したフォルダの閲覧トークンを、Cookie から取得できること。', () => {
+      saveFolderPasscodeViewToken('folder-root-1', 'header.payload.signature');
+      saveFolderPasscodeViewToken('folder-root-2', 'other.token.value');
+
+      expect(getFolderPasscodeViewToken('folder-root-1')).toBe(
+        'header.payload.signature',
+      );
+    });
+
+    it('URL エンコードされた値はデコードし、デコードできない値はそのまま返すこと。', () => {
+      mockCookie =
+        'patto_doc_auth_folder_folder-root-1=a%2Bb%3D; patto_doc_auth_folder_folder-root-2=%E0%A4%A';
+
+      expect(getFolderPasscodeViewToken('folder-root-1')).toBe('a+b=');
+      expect(getFolderPasscodeViewToken('folder-root-2')).toBe('%E0%A4%A');
+    });
+
+    it('保存されていないフォルダと、不正なフォルダの ID では null を返すこと。', () => {
+      expect(getFolderPasscodeViewToken('folder-root-1')).toBeNull();
+      expect(getFolderPasscodeViewToken('a=b; Path=/x')).toBeNull();
+      expect(getFolderPasscodeViewToken('')).toBeNull();
     });
   });
 

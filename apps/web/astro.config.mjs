@@ -46,6 +46,8 @@ export default defineConfig({
     imageService: 'compile',
     // Vitest の Vite サーバーは HTTP サーバーを持たず、ローカルの Workers ランタイムが破棄されずに残るため、テストの実行中は起動しない。
     platformProxy: { enabled: process.env.VITEST !== 'true' },
+    // 閲覧ページの殻を先に処理する入口。Astro の既定の入口を包む。
+    workerEntryPoint: { path: 'src/worker.ts' },
   }),
   integrations: [react()],
   vite: {

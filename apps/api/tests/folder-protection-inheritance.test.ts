@@ -189,6 +189,10 @@ describe('保護のフォルダの文書の取得 (GET /api/documents/:id)', () 
     assert.equal(body.document.title, '');
     assert.equal(body.document.content, '');
     assert.equal(body.folder.slug, 'slug-f1');
+    assert.equal(
+      (body.folder as { accessRootId?: string }).accessRootId,
+      body.folder.id,
+    );
     // 共有のスキーマが、実際の応答の形と食い違わないことを確かめる。
     const parsed = documentProtectedResponseSchema.safeParse(body);
     assert.equal(parsed.success, true);
@@ -539,6 +543,12 @@ describe('階層のフォルダでの保護の継承 (文書)', () => {
     const denied = await api.get('docInChild01');
     assert.equal(denied.status, 401);
     assert.deepEqual(api.bucketReads, []);
+    // 閲覧トークンは境界の親の ID で保存されるため、直接のフォルダ (子) ではなく親の ID も示す。
+    const deniedBody = (await denied.json()) as {
+      folder: { id: string; accessRootId: string };
+    };
+    assert.equal(deniedBody.folder.id, child.id);
+    assert.equal(deniedBody.folder.accessRootId, 'f1');
 
     const token = await viewToken(
       getFolderViewSubject('f1'),

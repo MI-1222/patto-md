@@ -35,6 +35,7 @@ import {
 import { DocumentViewTabs } from '../../../components/revisions';
 import { FolderIcon } from '../../../components/svg/ActionIcons';
 import { buildFolderPath } from '../../../lib/folders/folderView';
+import { VIEWER_ARTICLE_CLASS } from '../../../lib/viewer/articleClass';
 
 const { id } = Astro.params;
 
@@ -114,8 +115,7 @@ const browserRenderAttributes = {
 };
 
 /** 本文の `<article>` に付けるクラス。 */
-const articleClass =
-  'prose prose-invert max-w-none pl-3.5 sm:pl-6 text-neutral-200 [&>h1:first-child]:hidden prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-img:rounded-lg prose-table:overflow-x-auto';
+const articleClass = VIEWER_ARTICLE_CLASS;
 ---
 
 <BaseLayout
@@ -230,30 +230,11 @@ const articleClass =
 </BaseLayout>
 
 <script>
-  import { renderAllMermaidBlocks } from '../../../lib/mermaid';
-  import { MATH_SOURCE_CLASS, renderAllMathBlocks } from '../../../lib/math';
-  import { initLineNumbersViewer } from '../../../lib/viewer/lineNumbers';
-  import { createLineLinkToast } from '../../../lib/viewer/lineLinkToast';
+  import { initRenderedArticle } from '../../../lib/viewer/renderedArticle';
   import {
     isBrowserRenderPending,
     mountBrowserRender,
   } from '../../../lib/viewer/browserRenderedArticle';
-
-  /** 描画済みの本文に、行番号リンク、Mermaid、数式の描画を適用する。 */
-  function initRenderedArticle(article: HTMLElement) {
-    const lineLinkToast = createLineLinkToast(document);
-    initLineNumbersViewer(article, (message) => {
-      lineLinkToast.show(message);
-    });
-
-    if (document.querySelector('.mermaid-block')) {
-      void renderAllMermaidBlocks();
-    }
-
-    if (document.querySelector(`.${MATH_SOURCE_CLASS}`)) {
-      void renderAllMathBlocks();
-    }
-  }
 
   const article = document.querySelector('article.prose');
   if (article instanceof HTMLElement) {

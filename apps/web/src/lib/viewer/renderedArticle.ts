@@ -1,0 +1,33 @@
+/**
+ * 描画済みの本文 (`<article>`) に、閲覧ページの機能を取り付ける処理。
+ *
+ * サーバーで描画した本文と、ブラウザの Web Worker で描画した本文の、どちらにも同じ処理を適用する。
+ */
+
+import { MATH_SOURCE_CLASS, renderAllMathBlocks } from '../math';
+import { renderAllMermaidBlocks } from '../mermaid';
+import { createLineLinkToast } from './lineLinkToast';
+import { initLineNumbersViewer } from './lineNumbers';
+
+/**
+ * 描画済みの本文に、行番号リンク、Mermaid、数式の描画を適用する。
+ *
+ * @param article - 描画済みの本文の要素。
+ * @returns 行番号リンクのイベントリスナーを解除するクリーンアップ関数。
+ */
+export function initRenderedArticle(article: HTMLElement): () => void {
+  const lineLinkToast = createLineLinkToast(document);
+  const cleanup = initLineNumbersViewer(article, (message) => {
+    lineLinkToast.show(message);
+  });
+
+  if (document.querySelector('.mermaid-block')) {
+    void renderAllMermaidBlocks();
+  }
+
+  if (document.querySelector(`.${MATH_SOURCE_CLASS}`)) {
+    void renderAllMathBlocks();
+  }
+
+  return cleanup;
+}

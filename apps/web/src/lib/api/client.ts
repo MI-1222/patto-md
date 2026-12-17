@@ -449,6 +449,7 @@ export interface FetchDocumentResult {
  *   `includeCredentials` を指定すると、別のオリジンの API へもセッションの `Cookie` を送る。
  *   トークンを持たないログイン中の所有者が、保護文書の本文を取得する場合に使う。
  *   `allowMasked` を指定すると、本文が伏せられた保護文書の 401 を、例外にせず `isProtected` の文書として返す。
+ *   `metaOnly` を指定すると、本文の全体と添付を読まず、題名や OGP の材料だけを求める (`content` は空文字列)。
  * @returns ドキュメント詳細および `Cache-Control` ヘッダー値を含むオブジェクト。
  */
 export async function fetchDocument(
@@ -461,10 +462,11 @@ export async function fetchDocument(
     omitCredentials?: boolean;
     includeCredentials?: boolean;
     allowMasked?: boolean;
+    metaOnly?: boolean;
   },
 ): Promise<FetchDocumentResult> {
   /** ドキュメント詳細取得APIのエンドポイントURL。 */
-  const url = `${baseUrl}/api/documents/${id}`;
+  const url = `${baseUrl}/api/documents/${id}${options?.metaOnly ? '?view=meta' : ''}`;
 
   const headers: Record<string, string> = {};
   if (options?.cookie) {
