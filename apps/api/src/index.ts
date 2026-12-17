@@ -15,6 +15,7 @@ import type { AppEnv } from './types.ts';
 
 export * from './types.ts';
 export { resolveAllowedOrigin } from './lib/cors.ts';
+export { CollabRoom } from './collab/durable-object.ts';
 
 /** Hono アプリケーションインスタンスの初期化。 */
 const app = new Hono<AppEnv>();

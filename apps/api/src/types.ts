@@ -26,6 +26,8 @@ export type AppBindings = Env & {
   AUTH_REDIRECT_BASE_URL?: string;
   /** JWT 署名用シークレットキー。 */
   JWT_SECRET?: string;
+  /** 文書ごとの同時編集の部屋 (`CollabRoom`)。`wrangler types` の再生成までは、ここで型を補う。 */
+  COLLAB_ROOM: DurableObjectNamespace;
 };
 
 /** 認証済みドキュメント情報レコード。 */

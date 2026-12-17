@@ -35,6 +35,22 @@
       "migrations_dir": "migrations"
     }
   ],
+  // 文書ごとの同時編集の部屋 (Durable Objects、SQLite バックエンド、WebSocket Hibernation)。
+  // 日次の無料枠の保護は、API の Worker 側で行う。
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "COLLAB_ROOM",
+        "class_name": "CollabRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-collab-room",
+      "new_sqlite_classes": ["CollabRoom"]
+    }
+  ],
   // R2 オブジェクトストレージのバインディング定義。
   "r2_buckets": [
     {

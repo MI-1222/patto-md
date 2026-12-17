@@ -1,0 +1,299 @@
+/**
+ * 同時編集の部屋 (文書ごとに 1 つ) の中核。
+ *
+ * Durable Objects の API (`cloudflare:workers`) に依存せず、保存先と接続を引数の形で受け取る。
+ * そのため、Node.js の単体テストで、接続、同期、保存、復元を検査できる。
+ */
+
+import { CollabProtocolError, CollabSync, encodeUpdateMessage } from './sync.ts';
+
+/** 接続を閉じるときの Close Code: 形式の不正や上限の超過。 */
+export const CLOSE_CODE_PROTOCOL_VIOLATION = 4400;
+
+/** 保存する部屋の状態。 */
+export interface RoomSnapshot {
+  /** Yjs の状態 (更新の形式)。まだ何も無い場合は `null`。 */
+  state: Uint8Array | null;
+  /** 初期の本文を投入済みか。 */
+  seeded: boolean;
+  /**
+   * 部屋の状態の元になった文書の `updated_at`。
+   * 文書が部屋の外 (CLI や MCP) で更新されたかの判定に使う。不明なら `null`。
+   */
+  baseUpdatedAt: string | null;
+}
+
+/** 部屋の状態の保存先。Durable Objects の SQLite で実装する。 */
+export interface RoomStore {
+  /** 保存済みの状態を読む。 */
+  load(): RoomSnapshot;
+  /** 状態を保存する。 */
+  save(snapshot: RoomSnapshot): void;
+  /** 保存済みの状態を消す。 */
+  clear(): void;
+}
+
+/** 部屋が扱う接続。 */
+export interface RoomConnection {
+  /** 接続の識別子。 */
+  readonly id: string;
+  /** 読み取り専用か。 */
+  readonly readOnly: boolean;
+  /** メッセージを送る。 */
+  send(data: Uint8Array): void;
+  /** 接続を閉じる。 */
+  close(code: number, reason: string): void;
+}
+
+/** 部屋を使い始めるときの情報。 */
+export interface RoomPreparation {
+  /** 文書の現在の `updated_at`。 */
+  baseUpdatedAt: string;
+  /** 初期の本文を読む関数。部屋が空のときだけ呼ぶ。 */
+  loadSeedText: () => Promise<string>;
+}
+
+/**
+ * 同時編集の部屋。
+ */
+export class CollabRoomCore {
+  private sync: CollabSync | null = null;
+  private baseUpdatedAt: string | null = null;
+  private dirty = false;
+  private readonly connections = new Map<string, RoomConnection>();
+  private readonly store: RoomStore;
+
+  /**
+   * @param store - 状態の保存先。
+   */
+  constructor(store: RoomStore) {
+    this.store = store;
+  }
+
+  /**
+   * 部屋を使える状態にする。接続を受ける前に呼ぶ。
+   *
+   * 保存済みの状態を復元する。ただし、接続が 1 つも無く、文書が部屋の外で更新されていた場合
+   * (`baseUpdatedAt` が保存した値と違う場合) は、メモリと保存済みの状態を捨てて、文書から作り直す。
+   * 準備済みで、接続があるか、文書が更新されていなければ、何もしない。
+   * 空の部屋には、初期の本文を投入する。
+   *
+   * @param preparation - 文書の現在の版と、初期の本文を読む関数。
+   */
+  async prepare(preparation: RoomPreparation): Promise<void> {
+    if (this.sync) {
+      // 使用中、または文書が部屋の外で更新されていなければ、メモリの状態をそのまま使う。
+      if (this.baseUpdatedAt === null) {
+        // 基準の版が未記録の状態は、与えられた版を基準にする。
+        this.baseUpdatedAt = preparation.baseUpdatedAt;
+      }
+      if (
+        this.connections.size > 0 ||
+        this.baseUpdatedAt === preparation.baseUpdatedAt
+      ) {
+        return;
+      }
+      // 接続が無く、文書が部屋の外で更新された。文書側の更新を正とし、メモリの状態は未保存の分も含めて捨てる。
+      this.sync = null;
+      this.dirty = false;
+    }
+    const stored = this.store.load();
+    const isStale =
+      stored.baseUpdatedAt !== null &&
+      stored.baseUpdatedAt !== preparation.baseUpdatedAt;
+    // 古い状態の保存先は、新しい本文の投入の保存で置き換わる。投入に失敗した場合は、残して次の準備で再び古いと判定する。
+    const snapshot: RoomSnapshot = isStale
+      ? { state: null, seeded: false, baseUpdatedAt: null }
+      : stored;
+
+    // 投入に失敗したときに、空の部屋が残らないよう、成功してから公開する。
+    const sync = new CollabSync(snapshot.state ?? undefined, snapshot.seeded);
+    const needsSeed = sync.isEmpty();
+    if (needsSeed) {
+      sync.seed(await preparation.loadSeedText());
+    }
+    this.sync = sync;
+    this.baseUpdatedAt = snapshot.baseUpdatedAt ?? preparation.baseUpdatedAt;
+    // 保存に失敗しても、更新の中継と未保存の印が働くよう、先に結びつける。
+    this.watchUpdates(sync);
+    if (needsSeed) {
+      this.dirty = true;
+      try {
+        this.flush();
+      } catch {
+        // 投入は済んでいるため、保存の失敗は準備の失敗にしない。未保存の印が残り、呼び出し側が保存をやり直す。
+      }
+    }
+  }
+
+  /** 本文の更新を、未保存の印と、他の接続への中継に結びつける。 */
+  private watchUpdates(sync: CollabSync): void {
+    sync.onUpdate((update, origin) => {
+      this.dirty = true;
+      const message = encodeUpdateMessage(update);
+      for (const [id, connection] of this.connections) {
+        if (id !== origin) {
+          connection.send(message);
+        }
+      }
+    });
+  }
+
+  /**
+   * 休止から復帰したときに、保存済みの状態から部屋を復元する。
+   *
+   * 初期の本文は投入しない。保存済みの状態が無ければ、準備前のままにする。
+   * 復帰前から続く接続は、`attachExisting` で戻す。
+   */
+  restore(): void {
+    if (this.sync) {
+      return;
+    }
+    const stored = this.store.load();
+    if (stored.state === null && !stored.seeded) {
+      return;
+    }
+    let sync: CollabSync;
+    try {
+      sync = new CollabSync(stored.state ?? undefined, stored.seeded);
+    } catch {
+      // 壊れた保存済みの状態は捨てる。次の準備で、文書の本文から作り直す。
+      this.store.clear();
+      return;
+    }
+    this.sync = sync;
+    this.baseUpdatedAt = stored.baseUpdatedAt;
+    this.watchUpdates(sync);
+  }
+
+  /** 準備 (`prepare` か `restore`) が済んでいるか。 */
+  isReady(): boolean {
+    return this.sync !== null;
+  }
+
+  /**
+   * 休止から復帰したときに、続いている接続を戻す。同期の開始のメッセージは送らない。
+   *
+   * @param connection - 戻す接続。
+   */
+  attachExisting(connection: RoomConnection): void {
+    this.connections.set(connection.id, connection);
+  }
+
+  /** 接続の数。 */
+  connectionCount(): number {
+    return this.connections.size;
+  }
+
+  /** 未保存の更新があるか。 */
+  isDirty(): boolean {
+    return this.dirty;
+  }
+
+  /** 本文の全体。準備前は空文字。 */
+  getText(): string {
+    return this.sync?.getText() ?? '';
+  }
+
+  /**
+   * 接続を加え、同期の開始のメッセージを送る。
+   *
+   * @param connection - 加える接続。
+   */
+  addConnection(connection: RoomConnection): void {
+    const sync = this.requireSync();
+    this.connections.set(connection.id, connection);
+    for (const message of sync.greeting()) {
+      connection.send(message);
+    }
+  }
+
+  /**
+   * 接続からのメッセージを処理する。形式が不正な場合は、接続を閉じる。
+   *
+   * @param connectionId - 送信元の接続の識別子。
+   * @param data - 受信したバイト列。
+   */
+  receive(connectionId: string, data: Uint8Array): void {
+    const connection = this.connections.get(connectionId);
+    if (!connection) {
+      return;
+    }
+    const sync = this.requireSync();
+    try {
+      const result = sync.receive(connectionId, data, {
+        readOnly: connection.readOnly,
+      });
+      for (const reply of result.replies) {
+        connection.send(reply);
+      }
+      for (const broadcast of result.broadcasts) {
+        this.broadcastExcept(connectionId, broadcast);
+      }
+    } catch (error) {
+      if (!(error instanceof CollabProtocolError)) {
+        throw error;
+      }
+      connection.close(CLOSE_CODE_PROTOCOL_VIOLATION, error.message);
+      this.removeConnection(connectionId);
+    }
+  }
+
+  /**
+   * 接続を外し、退出を他の接続へ知らせる。
+   *
+   * @param connectionId - 外す接続の識別子。
+   * @returns 残りの接続の数。
+   */
+  removeConnection(connectionId: string): number {
+    if (this.connections.delete(connectionId) && this.sync) {
+      for (const message of this.sync.disconnect(connectionId)) {
+        this.broadcastExcept(connectionId, message);
+      }
+    }
+    return this.connections.size;
+  }
+
+  /**
+   * 状態を保存する。未保存の更新が無ければ何もしない。
+   */
+  flush(): void {
+    if (!this.sync || !this.dirty) {
+      return;
+    }
+    this.store.save({
+      state: this.sync.encodeState(),
+      seeded: this.sync.hasSeeded(),
+      baseUpdatedAt: this.baseUpdatedAt,
+    });
+    this.dirty = false;
+  }
+
+  /**
+   * 文書の確定した版を記録する。確定した Markdown を書き込んだ後に呼ぶ。
+   *
+   * @param updatedAt - 確定後の文書の `updated_at`。
+   */
+  markCommitted(updatedAt: string): void {
+    this.baseUpdatedAt = updatedAt;
+    this.dirty = true;
+    this.flush();
+  }
+
+  /** 準備の済んだ同期の状態を返す。 */
+  private requireSync(): CollabSync {
+    if (!this.sync) {
+      throw new Error('部屋の準備が済んでいません。');
+    }
+    return this.sync;
+  }
+
+  /** 送信元を除く、すべての接続へ送る。 */
+  private broadcastExcept(exceptId: string, message: Uint8Array): void {
+    for (const [id, connection] of this.connections) {
+      if (id !== exceptId) {
+        connection.send(message);
+      }
+    }
+  }
+}
