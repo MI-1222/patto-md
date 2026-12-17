@@ -91,4 +91,10 @@ export interface ResolveOgpOptions {
 
   /** デフォルトのサービス共通OGP画像パス。未指定時は `/ogp.jpeg`。 */
   defaultImagePath?: string;
+
+  /**
+   * 文書ごとの OGP 画像が無い文書で、本文または添付の先頭画像を `og:image` に使うか。
+   * 本文の相対パスの画像を、配信される URL へ解決できない場合があるため、未指定時は使わず、既定の画像にする。
+   */
+  useFirstImage?: boolean;
 }

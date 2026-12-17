@@ -289,6 +289,12 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
     defaultImagePath: '/ogp.jpeg',
   };
 
+  /** 本文と添付の先頭画像を使う設定。 */
+  const firstImageOptions: ResolveOgpOptions = {
+    ...defaultOptions,
+    useFirstImage: true,
+  };
+
   it('通常公開ドキュメント (固有画像あり) で `summary_large_image` を設定すること。', () => {
     const doc: OgpDocumentSource = {
       id: 'abc123xyz789',
@@ -302,7 +308,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
       attachments: [],
     };
 
-    const ogp = resolveDocumentOgp(doc, defaultOptions);
+    const ogp = resolveDocumentOgp(doc, firstImageOptions);
 
     expect(ogp.title).toBe('テストドキュメント - patto-md');
     expect(ogp.description).toBe('テストの要約文。');
@@ -315,6 +321,23 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
     );
     expect(ogp.publishedTime).toBe('2026-11-01T10:00:00.000Z');
     expect(ogp.modifiedTime).toBe('2026-11-01T11:00:00.000Z');
+  });
+
+  it('`useFirstImage` が未指定の場合は、本文と添付の先頭画像を使わず、既定の OGP 画像と `summary` を適用。', () => {
+    const doc: OgpDocumentSource = {
+      id: 'abc123xyz789',
+      title: '画像つきのドキュメント',
+      content: '![写真](photo1.jpg)',
+      attachments: [{ r2Key: 'exp-7d/attach.png', mimeType: 'image/png' }],
+      visibility: 'public',
+      isProtected: false,
+      updatedAt: '2026-11-01T11:00:00.000Z',
+    };
+
+    const ogp = resolveDocumentOgp(doc, defaultOptions);
+
+    expect(ogp.imageUrl).toBe('https://patto.md/ogp.jpeg');
+    expect(ogp.cardType).toBe('summary');
   });
 
   it('固有画像がない場合はデフォルトOGP画像と `summary` カード種別を適用すること。', () => {
@@ -345,7 +368,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
       updatedAt: '2026-11-01T11:00:00.000Z',
     };
 
-    const ogp = resolveDocumentOgp(doc, defaultOptions);
+    const ogp = resolveDocumentOgp(doc, firstImageOptions);
 
     expect(ogp.imageUrl).toBe('https://patto.md/ogp.jpeg');
     expect(ogp.cardType).toBe('summary');
@@ -360,7 +383,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
       isProtected: false,
     };
 
-    const ogp = resolveDocumentOgp(doc, defaultOptions);
+    const ogp = resolveDocumentOgp(doc, firstImageOptions);
 
     expect(ogp.imageUrl).toBe('https://patto.md/ogp.jpeg');
     expect(ogp.cardType).toBe('summary');
@@ -378,6 +401,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
     const ogp = resolveDocumentOgp(doc, {
       currentUrl: 'http://localhost:4321/p/abc123xyz789',
       assetBaseUrl: 'http://localhost:8787',
+      useFirstImage: true,
     });
 
     expect(ogp.imageUrl).toBe('http://localhost:4321/ogp.jpeg');
@@ -395,6 +419,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
 
     const ogp = resolveDocumentOgp(doc, {
       currentUrl: 'http://localhost:4321/p/abc123xyz789',
+      useFirstImage: true,
     });
 
     expect(ogp.imageUrl).toBe('http://localhost:4321/ogp.jpeg');
@@ -413,7 +438,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
       ogpImageKey: 'exp-7d/uploads/uuid-ogp/og.png',
     };
 
-    const ogp = resolveDocumentOgp(doc, defaultOptions);
+    const ogp = resolveDocumentOgp(doc, firstImageOptions);
 
     // 画像が変わるときはキーも変わるため、キャッシュバスターは付かない。
     expect(ogp.imageUrl).toBe(
@@ -433,7 +458,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
         isProtected: false,
         ogpImageKey: 'exp-7d/uploads/uuid-ogp/og.png',
       },
-      defaultOptions,
+      firstImageOptions,
     );
 
     expect(ogp.imageUrl).toBe(
@@ -490,7 +515,7 @@ describe('ドキュメントOGP総合解決処理 (`resolveDocumentOgp`)', () =>
       isProtected: false,
     };
 
-    const ogp = resolveDocumentOgp(doc, defaultOptions);
+    const ogp = resolveDocumentOgp(doc, firstImageOptions);
 
     expect(ogp.imageUrl).toBe(
       'https://api.patto.md/api/assets/exp-7d/photo.png',
