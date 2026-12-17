@@ -52,10 +52,17 @@ const ogPageUrl = canonicalUrl || Astro.url.href;
 
 /** サーバーサイド実行時に解決されたAPIベースURL。 */
 const resolvedApiUrl = resolveServerApiBaseUrl(Astro.locals);
+
+/** 正規のオリジン。ビルド時の環境変数 `FRONTEND_ORIGIN` が未設定なら空。 */
+const siteOrigin = import.meta.env.SITE ?? '';
 ---
 
 <!doctype html>
-<html lang="ja" class="h-full bg-neutral-950 text-neutral-100 antialiased">
+<html
+  lang="ja"
+  class="h-full bg-neutral-950 text-neutral-100 antialiased"
+  data-site-origin={siteOrigin}
+>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -112,3 +119,16 @@ const resolvedApiUrl = resolveServerApiBaseUrl(Astro.locals);
     <Footer />
   </body>
 </html>
+
+<script>
+  // 静的な画面は Worker を通らず、サーバー側の転送が働かないため、`workers.dev` で開いた場合はブラウザが転送する。
+  import { resolveClientCanonicalRedirect } from '../lib/site/clientRedirect';
+
+  const redirectTo = resolveClientCanonicalRedirect(
+    window.location.href,
+    document.documentElement.dataset.siteOrigin,
+  );
+  if (redirectTo) {
+    window.location.replace(redirectTo);
+  }
+</script>
