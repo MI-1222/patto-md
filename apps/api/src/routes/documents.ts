@@ -1298,6 +1298,8 @@ documentsRouter.get('/:id', async (c) => {
           id: folder.id,
           slug: folder.slug,
           title: folder.title,
+          // 保護を継承するフォルダでは、閲覧トークンを境界のフォルダの ID で保存し、検証する。
+          accessRootId: folder.access_root_id ?? folder.id,
         },
       },
       401,

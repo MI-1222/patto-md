@@ -606,6 +606,39 @@ export function getPasscodeViewToken(documentId: string): string | null {
 }
 
 /**
+ * 保護のフォルダの閲覧用署名トークン(`JWT`)を、Web 側の `document.cookie` から取得する。
+ *
+ * ブラウザから API を直接呼ぶ画面が、`Authorization` ヘッダーで API へ渡すために使う。
+ * Web と API が別オリジンの構成では、この `Cookie` は API へ送られない。
+ *
+ * @param folderId - パスコードを照合した境界のフォルダの ID。
+ * @returns 保持されている閲覧トークン文字列。未保持時は `null`。
+ */
+export function getFolderPasscodeViewToken(folderId: string): string | null {
+  if (
+    typeof window === 'undefined' ||
+    !folderId ||
+    !FOLDER_ID_PATTERN.test(folderId)
+  ) {
+    return null;
+  }
+
+  const cookiePrefix = `${PASSCODE_AUTH_COOKIE_PREFIX}folder_${folderId}=`;
+  for (const cookie of document.cookie.split(';')) {
+    const trimmed = cookie.trim();
+    if (trimmed.startsWith(cookiePrefix)) {
+      const rawValue = trimmed.slice(cookiePrefix.length);
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return rawValue;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * 指定されたドキュメントの閲覧用署名トークンを `Cookie` および `localStorage` から削除する。
  *
  * @param documentId - 対象のドキュメントID(`slug`)。

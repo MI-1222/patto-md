@@ -389,6 +389,27 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       expect(result.cacheControl).toBe('public, max-age=60, s-maxage=300');
     });
 
+    it('`metaOnly` を指定した場合だけ、メタデータだけを求めるクエリを付けて送信する。', async () => {
+      const okResponse = {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ id: 'AbCdEf123456' }),
+      } as unknown as Response;
+      globalThis.fetch = vi.fn().mockResolvedValue(okResponse);
+
+      await fetchDocument('AbCdEf123456', 'http://localhost:8787');
+      await fetchDocument('AbCdEf123456', 'http://localhost:8787', fetch, {
+        metaOnly: true,
+      });
+
+      const urls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => url);
+      expect(urls).toEqual([
+        'http://localhost:8787/api/documents/AbCdEf123456',
+        'http://localhost:8787/api/documents/AbCdEf123456?view=meta',
+      ]);
+    });
+
     it('`omitCredentials` を指定した場合だけ、資格情報を送らない設定でGETリクエストを送信する。', async () => {
       const okResponse = {
         ok: true,
