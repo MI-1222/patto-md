@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import {
+  DOCUMENT_META_EXCERPT_BYTES,
   documentClaimRequestSchema,
   documentCommitRequestSchema,
   documentFolderSummarySchema,
@@ -113,6 +114,7 @@ import {
   createUniqueR2Key,
   getExpirationPrefix,
   getR2Text,
+  getR2TextPrefix,
   headR2Object,
   isAcceptableContentObject,
   isValidR2Key,
@@ -639,6 +641,8 @@ interface DocumentDetailExtras {
   folder_json: string | null;
   /** OGP 画像の R2 キー。無い場合は `null`。 */
   ogp_image_key: string | null;
+  /** 公開時に保存した説明文。無い場合は `null`。 */
+  description: string | null;
 }
 
 /**
@@ -1210,6 +1214,7 @@ documentsRouter.get('/:id', async (c) => {
         folder_id,
         revisions_enabled,
         ogp_image_key,
+        description,
         created_at,
         updated_at,
         (SELECT json_group_array(tag) FROM (
@@ -1325,66 +1330,92 @@ documentsRouter.get('/:id', async (c) => {
   }
   const { isExpired, protectedFolder, bearerToken } = access;
 
+  // OGP 画像には題名と説明が描かれているため、パスコード保護の文書と、保護のフォルダの文書には含めない。
+  const ogpImageAllowed = doc.visibility !== 'protected' && !protectedFolder;
+
+  // メタデータだけを求められた場合 (閲覧ページの殻) は、本文の全体と添付を読まない。
+  // 説明文が保存されていない文書と、OGP 画像が無い文書だけ、OGP の説明と先頭画像のために、本文の先頭と添付を読む。
+  const metaOnly = c.req.query('view') === 'meta';
+  const needsExcerpt =
+    metaOnly && (!doc.description || !(doc.ogp_image_key && ogpImageAllowed));
+
   // 紐づく添付ファイル一覧の取得。
   let attachments: AttachmentRecord[] = [];
-  try {
-    const attachmentResults = await c.env.DB.prepare(
-      `SELECT
-        id,
-        document_id,
-        file_name,
-        file_size,
-        mime_type,
-        r2_key,
-        created_at
-      FROM attachments
-      WHERE document_id = ?
-      ORDER BY created_at ASC`,
-    )
-      .bind(id)
-      .all<AttachmentRecord>();
+  if (!metaOnly || needsExcerpt) {
+    try {
+      const attachmentResults = await c.env.DB.prepare(
+        `SELECT
+          id,
+          document_id,
+          file_name,
+          file_size,
+          mime_type,
+          r2_key,
+          created_at
+        FROM attachments
+        WHERE document_id = ?
+        ORDER BY created_at ASC`,
+      )
+        .bind(id)
+        .all<AttachmentRecord>();
 
-    attachments = attachmentResults.results ?? [];
-  } catch (error) {
-    console.error('D1添付ファイル情報取得エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: '添付ファイルの参照に失敗しました。',
+      attachments = attachmentResults.results ?? [];
+    } catch (error) {
+      console.error('D1添付ファイル情報取得エラー:', error);
+      return c.json(
+        {
+          error: {
+            message: '添付ファイルの参照に失敗しました。',
+          },
         },
-      },
-      500,
-    );
+        500,
+      );
+    }
   }
 
   // R2からのMarkdown本文実体取得(ローカル開発時S3フォールバック対応)。
   const r2Creds = resolveR2FallbackCredentials(c.env);
 
   let content = '';
-  try {
-    const text = await getR2Text(c.env.BUCKET, doc.content_r2_key, r2Creds);
-    if (text === null) {
-      console.error(`R2オブジェクト欠落エラー: ${doc.content_r2_key}`);
+  let excerpt: string | undefined;
+  if (!metaOnly) {
+    try {
+      const text = await getR2Text(c.env.BUCKET, doc.content_r2_key, r2Creds);
+      if (text === null) {
+        console.error(`R2オブジェクト欠落エラー: ${doc.content_r2_key}`);
+        return c.json(
+          {
+            error: {
+              message: 'ドキュメント本文が見つかりません。',
+            },
+          },
+          500,
+        );
+      }
+      content = text;
+    } catch (error) {
+      console.error('R2ドキュメント本文読み込みエラー:', error);
       return c.json(
         {
           error: {
-            message: 'ドキュメント本文が見つかりません。',
+            message: 'ドキュメント本文の読み込みに失敗しました。',
           },
         },
         500,
       );
     }
-    content = text;
-  } catch (error) {
-    console.error('R2ドキュメント本文読み込みエラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'ドキュメント本文の読み込みに失敗しました。',
-        },
-      },
-      500,
-    );
+  } else if (needsExcerpt) {
+    // 先頭が読めなくても、OGP が既定の説明と画像になるだけのため、失敗は無視して続ける。
+    try {
+      excerpt =
+        (await getR2TextPrefix(
+          c.env.BUCKET,
+          doc.content_r2_key,
+          DOCUMENT_META_EXCERPT_BYTES,
+        )) ?? undefined;
+    } catch (error) {
+      console.warn('R2ドキュメント本文の先頭の読み込みエラー:', error);
+    }
   }
 
   // 残存有効期間に基づくCache-Controlヘッダーの付与。
@@ -1431,9 +1462,15 @@ documentsRouter.get('/:id', async (c) => {
     responsePayload.graceEndsAt =
       calculateGraceEndsAt(doc.expires_at) ?? undefined;
   }
-  // OGP 画像には題名と説明が描かれているため、パスコード保護の文書と、保護のフォルダの文書には含めない。
-  const ogpImageAllowed = doc.visibility !== 'protected' && !protectedFolder;
   responsePayload.ogpImageAllowed = ogpImageAllowed;
+  if (metaOnly) {
+    if (doc.description) {
+      responsePayload.description = doc.description;
+    }
+    if (excerpt) {
+      responsePayload.excerpt = excerpt;
+    }
+  }
   if (doc.ogp_image_key && ogpImageAllowed) {
     responsePayload.ogpImageKey = doc.ogp_image_key;
   }

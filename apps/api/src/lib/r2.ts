@@ -420,6 +420,33 @@ export async function readR2ObjectText(
 }
 
 /**
+ * R2 のオブジェクトの先頭の一部だけをテキストとして読む。
+ *
+ * 範囲を指定して取得するため、大きい文書でも、読む量と CPU 時間が本文の大きさに比例しない。
+ * バイト数の途中で切れた文字は、末尾の置換文字として現れるため、取り除く。
+ * バインディングの経路だけを扱い、ローカル開発向けの S3 互換 API の経路は持たない。
+ *
+ * @param bucket - Workers R2バケットバインディング。
+ * @param key - 取得対象のR2キー文字列。
+ * @param maxBytes - 読む最大のバイト数。
+ * @returns 先頭のテキスト。オブジェクトが無い場合は null。
+ */
+export async function getR2TextPrefix(
+  bucket: R2Bucket,
+  key: string,
+  maxBytes: number,
+): Promise<string | null> {
+  const object = await bucket.get(key, {
+    range: { offset: 0, length: maxBytes },
+  });
+  if (object === null) {
+    return null;
+  }
+  const bytes = await object.arrayBuffer();
+  return new TextDecoder('utf-8').decode(bytes).replace(/\uFFFD+$/, '');
+}
+
+/**
  * R2からオブジェクトのテキスト(Markdown本文等)を取得する。
  * Workersバインディングを優先し、検出できず `creds` がある場合はS3互換APIからフォールバック取得する。
  * どちらの経路も、大きさを確かめてから本体を読む。
