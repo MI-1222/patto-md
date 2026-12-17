@@ -581,6 +581,17 @@ const code = 123;
     ).toBe('題 `code-a` と `code-b` について');
   });
 
+  it('行内コードの内容は、Markdown の記法に見えても、除去せずそのまま残す。', () => {
+    // 画像の記法を行内コードで囲んだ本文は、概要が「から」だけにならない。
+    expect(
+      extractDescription('`![](/photo1.jpg)` から `![](/photo4.jpg)`'),
+    ).toBe('![](/photo1.jpg) から ![](/photo4.jpg)');
+    // リンク、強調、見出しの記法も、行内コードの中では除去しない。
+    expect(
+      extractDescription('`[a](https://example.com)` と `**b**` と `# c`'),
+    ).toBe('[a](https://example.com) と **b** と # c');
+  });
+
   it('maxLengthを超える場合は省略記号(...)を付加する。', () => {
     const markdown = 'あ'.repeat(150);
     const result = extractDescription(markdown, 100);
