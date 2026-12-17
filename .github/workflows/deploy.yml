@@ -55,7 +55,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN }}
 
-      # Web は、`workers.dev` で受けた要求 (静的なファイルを除く) を、このオリジンへ転送する。未設定なら転送しない。
+      # Web は、`workers.dev` で受けた要求を、このオリジンへ転送する。未設定なら転送しない。
+      # 静的なページ (Worker を通らない) は、ビルド時の同じ変数を使い、ブラウザが転送する。
       - name: Web Worker のデプロイ。
         run: pnpm --filter @patto-md/web run deploy --var "FRONTEND_ORIGIN:${FRONTEND_ORIGIN}"
         env:
