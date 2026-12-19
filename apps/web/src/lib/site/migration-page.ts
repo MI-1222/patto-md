@@ -71,8 +71,8 @@ function isEmptyPayload(payload: MigrationPayload): boolean {
  * @param pageUrl - 開いているアドレスの完全な URL。
  */
 export function prepareMigrationPage(root: ParentNode, pageUrl: string): void {
-  const siteOrigin = root.querySelector<HTMLElement>('[data-site-origin]')
-    ?.dataset.siteOrigin;
+  const siteOrigin =
+    root.querySelector<HTMLElement>('[data-site-origin]')?.dataset.siteOrigin;
   const target = resolveMigrationTarget(pageUrl, siteOrigin);
   const sections = {
     export: root.querySelector<HTMLElement>('[data-migration-export]'),

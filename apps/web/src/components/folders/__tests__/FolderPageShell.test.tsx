@@ -28,9 +28,12 @@ describe('フォルダのページの殻の island(`FolderPageShell`)', () => {
     root = createRoot(container);
     fetchMock = vi.fn(
       async () =>
-        new Response(JSON.stringify({ error: { message: '見つかりません。' } }), {
-          status: 404,
-        }),
+        new Response(
+          JSON.stringify({ error: { message: '見つかりません。' } }),
+          {
+            status: 404,
+          },
+        ),
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
   });

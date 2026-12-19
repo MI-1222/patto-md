@@ -261,9 +261,7 @@ describe('フォルダのページの殻の応答', () => {
     );
 
     expect(response?.status).toBe(301);
-    expect(response?.headers.get('Location')).toBe(
-      '/f/team-notes?tag=rust',
-    );
+    expect(response?.headers.get('Location')).toBe('/f/team-notes?tag=rust');
     expect(response?.headers.get('Cache-Control')).toBe('public, max-age=300');
     expect(assetsFetch).not.toHaveBeenCalled();
   });

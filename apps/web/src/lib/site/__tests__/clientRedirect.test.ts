@@ -19,7 +19,10 @@ describe('静的な画面での正規のオリジンへの転送先 (`resolveCli
 
   it('フラグメントは、転送先へ引き継ぐ。', () => {
     expect(
-      resolveClientCanonicalRedirect(`${WORKERS_DEV}/#migrate=abc`, SITE_ORIGIN),
+      resolveClientCanonicalRedirect(
+        `${WORKERS_DEV}/#migrate=abc`,
+        SITE_ORIGIN,
+      ),
     ).toBe(`${SITE_ORIGIN}/#migrate=abc`);
   });
 

@@ -246,9 +246,9 @@ describe('静的な移行の画面の準備 (`prepareMigrationPage`)', () => {
 
   it('正規のオリジンの要素が無い場合は、workers.dev でも移行先が無い旨を残す。', () => {
     renderStaticPage('https://docs.example.com');
-    document.querySelector('[data-site-origin]')?.removeAttribute(
-      'data-site-origin',
-    );
+    document
+      .querySelector('[data-site-origin]')
+      ?.removeAttribute('data-site-origin');
 
     prepareMigrationPage(document, WORKERS_DEV_PAGE);
 
