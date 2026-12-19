@@ -55,6 +55,17 @@ describe('ヘッダーの文書一覧の強調 (`headerNav`)', () => {
     ).not.toThrow();
   });
 
+  it('登録の時点で、今の URL に合わせる (静的な HTML は、ビルド時のクエリを持たない)。', () => {
+    const stop = watchHeaderDocumentsNav(root, window, () => ({
+      pathname: '/documents',
+      search: '?mine=1',
+    }));
+
+    expect(mine().classList.contains('text-blue-400')).toBe(true);
+    expect(all().classList.contains('text-blue-400')).toBe(false);
+    stop();
+  });
+
   it('戻る操作と、一覧の URL の書き換えのイベントで、今の URL に合わせ、解除できる。', () => {
     let location = { pathname: '/documents', search: '?mine=1' };
     const stop = watchHeaderDocumentsNav(root, window, () => location);

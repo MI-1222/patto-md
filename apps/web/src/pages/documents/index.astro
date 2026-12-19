@@ -2,61 +2,18 @@
 /**
  * 公開ドキュメント一覧画面のエントリーポイント。
  *
- * エッジSSR上でAPIから公開中ドキュメントの初期データを取得し、
- * クライアント側React Islandでタブ切り替えやページネーションを提供する。
+ * ビルドで静的な HTML にし、Worker を通さずに返す。
+ * 一覧のデータ、ページ番号、絞り込みは、ブラウザだけで描画する React Island が、
+ * URL のクエリを解釈して API から取得する。
  */
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import {
-  fetchDocuments,
-  getFetcher,
-  resolveServerApiBaseUrl,
-} from '../../lib/api';
 import { DocumentListContainer } from '../../components/documents';
-import { parseDocumentListUrl } from '../../lib/documents/listUrl';
-import type { DocumentListResponse } from '@patto-md/shared';
+import { getApiBaseUrl } from '../../lib/api';
 
-/** サーバーサイド実行時に解決されたAPIベースURL。 */
-const apiBaseUrl = resolveServerApiBaseUrl(Astro.locals);
-/** サーバーサイド実行時に解決されたFetcher(Service Binding優先)。 */
-const fetcher = getFetcher(Astro.locals);
+export const prerender = true;
 
-/** SSR時に取得したドキュメント一覧の初期データ。 */
-let initialData: DocumentListResponse = {
-  items: [],
-  page: 1,
-  limit: 12,
-  hasNext: false,
-};
-
-/**
- * 自分の文書のみの絞り込み(`mine=1`)で開かれたか。
- *
- * 自分の文書はクライアントがセッションとローカルの保持 ID から取得するため、SSR では全体の一覧を取得しない。
- */
-const { mine: initialMine } = parseDocumentListUrl(Astro.url.search);
-
-if (!initialMine) {
-  try {
-    const result = await fetchDocuments({
-      page: 1,
-      limit: 12,
-      baseUrl: apiBaseUrl,
-      customFetch: fetcher,
-    });
-    initialData = result.data;
-
-    if (result.cacheControl) {
-      Astro.response.headers.set('Cache-Control', result.cacheControl);
-    }
-  } catch (error) {
-    console.error('SSRにおけるドキュメント一覧取得でエラーが発生。', error);
-  }
-}
-
-/** ページタイトル。 */
-const pageTitle = initialMine
-  ? 'マイ文書 - patto-md'
-  : '公開ドキュメント一覧 - patto-md';
+/** ページタイトル。自分の文書への絞り込みの題名は、Island がブラウザのタブへ反映する。 */
+const pageTitle = '公開ドキュメント一覧 - patto-md';
 /** ページのメタディスクリプション。 */
 const description =
   'patto-md上で公開されているMarkdownドキュメントの一覧です。';
@@ -64,11 +21,6 @@ const description =
 
 <BaseLayout title={pageTitle} description={description}>
   <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-    <DocumentListContainer
-      client:load
-      initialData={initialData}
-      apiBaseUrl={apiBaseUrl}
-      initialMine={initialMine}
-    />
+    <DocumentListContainer client:only="react" apiBaseUrl={getApiBaseUrl()} />
   </main>
 </BaseLayout>

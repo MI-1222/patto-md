@@ -45,6 +45,9 @@ export default defineConfig({
   // Web の正規のオリジンを、ビルド時の環境変数 `FRONTEND_ORIGIN` で渡す。未設定なら、ローカルの URL になる。
   site: process.env.FRONTEND_ORIGIN?.trim() || undefined,
   output: 'server',
+  // 静的なページを `documents.html` の形で出力する。ディレクトリ形式 (`documents/index.html`) だと、
+  // 資産の配信が `/documents` を `/documents/` へ 307 で転送し、往復が増えて、正規の URL も変わる。
+  build: { format: 'file' },
   adapter: cloudflare({
     imageService: 'compile',
     // Vitest の Vite サーバーは HTTP サーバーを持たず、ローカルの Workers ランタイムが破棄されずに残るため、テストの実行中は起動しない。

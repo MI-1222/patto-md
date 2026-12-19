@@ -7,6 +7,8 @@ import {
 } from '../folderTree';
 import {
   buildFolderPath,
+  isFolderSlug,
+  parseFolderSlugFromPath,
   describeFolderCounts,
   findFolderPath,
   FOLDER_VISIBILITY_LABELS,
@@ -167,5 +169,37 @@ describe('クエリ文字列の表示の差し替え(`withViewQuery`)', () => {
 
   it('すでに設定のときに設定を指定しても、重ねない。', () => {
     expect(withViewQuery('?view=settings', 'settings')).toBe('?view=settings');
+  });
+});
+
+describe('フォルダのページのパスからの slug の取り出し(`parseFolderSlugFromPath`)', () => {
+  it.each([
+    ['/f/team-notes', 'team-notes'],
+    ['/f/team-notes/', 'team-notes'],
+    ['/f/abc', 'abc'],
+  ])('「%s」から「%s」を取り出す。', (path, expected) => {
+    expect(parseFolderSlugFromPath(path)).toBe(expected);
+  });
+
+  it.each([
+    '/',
+    '/f',
+    '/f/',
+    '/f/ab',
+    '/f/Team',
+    '/f/team_notes',
+    '/f/team-notes/extra',
+    '/f/%E0%A4%A',
+    '/p/team-notes',
+    `/f/${'a'.repeat(41)}`,
+  ])('「%s」は、取り出せずに `null` を返す。', (path) => {
+    expect(parseFolderSlugFromPath(path)).toBeNull();
+  });
+
+  it('slug の形式を、長さと文字種で判定する。', () => {
+    expect(isFolderSlug('a-1')).toBe(true);
+    expect(isFolderSlug('a'.repeat(40))).toBe(true);
+    expect(isFolderSlug('a'.repeat(41))).toBe(false);
+    expect(isFolderSlug('-ab')).toBe(false);
   });
 });

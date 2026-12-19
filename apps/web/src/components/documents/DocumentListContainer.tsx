@@ -94,13 +94,17 @@ export type DocumentTab = 'all' | 'mine';
 
 /** ドキュメント一覧コンテナの `props` 定義。 */
 export interface DocumentListContainerProps {
-  /** サーバーサイドレンダリング時に取得した全体一覧の初期データ。 */
-  initialData: DocumentListResponse;
+  /**
+   * サーバーサイドレンダリング時に取得した全体一覧の初期データ。
+   * 省略した場合 (静的な画面) は、URL のクエリを解釈して、マウント後に API から取得する。
+   */
+  initialData?: DocumentListResponse;
   /** APIベースURL。 */
   apiBaseUrl?: string;
   /**
    * 自分の文書のみの絞り込みで開くか(URL の `mine=1`)。
    * サーバー側の描画と最初の描画をそろえ、全体の一覧が一瞬だけ見えるのを防ぐ。
+   * `initialData` を省略した場合に限り、これも省略すると URL のクエリから決める (ブラウザだけで描画する前提)。
    */
   initialMine?: boolean;
   /**
@@ -123,6 +127,14 @@ interface FolderScope extends FolderTarget {
   /** 有効期限の状態での絞り込み。絞り込まないなら空。 */
   expiry: DocumentListExpiry;
 }
+
+/** 初期データを持たない場合の、全体一覧の仮の内容。 */
+const EMPTY_LIST: DocumentListResponse = {
+  items: [],
+  page: 1,
+  limit: 12,
+  hasNext: false,
+};
 
 /** フォルダにも有効期限の状態にも絞り込まない状態。 */
 const NO_FOLDER_SCOPE: FolderScope = {
@@ -211,17 +223,28 @@ function syncUrlState(
 export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   initialData,
   apiBaseUrl,
-  initialMine = false,
+  initialMine: initialMineProp,
   initialUser,
 }) => {
+  /** 初期データが無く、マウント後に API から取得するか。 */
+  const needsInitialLoad = initialData === undefined;
+  const initialMine =
+    initialMineProp ??
+    (needsInitialLoad && typeof window !== 'undefined'
+      ? parseDocumentListUrl(window.location.search).mine
+      : false);
   const [activeTab, setActiveTab] = useState<DocumentTab>(
     initialMine ? 'mine' : 'all',
   );
-  const [currentPage, setCurrentPage] = useState<number>(initialData.page);
+  const [currentPage, setCurrentPage] = useState<number>(
+    initialData?.page ?? 1,
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [myDocumentIds, setMyDocumentIds] = useState<string[]>([]);
   // 自分の文書で開くときは、マウント直後に読み込むため、最初から読み込み中として描画する。
-  const [isLoading, setIsLoading] = useState<boolean>(initialMine);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    initialMine || needsInitialLoad,
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   /** タグの絞り込みの状態。URL の `tag` と同期する。 */
   const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER);
@@ -234,7 +257,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
    * 自分の文書で開いた直後は、全体の一覧を取得していないため `null` とする。
    */
   const [allDataTag, setAllDataTag] = useState<string | null>(
-    initialMine ? null : '',
+    initialMine || needsInitialLoad ? null : '',
   );
   /** 最後に始めた一覧の取得の番号。古い取得の結果を捨てるために使う。 */
   const latestRequestRef = useRef(0);
@@ -309,7 +332,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   useEffect(() => {
     clearTagCandidates();
   }, [currentUserKey]);
-  const [allData, setAllData] = useState<DocumentListResponse>(initialData);
+  const [allData, setAllData] = useState<DocumentListResponse>(
+    initialData ?? EMPTY_LIST,
+  );
   const [mineData, setMineData] = useState<DocumentListResponse | null>(null);
   const [unclaimedDocs, setUnclaimedDocs] = useState<DocumentListItem[]>([]);
   const [isClaimingAll, setIsClaimingAll] = useState<boolean>(false);
@@ -564,6 +589,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     setTagFilter(targetTag);
     setFolderScope(targetScope);
     if (
+      needsInitialLoad ||
       targetTab !== 'all' ||
       targetPage !== initialData.page ||
       targetTagQuery
@@ -579,7 +605,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         targetScope,
       );
     }
-  }, [initialData.page, initialUser, loadDocuments]);
+  }, [initialData?.page, needsInitialLoad, initialUser, loadDocuments]);
 
   useEffect(() => {
     const handlePopState = () => {

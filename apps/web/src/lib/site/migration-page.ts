@@ -14,6 +14,10 @@ import {
   importMigrationPayload,
   type MigrationPayload,
 } from '../storage/migration.ts';
+import {
+  isWorkersDevUrl,
+  resolveMigrationTarget,
+} from './canonical-redirect.ts';
 
 /** 移行の画面の操作の設定。 */
 export interface MigrationPageOptions {
@@ -50,6 +54,56 @@ function describeCounts(
  */
 function isEmptyPayload(payload: MigrationPayload): boolean {
   return payload.documents.length === 0 && payload.documentIds.length === 0;
+}
+
+/**
+ * 静的な移行の画面で、開いたアドレスに合う区画だけを残して表示する。
+ *
+ * 静的な HTML は、移行元・移行先・移行先なしの 3 つの区画を、すべて `hidden` で持つ。
+ * ブラウザが、開いたアドレス (`pageUrl`) と、画面の `data-site-origin` に埋めた正規のオリジンから、
+ * 次のどれかを判定し、他の区画は取り除く。
+ *
+ * - 移行元: `workers.dev` で開き、正規のオリジンがある。`data-target` と、移行先のトップページへのリンクを設定する。
+ * - 移行先なし: `workers.dev` で開いたが、正規のオリジンが無い。
+ * - 移行先: それ以外。
+ *
+ * @param root - 画面の要素を探す起点。
+ * @param pageUrl - 開いているアドレスの完全な URL。
+ */
+export function prepareMigrationPage(root: ParentNode, pageUrl: string): void {
+  const siteOrigin =
+    root.querySelector<HTMLElement>('[data-site-origin]')?.dataset.siteOrigin;
+  const target = resolveMigrationTarget(pageUrl, siteOrigin);
+  const sections = {
+    export: root.querySelector<HTMLElement>('[data-migration-export]'),
+    missing: root.querySelector<HTMLElement>('[data-migration-missing]'),
+    import: root.querySelector<HTMLElement>('[data-migration-import]'),
+  };
+  const mode = target
+    ? 'export'
+    : isWorkersDevUrl(pageUrl)
+      ? 'missing'
+      : 'import';
+
+  for (const [name, section] of Object.entries(sections)) {
+    if (name !== mode) {
+      section?.remove();
+    }
+  }
+  const active = sections[mode];
+  if (!active) {
+    return;
+  }
+  if (target) {
+    active.dataset.target = target;
+    const home = active.querySelector<HTMLAnchorElement>(
+      '[data-migration-home]',
+    );
+    if (home) {
+      home.href = new URL('/', target).href;
+    }
+  }
+  active.hidden = false;
 }
 
 /**

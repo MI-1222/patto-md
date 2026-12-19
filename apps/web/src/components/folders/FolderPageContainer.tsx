@@ -458,6 +458,23 @@ const FolderWorkspace: FC<{
   );
 };
 
+/**
+ * 別名で開かれたときに、アドレスを正規の slug へ合わせる。履歴は増やさず、クエリとフラグメントは保つ。
+ *
+ * @param openedSlug - 開いたアドレスの slug。
+ * @param canonicalSlug - API が返した正規の slug。
+ */
+function alignAddressToSlug(openedSlug: string, canonicalSlug: string): void {
+  if (canonicalSlug === openedSlug) {
+    return;
+  }
+  window.history.replaceState(
+    null,
+    '',
+    `${buildFolderPath(canonicalSlug)}${window.location.search}${window.location.hash}`,
+  );
+}
+
 /** フォルダの取得の状態。 */
 type FolderLoadState =
   | { phase: 'ready'; detail: FolderDetailResponse }
@@ -502,9 +519,11 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
       setLoadState({ phase: 'checking' });
       try {
         const { data } = await fetchFolder({ slug, baseUrl: apiBaseUrl });
+        alignAddressToSlug(slug, data.slug);
         setLoadState({ phase: 'ready', detail: data });
       } catch (error) {
         if (error instanceof ProtectedFolderError) {
+          alignAddressToSlug(slug, error.folder.slug);
           setLoadState({ phase: 'locked', folder: error.folder, afterUnlock });
         } else if (error instanceof ApiError && error.status === 404) {
           setLoadState({ phase: 'notFound' });
@@ -525,6 +544,19 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
   useEffect(() => {
     if (!initialDetail) void load();
   }, [initialDetail, load]);
+
+  // ブラウザだけで描画した場合に、タブの題名を、取得したフォルダの名前へ合わせる。
+  const resolvedTitle =
+    loadState.phase === 'ready'
+      ? loadState.detail.title
+      : loadState.phase === 'locked'
+        ? loadState.folder.title
+        : null;
+  useEffect(() => {
+    if (resolvedTitle) {
+      document.title = `${resolvedTitle} - patto-md`;
+    }
+  }, [resolvedTitle]);
 
   switch (loadState.phase) {
     case 'ready':

@@ -46,7 +46,9 @@ export function syncHeaderDocumentsNav(
 }
 
 /**
- * ヘッダーの強調を、ブラウザの戻る・進むと、一覧の URL の書き換えに追従させる。
+ * ヘッダーの強調を、登録の時点の URL に合わせ、以後はブラウザの戻る・進むと、一覧の URL の書き換えに追従させる。
+ *
+ * 文書一覧は静的な HTML で、ビルド時には URL のクエリが無い。そのため、登録の時点でも合わせる。
  *
  * @param root - ヘッダーを含む DOM の起点。
  * @param target - イベントを受ける `window`。
@@ -62,6 +64,7 @@ export function watchHeaderDocumentsNav(
     const { pathname, search } = getLocation();
     syncHeaderDocumentsNav(root, pathname, search);
   };
+  update();
   target.addEventListener('popstate', update);
   target.addEventListener(DOCUMENT_LIST_URL_CHANGED_EVENT, update);
   return () => {

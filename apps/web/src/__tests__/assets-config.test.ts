@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { FOLDER_SHELL_ASSET_PATH } from '../lib/folders/shellHandler';
+import { VIEWER_SHELL_ASSET_PATH } from '../lib/viewer/shellHandler';
 
 const WEB_ROOT = join(__dirname, '..', '..');
 const PAGES_DIR = join(WEB_ROOT, 'src', 'pages');
@@ -81,5 +83,13 @@ describe('資産の配信の設定 (`wrangler.jsonc`)', () => {
     expect(pages.map((page) => page.pathname)).toEqual(
       expect.arrayContaining(['/', '/404', '/500', '/p/a', '/p/a/edit']),
     );
+  });
+
+  it('殻の資産のパスは、末尾にスラッシュを持たず、出力形式 `file` の資産名と一致する。', () => {
+    // 末尾のスラッシュ付きで取得すると、資産の配信が 307 で転送し、殻を取得できない。
+    expect(VIEWER_SHELL_ASSET_PATH).toBe('/viewer-shell');
+    expect(FOLDER_SHELL_ASSET_PATH).toBe('/folder-shell');
+    const source = readFileSync(join(WEB_ROOT, 'astro.config.mjs'), 'utf-8');
+    expect(source).toMatch(/build:\s*\{\s*format:\s*'file'\s*\}/);
   });
 });

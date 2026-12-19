@@ -7,6 +7,8 @@
   "vars": {
     // Web の正規のオリジン。設定すると、`workers.dev` で受けた要求 (静的なファイルを除く) を、このオリジンへ転送する。
     // GitHub Actions の変数 `FRONTEND_ORIGIN` をデプロイ時に `--var` で渡すため、ここは空のままにする。
+    // 静的なページ (`/migrate` の移行元の判定、`og:url` など) は、ビルド時の環境変数 `FRONTEND_ORIGIN` を使う。
+    // デプロイの `--var` と同じ値を、ビルドにも渡す。
     "FRONTEND_ORIGIN": "",
     // デプロイ環境のAPI URL。
     // 未指定時はローカルデフォルト、またはCI/CDから注入される。
@@ -36,16 +38,6 @@
     // 資産に無い、動的な経路だけ Worker を先に通す。ここに無いパスは、資産で返し、Worker を起動しない。
     // Worker を通す経路を増やすときは、`/` や `/_astro/*` などの静的な資産を巻き込まないようにする。
     // 日次の要求数の上限を超えると、ここに一致する要求は、資産へ戻らずに失敗する。
-    "run_worker_first": [
-      "/p/*",
-      "/f/*",
-      "/documents",
-      "/documents/*",
-      "/my",
-      "/my/*",
-      "/migrate",
-      "/migrate/*",
-      "/api/*"
-    ]
+    "run_worker_first": ["/p/*", "/f/*", "/api/*"]
   }
 }
