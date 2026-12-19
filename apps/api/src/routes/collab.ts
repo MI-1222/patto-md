@@ -53,6 +53,7 @@ import {
 } from '../lib/r2.ts';
 import { checkOwnerStorageQuota } from '../lib/storage-quota.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
+import { createEditScopeMiddleware } from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';
 
@@ -73,6 +74,7 @@ function isCollaborative(
 collabRouter.post(
   '/:id/collab/ticket',
   createDocumentAuthMiddleware('modify'),
+  createEditScopeMiddleware(),
   async (c) => {
     const doc = c.get('authDoc');
     const role = c.get('tokenRole');
@@ -189,6 +191,7 @@ collabRouter.post(
     windowSeconds: RATE_LIMIT_COLLAB_ATTACHMENT_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('modify'),
+  createEditScopeMiddleware(),
   async (c) => {
     const doc = c.get('authDoc');
     if (!doc) {

@@ -174,6 +174,7 @@ import {
 import { buildDocumentScope } from '../lib/document-scope.ts';
 import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
+import { createEditScopeMiddleware } from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import { createTurnstileMiddleware } from '../middlewares/turnstile.ts';
@@ -1860,6 +1861,7 @@ documentsRouter.patch(
     windowSeconds: RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit'),
+  createEditScopeMiddleware(),
   async (c) => {
     c.header('Cache-Control', 'no-store');
     const id = c.get('authDoc')!.id;
@@ -1968,6 +1970,7 @@ documentsRouter.put(
     windowSeconds: RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('modify'),
+  createEditScopeMiddleware(),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
@@ -2529,6 +2532,7 @@ documentsRouter.patch(
     windowSeconds: RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
+  createEditScopeMiddleware(),
   async (c) => {
     c.header('Cache-Control', 'no-store');
     const authDoc = c.get('authDoc')!;
@@ -2744,6 +2748,7 @@ documentsRouter.delete(
     windowSeconds: RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
+  createEditScopeMiddleware(),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
@@ -2835,6 +2840,7 @@ documentsRouter.post(
     windowSeconds: RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit'),
+  createEditScopeMiddleware(),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
