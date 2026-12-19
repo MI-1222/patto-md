@@ -209,7 +209,8 @@ export interface UploadSignDocumentAuth {
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @param turnstileToken - Cloudflare Turnstile ボット検証トークン。
  * @param expiration - 有効期限プリセット。指定時は対応するプレフィックスが付与されたキーを発行する。
- * @param documentAuth - 更新する文書の ID とトークン。無期限の文書を、ログインせずにトークンで更新するときに指定する。
+ * @param documentAuth - 更新する文書の ID とトークン。ログインせずにトークンで文書を更新するときに指定する。
+ *   無期限の署名では必須で、匿名の作成を禁止するサイトでは、更新の署名を認めさせるために要る。
  * @param ogpImage - OGP 画像の署名の要求。添付とは別に署名される。
  * @returns 署名発行レスポンス。
  */

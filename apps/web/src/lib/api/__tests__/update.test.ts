@@ -1147,13 +1147,27 @@ describe('無期限の文書の更新の署名', () => {
     ).toBeUndefined();
   });
 
-  it('有期の文書は、文書の ID もトークンも付けずに署名を要求。', async () => {
+  // 匿名の作成を禁止するサイトでは、署名の要求が既存の文書の更新だと分かる必要がある。
+  it('有期の文書も、文書の ID とトークンを付けて署名を要求。', async () => {
     const { headers, body } = await updateAndCaptureSign({
       createdAt: '2026-10-31T00:00:00.000Z',
       expiresAt: '2026-11-07T00:00:00.000Z',
     });
 
     expect(body.expiration).toBe('7days');
+    expect(body.documentId).toBe(documentId);
+    expect(headers.Authorization).toBe(`Bearer ${token}`);
+  });
+
+  it('有期の文書でも、トークンが無い場合は、文書の ID もトークンも付けずに署名を要求。', async () => {
+    const { headers, body } = await updateAndCaptureSign(
+      {
+        createdAt: '2026-10-31T00:00:00.000Z',
+        expiresAt: '2026-11-07T00:00:00.000Z',
+      },
+      null,
+    );
+
     expect(body.documentId).toBeUndefined();
     expect(headers.Authorization).toBeUndefined();
   });
