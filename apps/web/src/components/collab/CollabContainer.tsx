@@ -29,6 +29,12 @@ export interface CollabContainerProps {
   documentTitle: string;
   /** 接続先 API のベース URL。 */
   apiBaseUrl: string;
+  /** 文書の有効期限 (ISO 8601)。無期限は `null`。 */
+  expiresAt: string | null;
+  /** 文書の作成日時 (ISO 8601)。 */
+  createdAt: string;
+  /** Cloudflare Turnstile のサイトキー。空の場合は、検証を行わない。 */
+  turnstileSiteKey: string;
 }
 
 /** 権限の確認の結果。 */
@@ -62,6 +68,9 @@ export function CollabContainer({
   documentId,
   documentTitle,
   apiBaseUrl,
+  expiresAt,
+  createdAt,
+  turnstileSiteKey,
 }: CollabContainerProps) {
   const nameInputId = useId();
   const nameErrorId = useId();
@@ -150,6 +159,9 @@ export function CollabContainer({
         apiBaseUrl={apiBaseUrl}
         getToken={getToken}
         displayName={joinedName}
+        expiresAt={expiresAt}
+        createdAt={createdAt}
+        turnstileSiteKey={turnstileSiteKey}
         onLeave={() => setStage('entry')}
         onRestart={() => setSession((value) => value + 1)}
       />

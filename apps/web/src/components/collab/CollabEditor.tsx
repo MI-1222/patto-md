@@ -24,6 +24,11 @@ export interface CollabEditorProps {
   editable: boolean;
   /** 読み上げに使う、本文の欄の名前。 */
   label: string;
+  /**
+   * 画像の貼り付けやドロップを受け取る。指定した場合、画像を含む操作は、エディタが取り込まず、この関数へ渡す。
+   * 編集できない間は、呼ばない。
+   */
+  onImageFiles?: (files: File[], position: number) => void;
 }
 
 /** 変換の確定から、他の参加者のカーソルの通知の保留を解除するまでの待ち時間 (ミリ秒)。 */
@@ -75,6 +80,7 @@ export default function CollabEditor({
   session,
   editable,
   label,
+  onImageFiles,
 }: CollabEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -84,6 +90,8 @@ export default function CollabEditor({
   editableRef.current = editable;
   const labelRef = useRef(label);
   labelRef.current = label;
+  const onImageFilesRef = useRef(onImageFiles);
+  onImageFilesRef.current = onImageFiles;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -129,6 +137,41 @@ export default function CollabEditor({
               }, COMPOSITION_RELEASE_DELAY_MS);
               return false;
             },
+            // 画像は、本文に取り込まず、アップロードの後に参照として挿入する。
+            paste: (event, view) => {
+              const files = pickImageFiles(event.clipboardData?.files);
+              // 表計算や Web ページからのコピーは、画像と文字の両方を載せる。文字があれば、文字として貼り付ける。
+              const hasText = Boolean(
+                event.clipboardData?.getData('text/plain'),
+              );
+              if (
+                files.length === 0 ||
+                hasText ||
+                !editableRef.current ||
+                !onImageFilesRef.current
+              ) {
+                return false;
+              }
+              event.preventDefault();
+              onImageFilesRef.current(files, view.state.selection.main.head);
+              return true;
+            },
+            drop: (event, view) => {
+              const files = pickImageFiles(event.dataTransfer?.files);
+              if (
+                files.length === 0 ||
+                !editableRef.current ||
+                !onImageFilesRef.current
+              ) {
+                return false;
+              }
+              event.preventDefault();
+              const position =
+                view.posAtCoords({ x: event.clientX, y: event.clientY }) ??
+                view.state.selection.main.head;
+              onImageFilesRef.current(files, position);
+              return true;
+            },
           }),
         ],
       }),
@@ -159,6 +202,13 @@ export default function CollabEditor({
   }, [editable]);
 
   return <div ref={hostRef} className="h-full min-h-0" data-collab-editor />;
+}
+
+/** ファイルの一覧から、画像だけを取り出す。 */
+function pickImageFiles(files: FileList | null | undefined): File[] {
+  return Array.from(files ?? []).filter((file) =>
+    file.type.startsWith('image/'),
+  );
 }
 
 /** 本文の欄の、読み上げ用の名前などの属性を返す。 */

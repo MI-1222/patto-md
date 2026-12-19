@@ -95,6 +95,9 @@ describe('同時編集の入口(`CollabContainer`)', () => {
           documentId={DOC_ID}
           documentTitle="週次ふりかえり"
           apiBaseUrl={BASE}
+          expiresAt={null}
+          createdAt="2026-12-01T00:00:00.000Z"
+          turnstileSiteKey=""
         />,
       );
     });

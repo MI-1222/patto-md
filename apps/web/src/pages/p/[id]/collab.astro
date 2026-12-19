@@ -42,6 +42,16 @@ try {
 
 const { document: doc } = docData;
 
+/** Cloudflare Turnstile サイトキー。画像のアップロードの署名に使う。 */
+const turnstileSiteKey =
+  import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ||
+  (
+    Astro.locals as {
+      runtime?: { env?: { PUBLIC_TURNSTILE_SITE_KEY?: string } };
+    }
+  )?.runtime?.env?.PUBLIC_TURNSTILE_SITE_KEY ||
+  '';
+
 /** 画面タイトル。保護文書は題名が空のため、文言を変える。 */
 const pageTitle =
   doc.title === ''
@@ -56,6 +66,9 @@ const pageTitle =
       documentId={doc.id}
       documentTitle={doc.title}
       apiBaseUrl={apiBaseUrl}
+      expiresAt={doc.expiresAt}
+      createdAt={doc.createdAt}
+      turnstileSiteKey={turnstileSiteKey}
     />
   </div>
 </BaseLayout>

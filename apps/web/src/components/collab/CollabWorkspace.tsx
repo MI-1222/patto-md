@@ -5,7 +5,14 @@
  * 3 つの内容をタブで切り替える。接続の状態と保存の状態は、別のチップで示す。
  */
 
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import * as Y from 'yjs';
 import { MAX_TITLE_LENGTH } from '@patto-md/shared';
 import {
@@ -38,6 +45,8 @@ import { CollabPreview } from './CollabPreview';
 import { InviteModal } from './InviteModal';
 import { LeaveConfirmModal } from './LeaveConfirmModal';
 import { PersonAddIcon } from '../svg';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
+import { useCollabImageUpload } from './useCollabImageUpload';
 
 /** CodeMirror は大きいため、同時編集の画面を開いたときだけ読み込む。 */
 const CollabEditor = lazy(() => import('./CollabEditor'));
@@ -60,6 +69,12 @@ export interface CollabWorkspaceProps {
   getToken: () => string | null;
   /** 自分の表示名。 */
   displayName: string;
+  /** 文書の有効期限 (ISO 8601)。無期限は `null`。画像のアップロードの保管の期間を決めるために使う。 */
+  expiresAt: string | null;
+  /** 文書の作成日時 (ISO 8601)。 */
+  createdAt: string;
+  /** Cloudflare Turnstile のサイトキー。空の場合は、検証を行わない。 */
+  turnstileSiteKey: string;
   /** 同時編集を終えた後に呼ぶ。入口へ戻る。 */
   onLeave: () => void;
   /** 接続を作り直す。 */
@@ -77,6 +92,9 @@ export function CollabWorkspace({
   apiBaseUrl,
   getToken,
   displayName,
+  expiresAt,
+  createdAt,
+  turnstileSiteKey,
   onLeave,
   onRestart,
 }: CollabWorkspaceProps) {
@@ -101,6 +119,27 @@ export function CollabWorkspace({
 
   const editable =
     snapshot.state === 'connected' && snapshot.synced && !viewOnlyDevice;
+
+  // 画像のアップロードの署名には、Turnstile のトークンを 1 回ずつ使う。
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
+  const turnstileTokenRef = useRef('');
+  turnstileTokenRef.current = turnstileToken;
+  const imageUpload = useCollabImageUpload({
+    session,
+    documentId,
+    apiBaseUrl,
+    getToken,
+    expiresAt,
+    createdAt,
+    turnstileRequired: turnstileSiteKey !== '',
+    takeTurnstileToken: () => {
+      const token = turnstileTokenRef.current;
+      setTurnstileToken('');
+      turnstileRef.current?.reset();
+      return token;
+    },
+  });
 
   // 題名は、入力が止まってから部屋へ送る。空の題名と長すぎる題名は、部屋が断るため送らない。
   // 保護された文書では、題名が伏せられて空で渡される。入力されるまでは、不正とせず、送らない。
@@ -308,6 +347,57 @@ export function CollabWorkspace({
             </h2>
             <PeerList peers={peers} />
           </section>
+          {!viewOnlyDevice && (
+            <section>
+              <h2 className="mb-2 text-xs font-semibold tracking-wider text-neutral-500">
+                画像
+              </h2>
+              <p className="text-xs text-neutral-500">
+                本文へ、画像の貼り付けやドロップで挿入できます。アップロードが済んでから、参照が入ります。
+              </p>
+              {imageUpload.pending > 0 && (
+                <p
+                  role="status"
+                  className="mt-2 text-xs font-medium text-blue-300"
+                >
+                  画像をアップロード中です ({imageUpload.pending} 件)
+                </p>
+              )}
+              {imageUpload.errors.length > 0 && (
+                <div
+                  role="alert"
+                  className="mt-2 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-neutral-200"
+                >
+                  <p className="font-semibold">画像を挿入できませんでした。</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 wrap-break-word">
+                    {imageUpload.errors.map((message, index) => (
+                      // 貼り付けた画像は同じ名前になりやすく、同じ文言が並ぶため、位置も含めて区別する。
+                      <li key={`${index}-${message}`}>{message}</li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    onClick={imageUpload.dismissErrors}
+                    className="mt-2 min-h-8 rounded-lg border border-neutral-600 px-3 text-neutral-200 hover:bg-neutral-800"
+                  >
+                    閉じる
+                  </button>
+                </div>
+              )}
+              {turnstileSiteKey && (
+                <div className="mt-2">
+                  <TurnstileWidget
+                    ref={turnstileRef}
+                    siteKey={turnstileSiteKey}
+                    onSuccess={(token) => setTurnstileToken(token)}
+                    onExpire={() => setTurnstileToken('')}
+                    onError={() => setTurnstileToken('')}
+                    size="compact"
+                  />
+                </div>
+              )}
+            </section>
+          )}
           <section>
             <h2 className="mb-2 text-xs font-semibold tracking-wider text-neutral-500">
               この文書
@@ -343,6 +433,7 @@ export function CollabWorkspace({
                   session={session}
                   editable={editable}
                   label="Markdown本文"
+                  onImageFiles={imageUpload.insertImages}
                 />
               </Suspense>
             ) : null}

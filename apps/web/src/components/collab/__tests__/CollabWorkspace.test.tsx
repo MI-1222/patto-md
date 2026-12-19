@@ -7,7 +7,14 @@ import {
   FakeRoom,
   peekMessageType,
 } from '../../../lib/collab/__tests__/fakeRoom';
+import { uploadCollabImages } from '../../../lib/collab/imageUpload';
 import { CollabWorkspace } from '../CollabWorkspace';
+
+vi.mock('../../../lib/collab/imageUpload', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../../lib/collab/imageUpload')>();
+  return { ...actual, uploadCollabImages: vi.fn() };
+});
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -43,6 +50,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     } as unknown as typeof WebSocket;
     onLeave.mockReset();
     onRestart.mockReset();
+    vi.mocked(uploadCollabImages).mockReset();
   });
 
   afterEach(async () => {
@@ -73,6 +81,9 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
           apiBaseUrl={BASE}
           getToken={() => 'edit_token_value'}
           displayName="山田"
+          expiresAt={null}
+          createdAt="2026-12-01T00:00:00.000Z"
+          turnstileSiteKey=""
           onLeave={onLeave}
           onRestart={onRestart}
         />,
@@ -365,6 +376,105 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
       '招待のリンクに使うトークンが保存されていません',
     );
+  });
+
+  /** 本文の欄へ、ファイルの貼り付けを起こす。 */
+  async function pasteFiles(files: File[], text = ''): Promise<Event> {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { files, getData: () => text },
+    });
+    await act(async () => {
+      container.querySelector('.cm-content')!.dispatchEvent(event);
+    });
+    return event;
+  }
+
+  it('画像を貼り付けると、アップロード中を示し、成功した画像だけを参照として本文へ挿入する。', async () => {
+    let finish: () => void = () => {};
+    vi.mocked(uploadCollabImages).mockImplementation(
+      (options) =>
+        new Promise((resolve) => {
+          finish = () => {
+            options.onUploaded({
+              fileName: 'shot.png',
+              r2Key: 'exp-7d/uploads/x/shot.png',
+            });
+            resolve([]);
+          };
+        }),
+    );
+    await mount();
+
+    const event = await pasteFiles([
+      new File(['x'], 'shot.png', { type: 'image/png' }),
+    ]);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(container.textContent).toContain('画像をアップロード中です (1 件)');
+    expect(container.querySelector('.cm-content')?.textContent).toBe(
+      '最初の本文',
+    );
+
+    await act(async () => {
+      finish();
+    });
+    await settle();
+
+    expect(container.textContent).not.toContain('画像をアップロード中です');
+    expect(container.querySelector('.cm-content')?.textContent).toContain(
+      '![shot.png](/api/assets/exp-7d/uploads/x/shot.png)',
+    );
+  });
+
+  it('画像の登録に失敗した場合は、本文を変えず、失敗の理由を示す。閉じると消える。', async () => {
+    vi.mocked(uploadCollabImages).mockResolvedValue([
+      { fileName: 'shot.png', message: '添付ファイルは20件までです。' },
+    ]);
+    await mount();
+
+    await pasteFiles([new File(['x'], 'shot.png', { type: 'image/png' })]);
+    await settle();
+
+    expect(container.querySelector('.cm-content')?.textContent).toBe(
+      '最初の本文',
+    );
+    const alert = [...container.querySelectorAll('[role="alert"]')].find(
+      (element) => element.textContent?.includes('画像を挿入できませんでした'),
+    );
+    expect(alert?.textContent).toContain(
+      'shot.png: 添付ファイルは20件までです。',
+    );
+
+    await act(async () => {
+      (
+        [...alert!.querySelectorAll('button')].find(
+          (button) => button.textContent === '閉じる',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    expect(container.textContent).not.toContain('画像を挿入できませんでした');
+  });
+
+  it('画像と文字が同時に載った貼り付けは、画像をアップロードせず、文字として貼り付ける。', async () => {
+    await mount();
+
+    await pasteFiles(
+      [new File(['x'], 'cell.png', { type: 'image/png' })],
+      '表のセル',
+    );
+
+    expect(uploadCollabImages).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('画像をアップロード中です');
+  });
+
+  it('画像でない貼り付けは、取り込まずにエディタへ任せる。', async () => {
+    await mount();
+
+    await pasteFiles([new File(['x'], 'memo.txt', { type: 'text/plain' })]);
+
+    expect(uploadCollabImages).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('画像をアップロード中です');
   });
 
   it('プレビューを隠すと、プレビューを作らず、表示すると作る。', async () => {
