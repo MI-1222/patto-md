@@ -108,6 +108,41 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     expect(container.textContent).toContain('APIトークン設定 (PAT)');
   });
 
+  it('ログイン中だけ、ログアウトの操作を表示する。', async () => {
+    window.history.replaceState(null, '', '/my?tab=tokens');
+
+    const mockUser: AuthUser = {
+      provider: 'github',
+      providerUserId: '999',
+      username: 'Logged-in Dev',
+      avatarUrl: 'https://example.com/avatar.png',
+    };
+
+    await act(async () => {
+      root.render(
+        <MyPageContainer
+          apiBaseUrl="http://localhost:8787"
+          initialUser={mockUser}
+        />,
+      );
+    });
+    const hasLogout = () =>
+      Array.from(container.querySelectorAll('button')).some(
+        (button) => button.textContent === 'ログアウトする',
+      );
+    expect(hasLogout()).toBe(true);
+
+    await act(async () => {
+      root.render(
+        <MyPageContainer
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+    expect(hasLogout()).toBe(false);
+  });
+
   it('initialUser が渡されている場合、マウント時に不要なクライアント側認証API呼び出しが行われない。', async () => {
     window.history.replaceState(null, '', '/my?tab=tokens');
 
