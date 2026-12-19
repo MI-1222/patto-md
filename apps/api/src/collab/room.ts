@@ -5,7 +5,14 @@
  * そのため、Node.js の単体テストで、接続、同期、保存、復元を検査できる。
  */
 
-import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from '@patto-md/shared';
+import {
+  COLLAB_CLOSE_ACCESS_CHANGED,
+  COLLAB_CLOSE_DOCUMENT_CHANGED,
+  COLLAB_CLOSE_DOCUMENT_GONE,
+  COLLAB_CLOSE_PROTOCOL_VIOLATION,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_TITLE_LENGTH,
+} from '@patto-md/shared';
 import * as decoding from 'lib0/decoding';
 import {
   CollabProtocolError,
@@ -19,16 +26,16 @@ import {
 } from './sync.ts';
 
 /** 接続を閉じるときの Close Code: 形式の不正や上限の超過。 */
-export const CLOSE_CODE_PROTOCOL_VIOLATION = 4400;
+export const CLOSE_CODE_PROTOCOL_VIOLATION = COLLAB_CLOSE_PROTOCOL_VIOLATION;
 
 /** 接続を閉じるときの Close Code: 文書が部屋の外で更新され、部屋の状態が古くなった。 */
-export const CLOSE_CODE_DOCUMENT_CHANGED = 4409;
+export const CLOSE_CODE_DOCUMENT_CHANGED = COLLAB_CLOSE_DOCUMENT_CHANGED;
 
 /** 接続を閉じるときの Close Code: 文書が削除、凍結、期限切れで、編集できなくなった。 */
-export const CLOSE_CODE_DOCUMENT_GONE = 4410;
+export const CLOSE_CODE_DOCUMENT_GONE = COLLAB_CLOSE_DOCUMENT_GONE;
 
 /** 閲覧や編集の権限が変わったため、接続を閉じるときの Close Code。クライアントは、チケットを取り直して再接続する。 */
-export const CLOSE_CODE_ACCESS_CHANGED = 4401;
+export const CLOSE_CODE_ACCESS_CHANGED = COLLAB_CLOSE_ACCESS_CHANGED;
 
 /** 前回のリビジョンから、次のリビジョンを残すまでの最短の間隔 (ミリ秒)。 */
 export const REVISION_INTERVAL_MS = 15 * 60 * 1000;

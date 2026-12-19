@@ -10,28 +10,37 @@
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
+import {
+  COLLAB_MESSAGE_AWARENESS,
+  COLLAB_MESSAGE_META,
+  COLLAB_MESSAGE_SAVE,
+  COLLAB_MESSAGE_STATUS,
+  COLLAB_MESSAGE_SYNC,
+  COLLAB_TEXT_NAME as SHARED_COLLAB_TEXT_NAME,
+  type CollabStatusPayload,
+} from '@patto-md/shared';
 import * as Y from 'yjs';
 
 /** メッセージの種別: 文書の同期。 */
-export const MESSAGE_SYNC = 0;
+export const MESSAGE_SYNC = COLLAB_MESSAGE_SYNC;
 
 /** メッセージの種別: awareness (カーソルや参加者の表示)。 */
-export const MESSAGE_AWARENESS = 1;
+export const MESSAGE_AWARENESS = COLLAB_MESSAGE_AWARENESS;
 
 /** メッセージの種別: 保存する題名と概要 (クライアントから)。内容は JSON の文字列。 */
-export const MESSAGE_META = 2;
+export const MESSAGE_META = COLLAB_MESSAGE_META;
 
 /** メッセージの種別: 版を残す保存の要求 (クライアントから)。内容は無い。 */
-export const MESSAGE_SAVE = 3;
+export const MESSAGE_SAVE = COLLAB_MESSAGE_SAVE;
 
 /** メッセージの種別: 保存の状態の通知 (サーバーから)。内容は JSON の文字列。 */
-export const MESSAGE_STATUS = 4;
+export const MESSAGE_STATUS = COLLAB_MESSAGE_STATUS;
 
 /** 題名と概要のメッセージの大きさの上限 (バイト)。 */
 export const MAX_META_MESSAGE_BYTES = 8 * 1024;
 
 /** 本文を持つ `Y.Text` の名前。クライアントも同じ名前で開く。 */
-export const COLLAB_TEXT_NAME = 'content';
+export const COLLAB_TEXT_NAME = SHARED_COLLAB_TEXT_NAME;
 
 /** 1 件の awareness の更新のうち、受け付ける状態の JSON の最大の長さ。 */
 const MAX_AWARENESS_STATE_LENGTH = 4096;
@@ -308,15 +317,7 @@ function wrapAwareness(update: Uint8Array): Uint8Array {
 }
 
 /** 保存の状態の通知の内容。 */
-export type StatusPayload =
-  /** 文書への保存に成功。`updatedAt` は新しい版の日時 (確定する編集が無かった場合は `null`)。`pending` は、保存後にも未保存の編集があるか。 */
-  | { type: 'saved'; updatedAt: string | null; pending: boolean }
-  /** 文書への保存に失敗、または題名と概要が不正。保存の失敗では、編集は部屋に残り、後で再試行する。 */
-  | {
-      type: 'error';
-      reason: 'quota' | 'too-large' | 'failed' | 'invalid';
-      message: string;
-    };
+export type StatusPayload = CollabStatusPayload;
 
 /**
  * 保存の状態の通知を、メッセージ (種別つき) にする。

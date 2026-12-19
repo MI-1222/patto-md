@@ -1,0 +1,41 @@
+/**
+ * 同時編集の通信の契約 (API の部屋とブラウザのクライアントが共有する値)。
+ *
+ * メッセージの形式は `y-protocols` と同じで、先頭の種別の番号に続けて内容を置く。
+ */
+
+/** メッセージの種別: 文書の同期。 */
+export const COLLAB_MESSAGE_SYNC = 0;
+
+/** メッセージの種別: awareness (カーソルや参加者の表示)。 */
+export const COLLAB_MESSAGE_AWARENESS = 1;
+
+/** メッセージの種別: 保存する題名と概要 (クライアントから)。内容は JSON の文字列。 */
+export const COLLAB_MESSAGE_META = 2;
+
+/** メッセージの種別: 版を残す保存の要求 (クライアントから)。内容は無い。 */
+export const COLLAB_MESSAGE_SAVE = 3;
+
+/** メッセージの種別: 保存の状態の通知 (サーバーから)。内容は JSON の文字列。 */
+export const COLLAB_MESSAGE_STATUS = 4;
+
+/** 本文を持つ `Y.Text` の名前。部屋もクライアントも、同じ名前で開く。 */
+export const COLLAB_TEXT_NAME = 'content';
+
+/** 接続を閉じるときの Close Code: 形式の不正や上限の超過。再接続しても同じ結果になる。 */
+export const COLLAB_CLOSE_PROTOCOL_VIOLATION = 4400;
+
+/** 接続を閉じるときの Close Code: 閲覧や編集の権限が変わった。クライアントは、チケットを取り直して再接続する。 */
+export const COLLAB_CLOSE_ACCESS_CHANGED = 4401;
+
+/** 接続を閉じるときの Close Code: 文書が部屋の外で更新され、部屋の状態が古くなった。 */
+export const COLLAB_CLOSE_DOCUMENT_CHANGED = 4409;
+
+/** 接続を閉じるときの Close Code: 文書が削除、凍結、期限切れで、編集できなくなった。 */
+export const COLLAB_CLOSE_DOCUMENT_GONE = 4410;
+
+/** 接続を閉じるときの Close Code: 部屋の準備が済んでいない。クライアントは、少し待って再接続する。 */
+export const COLLAB_CLOSE_ROOM_NOT_READY = 4500;
+
+/** 同時編集のチケットの有効秒数。発行から接続までの猶予で、接続した後は関係しない。 */
+export const COLLAB_TICKET_TTL_SECONDS = 60;

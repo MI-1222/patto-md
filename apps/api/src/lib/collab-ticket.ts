@@ -6,15 +6,19 @@
  * 署名の鍵は、文書のパスコードのハッシュを含む。パスコードを変更すると、発行済みのチケットは無効になる。
  */
 
+import {
+  COLLAB_TICKET_TTL_SECONDS as SHARED_COLLAB_TICKET_TTL_SECONDS,
+  type CollabRole,
+} from '@patto-md/shared';
 import { sign, verify } from 'hono/jwt';
 import type { AppBindings } from '../types.ts';
 import { resolveJwtSecret } from './view-token.ts';
 
 /** チケットの有効期間 (秒)。発行から接続までの間だけ有効にする。 */
-export const COLLAB_TICKET_TTL_SECONDS = 60;
+export const COLLAB_TICKET_TTL_SECONDS = SHARED_COLLAB_TICKET_TTL_SECONDS;
 
 /** チケットの持ち主が持つ、編集の権限。 */
-export type CollabTicketRole = 'edit' | 'modify';
+export type CollabTicketRole = CollabRole;
 
 /** チケットの署名の対象。 */
 interface CollabTicketPayload {

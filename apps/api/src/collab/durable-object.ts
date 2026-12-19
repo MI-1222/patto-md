@@ -9,6 +9,7 @@
  * 継承すると、Node.js の単体テストが `src/index.ts` を読み込めなくなるためである。
  */
 
+import { COLLAB_CLOSE_ROOM_NOT_READY } from '@patto-md/shared';
 import { commitCollabContent } from '../lib/collab-commit.ts';
 import {
   COLLAB_LEASE_MS,
@@ -46,7 +47,7 @@ export const COLLAB_REVOKE_PATH_PREFIX = '/internal/revoke/';
 export type CollabRevocation = 'access' | 'changed' | 'gone';
 
 /** 部屋の準備が済んでいない接続を閉じるときの Close Code。クライアントは、再接続する。 */
-export const CLOSE_CODE_ROOM_NOT_READY = 4500;
+export const CLOSE_CODE_ROOM_NOT_READY = COLLAB_CLOSE_ROOM_NOT_READY;
 
 /** 本文の更新を、保存先 (SQLite) へ書くまでの待ち時間 (ミリ秒)。この間だけ、休止が遅れる。 */
 const FLUSH_DELAY_MS = 5_000;
