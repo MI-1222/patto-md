@@ -7,6 +7,9 @@ import {
   COLLAB_CLOSE_ROOM_FULL,
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_CLOSE_SESSION_LIMIT,
+  COLLAB_CLOSE_DAILY_LIMIT,
+  COLLAB_ERROR_DAILY_LIMIT,
+  COLLAB_ERROR_ROOMS_FULL,
   COLLAB_MESSAGE_AWARENESS,
   COLLAB_MESSAGE_META,
   COLLAB_MESSAGE_SAVE,
@@ -515,6 +518,7 @@ describe('同時編集の接続(`CollabConnection`)', () => {
       [COLLAB_CLOSE_ROOM_FULL, 'room-full'],
       [COLLAB_CLOSE_IDLE, 'idle'],
       [COLLAB_CLOSE_SESSION_LIMIT, 'session-limit'],
+      [COLLAB_CLOSE_DAILY_LIMIT, 'daily-limit-closed'],
     ])(
       'Close Code %i は、再接続せずに「%s」で終了する。',
       async (code, reason) => {
@@ -554,6 +558,46 @@ describe('同時編集の接続(`CollabConnection`)', () => {
         expect(getTicket).toHaveBeenCalledTimes(1);
       },
     );
+
+    it.each([
+      [COLLAB_ERROR_ROOMS_FULL, 'rooms-full'],
+      [COLLAB_ERROR_DAILY_LIMIT, 'daily-limit'],
+    ])(
+      'チケットの取得が 503 で、種別が %s の場合は、再試行せずに「%s」で終了する。',
+      async (code, reason) => {
+        const room = new FakeRoom();
+        const getTicket = vi.fn().mockRejectedValue(
+          Object.assign(new Error('混雑'), {
+            status: 503,
+            details: { code },
+          }),
+        );
+        const client = createClient(room, getTicket);
+
+        client.connection.connect();
+        await advance(RECONNECT_BASE_MS * 5);
+
+        expect(client.snapshot()).toMatchObject({
+          state: 'closed',
+          closeReason: reason,
+        });
+        expect(getTicket).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('種別の無い 503 は、一時的な失敗として再試行する。', async () => {
+      const room = new FakeRoom();
+      const getTicket = vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('停止'), { status: 503 }));
+      const client = createClient(room, getTicket);
+
+      client.connection.connect();
+      await advance(RECONNECT_BASE_MS * 5);
+
+      expect(client.snapshot().state).not.toBe('closed');
+      expect(getTicket.mock.calls.length).toBeGreaterThan(1);
+    });
 
     it('終了すると、他の参加者のカーソルの表示を消す。', async () => {
       const room = new FakeRoom();

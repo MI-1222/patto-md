@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
-import { buildCollabWebSocketUrl, requestCollabTicket } from '../ticket';
+import {
+  buildCollabWebSocketUrl,
+  getCollabTicketErrorCode,
+  requestCollabTicket,
+} from '../ticket';
 
 const BASE = 'https://api.example.test';
 
@@ -92,6 +96,20 @@ describe('同時編集のチケット(`ticket`)', () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).status).toBe(403);
       expect((error as ApiError).message).toBe('閲覧の認証が必要です。');
+    });
+
+    it('断りの種別が付いた応答は、`ApiError` から種別を取り出せる。', async () => {
+      fetchMock.mockResolvedValue(
+        json({ error: { message: '混雑', code: 'COLLAB_ROOMS_FULL' } }, 503),
+      );
+
+      const error = await requestCollabTicket('doc-1', {
+        token: null,
+        baseUrl: BASE,
+      }).catch((e: unknown) => e);
+
+      expect(getCollabTicketErrorCode(error)).toBe('COLLAB_ROOMS_FULL');
+      expect(getCollabTicketErrorCode(new Error('x'))).toBeNull();
     });
 
     it('回数の上限 (429) の応答は、`Retry-After` の秒数を `ApiError` へ引き継ぐ。', async () => {

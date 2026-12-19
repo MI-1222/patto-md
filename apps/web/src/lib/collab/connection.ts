@@ -16,9 +16,12 @@ import {
   COLLAB_CLOSE_DOCUMENT_CHANGED,
   COLLAB_CLOSE_DOCUMENT_GONE,
   COLLAB_CLOSE_PROTOCOL_VIOLATION,
+  COLLAB_CLOSE_DAILY_LIMIT,
   COLLAB_CLOSE_IDLE,
   COLLAB_CLOSE_ROOM_FULL,
   COLLAB_CLOSE_SESSION_LIMIT,
+  COLLAB_ERROR_DAILY_LIMIT,
+  COLLAB_ERROR_ROOMS_FULL,
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_MESSAGE_AWARENESS,
   COLLAB_MESSAGE_STATUS,
@@ -40,6 +43,7 @@ import {
   encodeUpdateMessage,
   type CollabMeta,
 } from './messages';
+import { getCollabTicketErrorCode } from './ticket';
 
 /** 本文の更新を束ねる時間 (ミリ秒)。この間の入力は、1 つのメッセージにまとめて送る。 */
 export const UPDATE_BATCH_MS = 50;
@@ -95,6 +99,9 @@ export type CollabConnectionState =
  * - `room-full`: 部屋の接続の数が上限に達していて、入れない。
  * - `idle`: 操作が無い状態が続き、部屋が接続を閉じた。
  * - `session-limit`: 接続の継続時間の上限に達し、部屋が接続を閉じた。
+ * - `rooms-full`: 同時に動く部屋の数が上限に達していて、新しい部屋を始められない。
+ * - `daily-limit`: 1 日の稼働時間の上限に達していて、入れない。
+ * - `daily-limit-closed`: 1 日の稼働時間の上限に達し、部屋が接続を閉じた。
  * - `connect-failed`: 接続先の URL が不正などで、接続を作れない。再試行しても成功しない。
  */
 export type CollabCloseReason =
@@ -106,6 +113,9 @@ export type CollabCloseReason =
   | 'room-full'
   | 'idle'
   | 'session-limit'
+  | 'rooms-full'
+  | 'daily-limit'
+  | 'daily-limit-closed'
   | 'connect-failed';
 
 /** 公開する状態のスナップショット。値が変わるたびに、新しいオブジェクトに置き換わる。 */
@@ -150,6 +160,24 @@ export interface CollabConnectionOptions {
 function isFatalTicketError(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status;
   return status === 401 || status === 403 || status === 404;
+}
+
+/**
+ * チケットの取得の失敗が、部屋の枠の上限による断りなら、その終了の理由を返す。
+ * 枠が空くまで待つ必要があるため、自動では再試行しない。
+ */
+function resolveCapacityReason(
+  error: unknown,
+): 'rooms-full' | 'daily-limit' | null {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (status !== 503) {
+    return null;
+  }
+  const code = getCollabTicketErrorCode(error);
+  if (code === COLLAB_ERROR_ROOMS_FULL) {
+    return 'rooms-full';
+  }
+  return code === COLLAB_ERROR_DAILY_LIMIT ? 'daily-limit' : null;
 }
 
 /** 部屋への接続。 */
@@ -314,8 +342,11 @@ export class CollabConnection {
       if (generation !== this.generation) {
         return;
       }
+      const capacityReason = resolveCapacityReason(error);
       if (isFatalTicketError(error)) {
         this.finish('unauthorized');
+      } else if (capacityReason !== null) {
+        this.finish(capacityReason);
       } else {
         // 回数の上限 (429) の場合は、`Retry-After` が示す時間より早く、取得をやり直さない。
         const retryAfterSeconds = (
@@ -487,6 +518,8 @@ export class CollabConnection {
       this.finish('idle');
     } else if (code === COLLAB_CLOSE_SESSION_LIMIT) {
       this.finish('session-limit');
+    } else if (code === COLLAB_CLOSE_DAILY_LIMIT) {
+      this.finish('daily-limit-closed');
     } else if (
       code === COLLAB_CLOSE_ACCESS_CHANGED ||
       code === COLLAB_CLOSE_ROOM_NOT_READY

@@ -105,6 +105,12 @@ export function describeConnection(
         return { tone: 'err', text: '切断: 文書が削除されました' };
       case 'room-full':
         return { tone: 'warn', text: '切断: 部屋の参加者の数が上限です' };
+      case 'rooms-full':
+        return { tone: 'warn', text: '接続できません: 部屋の数が上限です' };
+      case 'daily-limit':
+        return { tone: 'warn', text: '接続できません: 本日の枠が上限です' };
+      case 'daily-limit-closed':
+        return { tone: 'warn', text: '切断: 本日の枠が上限になりました' };
       case 'idle':
         return { tone: 'warn', text: '切断: 操作が無いため' };
       case 'session-limit':
@@ -279,18 +285,39 @@ export function describeBanner(
           body: '空きができると、入れます。しばらくしてから、再接続してください。',
           actions: ['restart'],
         };
+      case 'rooms-full':
+        return {
+          tone: 'warn',
+          title: 'いま、同時編集の部屋が混み合っていて、始められません。',
+          body: '同時に動かせる部屋の数に上限があります。しばらくしてから再接続するか、通常の編集画面で編集してください。',
+          actions: ['restart', 'edit-page'],
+        };
+      case 'daily-limit':
+        return {
+          tone: 'warn',
+          title: '本日の同時編集の枠を使い切りました。',
+          body: 'UTC の 0 時 (日本時間の 9 時) に戻ります。通常の編集画面は、いつでも使えます。',
+          actions: ['restart', 'edit-page'],
+        };
+      case 'daily-limit-closed':
+        return {
+          tone: 'warn',
+          title: '本日の同時編集の枠を使い切ったため、切断しました。',
+          body: 'それまでの編集は、部屋が保存を試みます。念のため、手元の本文をコピーできます。UTC の 0 時 (日本時間の 9 時) に戻ります。続きは、通常の編集画面で編集できます。',
+          actions: ['copy', 'edit-page'],
+        };
       case 'idle':
         return {
           tone: 'info',
           title: '操作が無かったため、同時編集を切断しました。',
-          body: 'それまでの編集は、部屋が保存しています。再接続すると、続きから編集できます。',
+          body: 'それまでの編集は、部屋が保存を試みます。再接続すると、保存の状況を確かめ、続きから編集できます。',
           actions: ['restart'],
         };
       case 'session-limit':
         return {
           tone: 'info',
           title: `同時編集を続けて ${SESSION_LIMIT_HOURS} 時間が経ったため、切断しました。`,
-          body: '無料枠を守るための上限です。それまでの編集は、部屋が保存しています。再接続すると、続きから編集できます。',
+          body: '無料枠を守るための上限です。それまでの編集は、部屋が保存を試みます。再接続すると、保存の状況を確かめ、続きから編集できます。',
           actions: ['restart'],
         };
       case 'protocol':

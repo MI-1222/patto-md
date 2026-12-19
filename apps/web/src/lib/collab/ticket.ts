@@ -18,6 +18,18 @@ export interface RequestTicketOptions {
 }
 
 /**
+ * チケットの取得の失敗から、API が示した、断りの種別を取り出す。
+ *
+ * @param error - 捕捉したエラー。
+ * @returns 断りの種別。示されていなければ `null`。
+ */
+export function getCollabTicketErrorCode(error: unknown): string | null {
+  const details = (error as { details?: unknown } | null)?.details;
+  const code = (details as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : null;
+}
+
+/**
  * 同時編集のチケットを取得する。
  *
  * @param documentId - 文書の ID。
@@ -54,17 +66,21 @@ export async function requestCollabTicket(
 
   if (!response.ok) {
     let message = `${operation}に失敗しました。`;
+    let details: { code: string } | undefined;
     try {
       const errorJson = (await response.json()) as {
-        error?: { message?: string };
+        error?: { message?: string; code?: string };
       };
       if (errorJson.error?.message) {
         message = errorJson.error.message;
       }
+      if (typeof errorJson.error?.code === 'string') {
+        details = { code: errorJson.error.code };
+      }
     } catch {
       /* 本文を解釈できないときは、既定の文言を使う。 */
     }
-    throw new ApiError(message, response.status, undefined, {
+    throw new ApiError(message, response.status, details, {
       retryAfterSeconds: parseRetryAfterSeconds(
         response.headers.get('Retry-After'),
       ),

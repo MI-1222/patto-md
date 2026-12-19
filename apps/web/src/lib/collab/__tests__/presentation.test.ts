@@ -269,6 +269,36 @@ describe('同時編集の状態の表示(`presentation`)', () => {
       expect(banner?.actions).toEqual(['restart']);
     });
 
+    it('部屋の数の上限で始められなかった場合は、再接続と編集画面を案内する。', () => {
+      const banner = describeBanner(
+        snapshot({ state: 'closed', closeReason: 'rooms-full' }),
+        false,
+      );
+
+      expect(banner?.title).toContain('混み合って');
+      expect(banner?.actions).toEqual(['restart', 'edit-page']);
+    });
+
+    it('1 日の枠を使い切って入れない場合は、再接続と編集画面を案内する。', () => {
+      const banner = describeBanner(
+        snapshot({ state: 'closed', closeReason: 'daily-limit' }),
+        false,
+      );
+
+      expect(banner?.body).toContain('0 時');
+      expect(banner?.actions).toEqual(['restart', 'edit-page']);
+    });
+
+    it('動作中に 1 日の枠が尽きて閉じた場合は、手元の本文のコピーと編集画面を案内する。', () => {
+      const banner = describeBanner(
+        snapshot({ state: 'closed', closeReason: 'daily-limit-closed' }),
+        false,
+      );
+
+      expect(banner?.body).toContain('保存を試みます');
+      expect(banner?.actions).toEqual(['copy', 'edit-page']);
+    });
+
     it('通常の接続では、帯を出さない。', () => {
       expect(describeBanner(snapshot(), false)).toBeNull();
     });
