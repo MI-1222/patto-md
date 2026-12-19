@@ -174,7 +174,10 @@ import {
 import { buildDocumentScope } from '../lib/document-scope.ts';
 import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
-import { createEditScopeMiddleware } from '../middlewares/edit-scope.ts';
+import {
+  createEditScopeMiddleware,
+  respondIfEditNotAllowedInFolder,
+} from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import { createTurnstileMiddleware } from '../middlewares/turnstile.ts';
@@ -245,6 +248,8 @@ async function respondIfStorageQuotaExceeded(
  * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
  * 環境変数 `ALLOW_ANONYMOUS_UPLOAD` が `false` の場合は、有効期限によらず、匿名の登録を R2 を確認せずに 403 で拒否する。
  * 設定の値が不正な場合は 500 を返す。
+ * 環境変数 `EDIT_PROTECTED_FOLDERS` を指定したサイトでは、保護フォルダ (子孫を含む) の中への登録に限り、
+ * フォルダを指定しない登録と、保護フォルダの外への登録を、R2 を確認せずに 403 で拒否する。
  * フォルダ (`folderId`) を指定する場合は、フォルダの管理者か、投稿を受け付けるフォルダ (保護なら閲覧認証も要る) に限り、
  * 存在しなければ 404、投稿できなければ 403 または 401 を、R2 の確認より前に返す。
  * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
@@ -367,6 +372,15 @@ documentsRouter.post(
           403,
         );
       }
+    }
+
+    // 編集を保護フォルダに限る設定では、保護フォルダの外への作成を、R2 の確認より前に拒否する。
+    const scopeRejection = await respondIfEditNotAllowedInFolder(
+      c,
+      requestedFolderId,
+    );
+    if (scopeRejection) {
+      return scopeRejection;
     }
 
     // 投稿先のフォルダは、R2 の確認より前に確かめる。投稿できない要求で R2 を読ませない。
@@ -2565,6 +2579,16 @@ documentsRouter.patch(
     let nextFolderId = currentFolderId;
     if (requestedFolderId !== undefined) {
       nextFolderId = requestedFolderId;
+      // 編集を保護フォルダに限る設定では、保護フォルダの外へ文書を移さない。
+      if (requestedFolderId !== currentFolderId) {
+        const scopeRejection = await respondIfEditNotAllowedInFolder(
+          c,
+          requestedFolderId,
+        );
+        if (scopeRejection) {
+          return scopeRejection;
+        }
+      }
       if (requestedFolderId !== null && requestedFolderId !== currentFolderId) {
         try {
           const target = await findFolderById(c.env.DB, requestedFolderId);
