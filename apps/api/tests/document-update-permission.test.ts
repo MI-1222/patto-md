@@ -130,7 +130,7 @@ async function commitProtected() {
     contentR2Key: `exp-7d/uploads/${crypto.randomUUID()}/content.md`,
     expiration: '7days',
     visibility: 'protected',
-    passcode: 'initial',
+    passcode: 'initial-pass',
   });
   assert.equal(res.status, 201);
   const { id, editToken, modifyToken } =
@@ -207,10 +207,10 @@ describe('公開範囲とパスコードの変更の権限', () => {
     const before = row(id);
 
     for (const fields of [
-      { passcode: 'changed' },
+      { passcode: 'changed-pass' },
       { passcode: '    ' },
       { visibility: 'protected' },
-      { visibility: 'protected', passcode: 'changed' },
+      { visibility: 'protected', passcode: 'changed-pass' },
     ]) {
       const res = await update(bearer(modifyToken), fields);
 
@@ -247,12 +247,14 @@ describe('公開範囲とパスコードの変更の権限', () => {
   test('edit トークンによる公開範囲とパスコードの変更に成功。', async () => {
     const { send, id, editToken, update, row } = await commitProtected();
 
-    const changed = await update(bearer(editToken), { passcode: 'changed' });
+    const changed = await update(bearer(editToken), {
+      passcode: 'changed-pass',
+    });
     assert.equal(changed.status, 200);
     const verified = await send(
       'POST',
       `/api/documents/${id}/verify-passcode`,
-      { passcode: 'changed' },
+      { passcode: 'changed-pass' },
     );
     assert.equal(verified.status, 200);
 
@@ -297,7 +299,7 @@ describe('保護の設定を変えた後の閲覧トークン', () => {
     /** 登録時のパスコードで解錠し、閲覧トークンを返す。 */
     const unlock = async () => {
       const res = await send('POST', `/api/documents/${id}/verify-passcode`, {
-        passcode: 'initial',
+        passcode: 'initial-pass',
       });
       assert.equal(res.status, 200);
       const { token } = (await res.json()) as DocumentVerifyPasscodeResponse;
@@ -314,7 +316,7 @@ describe('保護の設定を変えた後の閲覧トークン', () => {
 
     for (const fields of [
       { visibility: 'public' },
-      { visibility: 'protected', passcode: 'initial' },
+      { visibility: 'protected', passcode: 'initial-pass' },
     ]) {
       const res = await update(bearer(editToken), fields);
       assert.equal(res.status, 200, JSON.stringify(fields));

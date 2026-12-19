@@ -260,7 +260,7 @@ describe('ドキュメント永続化処理 (`document-store.ts`)', () => {
 
     await assert.rejects(async () => {
       await createDocument(mockDb, input);
-    }, /公開範囲に protected を指定する場合は、4〜32文字のパスコードの指定が必須です。/);
+    }, /公開範囲に protected を指定する場合は、8〜32文字のパスコードの指定が必須です。/);
   });
 
   test('防御的ガード: protected 指定時にパスコードが短すぎる場合は例外をスローすること。', async () => {
@@ -279,7 +279,7 @@ describe('ドキュメント永続化処理 (`document-store.ts`)', () => {
 
     await assert.rejects(async () => {
       await createDocument(mockDb, input);
-    }, /公開範囲に protected を指定する場合は、4〜32文字のパスコードの指定が必須です。/);
+    }, /公開範囲に protected を指定する場合は、8〜32文字のパスコードの指定が必須です。/);
   });
 });
 
