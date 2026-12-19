@@ -128,6 +128,11 @@ interface SelectedFileListProps {
    */
   canSelectNeverExpiration?: boolean;
   /**
+   * ログインしないと公開できないか。真の間は、公開を止め、ログインが要ることを示す。
+   * 省略した場合は、偽として扱う。
+   */
+  isLoginRequiredToPublish?: boolean;
+  /**
    * 公開の操作の上に置く、投稿先 (フォルダとタグ) の入力欄。
    * 省略した場合は、何も出さない。
    */
@@ -175,6 +180,7 @@ export function SelectedFileList({
   progressPercent = 0,
   publishErrorMessage = null,
   canSelectNeverExpiration,
+  isLoginRequiredToPublish = false,
   destinationFields,
   isDestinationValid = true,
   isDestinationPending = false,
@@ -290,7 +296,8 @@ export function SelectedFileList({
     isFilesReady &&
     Boolean(turnstileToken) &&
     isPasscodeValid &&
-    isDestinationValid;
+    isDestinationValid &&
+    !isLoginRequiredToPublish;
 
   /**
    * 公開処理を実行する。
@@ -802,21 +809,23 @@ export function SelectedFileList({
             </div>
           ) : !canPublish ? (
             <p className="text-xs text-amber-400/90">
-              {markdownFile === null
-                ? 'Markdownファイルをドロップしてください。'
-                : missingCount > 0 && !allowIncompletePublish
-                  ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、そのまま公開にチェックを入れてください。`
-                  : hasFileErrors
-                    ? 'ファイルエラーを解消してください。'
-                    : !isPasscodeValid
-                      ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
-                      : !isDestinationValid
-                        ? isDestinationPending
-                          ? '投稿先のフォルダを確認しています...'
-                          : '投稿先の入力を直してください。'
-                        : isFilesReady && !turnstileToken
-                          ? 'ボット検証(認証)を行っています...'
-                          : 'ファイルを解決中...'}
+              {isLoginRequiredToPublish
+                ? '公開するには、ログインしてください。'
+                : markdownFile === null
+                  ? 'Markdownファイルをドロップしてください。'
+                  : missingCount > 0 && !allowIncompletePublish
+                    ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、そのまま公開にチェックを入れてください。`
+                    : hasFileErrors
+                      ? 'ファイルエラーを解消してください。'
+                      : !isPasscodeValid
+                        ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
+                        : !isDestinationValid
+                          ? isDestinationPending
+                            ? '投稿先のフォルダを確認しています...'
+                            : '投稿先の入力を直してください。'
+                          : isFilesReady && !turnstileToken
+                            ? 'ボット検証(認証)を行っています...'
+                            : 'ファイルを解決中...'}
             </p>
           ) : (
             <p className="text-xs text-emerald-400">

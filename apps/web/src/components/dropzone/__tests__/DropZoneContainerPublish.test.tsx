@@ -28,6 +28,7 @@ vi.mock('../../turnstile', async () => {
 vi.mock('../../../lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../lib/api/client')>()),
   fetchCurrentUser: vi.fn(async () => null),
+  fetchSiteConfig: vi.fn(async () => ({ allowAnonymousUpload: true })),
   fetchFolder: vi.fn(),
 }));
 

@@ -3,6 +3,8 @@ import { fetchCurrentUser, getApiBaseUrl } from '../../lib/api/client';
 import { useFileDrop } from './useFileDrop';
 import { useMarkdownReconcile } from './useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
+import { useAllowAnonymousUpload } from './useAllowAnonymousUpload';
+import { LoginRequiredNotice } from './LoginRequiredNotice';
 import { DropZone } from './DropZone';
 import { SelectedFileList } from './SelectedFileList';
 import { MissingAssetsModal } from './MissingAssetsModal';
@@ -15,6 +17,7 @@ import { FolderCreateModal } from '../folders/FolderCreateModal';
  * Reactアイランドとして動作し、ブラウザイベント、AST解析、仮想ファイルマップ突合、
  * およびDirect Uploadとコミット処理のパイプラインを統合管理する。
  * 無期限の公開はログインした利用者に限るため、ログインを確かめられた場合だけ無期限を選べるようにする。
+ * 運用者が匿名の公開を禁止している場合は、ログインしていない利用者に、ログインの案内を出して公開を止める。
  * 投稿先のフォルダは、この画面から作れる。作った後はページを移らず、投稿先に加えて選ぶ (選んだファイルを保つため)。
  *
  * @returns 作成画面のUIコンテナ。
@@ -91,6 +94,12 @@ export function DropZoneContainer() {
     };
   }, []);
 
+  /** 運用者の設定で、ログインしていない利用者が公開できるか。確かめる前は `null`。 */
+  const allowAnonymousUpload = useAllowAnonymousUpload();
+  /** ログインしていない利用者の公開が禁止されていて、いまの利用者がその対象か。 */
+  const isLoginRequired =
+    allowAnonymousUpload === false && isSignedIn === false;
+
   const destination = usePublishDestination(isSignedIn);
   /** 投稿先のフォルダの作成のモーダルを開いているか。 */
   const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
@@ -145,6 +154,7 @@ export function DropZoneContainer() {
 
   return (
     <div className="w-full">
+      {isLoginRequired && <LoginRequiredNotice />}
       {!isReady &&
         (destination.selectedFolder || destination.referenceError) && (
           <div
@@ -193,6 +203,7 @@ export function DropZoneContainer() {
             progressPercent={progressPercent}
             publishErrorMessage={publishErrorMessage}
             canSelectNeverExpiration={isSignedIn ?? undefined}
+            isLoginRequiredToPublish={isLoginRequired}
             destinationFields={
               <PublishDestinationFields
                 destination={destination}
