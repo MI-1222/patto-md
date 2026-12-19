@@ -1204,15 +1204,15 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
 
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      // 1. 3文字 (不足)
+      // 1. 7文字 (不足)
       await runPublish(markdownFile, {
-        passcode: '123',
+        passcode: '1234567',
       });
 
       expect(process.exitCode).toBe(1);
       expect(errSpy).toHaveBeenCalledWith(
         expect.stringContaining(
-          'パスコードは4文字以上32文字以下で指定してください。',
+          'パスコードは8文字以上32文字以下で指定してください。',
         ),
       );
 
@@ -1227,7 +1227,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(process.exitCode).toBe(1);
       expect(errSpy).toHaveBeenCalledWith(
         expect.stringContaining(
-          'パスコードは4文字以上32文字以下で指定してください。',
+          'パスコードは8文字以上32文字以下で指定してください。',
         ),
       );
 
@@ -1241,7 +1241,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(process.exitCode).toBe(1);
       expect(errSpy).toHaveBeenCalledWith(
         expect.stringContaining(
-          'パスコードは4文字以上32文字以下で指定してください。',
+          'パスコードは8文字以上32文字以下で指定してください。',
         ),
       );
     });
