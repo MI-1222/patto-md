@@ -6,6 +6,8 @@
  */
 
 import {
+  COLLAB_DAILY_LIMIT_MESSAGE,
+  COLLAB_ERROR_DAILY_LIMIT,
   COLLAB_ERROR_ROOMS_FULL,
   COLLAB_ROOMS_FULL_MESSAGE,
   collabAttachmentRequestSchema,
@@ -28,6 +30,10 @@ import {
   countActiveCollabRooms,
 } from '../lib/collab-capacity.ts';
 import { isCollabLeaseActive } from '../lib/collab-lease.ts';
+import {
+  getCollabUsageSeconds,
+  isCollabDailyLimitReached,
+} from '../lib/collab-usage.ts';
 import {
   createCollabTicket,
   verifyCollabTicket,
@@ -104,7 +110,27 @@ collabRouter.post(
       return c.json({ error: { message: '閲覧の認証が必要です。' } }, 403);
     }
 
-    // 動いている部屋への参加は常に許可し、新しい部屋を始めるときだけ、部屋の数の上限を確かめる。
+    // 1 日の稼働時間の上限は、動いている部屋への参加も断る。動いている部屋は、上限に達すると閉じられるため。
+    // 動いている部屋への参加は、部屋の数の上限に関係なく許可し、新しい部屋を始めるときだけ、部屋の数を確かめる。
+    try {
+      if (isCollabDailyLimitReached(await getCollabUsageSeconds(c.env.DB))) {
+        return c.json(
+          {
+            error: {
+              message: COLLAB_DAILY_LIMIT_MESSAGE,
+              code: COLLAB_ERROR_DAILY_LIMIT,
+            },
+          },
+          503,
+        );
+      }
+    } catch (error) {
+      console.error('同時編集の稼働時間の参照に失敗:', error);
+      return c.json(
+        { error: { message: 'データベースの参照に失敗しました。' } },
+        500,
+      );
+    }
     if (!isCollabLeaseActive(doc.collab_until)) {
       try {
         const activeRooms = await countActiveCollabRooms(c.env.DB);

@@ -94,3 +94,20 @@ export const COLLAB_ERROR_ROOMS_FULL = 'COLLAB_ROOMS_FULL';
 /** チケットの発行を 503 で断るときのメッセージ: 同時に動く部屋の数が上限に達している。 */
 export const COLLAB_ROOMS_FULL_MESSAGE =
   '同時編集の部屋が、いま混み合っています。しばらくしてから、再度お試しください。通常の編集画面は、いつでも使えます。';
+
+/**
+ * 1 日 (UTC) あたりの、同時編集の部屋の稼働時間の上限 (秒)。複数の部屋の合計で数える。
+ * 128MB の部屋で、約 9,000 GB 秒に当たる。無料枠 (1 日 13,000 GB 秒) に、余裕を残した線である。
+ * 達すると、新しい接続を 503 で断り、動いている部屋も、確定してから閉じる。
+ */
+export const COLLAB_DAILY_ROOM_SECONDS_LIMIT = 20 * 60 * 60;
+
+/** 接続を閉じるときの Close Code: 1 日の稼働時間の上限に達した。クライアントは、自動では再接続しない。 */
+export const COLLAB_CLOSE_DAILY_LIMIT = 4506;
+
+/** チケットの発行を 503 で断るときの、エラーの種別: 1 日の稼働時間の上限に達している。 */
+export const COLLAB_ERROR_DAILY_LIMIT = 'COLLAB_DAILY_LIMIT';
+
+/** チケットの発行を 503 で断るときのメッセージ: 1 日の稼働時間の上限に達している。 */
+export const COLLAB_DAILY_LIMIT_MESSAGE =
+  '本日の同時編集の枠を使い切りました。UTC の 0 時 (日本時間の 9 時) に戻ります。通常の編集画面は、いつでも使えます。';

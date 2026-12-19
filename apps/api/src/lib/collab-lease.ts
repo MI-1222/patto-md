@@ -77,3 +77,39 @@ export async function releaseCollabLease(
     .bind(documentId)
     .run();
 }
+
+/**
+ * 貸出の期限を読む。
+ *
+ * @param db - D1 データベース。
+ * @param documentId - 文書の識別子。
+ * @returns 貸出の期限 (ISO 8601)。貸出が無い、または文書が無ければ `null`。
+ * @throws {Error} D1 の操作に失敗した場合。
+ */
+export async function readCollabLeaseUntil(
+  db: D1Database,
+  documentId: string,
+): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT collab_until FROM documents WHERE id = ?')
+    .bind(documentId)
+    .first<{ collab_until: string | null }>();
+  return row?.collab_until ?? null;
+}
+
+/**
+ * 貸出の期限から、貸出を最後に延ばした時刻を求める。期限が切れている貸出は、延ばした時刻を持たない。
+ *
+ * @param until - 貸出の期限 (ISO 8601)。
+ * @param now - 現在の日時。
+ * @returns 最後に延ばした時刻 (ミリ秒)。貸出が有効でなければ `null`。
+ */
+export function resolveLeaseRenewedAt(
+  until: string | null | undefined,
+  now: Date,
+): number | null {
+  if (!isCollabLeaseActive(until, now)) {
+    return null;
+  }
+  return Date.parse(until as string) - COLLAB_LEASE_MS;
+}

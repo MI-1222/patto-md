@@ -7,13 +7,15 @@
 
 import assert from 'node:assert/strict';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import test, { describe } from 'node:test';
+import test, { describe, mock } from 'node:test';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import {
+  COLLAB_CLOSE_DAILY_LIMIT,
   COLLAB_CLOSE_IDLE,
+  COLLAB_DAILY_ROOM_SECONDS_LIMIT,
   COLLAB_CLOSE_SESSION_LIMIT,
   COLLAB_IDLE_LIMIT_MS,
   COLLAB_SESSION_LIMIT_MS,
@@ -209,8 +211,19 @@ async function createFixture(
   });
   await Promise.all(pending);
 
+  /** 休止から復帰した、新しい Object。メモリの記録は引き継がず、保存先と接続だけを引き継ぐ。 */
+  const wake = async () => {
+    const woken = new CollabRoom(ctx as unknown as DurableObjectState, {
+      DB: db,
+      BUCKET: bucket,
+    });
+    await Promise.all(pending);
+    return woken;
+  };
+
   return {
     room,
+    wake,
     sockets,
     sqlite,
     objects,
@@ -770,5 +783,140 @@ describe('同時編集の Durable Object の無操作と継続時間の上限', 
       fixture.sockets[0].deserializeAttachment() as { lastActivityAt: number }
     ).lastActivityAt;
     assert.ok(recorded > stale);
+  });
+});
+
+describe('同時編集の Durable Object の稼働時間の記録', () => {
+  /** 生存の知らせのメッセージ。 */
+  function keepalive(clock: number): ArrayBuffer {
+    const update = encoding.createEncoder();
+    encoding.writeVarUint(update, 1);
+    encoding.writeVarUint(update, 7);
+    encoding.writeVarUint(update, clock);
+    encoding.writeVarString(update, JSON.stringify({ cursor: clock }));
+    const message = encoding.createEncoder();
+    encoding.writeVarUint(message, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(message, encoding.toUint8Array(update));
+    const bytes = encoding.toUint8Array(message);
+    return bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+  }
+
+  /** 今日の稼働時間の合計。記録が無ければ 0。 */
+  function usage(fixture: Awaited<ReturnType<typeof createFixture>>): number {
+    const row = fixture.sqlite
+      .prepare('SELECT room_seconds AS seconds FROM collab_usage_daily')
+      .get() as { seconds: number } | undefined;
+    return row?.seconds ?? 0;
+  }
+
+  test('貸出を延ばすたびに、経過した秒数を加算する。', async (t) => {
+    t.after(() => mock.timers.reset());
+    mock.timers.enable({
+      apis: ['Date'],
+      now: new Date('2026-12-19T01:00:00Z'),
+    });
+    const fixture = await createFixture({ uncommitted: false });
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+
+    await fixture.room.webSocketMessage(socket, keepalive(1));
+    assert.equal(usage(fixture), 0);
+    mock.timers.tick(6 * 60_000);
+    await fixture.room.webSocketMessage(socket, keepalive(2));
+
+    assert.equal(usage(fixture), 360);
+  });
+
+  test('最後の接続が閉じると、残りの秒数を加算する。', async (t) => {
+    t.after(() => mock.timers.reset());
+    mock.timers.enable({
+      apis: ['Date'],
+      now: new Date('2026-12-19T01:00:00Z'),
+    });
+    const fixture = await createFixture({ uncommitted: false });
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+
+    await fixture.room.webSocketMessage(socket, keepalive(1));
+    mock.timers.tick(2 * 60_000);
+    await fixture.room.webSocketClose(socket, 1000, '');
+
+    assert.equal(usage(fixture), 120);
+  });
+
+  test('1 日の上限に達すると、接続を専用の Close Code で閉じ、編集を確定する。', async (t) => {
+    t.after(() => mock.timers.reset());
+    mock.timers.enable({
+      apis: ['Date'],
+      now: new Date('2026-12-19T01:00:00Z'),
+    });
+    const fixture = await createFixture();
+    fixture.sqlite
+      .prepare(
+        'INSERT INTO collab_usage_daily (day, room_seconds) VALUES (?, ?)',
+      )
+      .run('2026-12-19', COLLAB_DAILY_ROOM_SECONDS_LIMIT - 100);
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+
+    await fixture.room.webSocketMessage(socket, keepalive(1));
+    assert.equal(fixture.sockets[0].closed.length, 0);
+    mock.timers.tick(6 * 60_000);
+    await fixture.room.webSocketMessage(socket, keepalive(2));
+
+    assert.equal(fixture.sockets[0].closed[0].code, COLLAB_CLOSE_DAILY_LIMIT);
+    assert.notEqual(fixture.document().updated_at, BASE);
+  });
+
+  test('休止から復帰しても、貸出の期限から経過した秒数を数え漏らさない。', async (t) => {
+    t.after(() => mock.timers.reset());
+    mock.timers.enable({
+      apis: ['Date'],
+      now: new Date('2026-12-19T01:00:00Z'),
+    });
+    const fixture = await createFixture({ uncommitted: false });
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+
+    await fixture.room.webSocketMessage(socket, keepalive(1));
+    mock.timers.tick(6 * 60_000);
+    const woken = await fixture.wake();
+    await woken.webSocketMessage(socket, keepalive(2));
+
+    assert.equal(usage(fixture), 360);
+  });
+
+  test('休止から復帰した直後でも、貸出を延ばしてから間もなければ、貸出を書き換えない。', async (t) => {
+    t.after(() => mock.timers.reset());
+    mock.timers.enable({
+      apis: ['Date'],
+      now: new Date('2026-12-19T01:00:00Z'),
+    });
+    const fixture = await createFixture({ uncommitted: false });
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+
+    await fixture.room.webSocketMessage(socket, keepalive(1));
+    const leaseUntil = fixture.leaseUntil();
+    mock.timers.tick(30_000);
+    const woken = await fixture.wake();
+    await woken.webSocketMessage(socket, keepalive(2));
+
+    assert.equal(fixture.leaseUntil(), leaseUntil);
+    assert.equal(usage(fixture), 0);
+  });
+
+  test('上限の手前では、接続を閉じない。', async (t) => {
+    t.after(() => mock.timers.reset());
+    mock.timers.enable({
+      apis: ['Date'],
+      now: new Date('2026-12-19T01:00:00Z'),
+    });
+    const fixture = await createFixture({ uncommitted: false });
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+
+    await fixture.room.webSocketMessage(socket, keepalive(1));
+    mock.timers.tick(6 * 60_000);
+    await fixture.room.webSocketMessage(socket, keepalive(2));
+
+    assert.equal(fixture.sockets[0].closed.length, 0);
   });
 });

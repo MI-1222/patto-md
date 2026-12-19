@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
+  COLLAB_DAILY_ROOM_SECONDS_LIMIT,
+  COLLAB_ERROR_DAILY_LIMIT,
   COLLAB_ERROR_ROOMS_FULL,
   COLLAB_MAX_ROOMS,
   MAX_ATTACHMENTS_PER_DOCUMENT,
@@ -239,6 +241,50 @@ describe('同時編集の部屋の数の上限', () => {
       COLLAB_MAX_ROOMS,
       new Date(Date.now() - 60_000).toISOString(),
     );
+
+    assert.equal((await issue(bearer(editToken))).status, 200);
+  });
+});
+
+describe('同時編集の 1 日の稼働時間の上限', () => {
+  /** 今日の稼働時間を記録する。 */
+  function recordUsage(
+    sqlite: Awaited<ReturnType<typeof createApi>>['sqlite'],
+    seconds: number,
+    day = new Date().toISOString().slice(0, 10),
+  ) {
+    sqlite
+      .prepare(
+        'INSERT INTO collab_usage_daily (day, room_seconds) VALUES (?, ?)',
+      )
+      .run(day, seconds);
+  }
+
+  test('上限に達していると、チケットは 503 と専用の種別で断る。', async () => {
+    const { issue, editToken, sqlite } = await createApi();
+    recordUsage(sqlite, COLLAB_DAILY_ROOM_SECONDS_LIMIT);
+
+    const res = await issue(bearer(editToken));
+    const body = (await res.json()) as { error: { code: string } };
+
+    assert.equal(res.status, 503);
+    assert.equal(body.error.code, COLLAB_ERROR_DAILY_LIMIT);
+  });
+
+  test('動いている部屋への参加も、上限に達していれば断る。', async () => {
+    const { issue, editToken, sqlite, id } = await createApi();
+    recordUsage(sqlite, COLLAB_DAILY_ROOM_SECONDS_LIMIT);
+    sqlite
+      .prepare('UPDATE documents SET collab_until = ? WHERE id = ?')
+      .run(new Date(Date.now() + 60_000).toISOString(), id);
+
+    assert.equal((await issue(bearer(editToken))).status, 503);
+  });
+
+  test('上限の手前、または前の日の記録であれば、チケットを発行する。', async () => {
+    const { issue, editToken, sqlite } = await createApi();
+    recordUsage(sqlite, COLLAB_DAILY_ROOM_SECONDS_LIMIT - 1);
+    recordUsage(sqlite, COLLAB_DAILY_ROOM_SECONDS_LIMIT * 2, '2000-01-01');
 
     assert.equal((await issue(bearer(editToken))).status, 200);
   });

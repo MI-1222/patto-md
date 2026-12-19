@@ -10,6 +10,7 @@
  */
 
 import {
+  COLLAB_CLOSE_DAILY_LIMIT,
   COLLAB_CLOSE_ROOM_FULL,
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_COMMIT_INTERVAL_MS,
@@ -17,9 +18,15 @@ import {
 import { commitCollabContent } from '../lib/collab-commit.ts';
 import {
   COLLAB_LEASE_MS,
+  readCollabLeaseUntil,
   releaseCollabLease,
   renewCollabLease,
+  resolveLeaseRenewedAt,
 } from '../lib/collab-lease.ts';
+import {
+  addCollabUsageSeconds,
+  isCollabDailyLimitReached,
+} from '../lib/collab-usage.ts';
 import {
   CLOSE_CODE_ACCESS_CHANGED,
   CLOSE_CODE_DOCUMENT_CHANGED,
@@ -99,6 +106,8 @@ export class CollabRoom implements DurableObject {
   private commitAlarmSet = false;
   /** 同時編集中の貸出を最後に延ばした時刻 (ミリ秒)。 */
   private leaseRenewedAt = 0;
+  /** 1 日の稼働時間の上限に達したことを、加算で知った。次の機会に、接続を閉じる。 */
+  private dailyLimitReached = false;
   /** 貸出の記録を順に実行するための、直前の記録の完了を表す Promise。 */
   private leaseChain: Promise<void> = Promise.resolve();
   /** 再試行で成功しない失敗 (容量の超過など) で確定できなかった時点の、編集の通し番号。 */
@@ -462,18 +471,7 @@ export class CollabRoom implements DurableObject {
         continue;
       }
       const { code, message } = EXPIRY_CLOSE[reason];
-      try {
-        socket.close(code, message);
-      } catch {
-        // 既に閉じている接続は、その接続の close で片付く。
-      }
-      this.closedByExpiry.add(activity.id);
-      try {
-        await this.release(socket);
-      } catch (error) {
-        // 1 つの接続の確定の失敗で、他の期限切れの接続を残さない。
-        console.error('同時編集の接続の解放に失敗しました。', error);
-      }
+      await this.closeAndRelease(socket, code, message);
     }
   }
 
@@ -515,12 +513,119 @@ export class CollabRoom implements DurableObject {
    */
   private renewLease(documentId: string, force = false): Promise<void> {
     return this.enqueueLease(async () => {
-      if (!force && Date.now() - this.leaseRenewedAt < COLLAB_LEASE_MS / 2) {
+      const now = Date.now();
+      if (!force && now - this.leaseRenewedAt < COLLAB_LEASE_MS / 2) {
         return;
       }
-      await renewCollabLease(this.env.DB, documentId);
-      this.leaseRenewedAt = Date.now();
+      // 休止から復帰すると、メモリの記録は無い。貸出の期限から、最後に延ばした時刻を求める。
+      const previousRenewedAt = resolveLeaseRenewedAt(
+        await readCollabLeaseUntil(this.env.DB, documentId),
+        new Date(now),
+      );
+      if (
+        !force &&
+        previousRenewedAt !== null &&
+        now - previousRenewedAt < COLLAB_LEASE_MS / 2
+      ) {
+        this.leaseRenewedAt = previousRenewedAt;
+        return;
+      }
+      await renewCollabLease(this.env.DB, documentId, new Date(now));
+      this.leaseRenewedAt = now;
+      await this.accrueUsage(previousRenewedAt, now, true);
     });
+  }
+
+  /**
+   * 貸出を最後に延ばした時刻を、貸出の期限から求める。参照に失敗した場合は、数えない。
+   */
+  private async readLeaseRenewedAt(
+    documentId: string,
+    now: number,
+  ): Promise<number | null> {
+    try {
+      return resolveLeaseRenewedAt(
+        await readCollabLeaseUntil(this.env.DB, documentId),
+        new Date(now),
+      );
+    } catch (error) {
+      console.error('同時編集の貸出の参照に失敗しました。', error);
+      return null;
+    }
+  }
+
+  /**
+   * 部屋の稼働時間を、日次の記録へ加算する。失敗しても、接続中の編集は続ける。
+   * 起点は貸出の期限から求めるため、休止をまたいでも、数え漏らさない。
+   *
+   * @param startedAt - 前回の加算に当たる時刻 (ミリ秒)。`null` なら、部屋が動き始めたため、数えない。
+   * @param now - 現在の時刻 (ミリ秒)。
+   * @param checkLimit - 1 日の上限への到達を確かめるか。部屋が動き終わるときは確かめない。
+   */
+  private async accrueUsage(
+    startedAt: number | null,
+    now: number,
+    checkLimit: boolean,
+  ): Promise<void> {
+    if (startedAt === null || now <= startedAt) {
+      return;
+    }
+    try {
+      const total = await addCollabUsageSeconds(
+        this.env.DB,
+        Math.round((now - startedAt) / 1000),
+        new Date(now),
+      );
+      if (checkLimit && isCollabDailyLimitReached(total)) {
+        this.dailyLimitReached = true;
+      }
+    } catch (error) {
+      console.error('同時編集の稼働時間の記録に失敗しました。', error);
+    }
+  }
+
+  /**
+   * 1 日の稼働時間の上限に達していれば、すべての接続を閉じる。
+   * 閉じた最後の接続の解放で、編集は文書へ確定される。
+   */
+  private async closeAllForDailyLimit(): Promise<void> {
+    if (!this.dailyLimitReached) {
+      return;
+    }
+    this.dailyLimitReached = false;
+    for (const socket of this.ctx.getWebSockets()) {
+      await this.closeAndRelease(
+        socket,
+        COLLAB_CLOSE_DAILY_LIMIT,
+        '本日の同時編集の枠を使い切ったため、切断しました。',
+      );
+    }
+  }
+
+  /**
+   * 接続を理由つきで閉じ、部屋から外す。閉じ切るときの、二重の解放を避ける。
+   * 1 つの接続の確定の失敗で、他の接続の処理を止めない。
+   */
+  private async closeAndRelease(
+    socket: WebSocket,
+    code: number,
+    message: string,
+  ): Promise<void> {
+    const attachment =
+      socket.deserializeAttachment() as ConnectionAttachment | null;
+    if (attachment) {
+      this.closedByExpiry.add(attachment.id);
+    }
+    try {
+      socket.close(code, message);
+    } catch {
+      // 既に閉じている接続は、その接続の close で片付く。
+    }
+    try {
+      await this.release(socket);
+    } catch (error) {
+      console.error('同時編集の接続の解放に失敗しました。', error);
+    }
   }
 
   /** 貸出を延ばす。失敗しても、接続中の編集は続ける。次の活動で再び試す。 */
@@ -534,6 +639,7 @@ export class CollabRoom implements DurableObject {
     } catch (error) {
       console.error('同時編集の貸出の更新に失敗しました。', error);
     }
+    await this.closeAllForDailyLimit();
   }
 
   /** 貸出を終える。失敗しても、期限が切れれば自然に解除される。 */
@@ -544,8 +650,12 @@ export class CollabRoom implements DurableObject {
       if (id === null) {
         return;
       }
+      // 加算は、解除に成功した後で行う。解除に失敗して貸出が残ると、同じ区間を再び数えるため。
+      const now = Date.now();
+      const renewedAt = await this.readLeaseRenewedAt(id, now);
       try {
         await releaseCollabLease(this.env.DB, id);
+        await this.accrueUsage(renewedAt, now, false);
       } catch (error) {
         console.error('同時編集の貸出の解除に失敗しました。', error);
       }
@@ -571,8 +681,12 @@ export class CollabRoom implements DurableObject {
       if (id === null) {
         return;
       }
+      // 加算は、解除に成功した後で行う。解除に失敗して貸出が残ると、同じ区間を再び数えるため。
+      const now = Date.now();
+      const renewedAt = await this.readLeaseRenewedAt(id, now);
       try {
         await releaseCollabLease(this.env.DB, id);
+        await this.accrueUsage(renewedAt, now, false);
         // 書き込みの待ち中に、接続の開始が延長を済ませて、接続を加えていた場合は、解除を取り消す。
         if (this.core.connectionCount() > 0) {
           await renewCollabLease(this.env.DB, id);
