@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { AuthUser } from '@patto-md/shared';
 import { UserTokensContainer } from '../tokens';
+import { ProfileSection } from './ProfileSection';
 import { buildLegacyMyRedirect } from '../../lib/documents/listUrl';
 
 /** マイページメインコンテナの `props` 定義。 */
@@ -17,7 +18,7 @@ export interface MyPageContainerProps {
 /**
  * マイページ画面のコンポーネント。
  *
- * 外部連携用のAPIトークン(PAT)の発行・管理を提供する。
+ * 同時編集で見せる表示名の編集と、外部連携用のAPIトークン(PAT)の発行・管理を提供する。
  * 自分の文書の一覧は、文書一覧画面(`/documents?mine=1`)が担う。
  * 旧 `/my`(マイドキュメント)のリンクとブックマークは、ブラウザで文書一覧画面へ転送する
  * (トークン管理の `tab=tokens` は転送しない)。ブラウザだけで描画する前提である。
@@ -52,7 +53,7 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
               マイページ
             </h1>
             <p className="mt-1 text-xs text-neutral-400">
-              外部連携用のAPIトークン(PAT)の設定。
+              表示名と、外部連携用のAPIトークン(PAT)の設定。
             </p>
           </div>
 
@@ -64,6 +65,8 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
           </a>
         </div>
       </div>
+
+      <ProfileSection apiBaseUrl={apiBaseUrl} />
 
       <UserTokensContainer apiBaseUrl={apiBaseUrl} initialUser={initialUser} />
     </div>
