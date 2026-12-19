@@ -17,6 +17,7 @@
 import { Buffer } from 'node:buffer';
 import {
   calculateGraceEndsAt,
+  EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE,
   type FolderRecord,
   resolveExpiryState,
   MAX_ATTACHMENTS_PER_DOCUMENT,
@@ -114,7 +115,12 @@ import {
   formatPageSummary,
   toSingleLine,
 } from '../lib/mcp-format.ts';
+import { isEditAllowedInFolder } from '../lib/edit-scope.ts';
 import { authorizeFolderPost } from '../lib/folder-access.ts';
+import {
+  INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
+  InvalidSiteConfigError,
+} from '../lib/site-config.ts';
 import {
   MANAGE_FOLDER_GUIDANCE,
   REMOVE_FOLDER_TAG_GUIDANCE,
@@ -227,6 +233,34 @@ async function findFolderPostError(
   return check.response.status === 401
     ? `${message} MCP からはパスコードを照合できないため、ブラウザから操作するか、フォルダの所有者に依頼してください。`
     : message;
+}
+
+/**
+ * 編集を保護フォルダに限る設定で、指定のフォルダでの作成と編集が許されない場合に、ツールのエラーの文言を返す。
+ *
+ * REST と同じ判定 (`isEditAllowedInFolder`) を使う。編集をフォルダで制限していなければ `null` を返し、D1 を読まない。
+ * 設定の値が不正な場合は、許可に倒さずエラーの文言を返す。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param folderId - 文書が所属する (所属させる) フォルダの ID。所属しない場合は `null`。
+ * @returns 許される場合は `null`。許されない場合と確かめられない場合は、エラーの文言。
+ */
+async function findEditScopeError(
+  c: Context<AppEnv>,
+  folderId: string | null | undefined,
+): Promise<string | null> {
+  try {
+    return (await isEditAllowedInFolder(c.env, folderId))
+      ? null
+      : EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE;
+  } catch (error) {
+    if (error instanceof InvalidSiteConfigError) {
+      console.error('サイト設定の解決に失敗:', error);
+      return INVALID_SITE_CONFIG_RESPONSE_MESSAGE;
+    }
+    console.error('MCP フォルダの編集の範囲の確認エラー:', error);
+    return 'フォルダの編集の範囲の確認に失敗しました。';
+  }
 }
 
 mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
@@ -434,6 +468,15 @@ mcpRouter.post('/', async (c) => {
       const parsedUser = parseUserId(patUser.userId);
       const ownerUserId = parsedUser?.providerUserId ?? null;
       const ownerProvider = parsedUser?.provider ?? null;
+
+      // 編集を保護フォルダに限る設定では、保護フォルダの外への公開を、R2 への保存より前に断る。
+      const publishScopeError = await findEditScopeError(c, requestedFolderId);
+      if (publishScopeError) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: publishScopeError }],
+        };
+      }
 
       // 投稿先のフォルダは、R2 への保存より前に確かめる。投稿できない要求で、画像を保存しない。
       let folder: FolderRecord | null = null;
@@ -783,6 +826,15 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
+      // 編集を保護フォルダに限る設定では、保護フォルダの外の文書は更新できない。
+      const updateScopeError = await findEditScopeError(c, doc.folder_id);
+      if (updateScopeError) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: updateScopeError }],
+        };
+      }
+
       // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
       if (isCollabLeaseActive(doc.collab_until)) {
         return {
@@ -813,6 +865,16 @@ mcpRouter.post('/', async (c) => {
       let targetFolder: FolderRecord | null = null;
       if (requestedFolderId !== undefined) {
         nextFolderId = requestedFolderId;
+        // 保護フォルダの外へは移せない。
+        if (requestedFolderId !== currentFolderId) {
+          const moveScopeError = await findEditScopeError(c, requestedFolderId);
+          if (moveScopeError) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: moveScopeError }],
+            };
+          }
+        }
         if (
           requestedFolderId !== null &&
           requestedFolderId !== currentFolderId
@@ -2275,6 +2337,15 @@ mcpRouter.post('/', async (c) => {
                 text: 'このドキュメントの削除権限がありません(文書の所有者でもフォルダの所有者でもありません)。',
               },
             ],
+          };
+        }
+
+        // 編集を保護フォルダに限る設定では、保護フォルダの外の文書は削除できない。
+        const deleteScopeError = await findEditScopeError(c, doc.folder_id);
+        if (deleteScopeError) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: deleteScopeError }],
           };
         }
 
