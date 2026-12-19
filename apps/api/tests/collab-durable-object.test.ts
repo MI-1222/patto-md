@@ -12,8 +12,12 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { CollabRoom } from '../src/collab/durable-object.ts';
 import {
+  COLLAB_REVOKE_PATH_PREFIX,
+  CollabRoom,
+} from '../src/collab/durable-object.ts';
+import {
+  CLOSE_CODE_ACCESS_CHANGED,
   CLOSE_CODE_DOCUMENT_CHANGED,
   CLOSE_CODE_DOCUMENT_GONE,
   type RoomConnection,
@@ -554,5 +558,75 @@ describe('同時編集の Durable Object の確定', () => {
 
     const until = fixture.leaseUntil();
     assert.ok(until !== null && until > new Date().toISOString());
+  });
+
+  const revoke = (room: CollabRoom, kind: string, method = 'POST') =>
+    room.fetch(
+      new Request(`https://collab.internal${COLLAB_REVOKE_PATH_PREFIX}${kind}`, {
+        method,
+      }),
+    );
+
+  test('権限の変更の通知で、未確定の編集を確定してから全員を切り、貸出を解除。', async () => {
+    const fixture = await createFixture({ sockets: 2 });
+    fixture.setLease();
+
+    const response = await revoke(fixture.room, 'access');
+
+    assert.equal(response.status, 204);
+    for (const socket of fixture.sockets) {
+      assert.equal(socket.closed[0]?.code, CLOSE_CODE_ACCESS_CHANGED);
+    }
+    assert.notEqual(fixture.document().content_r2_key, fixture.oldKey);
+    assert.equal(fixture.leaseUntil(), null);
+  });
+
+  test('文書の削除の通知で、部屋の状態を捨てて全員を切る。', async () => {
+    const fixture = await createFixture({ sockets: 2 });
+    fixture.setLease();
+
+    const response = await revoke(fixture.room, 'gone');
+
+    assert.equal(response.status, 204);
+    for (const socket of fixture.sockets) {
+      assert.equal(socket.closed[0]?.code, CLOSE_CODE_DOCUMENT_GONE);
+    }
+    assert.equal(fixture.document().content_r2_key, fixture.oldKey);
+    assert.equal(fixture.leaseUntil(), null);
+  });
+
+  test('本文の置き換えの通知で、部屋の状態を捨てて全員を切る。確定はしない。', async () => {
+    const fixture = await createFixture({ sockets: 2 });
+    fixture.setLease();
+
+    const response = await revoke(fixture.room, 'changed');
+
+    assert.equal(response.status, 204);
+    for (const socket of fixture.sockets) {
+      assert.equal(socket.closed[0]?.code, CLOSE_CODE_DOCUMENT_CHANGED);
+    }
+    assert.equal(fixture.document().content_r2_key, fixture.oldKey);
+    assert.equal(fixture.leaseUntil(), null);
+  });
+
+  test('閉じ済みの接続が混ざっていても、残りの接続をすべて切る。', async () => {
+    const fixture = await createFixture({ sockets: 3 });
+    fixture.sockets[1]!.close = () => {
+      throw new Error('閉じ済みの接続');
+    };
+
+    const response = await revoke(fixture.room, 'gone');
+
+    assert.equal(response.status, 204);
+    assert.equal(fixture.sockets[0]!.closed[0]?.code, CLOSE_CODE_DOCUMENT_GONE);
+    assert.equal(fixture.sockets[2]!.closed[0]?.code, CLOSE_CODE_DOCUMENT_GONE);
+  });
+
+  test('不明な通知は 400、POST 以外は昇格の要求として扱い、接続を切らない。', async () => {
+    const fixture = await createFixture();
+
+    assert.equal((await revoke(fixture.room, 'other')).status, 400);
+    assert.equal((await revoke(fixture.room, 'access', 'GET')).status, 426);
+    assert.deepEqual(fixture.sockets[0]!.closed, []);
   });
 });

@@ -81,6 +81,7 @@ import {
   type DocumentViewAccess,
   type DocumentViewTarget,
 } from '../lib/document-view-access.ts';
+import { revokeCollabSessions } from '../lib/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
   COLLAB_LEASE_FREE_SQL,
@@ -2455,6 +2456,9 @@ documentsRouter.put(
       ]);
     }
 
+    // 貸出の期限が切れたまま接続が残る部屋は、基準の本文を失うため、部屋を捨てて接続を切る。
+    await revokeCollabSessions(c.env, authDoc, 'changed');
+
     c.header('Cache-Control', 'no-store');
 
     const responsePayload: DocumentUpdateResponse = {
@@ -2683,6 +2687,11 @@ documentsRouter.patch(
       );
     }
 
+    // フォルダを移すと、保護の継承が変わり、接続中の参加者の閲覧の条件が変わる。
+    if (moving && nextFolderId !== (authDoc.folder_id ?? null)) {
+      await revokeCollabSessions(c.env, authDoc, 'access');
+    }
+
     const payload: DocumentOrganizeResponse = {
       id,
       folderId: nextFolderId,
@@ -2757,6 +2766,9 @@ documentsRouter.delete(
         500,
       );
     }
+
+    // 接続中の参加者を切る。削除された文書へは、確定できない。
+    await revokeCollabSessions(c.env, authDoc, 'gone');
 
     c.header('Cache-Control', 'no-store');
 

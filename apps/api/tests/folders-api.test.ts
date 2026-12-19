@@ -34,6 +34,7 @@ import {
 } from '../src/lib/view-token.ts';
 import { foldersRouter } from '../src/routes/folders.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createRoomRecorder } from './helpers/collab-room-recorder.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** セッションの署名に使う秘密鍵。 */
@@ -63,7 +64,8 @@ function createApi() {
   const { db, sqlite } = createSqliteD1();
   const app = new Hono<AppEnv>();
   app.route('/api/folders', foldersRouter);
-  const env = { DB: db, JWT_SECRET };
+  const room = createRoomRecorder();
+  const env = { DB: db, JWT_SECRET, COLLAB_ROOM: room.namespace };
 
   const send = (
     method: string,
@@ -112,7 +114,7 @@ function createApi() {
     return token;
   };
 
-  return { send, issuePat, sqlite, db };
+  return { send, issuePat, sqlite, db, roomCalls: room.calls };
 }
 
 /** 指定のユーザーのセッションの Cookie ヘッダーを返す。 */
@@ -2596,6 +2598,88 @@ describe('POST /api/folders/:slug/tags/remove', () => {
     assert.equal(
       folderTagRemoveResponseSchema.parse(await response.json()).removedCount,
       0,
+    );
+  });
+});
+
+describe('同時編集の部屋への通知', () => {
+  /** フォルダの配下に、同時編集中の文書を 1 件置く。 */
+  const placeCollabDocument = (
+    api: ReturnType<typeof createApi>,
+    folderId: string,
+    id: string,
+  ) =>
+    api.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, created_at,
+          updated_at, content_size, folder_id, collab_until)
+         VALUES (?, 't', ?, 'published', '2026-01-01T00:00:00.000Z',
+          '2026-01-01T00:00:00.000Z', 10, ?, '2099-01-01T00:00:00.000Z')`,
+      )
+      .run(id, `k/${id}`, folderId);
+
+  test('保護の変更では、配下の同時編集中の文書へ通知し、題名だけの変更では通知しない。', async () => {
+    const api = createApi();
+    const folder = await createOwnedFolder(api, { slug: 'collab-folder' });
+    placeCollabDocument(api, folder.id, 'collabdoc001');
+
+    const renamed = await api.send(
+      'PUT',
+      '/api/folders/collab-folder',
+      { title: '名前の変更' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(renamed.status, 200);
+    assert.deepEqual(api.roomCalls, []);
+
+    const unchanged = await api.send(
+      'PUT',
+      '/api/folders/collab-folder',
+      { visibility: 'public' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(unchanged.status, 200);
+    assert.deepEqual(api.roomCalls, []);
+
+    const locked = await api.send(
+      'PUT',
+      '/api/folders/collab-folder',
+      { visibility: 'protected', passcode: 'abcd1234' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(locked.status, 200);
+    assert.deepEqual(
+      api.roomCalls.map((call) => [call.documentId, call.path]),
+      [['collabdoc001', '/internal/revoke/access']],
+    );
+  });
+
+  test('フォルダの移動では、部分木の同時編集中の文書へ通知。', async () => {
+    const api = createApi();
+    const root = await createOwnedFolder(api, { slug: 'collab-root' });
+    const other = await createOwnedFolder(api, { slug: 'collab-other' });
+    const moving = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '子', slug: 'collab-child', parentId: root.id },
+      { headers: await sessionHeaders(OWNER) },
+    );
+    assert.equal(moving.status, 201);
+    const child = folderCreateResponseSchema.parse(await moving.json());
+    placeCollabDocument(api, child.id, 'collabdoc002');
+    placeCollabDocument(api, other.id, 'collabdoc003');
+
+    const response = await api.send(
+      'POST',
+      '/api/folders/collab-child/move',
+      { parentId: null, confirm: true },
+      { headers: await sessionHeaders(OWNER) },
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      api.roomCalls.map((call) => call.documentId),
+      ['collabdoc002'],
     );
   });
 });

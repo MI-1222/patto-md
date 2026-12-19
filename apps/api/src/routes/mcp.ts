@@ -73,6 +73,7 @@ import {
   type AssetPathMapping,
   type ProcessedMcpAttachmentRecord,
 } from '../lib/mcp.ts';
+import { revokeCollabSessions } from '../lib/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
   COLLAB_LEASE_FREE_SQL,
@@ -1267,6 +1268,9 @@ mcpRouter.post('/', async (c) => {
         await discardDetachedOgpImages(c.env.DB, c.env.BUCKET, [oldOgpKey]);
       }
 
+      // 貸出の期限が切れたまま接続が残る部屋は、基準の本文を失うため、部屋を捨てて接続を切る。
+      await revokeCollabSessions(c.env, doc, 'changed');
+
       const publicUrl = resolvePublicUrl(c.req.url, c.env.FRONTEND_ORIGIN, id);
 
       return {
@@ -2230,7 +2234,7 @@ mcpRouter.post('/', async (c) => {
 
       try {
         const doc = await c.env.DB.prepare(
-          'SELECT id, title, owner_user_id, owner_provider, folder_id, status FROM documents WHERE id = ?',
+          'SELECT id, title, owner_user_id, owner_provider, folder_id, status, collab_until FROM documents WHERE id = ?',
         )
           .bind(id)
           .first<{
@@ -2240,6 +2244,7 @@ mcpRouter.post('/', async (c) => {
             owner_provider: string | null;
             folder_id: string | null;
             status: string;
+            collab_until: string | null;
           }>();
         if (!doc || doc.status === 'deleted') {
           return {
@@ -2301,6 +2306,9 @@ mcpRouter.post('/', async (c) => {
             ],
           };
         }
+
+        // 接続中の参加者を切る。削除された文書へは、確定できない。
+        await revokeCollabSessions(c.env, doc, 'gone');
 
         return {
           content: [

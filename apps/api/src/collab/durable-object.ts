@@ -16,6 +16,7 @@ import {
   renewCollabLease,
 } from '../lib/collab-lease.ts';
 import {
+  CLOSE_CODE_ACCESS_CHANGED,
   CLOSE_CODE_DOCUMENT_CHANGED,
   CLOSE_CODE_DOCUMENT_GONE,
   CollabRoomCore,
@@ -31,6 +32,18 @@ export const COLLAB_CONTENT_KEY_HEADER = 'x-collab-content-key';
 
 /** API の Worker が付ける、読み取り専用の接続かを表すヘッダー。値が `1` なら読み取り専用。 */
 export const COLLAB_READ_ONLY_HEADER = 'x-collab-read-only';
+
+/**
+ * API の Worker が、権限の変更や削除を部屋へ知らせる内部の要求の、パスの接頭辞。
+ * 利用者の接続は、`/api/documents/:id/collab` のパスのまま届くため、この接頭辞には当たらない。
+ */
+export const COLLAB_REVOKE_PATH_PREFIX = '/internal/revoke/';
+
+/**
+ * 部屋へ知らせる、接続を閉じる理由。
+ * `access` は権限の変更、`changed` は部屋の外での本文の置き換え、`gone` は文書の削除を表す。
+ */
+export type CollabRevocation = 'access' | 'changed' | 'gone';
 
 /** 部屋の準備が済んでいない接続を閉じるときの Close Code。クライアントは、再接続する。 */
 export const CLOSE_CODE_ROOM_NOT_READY = 4500;
@@ -115,6 +128,18 @@ export class CollabRoom implements DurableObject {
    * @returns 昇格の応答。昇格の要求でない場合は 426、文書の情報が不足している場合は 400、準備に失敗した場合は 500。
    */
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (
+      request.method === 'POST' &&
+      url.pathname.startsWith(COLLAB_REVOKE_PATH_PREFIX)
+    ) {
+      const kind = url.pathname.slice(COLLAB_REVOKE_PATH_PREFIX.length);
+      if (kind !== 'access' && kind !== 'changed' && kind !== 'gone') {
+        return new Response('不明な通知です。', { status: 400 });
+      }
+      await this.revoke(kind);
+      return new Response(null, { status: 204 });
+    }
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('WebSocket の接続が必要です。', { status: 426 });
     }
@@ -182,6 +207,46 @@ export class CollabRoom implements DurableObject {
     this.scheduleFlush();
     await this.scheduleCommit();
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * 権限の変更や文書の削除を受けて、接続中の全員を切る。
+   *
+   * - `access`: 未確定の編集を文書へ確定した後に、全員を切る。クライアントは、チケットを取り直して再接続する。
+   *   権限を失った参加者の編集も、他の参加者の編集と区別できないため、捨てずに確定する。
+   * - `changed`: 部屋の状態を捨てて、全員を切る。本文が部屋の外で置き換わり、基準の本文が失われたため。
+   * - `gone`: 部屋の状態を捨てて、全員を切る。削除された文書へは確定できない。
+   *
+   * 部屋が無い (準備が済んでいない) 場合は、何もしない。
+   */
+  private async revoke(kind: CollabRevocation): Promise<void> {
+    if (!this.core.isReady()) {
+      return;
+    }
+    if (kind === 'gone' || kind === 'changed') {
+      const documentId = this.core.getDocumentId();
+      if (kind === 'gone') {
+        this.core.discard(
+          CLOSE_CODE_DOCUMENT_GONE,
+          '文書が削除されたか、編集できない状態です。',
+        );
+      } else {
+        this.core.discard(
+          CLOSE_CODE_DOCUMENT_CHANGED,
+          '文書が別の経路で更新されました。',
+        );
+      }
+      await this.cancelCommitAlarm();
+      await this.releaseLease(documentId);
+      return;
+    }
+    this.core.disconnectAll(
+      CLOSE_CODE_ACCESS_CHANGED,
+      '権限が変わりました。再接続してください。',
+    );
+    this.flushNow();
+    await this.commit({ sessionEnd: true });
+    await this.releaseLeaseIfIdle();
   }
 
   /** 受信したメッセージを処理する。バイナリ以外は、接続を閉じる。 */

@@ -27,6 +27,9 @@ export const CLOSE_CODE_DOCUMENT_CHANGED = 4409;
 /** 接続を閉じるときの Close Code: 文書が削除、凍結、期限切れで、編集できなくなった。 */
 export const CLOSE_CODE_DOCUMENT_GONE = 4410;
 
+/** 閲覧や編集の権限が変わったため、接続を閉じるときの Close Code。クライアントは、チケットを取り直して再接続する。 */
+export const CLOSE_CODE_ACCESS_CHANGED = 4401;
+
 /** 前回のリビジョンから、次のリビジョンを残すまでの最短の間隔 (ミリ秒)。 */
 export const REVISION_INTERVAL_MS = 15 * 60 * 1000;
 
@@ -531,16 +534,36 @@ export class CollabRoomCore {
    * @param reason - 接続を閉じる理由。
    */
   discard(code: number, reason: string): void {
-    for (const connection of this.connections.values()) {
-      connection.close(code, reason);
-    }
-    this.connections.clear();
+    this.closeAll(code, reason);
     this.sync = null;
     this.baseContentKey = null;
     this.dirty = false;
     this.epoch += 1;
     this.resetPending();
     this.store.clear();
+  }
+
+  /**
+   * 状態と未確定の編集を残したまま、すべての接続を閉じる。
+   * 権限が変わった場合に、接続中の全員へチケットの取り直しを求めるために使う。
+   *
+   * @param code - 接続を閉じる Close Code。
+   * @param reason - 接続を閉じる理由。
+   */
+  disconnectAll(code: number, reason: string): void {
+    this.closeAll(code, reason);
+  }
+
+  /** すべての接続を閉じて、一覧を空にする。閉じ済みの接続で例外が起きても、残りの接続を閉じる。 */
+  private closeAll(code: number, reason: string): void {
+    for (const connection of this.connections.values()) {
+      try {
+        connection.close(code, reason);
+      } catch {
+        // 既に閉じている接続は、その接続の close で片付く。
+      }
+    }
+    this.connections.clear();
   }
 
   /**

@@ -27,6 +27,7 @@ import { hashPasscode } from '../src/lib/passcode.ts';
 import { defaultCacheStore } from '../src/lib/rate-limit.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createRoomRecorder } from './helpers/collab-room-recorder.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
@@ -3639,6 +3640,58 @@ describe('MCP update_document のリビジョンの退避', () => {
     assert.deepStrictEqual(
       [...api.bucket.store.keys()].filter((key) => key.includes('/revisions/')),
       [],
+    );
+  });
+});
+
+describe('MCP の同時編集の部屋への通知', () => {
+  const setup = async (collabUntil: string | null) => {
+    const room = createRoomRecorder();
+    const api = createMcpApi({ COLLAB_ROOM: room.namespace });
+    const pat = await api.issuePat('github:user-a');
+    await api.seedDocument('docroom00001');
+    api.bucket.store.set('exp-7d/uploads/docroom00001/content.md', '# 本文');
+    api.sqlite
+      .prepare('UPDATE documents SET collab_until = ? WHERE id = ?')
+      .run(collabUntil, 'docroom00001');
+    return { api, pat, room };
+  };
+
+  test('貸出がある文書の削除では、部屋へ gone を通知。', async () => {
+    const { api, pat, room } = await setup('2099-01-01T00:00:00.000Z');
+
+    const result = await api.call(pat, 'delete_document', {
+      id: 'docroom00001',
+      confirm: true,
+    });
+
+    assert.strictEqual(result.isError, false, result.text);
+    assert.deepStrictEqual(
+      room.calls.map((call) => [call.documentId, call.path]),
+      [['docroom00001', '/internal/revoke/gone']],
+    );
+  });
+
+  test('貸出が無い文書の削除では、部屋へ通知しない。', async () => {
+    const { api, pat, room } = await setup(null);
+
+    await api.call(pat, 'delete_document', { id: 'docroom00001', confirm: true });
+
+    assert.deepStrictEqual(room.calls, []);
+  });
+
+  test('貸出の期限が切れたまま接続が残る文書の更新では、部屋へ changed を通知。', async () => {
+    const { api, pat, room } = await setup('2020-01-01T00:00:00.000Z');
+
+    const result = await api.call(pat, 'update_document', {
+      id: 'docroom00001',
+      content: '# 更新後',
+    });
+
+    assert.strictEqual(result.isError, false);
+    assert.deepStrictEqual(
+      room.calls.map((call) => call.path),
+      ['/internal/revoke/changed'],
     );
   });
 });
