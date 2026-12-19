@@ -24,10 +24,14 @@ import {
 import {
   describeBanner,
   describeConnection,
+  describeRevisionNotes,
   describeSave,
   describeSaveDetail,
 } from '../../lib/collab/presentation';
-import { useViewOnlyDevice } from '../../lib/collab/useViewOnlyDevice';
+import {
+  useNarrowLayout,
+  useViewOnlyDevice,
+} from '../../lib/collab/useViewOnlyDevice';
 import {
   BANNER_ACTION_LABELS,
   BannerView,
@@ -54,6 +58,9 @@ const CollabEditor = lazy(() => import('./CollabEditor'));
 /** 題名の送信を、入力のたびに行わず、まとめる時間 (ミリ秒)。 */
 const TITLE_SEND_DEBOUNCE_MS = 500;
 
+/** 退出の前に、未保存の編集の保存の通知を待つ時間の上限 (ミリ秒)。 */
+const LEAVE_SAVE_WAIT_MS = 5_000;
+
 /** コピーの結果などの知らせを出しておく時間 (ミリ秒)。 */
 const NOTICE_VISIBLE_MS = 5_000;
 
@@ -75,7 +82,9 @@ export interface CollabWorkspaceProps {
   createdAt: string;
   /** Cloudflare Turnstile のサイトキー。空の場合は、検証を行わない。 */
   turnstileSiteKey: string;
-  /** 同時編集を終えた後に呼ぶ。入口へ戻る。 */
+  /** 文書の履歴の保存が有効か。保護された文書など、分からない場合は `null`。省略時は `null`。 */
+  revisionsEnabled?: boolean | null;
+  /** 退出または終了の後に呼ぶ。接続は、呼ぶ前に閉じている。 */
   onLeave: () => void;
   /** 接続を作り直す。 */
   onRestart: () => void;
@@ -95,6 +104,7 @@ export function CollabWorkspace({
   expiresAt,
   createdAt,
   turnstileSiteKey,
+  revisionsEnabled = null,
   onLeave,
   onRestart,
 }: CollabWorkspaceProps) {
@@ -108,10 +118,18 @@ export function CollabWorkspace({
   const peers = useCollabPeers(session?.awareness ?? null);
   const tracking = useSaveTracking(session, snapshot);
   const viewOnlyDevice = useViewOnlyDevice();
+  const narrowLayout = useNarrowLayout();
+  const revisionNotes = describeRevisionNotes(revisionsEnabled);
 
   const [activeTab, setActiveTab] = useState<CollabTabId>('edit');
   const [previewVisible, setPreviewVisible] = useState(true);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  /** 退出の前に、未保存の編集の保存が済むのを待っている間か。 */
+  const [leaving, setLeaving] = useState(false);
+  /** 退出の前の保存が、失敗または接続の切れで済まなかったか。 */
+  const [leaveSaveFailed, setLeaveSaveFailed] = useState(false);
+  /** 保存の待ちを始めた時点の、部屋からの通知の回数。これより後の失敗の通知だけを、待ちの失敗として扱う。 */
+  const statusCountAtLeave = useRef(0);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [title, setTitle] = useState(initialTitle);
   const [notice, setNotice] = useState<string | null>(null);
@@ -177,31 +195,80 @@ export function CollabWorkspace({
     }
   }, [session]);
 
+  /** 確認の画面を開いた時点の、ほかの参加者の有無。確認の最中に、文言が入れ替わらないようにする。 */
+  const [othersAtLeaveOpen, setOthersAtLeaveOpen] = useState(false);
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
+
+  /** 接続を閉じて、画面を離れる。 */
+  const finishLeave = useCallback(() => {
+    session?.connection.disconnect();
+    setLeaving(false);
+    setLeaveOpen(false);
+    onLeaveRef.current();
+  }, [session]);
+
   const handleLeave = useCallback(() => {
+    if (leaving) {
+      return;
+    }
     // 入力が止まるのを待っている題名は、待たずに送る。
     if (session && titleEdited && !titleOutOfRange) {
       session.connection.sendMeta({ title: title.trim() });
       setTitleEdited(false);
     }
+    // 未保存の編集は、保存の通知を待ってから離れる。離れた先の閲覧ページで、古い本文が見えないようにするため。
     if (session && editable && tracking.dirty) {
       session.connection.requestSave();
+      statusCountAtLeave.current = snapshot.statusCount;
+      setLeaveSaveFailed(false);
+      setLeaving(true);
+      return;
     }
-    session?.connection.disconnect();
-    setLeaveOpen(false);
-    onLeave();
+    finishLeave();
   }, [
+    leaving,
     session,
+    snapshot.statusCount,
     editable,
     tracking.dirty,
     title,
     titleEdited,
     titleOutOfRange,
-    onLeave,
+    finishLeave,
   ]);
 
+  // 待ち時間が尽きたら離れる。尽きた場合の未保存の編集は、部屋が最後の接続の終了後に確定を試みる。
+  useEffect(() => {
+    if (!leaving) {
+      return;
+    }
+    const timer = setTimeout(finishLeave, LEAVE_SAVE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [leaving, finishLeave]);
+
+  // 保存の通知が届いたら離れる。保存の失敗や接続の切れは、黙って離れず、確認の画面で知らせて、やり直せるようにする。
+  const connected = snapshot.state === 'connected';
+  const saveFailedWhileLeaving =
+    snapshot.statusCount > statusCountAtLeave.current &&
+    snapshot.status?.type === 'error';
+  useEffect(() => {
+    if (!leaving) {
+      return;
+    }
+    if (!tracking.dirty) {
+      finishLeave();
+    } else if (!connected || saveFailedWhileLeaving) {
+      setLeaving(false);
+      setLeaveSaveFailed(true);
+    }
+  }, [leaving, tracking.dirty, connected, saveFailedWhileLeaving, finishLeave]);
+
+  // 自分のほかに参加者がいるか。接続していない間は、参加者を確かめられないため、いないものとして扱う。
+  const othersPresent = connected && peers.some((peer) => !peer.isSelf);
   const showSaveNow = editable && tracking.dirty;
   // 見えていないプレビューは、変換と描画の負荷を避けるため、作らない。
-  const showPreview = viewOnlyDevice ? activeTab === 'preview' : previewVisible;
+  const showPreview = narrowLayout ? activeTab === 'preview' : previewVisible;
 
   // コピーの結果の知らせは、しばらくして消す。
   useEffect(() => {
@@ -269,19 +336,29 @@ export function CollabWorkspace({
             type="button"
             disabled={!showSaveNow}
             onClick={() => session?.connection.requestSave()}
-            title="いまの内容を、履歴に残る版として保存する"
+            title={
+              revisionsEnabled === true
+                ? 'いまの内容を保存し、履歴に版を加える'
+                : revisionsEnabled === false
+                  ? 'いまの内容を、文書へ保存する'
+                  : 'いまの内容を、文書へ保存する (履歴の保存が有効な文書では、版も加わる)'
+            }
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <SaveIcon className="size-4" />
-            版を残す
+            保存
           </button>
           <button
             type="button"
-            onClick={() => setLeaveOpen(true)}
+            onClick={() => {
+              setOthersAtLeaveOpen(othersPresent);
+              setLeaveSaveFailed(false);
+              setLeaveOpen(true);
+            }}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800"
           >
             <SyncDisabledIcon className="size-4" />
-            同時編集を終える
+            {othersPresent ? '退出する' : '同時編集を終える'}
           </button>
         </div>
       </div>
@@ -340,7 +417,7 @@ export function CollabWorkspace({
       >
         <aside
           id={collabPanelId('people')}
-          {...tabPanelProps('people', viewOnlyDevice)}
+          {...tabPanelProps('people', narrowLayout)}
           aria-label="参加者と文書の情報"
           className={`space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 md:order-first ${
             activeTab === 'people' ? '' : 'hidden md:block'
@@ -409,7 +486,7 @@ export function CollabWorkspace({
             </h2>
             <ul className="list-disc space-y-1 pl-4 text-xs text-neutral-500">
               <li>内容は、編集の後に自動で保存されます</li>
-              <li>履歴の版は、「版を残す」と、全員が退出したときに残ります</li>
+              <li>{revisionNotes.headline}</li>
               <li>CLI や MCP からの更新は、この間は断られます</li>
             </ul>
           </section>
@@ -417,7 +494,7 @@ export function CollabWorkspace({
 
         <section
           id={collabPanelId('edit')}
-          {...tabPanelProps('edit', viewOnlyDevice)}
+          {...tabPanelProps('edit', narrowLayout)}
           aria-label="編集"
           className={activeTab === 'edit' ? '' : 'hidden md:block'}
         >
@@ -436,7 +513,7 @@ export function CollabWorkspace({
               >
                 <CollabEditor
                   session={session}
-                  editable={editable}
+                  editable={editable && !leaving}
                   label="Markdown本文"
                   onImageFiles={imageUpload.insertImages}
                 />
@@ -460,7 +537,7 @@ export function CollabWorkspace({
 
         <section
           id={collabPanelId('preview')}
-          {...tabPanelProps('preview', viewOnlyDevice)}
+          {...tabPanelProps('preview', narrowLayout)}
           aria-label="プレビュー"
           className={`${activeTab === 'preview' ? '' : 'hidden'} ${
             previewVisible ? 'md:block' : 'md:hidden'
@@ -483,8 +560,15 @@ export function CollabWorkspace({
       {leaveOpen && (
         <LeaveConfirmModal
           hasUnsavedEdits={editable && tracking.dirty}
+          othersPresent={othersAtLeaveOpen}
+          busy={leaving}
+          saveFailed={leaveSaveFailed}
           onConfirm={handleLeave}
-          onCancel={() => setLeaveOpen(false)}
+          onCancel={() => {
+            if (!leaving) {
+              setLeaveOpen(false);
+            }
+          }}
         />
       )}
     </div>
@@ -492,7 +576,7 @@ export function CollabWorkspace({
 }
 
 /**
- * タブの内容の要素へ付ける属性を返す。タブが出るのは、スマートフォンの幅だけである。
+ * タブの内容の要素へ付ける属性を返す。タブが出るのは、狭い幅 (スマートフォン、または狭めたパソコンの画面) だけである。
  * それ以外の幅では、3 つの内容が並ぶため、タブの内容としては扱わない。
  *
  * @param id - タブの識別子。

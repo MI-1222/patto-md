@@ -75,6 +75,12 @@ export const COLLAB_TICKET_TTL_SECONDS = 60;
 export const COLLAB_COMMIT_INTERVAL_MS = 60_000;
 
 /**
+ * 同時編集の部屋が、前回の履歴の版から次の版を自動で残すまでの、最短の間隔 (ミリ秒)。
+ * 履歴が有効な文書では、編集が続く間、この間隔ごとに版が加わる。開始前の案内も、この値から作る。
+ */
+export const COLLAB_REVISION_INTERVAL_MS = 15 * 60 * 1000;
+
+/**
  * 同時編集中に、部屋の外からの本文の更新を、409 で断るときのメッセージ。
  * 編集画面は、このメッセージで、同時編集中の拒否を他の 409 と見分ける。
  */

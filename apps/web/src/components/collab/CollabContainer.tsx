@@ -14,6 +14,7 @@ import {
   saveGuestName,
 } from '../../lib/collab/identity';
 import { useCollabIdentity } from '../../lib/collab/useCollabIdentity';
+import { describeRevisionNotes } from '../../lib/collab/presentation';
 import { useViewOnlyDevice } from '../../lib/collab/useViewOnlyDevice';
 import {
   consumeTokenFromUrlHash,
@@ -35,6 +36,8 @@ export interface CollabContainerProps {
   createdAt: string;
   /** Cloudflare Turnstile のサイトキー。空の場合は、検証を行わない。 */
   turnstileSiteKey: string;
+  /** 文書の履歴の保存が有効か。保護された文書など、分からない場合は `null`。省略時は `null`。 */
+  revisionsEnabled?: boolean | null;
 }
 
 /** 権限の確認の結果。 */
@@ -71,11 +74,13 @@ export function CollabContainer({
   expiresAt,
   createdAt,
   turnstileSiteKey,
+  revisionsEnabled = null,
 }: CollabContainerProps) {
   const nameInputId = useId();
   const nameErrorId = useId();
   const identity = useCollabIdentity(apiBaseUrl);
   const viewOnlyDevice = useViewOnlyDevice();
+  const revisionNotes = describeRevisionNotes(revisionsEnabled);
 
   const [access, setAccess] = useState<AccessState>({ phase: 'checking' });
   const [recheck, setRecheck] = useState(0);
@@ -162,7 +167,9 @@ export function CollabContainer({
         expiresAt={expiresAt}
         createdAt={createdAt}
         turnstileSiteKey={turnstileSiteKey}
-        onLeave={() => setStage('entry')}
+        revisionsEnabled={revisionsEnabled}
+        // 履歴を置き換え、戻る操作で同時編集の入口へ戻らないようにする。
+        onLeave={() => window.location.replace(`/p/${documentId}`)}
         onRestart={() => setSession((value) => value + 1)}
       />
     );
@@ -245,11 +252,13 @@ export function CollabContainer({
         <li>
           始めると、他の人のカーソルが見え、内容は編集の後に自動で保存されます
         </li>
-        <li>履歴の版は、「版を残す」と、全員が退出したときに残ります</li>
+        <li>{revisionNotes.headline}</li>
+        {revisionNotes.caution && <li>{revisionNotes.caution}</li>}
         <li>同時編集の間、CLI や MCP からの本文の更新は断られます</li>
         <li>
           開いたままにすると、無料枠 (サーバーの稼働時間)
-          を使います。使い終えたら、「同時編集を終える」を押してください
+          を使います。使い終えたら、「退出する」(自分だけのときは「同時編集を終える」)
+          を押してください
         </li>
       </ul>
       {viewOnlyDevice && (

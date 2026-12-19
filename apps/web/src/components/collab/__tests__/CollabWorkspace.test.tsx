@@ -1,14 +1,22 @@
 // @vitest-environment happy-dom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { COLLAB_MESSAGE_META, COLLAB_MESSAGE_STATUS } from '@patto-md/shared';
+import {
+  COLLAB_MESSAGE_META,
+  COLLAB_MESSAGE_SAVE,
+  COLLAB_MESSAGE_STATUS,
+} from '@patto-md/shared';
 import * as encoding from 'lib0/encoding';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import * as Y from 'yjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FakeRoom,
   peekMessageType,
 } from '../../../lib/collab/__tests__/fakeRoom';
+import { createCollabUser } from '../../../lib/collab/identity';
 import { uploadCollabImages } from '../../../lib/collab/imageUpload';
+import { encodeAwarenessMessage } from '../../../lib/collab/messages';
 import { CollabWorkspace } from '../CollabWorkspace';
 
 vi.mock('../../../lib/collab/imageUpload', async (importOriginal) => {
@@ -73,7 +81,11 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     }
   }
 
-  async function mount(initialTitle = '週次ふりかえり', documentId = 'abc') {
+  async function mount(
+    initialTitle = '週次ふりかえり',
+    documentId = 'abc',
+    revisionsEnabled: boolean | null = null,
+  ) {
     await act(async () => {
       root.render(
         <CollabWorkspace
@@ -85,6 +97,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
           expiresAt={null}
           createdAt="2026-12-01T00:00:00.000Z"
           turnstileSiteKey=""
+          revisionsEnabled={revisionsEnabled}
           onLeave={onLeave}
           onRestart={onRestart}
         />,
@@ -116,10 +129,27 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     ).toBe('true');
   });
 
-  it('編集すると、未保存のチップに変わり、「版を残す」が使える。', async () => {
+  it('「保存」の説明と、文書の欄の案内は、履歴の保存の有無に合わせる。', async () => {
+    await mount('週次ふりかえり', 'abc', true);
+    expect(findButton('保存').title).toBe(
+      'いまの内容を保存し、履歴に版を加える',
+    );
+    expect(container.textContent).toContain('履歴の保存が有効です');
+    expect(container.textContent).not.toContain('版を残す');
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await mount('週次ふりかえり', 'abc', false);
+    expect(findButton('保存').title).toBe('いまの内容を、文書へ保存する');
+    expect(container.textContent).toContain('履歴の保存が無効です');
+  });
+
+  it('編集すると、未保存のチップに変わり、「保存」が使える。', async () => {
     await mount();
     const saveButton = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === '版を残す',
+      (button) => button.textContent === '保存',
     ) as HTMLButtonElement;
     expect(saveButton.disabled).toBe(true);
 
@@ -198,17 +228,97 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     expect(container.textContent).toContain('同期済み');
   });
 
-  it('確認で「終える」を選ぶと、接続を終了して、入口へ戻る通知を出す。', async () => {
-    await mount();
-    const leave = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === '同時編集を終える',
-    ) as HTMLButtonElement;
+  /** 本文の先頭へ追記し、未保存の状態にする。 */
+  async function editBody(text = '追記') {
     await act(async () => {
-      leave.click();
+      container
+        .querySelector<HTMLElement>('.cm-editor')
+        ?.dispatchEvent(new Event('focus'));
     });
-    const confirm = [
-      ...container.querySelectorAll('[role="dialog"] button'),
-    ].find((button) => button.textContent === '終える') as HTMLButtonElement;
+    const { EditorView } = await import('@codemirror/view');
+    const view = EditorView.findFromDOM(
+      container.querySelector('.cm-editor') as HTMLElement,
+    )!;
+    await act(async () => {
+      view.dispatch({ changes: { from: 0, insert: text } });
+    });
+  }
+
+  /** 部屋から、保存の通知を届ける。 */
+  async function deliverSaved(pending: boolean) {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, COLLAB_MESSAGE_STATUS);
+    encoding.writeVarString(
+      encoder,
+      JSON.stringify({
+        type: 'saved',
+        updatedAt: '2026-12-19T00:00:00.000Z',
+        pending,
+      }),
+    );
+    await act(async () => {
+      room.created[0].deliver(encoding.toUint8Array(encoder));
+    });
+  }
+
+  /** 部屋から、保存の失敗の通知を届ける。 */
+  async function deliverSaveError() {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, COLLAB_MESSAGE_STATUS);
+    encoding.writeVarString(
+      encoder,
+      JSON.stringify({
+        type: 'error',
+        reason: 'failed',
+        message: '保存に失敗しました。',
+      }),
+    );
+    await act(async () => {
+      room.created[0].deliver(encoding.toUint8Array(encoder));
+    });
+  }
+
+  /** 別の参加者が加わったことを、部屋から届ける。 */
+  async function joinOtherPeer(name: string) {
+    const other = new awarenessProtocol.Awareness(new Y.Doc());
+    other.setLocalStateField(
+      'user',
+      createCollabUser(name, other.doc.clientID),
+    );
+    const message = encodeAwarenessMessage(
+      awarenessProtocol.encodeAwarenessUpdate(other, [other.doc.clientID]),
+    );
+    await act(async () => {
+      room.created[0].deliver(message);
+    });
+    await settle();
+    return other;
+  }
+
+  /** 別の参加者が離れたことを、部屋から届ける。 */
+  async function leaveOtherPeer(other: awarenessProtocol.Awareness) {
+    other.setLocalState(null);
+    const message = encodeAwarenessMessage(
+      awarenessProtocol.encodeAwarenessUpdate(other, [other.doc.clientID]),
+    );
+    await act(async () => {
+      room.created[0].deliver(message);
+    });
+    await settle();
+  }
+
+  function findButton(label: string, scope = 'button'): HTMLButtonElement {
+    return [...container.querySelectorAll(scope)].find(
+      (button) => button.textContent === label,
+    ) as HTMLButtonElement;
+  }
+
+  it('確認で「終える」を選ぶと、接続を終了して、離れる通知を出す。', async () => {
+    await mount();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+    const confirm = findButton('終える', '[role="dialog"] button');
 
     await act(async () => {
       confirm.click();
@@ -218,13 +328,213 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('スマートフォンの幅では、閲覧のみとし、本文と題名を編集できない。', async () => {
+  it('自分だけの場合は「終える」と表し、ほかの参加者への注記を出さない。', async () => {
+    await mount();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('同時編集を終えますか');
+    expect(dialog.textContent).not.toContain('中断されません');
+    expect(findButton('退出する')).toBeUndefined();
+    expect(findButton('退出する', '[role="dialog"] button')).toBeUndefined();
+  });
+
+  it('ほかの参加者がいる場合は「退出」と表し、退出しても相手の同時編集が続くことを伝える。', async () => {
+    await mount();
+    await joinOtherPeer('佐藤');
+    expect(findButton('同時編集を終える')).toBeUndefined();
+    await act(async () => {
+      findButton('退出する').click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('退出しますか');
+    expect(dialog.textContent).toContain(
+      'あなたが退出しても、ほかの参加者の同時編集は中断されません。',
+    );
+    await act(async () => {
+      findButton('退出する', '[role="dialog"] button').click();
+    });
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('確認を開いている間に、ほかの参加者が離れても、確認の文言は入れ替わらない。', async () => {
+    await mount();
+    const other = await joinOtherPeer('佐藤');
+    await act(async () => {
+      findButton('退出する').click();
+    });
+
+    await leaveOtherPeer(other);
+
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('退出しますか');
+    expect(dialog.textContent).toContain('中断されません');
+  });
+
+  it('保存を待っている間は、本文を編集できない。', async () => {
+    await mount();
+    await editBody();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+
+    await act(async () => {
+      findButton('保存して終える', '[role="dialog"] button').click();
+    });
+
+    expect(
+      container.querySelector('.cm-content')?.getAttribute('contenteditable'),
+    ).toBe('false');
+  });
+
+  it('未保存の編集がある場合は、保存を要求し、保存の通知が届いてから離れる。', async () => {
+    await mount();
+    await editBody();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+      '未保存の編集は、いま保存します。',
+    );
+
+    await act(async () => {
+      findButton('保存して終える', '[role="dialog"] button').click();
+    });
+
+    const sentTypes = room.created
+      .flatMap((socket) => socket.sent)
+      .map(peekMessageType);
+    expect(sentTypes).toContain(COLLAB_MESSAGE_SAVE);
+    expect(onLeave).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+      '保存しています',
+    );
+
+    await deliverSaved(false);
+
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('保存の待ちの間に保存が失敗した場合は、離れずに失敗を示し、もう一度押せる。', async () => {
+    await mount();
+    await editBody();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+    await act(async () => {
+      findButton('保存して終える', '[role="dialog"] button').click();
+    });
+
+    await deliverSaveError();
+    await settle();
+
+    expect(onLeave).not.toHaveBeenCalled();
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+      '保存を完了できませんでした',
+    );
+    expect(
+      findButton('保存して終える', '[role="dialog"] button'),
+    ).toBeDefined();
+
+    await act(async () => {
+      findButton('保存して終える', '[role="dialog"] button').click();
+    });
+    expect(onLeave).not.toHaveBeenCalled();
+    await deliverSaved(false);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('保存の失敗を示した確認を閉じて開き直すと、失敗の表示は消えている。', async () => {
+    await mount();
+    await editBody();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+    await act(async () => {
+      findButton('保存して終える', '[role="dialog"] button').click();
+    });
+    await deliverSaveError();
+    await settle();
+    expect(
+      container.querySelector('[role="dialog"] [role="alert"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      findButton('キャンセル', '[role="dialog"] button').click();
+    });
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+
+    expect(
+      container.querySelector('[role="dialog"] [role="alert"]'),
+    ).toBeNull();
+  });
+
+  it('保存の待ちの間に接続が切れた場合は、離れずに失敗を示す。', async () => {
+    await mount();
+    await editBody();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+    await act(async () => {
+      findButton('保存して終える', '[role="dialog"] button').click();
+    });
+
+    await act(async () => {
+      room.created[0].closeFromServer(1006);
+    });
+    await settle();
+
+    expect(onLeave).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[role="dialog"] [role="alert"]')?.textContent,
+    ).toContain('保存を完了できませんでした');
+  });
+
+  it('保存の通知が届かなくても、待ち時間が尽きたら離れる。', async () => {
+    await mount();
+    await editBody();
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => {
+        findButton('保存して終える', '[role="dialog"] button').click();
+      });
+      expect(onLeave).not.toHaveBeenCalled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(5_000);
+      });
+
+      expect(onLeave).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** 画面の条件を、条件の文字列ごとに差し替える。戻す関数を返す。 */
+  function stubMatchMedia(matcher: (query: string) => boolean): () => void {
     const originalMatchMedia = window.matchMedia;
-    window.matchMedia = (() => ({
-      matches: true,
+    window.matchMedia = ((query: string) => ({
+      matches: matcher(query),
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     })) as unknown as typeof window.matchMedia;
+    return () => {
+      window.matchMedia = originalMatchMedia;
+    };
+  }
+
+  it('スマートフォン (狭い幅で、主な入力が指) では、閲覧のみとし、本文と題名を編集できない。', async () => {
+    const restore = stubMatchMedia(() => true);
     try {
       await mount();
 
@@ -241,7 +551,32 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
         '最初の本文',
       );
     } finally {
-      window.matchMedia = originalMatchMedia;
+      restore();
+    }
+  });
+
+  it('パソコンで幅を狭めても、編集でき、配置だけがタブになる。', async () => {
+    // 幅の条件だけが一致し、主な入力は指ではない。
+    const restore = stubMatchMedia(
+      (query) => query.includes('max-width') && !query.includes('pointer'),
+    );
+    try {
+      await mount();
+
+      expect(container.textContent).not.toContain('閲覧のみです');
+      expect(
+        container.querySelector('.cm-content')?.getAttribute('contenteditable'),
+      ).toBe('true');
+      expect(
+        (container.querySelector('#collab-title') as HTMLInputElement).readOnly,
+      ).toBe(false);
+      expect(
+        container.querySelector('#collab-panel-edit')?.getAttribute('role'),
+      ).toBe('tabpanel');
+      // 狭い配置では、見えていないプレビューを作らない。
+      expect(container.querySelector('.prose')).toBeNull();
+    } finally {
+      restore();
     }
   });
 
