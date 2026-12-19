@@ -49,15 +49,23 @@ function createSql() {
   };
 }
 
+/** 何も保存していない部屋の、読み出しの結果。 */
+const EMPTY = {
+  state: null,
+  seeded: false,
+  baseUpdatedAt: null,
+  documentId: null,
+  uncommitted: false,
+  pendingMeta: null,
+  lastRevisionAt: null,
+  saveRequested: false,
+};
+
 describe('部屋の SQLite の保存先', () => {
   test('何も保存していない状態は、空の状態を返す。', () => {
     const store = createSqlRoomStore(createSql().options);
 
-    assert.deepEqual(store.load(), {
-      state: null,
-      seeded: false,
-      baseUpdatedAt: null,
-    });
+    assert.deepEqual(store.load(), EMPTY);
   });
 
   test('保存した状態を、そのまま読み出す。', () => {
@@ -115,11 +123,7 @@ describe('部屋の SQLite の保存先', () => {
 
     store.save({ state: null, seeded: true, baseUpdatedAt: 'v1' });
 
-    assert.deepEqual(store.load(), {
-      state: null,
-      seeded: true,
-      baseUpdatedAt: 'v1',
-    });
+    assert.deepEqual(store.load(), { ...EMPTY, seeded: true, baseUpdatedAt: 'v1' });
   });
 
   test('消去すると、空の状態に戻る。', () => {
@@ -128,11 +132,35 @@ describe('部屋の SQLite の保存先', () => {
 
     store.clear();
 
-    assert.deepEqual(store.load(), {
-      state: null,
-      seeded: false,
-      baseUpdatedAt: null,
+    assert.deepEqual(store.load(), EMPTY);
+  });
+
+  test('確定に関わる状態 (文書、未確定の印、題名と概要、リビジョンの日時) を、そのまま読み出す。', () => {
+    const store = createSqlRoomStore(createSql().options);
+
+    store.save({
+      state: new Uint8Array([1]),
+      seeded: true,
+      baseUpdatedAt: 'v1',
+      documentId: 'doc1',
+      uncommitted: true,
+      pendingMeta: { title: '題名', description: null },
+      lastRevisionAt: '2026-12-19T00:00:00.000Z',
+      saveRequested: true,
     });
+    const loaded = store.load();
+
+    assert.equal(loaded.documentId, 'doc1');
+    assert.equal(loaded.uncommitted, true);
+    assert.deepEqual(loaded.pendingMeta, { title: '題名', description: null });
+    assert.equal(loaded.lastRevisionAt, '2026-12-19T00:00:00.000Z');
+    assert.equal(loaded.saveRequested, true);
+
+    store.save({ state: new Uint8Array([1]), seeded: true, baseUpdatedAt: 'v1' });
+    const cleared = store.load();
+    assert.equal(cleared.uncommitted, false);
+    assert.equal(cleared.pendingMeta, null);
+    assert.equal(cleared.lastRevisionAt, null);
   });
 
   test('表が既にあっても、作り直さずに使える。', () => {

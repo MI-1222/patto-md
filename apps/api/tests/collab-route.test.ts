@@ -161,7 +161,7 @@ describe('同時編集のチケットの発行', () => {
 
 describe('同時編集の WebSocket の昇格', () => {
   test('有効なチケットで、部屋へ要求を渡し、文書の情報はサーバーの値で上書き。', async () => {
-    const { issue, upgrade, editToken, forwarded } = await createApi();
+    const { id, issue, upgrade, editToken, forwarded } = await createApi();
     const { ticket } = (await (await issue(bearer(editToken))).json()) as {
       ticket: string;
     };
@@ -177,6 +177,7 @@ describe('同時編集の WebSocket の昇格', () => {
     assert.notEqual(headers.get(COLLAB_BASE_UPDATED_AT_HEADER), 'forged');
     assert.match(headers.get('x-collab-content-key') ?? '', /content\.md$/);
     assert.equal(headers.get('x-collab-read-only'), '0');
+    assert.equal(headers.get('x-collab-document-id'), id);
   });
 
   test('昇格の要求でない場合は 426 で拒否。', async () => {

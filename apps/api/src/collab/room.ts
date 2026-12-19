@@ -5,10 +5,38 @@
  * そのため、Node.js の単体テストで、接続、同期、保存、復元を検査できる。
  */
 
-import { CollabProtocolError, CollabSync, encodeUpdateMessage } from './sync.ts';
+import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from '@patto-md/shared';
+import * as decoding from 'lib0/decoding';
+import {
+  CollabProtocolError,
+  CollabSync,
+  MAX_META_MESSAGE_BYTES,
+  MESSAGE_META,
+  MESSAGE_SAVE,
+  encodeStatusMessage,
+  encodeUpdateMessage,
+  type StatusPayload,
+} from './sync.ts';
 
 /** 接続を閉じるときの Close Code: 形式の不正や上限の超過。 */
 export const CLOSE_CODE_PROTOCOL_VIOLATION = 4400;
+
+/** 接続を閉じるときの Close Code: 文書が部屋の外で更新され、部屋の状態が古くなった。 */
+export const CLOSE_CODE_DOCUMENT_CHANGED = 4409;
+
+/** 接続を閉じるときの Close Code: 文書が削除、凍結、期限切れで、編集できなくなった。 */
+export const CLOSE_CODE_DOCUMENT_GONE = 4410;
+
+/** 前回のリビジョンから、次のリビジョンを残すまでの最短の間隔 (ミリ秒)。 */
+export const REVISION_INTERVAL_MS = 15 * 60 * 1000;
+
+/** 文書へ保存する、題名と概要。 */
+export interface CommitMeta {
+  /** 新しい題名。未指定なら現在の題名を保つ。 */
+  title?: string;
+  /** 新しい概要。未指定なら現在の概要を保ち、`null` なら外す。 */
+  description?: string | null;
+}
 
 /** 保存する部屋の状態。 */
 export interface RoomSnapshot {
@@ -21,6 +49,16 @@ export interface RoomSnapshot {
    * 文書が部屋の外 (CLI や MCP) で更新されたかの判定に使う。不明なら `null`。
    */
   baseUpdatedAt: string | null;
+  /** 部屋が対応する文書の識別子。休止から復帰した後の確定保存で使う。省略時は `null`。 */
+  documentId?: string | null;
+  /** 文書へ確定していない編集があるか。省略時は `false`。 */
+  uncommitted?: boolean;
+  /** 次の確定で文書へ保存する、題名と概要。省略時は `null`。 */
+  pendingMeta?: CommitMeta | null;
+  /** 最後にリビジョンを残した日時 (ISO 8601)。省略時は `null`。 */
+  lastRevisionAt?: string | null;
+  /** 版を残す保存の要求が、確定に成功するまで残っているか。省略時は `false`。 */
+  saveRequested?: boolean;
 }
 
 /** 部屋の状態の保存先。Durable Objects の SQLite で実装する。 */
@@ -47,10 +85,34 @@ export interface RoomConnection {
 
 /** 部屋を使い始めるときの情報。 */
 export interface RoomPreparation {
+  /** 文書の識別子。 */
+  documentId: string;
   /** 文書の現在の `updated_at`。 */
   baseUpdatedAt: string;
   /** 初期の本文を読む関数。部屋が空のときだけ呼ぶ。 */
   loadSeedText: () => Promise<string>;
+}
+
+/** 文書へ確定する内容。`CollabRoomCore.beginCommit` が作る。 */
+export interface CommitRequest {
+  /** 文書の識別子。 */
+  documentId: string;
+  /** 部屋が基準にした、文書の `updated_at`。 */
+  baseUpdatedAt: string;
+  /** 確定する Markdown の本文。 */
+  markdown: string;
+  /** 新しい題名。未指定なら `null`。 */
+  title: string | null;
+  /** 新しい概要。未指定なら `undefined`。 */
+  description: string | null | undefined;
+  /** 置き換えられる版を、リビジョンとして残すか。 */
+  createRevision: boolean;
+  /** 最後の接続が閉じた後の確定か。 */
+  sessionEnd: boolean;
+  /** 確定の準備をした時点の、編集の通し番号。確定後の編集の有無の判定に使う。 */
+  revision: number;
+  /** 確定の準備をした時点の、部屋の世代。部屋が捨てられた後の記録を見分ける。 */
+  epoch: number;
 }
 
 /**
@@ -60,6 +122,15 @@ export class CollabRoomCore {
   private sync: CollabSync | null = null;
   private baseUpdatedAt: string | null = null;
   private dirty = false;
+  private documentId: string | null = null;
+  private uncommitted = false;
+  private pendingMeta: CommitMeta | null = null;
+  private lastRevisionAt: string | null = null;
+  private saveRequested = false;
+  /** 本文、題名と概要の変更のたびに増える通し番号。 */
+  private revision = 0;
+  /** 部屋を捨てるたびに増える通し番号。確定の最中に捨てられた部屋への、遅れた記録を見分ける。 */
+  private epoch = 0;
   private readonly connections = new Map<string, RoomConnection>();
   private readonly store: RoomStore;
 
@@ -96,6 +167,8 @@ export class CollabRoomCore {
       // 接続が無く、文書が部屋の外で更新された。文書側の更新を正とし、メモリの状態は未保存の分も含めて捨てる。
       this.sync = null;
       this.dirty = false;
+      this.epoch += 1;
+      this.resetPending();
     }
     const stored = this.store.load();
     const isStale =
@@ -112,12 +185,15 @@ export class CollabRoomCore {
     if (needsSeed) {
       sync.seed(await preparation.loadSeedText());
     }
+    this.adopt(snapshot);
+    this.documentId = preparation.documentId;
     this.sync = sync;
     this.baseUpdatedAt = snapshot.baseUpdatedAt ?? preparation.baseUpdatedAt;
+    this.dirty = this.documentId !== snapshot.documentId;
     // 保存に失敗しても、更新の中継と未保存の印が働くよう、先に結びつける。
     this.watchUpdates(sync);
-    if (needsSeed) {
-      this.dirty = true;
+    this.dirty = this.dirty || needsSeed;
+    if (this.dirty) {
       try {
         this.flush();
       } catch {
@@ -129,7 +205,7 @@ export class CollabRoomCore {
   /** 本文の更新を、未保存の印と、他の接続への中継に結びつける。 */
   private watchUpdates(sync: CollabSync): void {
     sync.onUpdate((update, origin) => {
-      this.dirty = true;
+      this.markEdited();
       const message = encodeUpdateMessage(update);
       for (const [id, connection] of this.connections) {
         if (id !== origin) {
@@ -161,9 +237,35 @@ export class CollabRoomCore {
       this.store.clear();
       return;
     }
+    this.adopt(stored);
     this.sync = sync;
     this.baseUpdatedAt = stored.baseUpdatedAt;
     this.watchUpdates(sync);
+  }
+
+  /** 保存済みの、確定に関わる状態をメモリへ取り込む。 */
+  private adopt(snapshot: RoomSnapshot): void {
+    this.documentId = snapshot.documentId ?? null;
+    this.uncommitted = snapshot.uncommitted ?? false;
+    this.pendingMeta = snapshot.pendingMeta ?? null;
+    this.lastRevisionAt = snapshot.lastRevisionAt ?? null;
+    this.saveRequested = snapshot.saveRequested ?? false;
+  }
+
+  /** 確定に関わる状態を、初期に戻す。 */
+  private resetPending(): void {
+    this.documentId = null;
+    this.uncommitted = false;
+    this.pendingMeta = null;
+    this.lastRevisionAt = null;
+    this.saveRequested = false;
+  }
+
+  /** 文書へ確定していない編集があることを記録する。 */
+  private markEdited(): void {
+    this.dirty = true;
+    this.uncommitted = true;
+    this.revision += 1;
   }
 
   /** 準備 (`prepare` か `restore`) が済んでいるか。 */
@@ -221,6 +323,27 @@ export class CollabRoomCore {
     }
     const sync = this.requireSync();
     try {
+      const messageType = peekMessageType(data);
+      if (messageType === MESSAGE_META || messageType === MESSAGE_SAVE) {
+        if (!connection.readOnly) {
+          if (messageType === MESSAGE_META) {
+            this.receiveMeta(connection, data);
+          } else if (this.uncommitted) {
+            this.saveRequested = true;
+            this.dirty = true;
+          } else if (this.baseUpdatedAt !== null) {
+            // 確定する編集が無いことを、現在の版と合わせて返す。
+            connection.send(
+              encodeStatusMessage({
+                type: 'saved',
+                updatedAt: this.baseUpdatedAt,
+                pending: false,
+              }),
+            );
+          }
+        }
+        return;
+      }
       const result = sync.receive(connectionId, data, {
         readOnly: connection.readOnly,
       });
@@ -265,19 +388,209 @@ export class CollabRoomCore {
       state: this.sync.encodeState(),
       seeded: this.sync.hasSeeded(),
       baseUpdatedAt: this.baseUpdatedAt,
+      documentId: this.documentId,
+      uncommitted: this.uncommitted,
+      pendingMeta: this.pendingMeta,
+      lastRevisionAt: this.lastRevisionAt,
+      saveRequested: this.saveRequested,
     });
     this.dirty = false;
   }
 
+  /** 文書へ確定していない編集があるか。 */
+  needsCommit(): boolean {
+    return this.sync !== null && this.uncommitted;
+  }
+
   /**
-   * 文書の確定した版を記録する。確定した Markdown を書き込んだ後に呼ぶ。
+   * 版を残す保存の要求を受けていて、未確定の編集があるか。
    *
+   * 要求は、確定に成功するまで消えない。失敗した場合は、次の確定でもリビジョンを残す。
+   */
+  hasSaveRequest(): boolean {
+    return this.saveRequested && this.uncommitted;
+  }
+
+  /**
+   * 文書へ確定する内容を作る。確定していない編集が無い場合は、何もしない。
+   *
+   * @param options.now - 現在の日時。リビジョンの間隔の判定に使う。
+   * @param options.sessionEnd - 最後の接続が閉じた後の確定か。
+   * @param options.forceRevision - リビジョンを必ず残すか。明示の保存の要求を受けている場合も残す。
+   * @returns 確定する内容。確定するものが無い場合は `null`。
+   */
+  beginCommit(options: {
+    now: Date;
+    sessionEnd?: boolean;
+    forceRevision?: boolean;
+  }): CommitRequest | null {
+    if (
+      !this.sync ||
+      !this.uncommitted ||
+      this.documentId === null ||
+      this.baseUpdatedAt === null
+    ) {
+      return null;
+    }
+    const sessionEnd = options.sessionEnd ?? false;
+    const lastRevision =
+      this.lastRevisionAt === null ? null : Date.parse(this.lastRevisionAt);
+    return {
+      documentId: this.documentId,
+      baseUpdatedAt: this.baseUpdatedAt,
+      markdown: this.sync.getText(),
+      title: this.pendingMeta?.title ?? null,
+      description: this.pendingMeta?.description,
+      createRevision:
+        (options.forceRevision ?? false) ||
+        this.saveRequested ||
+        sessionEnd ||
+        lastRevision === null ||
+        Number.isNaN(lastRevision) ||
+        options.now.getTime() - lastRevision >= REVISION_INTERVAL_MS,
+      sessionEnd,
+      revision: this.revision,
+      epoch: this.epoch,
+    };
+  }
+
+  /**
+   * 文書へ確定した版を記録し、保存の成功を接続へ知らせる。確定した Markdown を書き込んだ後に呼ぶ。
+   *
+   * 確定の準備の後に編集があった場合は、未確定のままにする。
+   *
+   * @param request - 確定した内容 (`beginCommit` の戻り値)。
    * @param updatedAt - 確定後の文書の `updated_at`。
    */
-  markCommitted(updatedAt: string): void {
+  markCommitted(request: CommitRequest, updatedAt: string): void {
+    // 確定の最中に部屋が捨てられた場合は、新しい部屋の状態を触らない。
+    if (!this.sync || request.epoch !== this.epoch) {
+      return;
+    }
     this.baseUpdatedAt = updatedAt;
+    if (this.revision === request.revision) {
+      this.uncommitted = false;
+      this.pendingMeta = null;
+      this.saveRequested = false;
+    }
+    if (request.createRevision) {
+      // 最後の接続が閉じた後は、次の接続の最初の確定で、その接続の開始時の版を残す。
+      this.lastRevisionAt = request.sessionEnd ? null : updatedAt;
+    }
     this.dirty = true;
-    this.flush();
+    try {
+      this.flush();
+    } catch {
+      // 文書への保存は済んでいる。部屋の状態の保存の失敗は、未保存の印を残し、呼び出し側が再試行する。
+    }
+    this.broadcast(
+      encodeStatusMessage({
+        type: 'saved',
+        updatedAt,
+        pending: this.uncommitted,
+      }),
+    );
+  }
+
+  /**
+   * 文書への保存の失敗を接続へ知らせる。編集は部屋に残る。
+   *
+   * @param request - 失敗した確定の内容。確定の最中に部屋が捨てられていた場合は、何もしない。
+   * @param status - 失敗の内容。
+   */
+  reportCommitFailure(
+    request: CommitRequest,
+    status: Extract<StatusPayload, { type: 'error' }>,
+  ): void {
+    if (this.sync && request.epoch === this.epoch) {
+      this.broadcast(encodeStatusMessage(status));
+    }
+  }
+
+  /**
+   * 部屋の状態を捨てる。文書が部屋の外で更新された場合や、編集できなくなった場合に使う。
+   *
+   * すべての接続を閉じ、メモリと保存済みの状態を消す。次の接続で、文書から作り直す。
+   *
+   * @param code - 接続を閉じる Close Code。
+   * @param reason - 接続を閉じる理由。
+   */
+  discard(code: number, reason: string): void {
+    for (const connection of this.connections.values()) {
+      connection.close(code, reason);
+    }
+    this.connections.clear();
+    this.sync = null;
+    this.baseUpdatedAt = null;
+    this.dirty = false;
+    this.epoch += 1;
+    this.resetPending();
+    this.store.clear();
+  }
+
+  /**
+   * 題名と概要のメッセージを取り込む。
+   *
+   * 大きさや JSON の形式が不正な場合は、`CollabProtocolError` を投げる。
+   * 入力の途中で起こり得る値 (空の題名、長すぎる題名や概要) は、取り込まずに、送信元へ通知する。
+   */
+  private receiveMeta(connection: RoomConnection, data: Uint8Array): void {
+    if (data.byteLength > MAX_META_MESSAGE_BYTES) {
+      throw new CollabProtocolError('題名と概要のメッセージが大きすぎます。');
+    }
+    let parsed: unknown;
+    try {
+      const decoder = decoding.createDecoder(data);
+      decoding.readVarUint(decoder);
+      parsed = JSON.parse(decoding.readVarString(decoder));
+    } catch {
+      throw new CollabProtocolError('題名と概要を解釈できません。');
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new CollabProtocolError('題名と概要の形式が不正です。');
+    }
+    const { title, description } = parsed as Record<string, unknown>;
+    const next: CommitMeta = { ...this.pendingMeta };
+    if (title !== undefined) {
+      const trimmed = typeof title === 'string' ? title.trim() : '';
+      if (trimmed.length === 0 || trimmed.length > MAX_TITLE_LENGTH) {
+        connection.send(
+          encodeStatusMessage({
+            type: 'error',
+            reason: 'invalid',
+            message: `題名は 1〜${MAX_TITLE_LENGTH} 文字で指定してください。`,
+          }),
+        );
+        return;
+      }
+      next.title = trimmed;
+    }
+    if (description !== undefined) {
+      // 空の概要は、概要なしとして扱う。
+      const trimmed = typeof description === 'string' ? description.trim() : null;
+      if (
+        (description !== null && typeof description !== 'string') ||
+        (trimmed !== null && trimmed.length > MAX_DESCRIPTION_LENGTH)
+      ) {
+        connection.send(
+          encodeStatusMessage({
+            type: 'error',
+            reason: 'invalid',
+            message: `概要は ${MAX_DESCRIPTION_LENGTH} 文字以内で指定してください。`,
+          }),
+        );
+        return;
+      }
+      next.description = trimmed === '' ? null : trimmed;
+    }
+    // 未指定 (`undefined`) は現状を保つ指定で、`null` は概要を外す指定のため、別の値として比べる。
+    if (
+      next.title !== this.pendingMeta?.title ||
+      next.description !== this.pendingMeta?.description
+    ) {
+      this.pendingMeta = next;
+      this.markEdited();
+    }
   }
 
   /** 準備の済んだ同期の状態を返す。 */
@@ -288,6 +601,13 @@ export class CollabRoomCore {
     return this.sync;
   }
 
+  /** すべての接続へ送る。 */
+  private broadcast(message: Uint8Array): void {
+    for (const connection of this.connections.values()) {
+      connection.send(message);
+    }
+  }
+
   /** 送信元を除く、すべての接続へ送る。 */
   private broadcastExcept(exceptId: string, message: Uint8Array): void {
     for (const [id, connection] of this.connections) {
@@ -295,5 +615,18 @@ export class CollabRoomCore {
         connection.send(message);
       }
     }
+  }
+}
+
+/**
+ * メッセージの先頭の種別を読む。読めない場合は `-1`。
+ *
+ * @param data - 受信したバイト列。
+ */
+function peekMessageType(data: Uint8Array): number {
+  try {
+    return decoding.readVarUint(decoding.createDecoder(data));
+  } catch {
+    return -1;
   }
 }

@@ -12,6 +12,9 @@
 import { CollabRoomCore, type RoomConnection } from './room.ts';
 import { createSqlRoomStore } from './sql-store.ts';
 
+/** API の Worker が付ける、文書の識別子のヘッダー。 */
+export const COLLAB_DOCUMENT_ID_HEADER = 'x-collab-document-id';
+
 /** API の Worker が付ける、文書の現在の `updated_at` のヘッダー。 */
 export const COLLAB_BASE_UPDATED_AT_HEADER = 'x-collab-base-updated-at';
 
@@ -85,9 +88,10 @@ export class CollabRoom implements DurableObject {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('WebSocket の接続が必要です。', { status: 426 });
     }
+    const documentId = request.headers.get(COLLAB_DOCUMENT_ID_HEADER);
     const baseUpdatedAt = request.headers.get(COLLAB_BASE_UPDATED_AT_HEADER);
     const contentKey = request.headers.get(COLLAB_CONTENT_KEY_HEADER);
-    if (!baseUpdatedAt || !contentKey) {
+    if (!documentId || !baseUpdatedAt || !contentKey) {
       return new Response('文書の情報が不足しています。', { status: 400 });
     }
 
@@ -95,6 +99,7 @@ export class CollabRoom implements DurableObject {
     const failure = await this.ctx.blockConcurrencyWhile(async () => {
       try {
         await this.core.prepare({
+          documentId,
           baseUpdatedAt,
           loadSeedText: () => this.readContent(contentKey),
         });

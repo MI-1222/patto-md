@@ -18,6 +18,18 @@ export const MESSAGE_SYNC = 0;
 /** メッセージの種別: awareness (カーソルや参加者の表示)。 */
 export const MESSAGE_AWARENESS = 1;
 
+/** メッセージの種別: 保存する題名と概要 (クライアントから)。内容は JSON の文字列。 */
+export const MESSAGE_META = 2;
+
+/** メッセージの種別: 版を残す保存の要求 (クライアントから)。内容は無い。 */
+export const MESSAGE_SAVE = 3;
+
+/** メッセージの種別: 保存の状態の通知 (サーバーから)。内容は JSON の文字列。 */
+export const MESSAGE_STATUS = 4;
+
+/** 題名と概要のメッセージの大きさの上限 (バイト)。 */
+export const MAX_META_MESSAGE_BYTES = 8 * 1024;
+
 /** 本文を持つ `Y.Text` の名前。クライアントも同じ名前で開く。 */
 export const COLLAB_TEXT_NAME = 'content';
 
@@ -290,6 +302,26 @@ function wrapAwareness(update: Uint8Array): Uint8Array {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
   encoding.writeVarUint8Array(encoder, update);
+  return encoding.toUint8Array(encoder);
+}
+
+/** 保存の状態の通知の内容。 */
+export type StatusPayload =
+  /** 文書への保存に成功。`pending` は、保存後にも未保存の編集があるか。 */
+  | { type: 'saved'; updatedAt: string; pending: boolean }
+  /** 文書への保存に失敗、または題名と概要が不正。保存の失敗では、編集は部屋に残り、後で再試行する。 */
+  | { type: 'error'; reason: 'quota' | 'too-large' | 'failed' | 'invalid'; message: string };
+
+/**
+ * 保存の状態の通知を、メッセージ (種別つき) にする。
+ *
+ * @param payload - 通知の内容。
+ * @returns 送信するバイト列。
+ */
+export function encodeStatusMessage(payload: StatusPayload): Uint8Array {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, MESSAGE_STATUS);
+  encoding.writeVarString(encoder, JSON.stringify(payload));
   return encoding.toUint8Array(encoder);
 }
 

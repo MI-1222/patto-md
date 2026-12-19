@@ -4,7 +4,7 @@
  * SQLite の 1 行は 2 MB が上限のため、Yjs の状態は 1 MiB ごとに分けて保存する。
  */
 
-import type { RoomSnapshot, RoomStore } from './room.ts';
+import type { CommitMeta, RoomSnapshot, RoomStore } from './room.ts';
 
 /** 状態を分けて保存するときの 1 行の大きさ (バイト)。 */
 export const STATE_CHUNK_BYTES = 1024 * 1024;
@@ -56,6 +56,11 @@ export function createSqlRoomStore(options: SqlStoreOptions): RoomStore {
         state: chunks.length > 0 ? concatenate(chunks) : null,
         seeded: meta.get('seeded') === '1',
         baseUpdatedAt: meta.get('baseUpdatedAt') ?? null,
+        documentId: meta.get('documentId') ?? null,
+        uncommitted: meta.get('uncommitted') === '1',
+        pendingMeta: parsePendingMeta(meta.get('pendingMeta')),
+        lastRevisionAt: meta.get('lastRevisionAt') ?? null,
+        saveRequested: meta.get('saveRequested') === '1',
       };
     },
 
@@ -78,11 +83,16 @@ export function createSqlRoomStore(options: SqlStoreOptions): RoomStore {
           }
         }
         upsertMeta(sql, 'seeded', snapshot.seeded ? '1' : '0');
-        if (snapshot.baseUpdatedAt === null) {
-          sql.exec("DELETE FROM room_meta WHERE key = 'baseUpdatedAt'");
-        } else {
-          upsertMeta(sql, 'baseUpdatedAt', snapshot.baseUpdatedAt);
-        }
+        writeOptionalMeta(sql, 'baseUpdatedAt', snapshot.baseUpdatedAt);
+        writeOptionalMeta(sql, 'documentId', snapshot.documentId ?? null);
+        upsertMeta(sql, 'uncommitted', snapshot.uncommitted ? '1' : '0');
+        writeOptionalMeta(
+          sql,
+          'pendingMeta',
+          snapshot.pendingMeta ? JSON.stringify(snapshot.pendingMeta) : null,
+        );
+        writeOptionalMeta(sql, 'lastRevisionAt', snapshot.lastRevisionAt ?? null);
+        upsertMeta(sql, 'saveRequested', snapshot.saveRequested ? '1' : '0');
       });
     },
 
@@ -114,4 +124,32 @@ function concatenate(chunks: Uint8Array[]): Uint8Array {
     offset += chunk.byteLength;
   }
   return result;
+}
+
+/** 値があれば書き、`null` なら記録を消す。 */
+function writeOptionalMeta(
+  sql: SqlLike,
+  key: string,
+  value: string | null,
+): void {
+  if (value === null) {
+    sql.exec('DELETE FROM room_meta WHERE key = ?', key);
+  } else {
+    upsertMeta(sql, key, value);
+  }
+}
+
+/** 保存した題名と概要の JSON を読む。読めない場合は `null`。 */
+function parsePendingMeta(value: string | undefined): CommitMeta | null {
+  if (value === undefined) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as CommitMeta)
+      : null;
+  } catch {
+    return null;
+  }
 }

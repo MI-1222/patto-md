@@ -10,6 +10,7 @@ import { Hono } from 'hono';
 import {
   COLLAB_BASE_UPDATED_AT_HEADER,
   COLLAB_CONTENT_KEY_HEADER,
+  COLLAB_DOCUMENT_ID_HEADER,
   COLLAB_READ_ONLY_HEADER,
 } from '../collab/durable-object.ts';
 import { createCollabTicket, verifyCollabTicket } from '../lib/collab-ticket.ts';
@@ -169,6 +170,7 @@ collabRouter.get('/:id/collab', async (c) => {
   // チケットを持つ接続は、`edit` と `modify` のどちらも書き込める。読み取り専用の接続は、人数の上限などの
   // 運用の判断で、ここで `1` を付ける。
   const headers = new Headers(c.req.raw.headers);
+  headers.set(COLLAB_DOCUMENT_ID_HEADER, doc.id);
   headers.set(COLLAB_BASE_UPDATED_AT_HEADER, doc.updated_at);
   headers.set(COLLAB_CONTENT_KEY_HEADER, doc.content_r2_key);
   headers.set(COLLAB_READ_ONLY_HEADER, '0');
