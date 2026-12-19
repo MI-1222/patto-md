@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import {
+  ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
   DOCUMENT_META_EXCERPT_BYTES,
   documentClaimRequestSchema,
   documentCommitRequestSchema,
@@ -93,6 +94,10 @@ import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
 } from '../lib/expiration-policy.ts';
+import {
+  INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
+  resolveAllowAnonymousUpload,
+} from '../lib/site-config.ts';
 import { authorizeFolderPost } from '../lib/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
@@ -237,6 +242,8 @@ async function respondIfStorageQuotaExceeded(
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
  * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
+ * 環境変数 `ALLOW_ANONYMOUS_UPLOAD` が `false` の場合は、有効期限によらず、匿名の登録を R2 を確認せずに 403 で拒否する。
+ * 設定の値が不正な場合は 500 を返す。
  * フォルダ (`folderId`) を指定する場合は、フォルダの管理者か、投稿を受け付けるフォルダ (保護なら閲覧認証も要る) に限り、
  * 存在しなければ 404、投稿できなければ 403 または 401 を、R2 の確認より前に返す。
  * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
@@ -338,6 +345,26 @@ documentsRouter.post(
       if (sessionUser) {
         ownerUserId = sessionUser.providerUserId;
         ownerProvider = sessionUser.provider;
+      }
+    }
+
+    // 匿名の作成を禁止する設定では、所有者を特定できない要求を R2 の確認より前に拒否する。
+    if (!ownerUserId) {
+      let allowAnonymousUpload: boolean;
+      try {
+        allowAnonymousUpload = resolveAllowAnonymousUpload(c.env);
+      } catch (error) {
+        console.error('サイト設定の解決に失敗:', error);
+        return c.json(
+          { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
+          500,
+        );
+      }
+      if (!allowAnonymousUpload) {
+        return c.json(
+          { error: { message: ANONYMOUS_UPLOAD_DISABLED_MESSAGE } },
+          403,
+        );
       }
     }
 

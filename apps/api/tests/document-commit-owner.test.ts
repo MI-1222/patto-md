@@ -1,13 +1,15 @@
 /**
  * 登録 (`POST /api/documents`) が、要求の利用者を所有者に結び付け、
  * 無期限の公開をログインした利用者に限ることの検査。
+ * 環境変数で匿名の登録を禁止した場合の拒否も検査する。
  */
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import test, { describe } from 'node:test';
+import test, { describe, mock } from 'node:test';
 import {
+  ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
   AUTH_SESSION_COOKIE_NAME,
   type DocumentCommitResponse,
   type ExpirationPreset,
@@ -33,7 +35,7 @@ let clientNumber = 0;
  *
  * R2 は、すべてのキーに本文が存在するものとして扱い、確認した回数を `headCount` で数える。
  */
-function createApi() {
+function createApi(extraEnv: Record<string, string> = {}) {
   const sqlite = new DatabaseSync(':memory:');
   const migrations = new URL('../migrations/', import.meta.url);
   for (const name of readdirSync(migrations).sort()) {
@@ -79,7 +81,7 @@ function createApi() {
 
   const app = new Hono<AppEnv>();
   app.route('/api/documents', documentsRouter);
-  const env = { DB: db, BUCKET: bucket, JWT_SECRET };
+  const env = { DB: db, BUCKET: bucket, JWT_SECRET, ...extraEnv };
 
   /** 指定の有効期限とヘッダーで、本文だけの文書を登録する。 */
   const commit = (
@@ -226,5 +228,74 @@ describe('無期限の登録', () => {
     const body = (await res.json()) as DocumentCommitResponse;
     assert.equal(body.expiresAt, null);
     assert.equal(api.ownerOf(body.id)?.owner_user_id, 'owner');
+  });
+});
+
+describe('匿名の登録の禁止', () => {
+  /** 匿名の登録を禁止する環境変数。 */
+  const disabled = { ALLOW_ANONYMOUS_UPLOAD: 'false' };
+
+  test('禁止した場合、匿名の有期の登録は 403 で拒否し、R2 も D1 も触らない。', async () => {
+    const api = createApi(disabled);
+
+    const res = await api.commit('7days');
+
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { error: { message: string } };
+    assert.equal(body.error.message, ANONYMOUS_UPLOAD_DISABLED_MESSAGE);
+    assert.equal(api.state.headCount, 0);
+    assert.equal(api.documentCount(), 0);
+  });
+
+  test('禁止した場合、セッションの利用者の登録に成功。', async () => {
+    const api = createApi(disabled);
+
+    const res = await api.commit('7days', await sessionCookie('owner'));
+
+    assert.equal(res.status, 201);
+    assert.equal(api.ownerOf(await idOf(res))?.owner_user_id, 'owner');
+  });
+
+  test('禁止した場合、PAT の利用者の登録に成功。', async () => {
+    const api = createApi(disabled);
+    api.sqlite
+      .prepare(
+        `INSERT INTO user_api_tokens
+           (id, user_id, name, token_hash, token_last4, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'pat-user',
+        'github:pat-user',
+        'テスト',
+        await hashPat(PAT),
+        PAT.slice(-4),
+        '["documents:write"]',
+        new Date().toISOString(),
+      );
+
+    const res = await api.commit('7days', { Authorization: `Bearer ${PAT}` });
+
+    assert.equal(res.status, 201);
+    assert.equal(api.ownerOf(await idOf(res))?.owner_user_id, 'pat-user');
+  });
+
+  test('`true` を明示した場合は、匿名の登録に成功。', async () => {
+    const api = createApi({ ALLOW_ANONYMOUS_UPLOAD: 'true' });
+
+    const res = await api.commit('7days');
+
+    assert.equal(res.status, 201);
+  });
+
+  test('設定の値が不正な場合は、許可に倒さず 500 で拒否し、R2 も D1 も触らない。', async () => {
+    mock.method(console, 'error', () => {});
+    const api = createApi({ ALLOW_ANONYMOUS_UPLOAD: 'no' });
+
+    const res = await api.commit('7days');
+
+    assert.equal(res.status, 500);
+    assert.equal(api.state.headCount, 0);
+    assert.equal(api.documentCount(), 0);
   });
 });
