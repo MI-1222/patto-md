@@ -31,7 +31,11 @@ describe('1 つの文書の通知', () => {
       { id: 'doc1', collab_until: null },
       'gone',
     );
-    await revokeCollabSessions({ COLLAB_ROOM: namespace }, { id: 'doc1' }, 'gone');
+    await revokeCollabSessions(
+      { COLLAB_ROOM: namespace },
+      { id: 'doc1' },
+      'gone',
+    );
 
     assert.deepEqual(calls, []);
   });
@@ -70,8 +74,16 @@ describe('1 つの文書の通知', () => {
 describe('フォルダ配下の文書の通知', () => {
   test('フォルダの配下で貸出がある公開中の文書にだけ、通知。', async () => {
     const { db, sqlite } = createSqliteD1();
-    insertTopLevelFolder(sqlite, { id: 'folderA', slug: 'folder-a', title: 'A' });
-    insertTopLevelFolder(sqlite, { id: 'folderB', slug: 'folder-b', title: 'B' });
+    insertTopLevelFolder(sqlite, {
+      id: 'folderA',
+      slug: 'folder-a',
+      title: 'A',
+    });
+    insertTopLevelFolder(sqlite, {
+      id: 'folderB',
+      slug: 'folder-b',
+      title: 'B',
+    });
     const insert = sqlite.prepare(
       `INSERT INTO documents (id, title, content_r2_key, status, created_at,
         updated_at, content_size, folder_id, collab_until)

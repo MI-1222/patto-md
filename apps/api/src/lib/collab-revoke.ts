@@ -38,9 +38,12 @@ export async function revokeCollabSessions(
   try {
     const stub = env.COLLAB_ROOM.get(env.COLLAB_ROOM.idFromName(doc.id));
     const response = await stub.fetch(
-      new Request(`https://collab.internal${COLLAB_REVOKE_PATH_PREFIX}${kind}`, {
-        method: 'POST',
-      }),
+      new Request(
+        `https://collab.internal${COLLAB_REVOKE_PATH_PREFIX}${kind}`,
+        {
+          method: 'POST',
+        },
+      ),
     );
     if (!response.ok) {
       console.error(

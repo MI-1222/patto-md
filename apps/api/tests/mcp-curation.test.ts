@@ -3675,7 +3675,10 @@ describe('MCP の同時編集の部屋への通知', () => {
   test('貸出が無い文書の削除では、部屋へ通知しない。', async () => {
     const { api, pat, room } = await setup(null);
 
-    await api.call(pat, 'delete_document', { id: 'docroom00001', confirm: true });
+    await api.call(pat, 'delete_document', {
+      id: 'docroom00001',
+      confirm: true,
+    });
 
     assert.deepStrictEqual(room.calls, []);
   });
