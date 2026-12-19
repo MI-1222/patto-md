@@ -162,7 +162,8 @@ export function CollabContainer({
         expiresAt={expiresAt}
         createdAt={createdAt}
         turnstileSiteKey={turnstileSiteKey}
-        onLeave={() => setStage('entry')}
+        // 履歴を置き換え、戻る操作で同時編集の入口へ戻らないようにする。
+        onLeave={() => window.location.replace(`/p/${documentId}`)}
         onRestart={() => setSession((value) => value + 1)}
       />
     );
@@ -249,7 +250,8 @@ export function CollabContainer({
         <li>同時編集の間、CLI や MCP からの本文の更新は断られます</li>
         <li>
           開いたままにすると、無料枠 (サーバーの稼働時間)
-          を使います。使い終えたら、「同時編集を終える」を押してください
+          を使います。使い終えたら、「退出する」(自分だけのときは「同時編集を終える」)
+          を押してください
         </li>
       </ul>
       {viewOnlyDevice && (

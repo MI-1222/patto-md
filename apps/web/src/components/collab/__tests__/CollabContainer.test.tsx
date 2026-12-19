@@ -253,24 +253,28 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     expect(container.textContent).toContain('「login-name」と表示されます');
   });
 
-  it('終えると、入口の確認へ戻り、もう一度始められる。', async () => {
+  it('終えると、閲覧ページへ移る。', async () => {
     storeToken();
-    await mount();
-    await act(async () => {
-      button('同時編集を始める').click();
-    });
-    await settle();
-    await act(async () => {
-      button('同時編集を終える').click();
-    });
-    await act(async () => {
-      button('終える').click();
-    });
+    const replace = vi
+      .spyOn(window.location, 'replace')
+      .mockImplementation(() => undefined);
+    try {
+      await mount();
+      await act(async () => {
+        button('同時編集を始める').click();
+      });
+      await settle();
+      await act(async () => {
+        button('同時編集を終える').click();
+      });
+      await act(async () => {
+        button('終える').click();
+      });
 
-    expect(container.querySelector('h1')?.textContent).toContain(
-      '同時に編集する',
-    );
-    expect(container.querySelector('.cm-content')).toBeNull();
+      expect(replace).toHaveBeenCalledWith(`/p/${DOC_ID}`);
+    } finally {
+      replace.mockRestore();
+    }
   });
 
   it('チケットの取得にも、保存済みのトークンを使う。', async () => {
