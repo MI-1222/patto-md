@@ -3,7 +3,7 @@
  *
  * 既存の更新 (`PUT /api/documents/:id`) と同じ規則で、本文を新しい R2 キーへ書き、D1 の文書を更新する。
  * 保存容量の確認、リビジョンの退避、置き換えられた本文と OGP 画像の削除を含む。
- * 部屋が基準にした版 (`baseUpdatedAt`) から文書が変わっている場合は、何も書き込まずに `conflict` を返す。
+ * 部屋が基準にした本文 (`baseContentKey`) から文書の本文が変わっている場合は、何も書き込まずに `conflict` を返す。
  * 添付、公開範囲、パスコードは変更しない。
  */
 
@@ -31,8 +31,8 @@ export interface CollabCommitEnv {
 export interface CollabCommitInput {
   /** 対象の文書の識別子。 */
   documentId: string;
-  /** 部屋が基準にした、文書の `updated_at`。 */
-  baseUpdatedAt: string;
+  /** 部屋が基準にした、文書の本文の R2 キー。 */
+  baseContentKey: string;
   /** 確定する Markdown の本文。 */
   markdown: string;
   /** 新しい題名。`null` なら、現在の題名を保つ。 */
@@ -50,9 +50,9 @@ export interface CollabCommitInput {
 
 /** 確定保存の結果。 */
 export type CollabCommitResult =
-  /** 保存に成功。`updatedAt` は新しい版の日時。 */
-  | { status: 'committed'; updatedAt: string }
-  /** 文書が部屋の外で更新された。何も書き込んでいない。 */
+  /** 保存に成功。新しい版の日時と、本文の R2 キー。 */
+  | { status: 'committed'; updatedAt: string; contentKey: string }
+  /** 文書の本文が部屋の外で更新された。何も書き込んでいない。 */
   | { status: 'conflict' }
   /** 文書が削除、凍結、期限切れで、保存できない。 */
   | { status: 'gone' }
@@ -110,7 +110,7 @@ export async function commitCollabContent(
   ) {
     return { status: 'gone' };
   }
-  if (doc.updated_at !== input.baseUpdatedAt) {
+  if (doc.content_r2_key !== input.baseContentKey) {
     return { status: 'conflict' };
   }
 
@@ -170,14 +170,15 @@ export async function commitCollabContent(
     throw error;
   }
 
-  // 部屋の基準にした版から変わっていないことを、書き込みの条件にする。
+  // 部屋の基準にした本文から変わっていないことを、書き込みの条件にする。
+  // 題名やフォルダなど、本文を変えない更新は、`updated_at` を変えても衝突にしない。
   const guard = {
     sql: `EXISTS (
       SELECT 1 FROM documents
-      WHERE id = ? AND updated_at = ? AND status = 'published'
+      WHERE id = ? AND content_r2_key = ? AND status = 'published'
         AND (expires_at IS NULL OR expires_at > ?)
     )`,
-    params: [doc.id, input.baseUpdatedAt, new Date().toISOString()],
+    params: [doc.id, input.baseContentKey, new Date().toISOString()],
   };
   const updatedAt = new Date().toISOString();
   const documentStatement = env.DB.prepare(
@@ -258,7 +259,7 @@ export async function commitCollabContent(
   if (dropsOgpImage && doc.ogp_image_key) {
     await discardDetachedOgpImages(env.DB, env.BUCKET, [doc.ogp_image_key]);
   }
-  return { status: 'committed', updatedAt };
+  return { status: 'committed', updatedAt, contentKey: newKey };
 }
 
 /**

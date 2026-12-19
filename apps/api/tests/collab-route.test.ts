@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { DocumentCommitResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { COLLAB_BASE_UPDATED_AT_HEADER } from '../src/collab/durable-object.ts';
+import { COLLAB_CONTENT_KEY_HEADER } from '../src/collab/durable-object.ts';
 import { collabRouter } from '../src/routes/collab.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
@@ -167,15 +167,15 @@ describe('同時編集の WebSocket の昇格', () => {
     };
 
     const res = await upgrade(ticket, {
-      [COLLAB_BASE_UPDATED_AT_HEADER]: 'forged',
+      [COLLAB_CONTENT_KEY_HEADER]: 'forged',
       'x-collab-read-only': '1',
     });
 
     assert.equal(res.status, 200);
     assert.equal(forwarded.length, 1);
     const headers = forwarded[0]!.headers;
-    assert.notEqual(headers.get(COLLAB_BASE_UPDATED_AT_HEADER), 'forged');
-    assert.match(headers.get('x-collab-content-key') ?? '', /content\.md$/);
+    assert.notEqual(headers.get(COLLAB_CONTENT_KEY_HEADER), 'forged');
+    assert.match(headers.get(COLLAB_CONTENT_KEY_HEADER) ?? '', /content\.md$/);
     assert.equal(headers.get('x-collab-read-only'), '0');
     assert.equal(headers.get('x-collab-document-id'), id);
   });

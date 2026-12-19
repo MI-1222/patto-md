@@ -21,10 +21,7 @@ import { createSqlRoomStore } from './sql-store.ts';
 /** API の Worker が付ける、文書の識別子のヘッダー。 */
 export const COLLAB_DOCUMENT_ID_HEADER = 'x-collab-document-id';
 
-/** API の Worker が付ける、文書の現在の `updated_at` のヘッダー。 */
-export const COLLAB_BASE_UPDATED_AT_HEADER = 'x-collab-base-updated-at';
-
-/** API の Worker が付ける、初期の本文を読む R2 のキーのヘッダー。 */
+/** API の Worker が付ける、文書の現在の本文の R2 キーのヘッダー。初期の本文を読む元と、部屋の基準の版を兼ねる。 */
 export const COLLAB_CONTENT_KEY_HEADER = 'x-collab-content-key';
 
 /** API の Worker が付ける、読み取り専用の接続かを表すヘッダー。値が `1` なら読み取り専用。 */
@@ -111,9 +108,8 @@ export class CollabRoom implements DurableObject {
       return new Response('WebSocket の接続が必要です。', { status: 426 });
     }
     const documentId = request.headers.get(COLLAB_DOCUMENT_ID_HEADER);
-    const baseUpdatedAt = request.headers.get(COLLAB_BASE_UPDATED_AT_HEADER);
     const contentKey = request.headers.get(COLLAB_CONTENT_KEY_HEADER);
-    if (!documentId || !baseUpdatedAt || !contentKey) {
+    if (!documentId || !contentKey) {
       return new Response('文書の情報が不足しています。', { status: 400 });
     }
 
@@ -122,7 +118,7 @@ export class CollabRoom implements DurableObject {
       try {
         await this.core.prepare({
           documentId,
-          baseUpdatedAt,
+          contentKey,
           loadSeedText: () => this.readContent(contentKey),
         });
         return null;
@@ -302,7 +298,7 @@ export class CollabRoom implements DurableObject {
     try {
       const result = await commitCollabContent(this.env, {
         documentId: request.documentId,
-        baseUpdatedAt: request.baseUpdatedAt,
+        baseContentKey: request.baseContentKey,
         markdown: request.markdown,
         title: request.title,
         description: request.description,
@@ -313,7 +309,7 @@ export class CollabRoom implements DurableObject {
         case 'committed':
           this.idleCommitRetries = 0;
           this.blockedRevision = null;
-          this.core.markCommitted(request, result.updatedAt);
+          this.core.markCommitted(request, result);
           break;
         case 'conflict':
           this.core.discard(

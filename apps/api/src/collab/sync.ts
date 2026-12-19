@@ -307,8 +307,8 @@ function wrapAwareness(update: Uint8Array): Uint8Array {
 
 /** 保存の状態の通知の内容。 */
 export type StatusPayload =
-  /** 文書への保存に成功。`pending` は、保存後にも未保存の編集があるか。 */
-  | { type: 'saved'; updatedAt: string; pending: boolean }
+  /** 文書への保存に成功。`updatedAt` は新しい版の日時 (確定する編集が無かった場合は `null`)。`pending` は、保存後にも未保存の編集があるか。 */
+  | { type: 'saved'; updatedAt: string | null; pending: boolean }
   /** 文書への保存に失敗、または題名と概要が不正。保存の失敗では、編集は部屋に残り、後で再試行する。 */
   | { type: 'error'; reason: 'quota' | 'too-large' | 'failed' | 'invalid'; message: string };
 

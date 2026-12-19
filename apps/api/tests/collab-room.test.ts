@@ -32,7 +32,7 @@ function createStore(initial?: RoomSnapshot) {
   let snapshot: RoomSnapshot = initial ?? {
     state: null,
     seeded: false,
-    baseUpdatedAt: null,
+    baseContentKey: null,
   };
   const calls = { saves: 0, clears: 0 };
   const store: RoomStore = {
@@ -42,7 +42,7 @@ function createStore(initial?: RoomSnapshot) {
       calls.saves += 1;
     },
     clear: () => {
-      snapshot = { state: null, seeded: false, baseUpdatedAt: null };
+      snapshot = { state: null, seeded: false, baseContentKey: null };
       calls.clears += 1;
     },
   };
@@ -103,12 +103,12 @@ describe('CollabRoomCore の準備', () => {
     const room = new CollabRoomCore(store);
     const seed = createSeedLoader('# 見出し\r\n本文');
 
-    await room.prepare({ documentId: 'doc1', baseUpdatedAt: 'v1', loadSeedText: seed.loadSeedText });
+    await room.prepare({ documentId: 'doc1', contentKey: 'v1', loadSeedText: seed.loadSeedText });
 
     assert.equal(room.getText(), '# 見出し\n本文');
     assert.equal(seed.state.calls, 1);
     assert.equal(calls.saves, 1);
-    assert.equal(current().baseUpdatedAt, 'v1');
+    assert.equal(current().baseContentKey, 'v1');
     assert.equal(current().seeded, true);
     assert.equal(room.isDirty(), false);
   });
@@ -120,7 +120,7 @@ describe('CollabRoomCore の準備', () => {
     await assert.rejects(
       room.prepare({
         documentId: 'doc1',
-        baseUpdatedAt: 'v1',
+        contentKey: 'v1',
         loadSeedText: async () => {
           throw new Error('読み込みに失敗');
         },
@@ -129,7 +129,7 @@ describe('CollabRoomCore の準備', () => {
     assert.equal(room.isReady(), false);
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('本文').loadSeedText,
     });
 
@@ -149,7 +149,7 @@ describe('CollabRoomCore の準備', () => {
 
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('本文').loadSeedText,
     });
     assert.equal(room.isDirty(), true);
@@ -175,7 +175,7 @@ describe('CollabRoomCore の準備', () => {
     const { store, calls } = createStore({
       state: new Uint8Array([255, 255, 255, 255, 255]),
       seeded: true,
-      baseUpdatedAt: 'v1',
+      baseContentKey: 'v1',
     });
     const room = new CollabRoomCore(store);
 
@@ -190,13 +190,13 @@ describe('CollabRoomCore の準備', () => {
     const roomA = new CollabRoomCore(first.store);
     await roomA.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('保存された本文').loadSeedText,
     });
 
     const roomB = new CollabRoomCore(createStore(first.current()).store);
     const seed = createSeedLoader('使われない');
-    await roomB.prepare({ documentId: 'doc1', baseUpdatedAt: 'v1', loadSeedText: seed.loadSeedText });
+    await roomB.prepare({ documentId: 'doc1', contentKey: 'v1', loadSeedText: seed.loadSeedText });
 
     assert.equal(roomB.getText(), '保存された本文');
     assert.equal(seed.state.calls, 0);
@@ -207,7 +207,7 @@ describe('CollabRoomCore の準備', () => {
     const roomA = new CollabRoomCore(first.store);
     await roomA.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('古い本文').loadSeedText,
     });
     const second = createStore(first.current());
@@ -215,12 +215,12 @@ describe('CollabRoomCore の準備', () => {
 
     await roomB.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v2',
+      contentKey: 'v2',
       loadSeedText: createSeedLoader('CLI で更新された本文').loadSeedText,
     });
 
     assert.equal(roomB.getText(), 'CLI で更新された本文');
-    assert.equal(second.current().baseUpdatedAt, 'v2');
+    assert.equal(second.current().baseContentKey, 'v2');
   });
 
   test('古い状態の作り直しで、本文の読み込みに失敗しても、保存済みの状態は消えない。', async () => {
@@ -228,7 +228,7 @@ describe('CollabRoomCore の準備', () => {
     const roomA = new CollabRoomCore(first.store);
     await roomA.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('古い本文').loadSeedText,
     });
     const second = createStore(first.current());
@@ -237,14 +237,14 @@ describe('CollabRoomCore の準備', () => {
     await assert.rejects(
       roomB.prepare({
         documentId: 'doc1',
-        baseUpdatedAt: 'v2',
+        contentKey: 'v2',
         loadSeedText: async () => {
           throw new Error('読み込みに失敗');
         },
       }),
     );
 
-    assert.equal(second.current().baseUpdatedAt, 'v1');
+    assert.equal(second.current().baseContentKey, 'v1');
   });
 
   test('準備済みで、接続があれば、版が違っても作り直さない。', async () => {
@@ -252,7 +252,7 @@ describe('CollabRoomCore の準備', () => {
     const room = new CollabRoomCore(store);
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('本文').loadSeedText,
     });
     room.addConnection(createConnection('a').connection);
@@ -260,7 +260,7 @@ describe('CollabRoomCore の準備', () => {
 
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v2',
+      contentKey: 'v2',
       loadSeedText: seed.loadSeedText,
     });
 
@@ -273,12 +273,12 @@ describe('CollabRoomCore の準備', () => {
     const room = new CollabRoomCore(store);
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('本文').loadSeedText,
     });
     const seed = createSeedLoader('別の本文');
 
-    await room.prepare({ documentId: 'doc1', baseUpdatedAt: 'v1', loadSeedText: seed.loadSeedText });
+    await room.prepare({ documentId: 'doc1', contentKey: 'v1', loadSeedText: seed.loadSeedText });
 
     assert.equal(room.getText(), '本文');
     assert.equal(seed.state.calls, 0);
@@ -298,7 +298,7 @@ describe('CollabRoomCore の接続', () => {
     const room = new CollabRoomCore(storage.store);
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('A').loadSeedText,
     });
     const alice = createConnection('alice');
@@ -382,7 +382,7 @@ describe('CollabRoomCore の保存', () => {
     const room = new CollabRoomCore(storage.store);
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('x').loadSeedText,
     });
     const savesAfterSeed = storage.calls.saves;
@@ -403,7 +403,7 @@ describe('CollabRoomCore の保存', () => {
     const room = new CollabRoomCore(storage.store);
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('x').loadSeedText,
     });
     room.addConnection(createConnection('a').connection);
@@ -415,7 +415,7 @@ describe('CollabRoomCore の保存', () => {
     const restored = new CollabRoomCore(createStore(storage.current()).store);
     await restored.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('使われない').loadSeedText,
     });
 
@@ -427,25 +427,34 @@ describe('CollabRoomCore の保存', () => {
     const room = new CollabRoomCore(storage.store);
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v1',
+      contentKey: 'v1',
       loadSeedText: createSeedLoader('x').loadSeedText,
     });
     edit(room, 'x2');
     const request = room.beginCommit({ now: new Date() })!;
 
-    room.markCommitted(request, 'v2');
+    room.markCommitted(request, committed('v2'));
     const seed = createSeedLoader('別');
     await room.prepare({
       documentId: 'doc1',
-      baseUpdatedAt: 'v2',
+      contentKey: 'v2',
       loadSeedText: seed.loadSeedText,
     });
 
-    assert.equal(storage.current().baseUpdatedAt, 'v2');
+    assert.equal(storage.current().baseContentKey, 'v2');
     assert.equal(seed.state.calls, 0);
     assert.equal(room.getText(), 'x2');
   });
 });
+
+/** 確定の結果を作る。日時でない値を渡した場合は、その値を本文のキーとして扱う。 */
+function committed(value = new Date().toISOString()) {
+  const isTime = !Number.isNaN(Date.parse(value));
+  return {
+    updatedAt: isTime ? value : new Date().toISOString(),
+    contentKey: isTime ? `key-${value}` : value,
+  };
+}
 
 /** 部屋へ、1 つの接続からの本文の編集を送る。本文の末尾に文字列を足す。 */
 function edit(room: CollabRoomCore, text: string): void {
@@ -491,7 +500,7 @@ async function prepared(text = '元') {
   const room = new CollabRoomCore(storage.store);
   await room.prepare({
     documentId: 'doc1',
-    baseUpdatedAt: 'v1',
+    contentKey: 'v1',
     loadSeedText: createSeedLoader(text).loadSeedText,
   });
   return { room, storage };
@@ -513,7 +522,7 @@ describe('CollabRoomCore の確定', () => {
 
     assert.equal(room.needsCommit(), true);
     assert.equal(request.documentId, 'doc1');
-    assert.equal(request.baseUpdatedAt, 'v1');
+    assert.equal(request.baseContentKey, 'v1');
     assert.equal(request.markdown, '新');
     assert.equal(request.title, null);
     assert.equal(request.description, undefined);
@@ -524,11 +533,11 @@ describe('CollabRoomCore の確定', () => {
     const { room } = await prepared();
     const start = new Date('2026-12-19T00:00:00.000Z');
     edit(room, '1');
-    room.markCommitted(room.beginCommit({ now: start })!, start.toISOString());
+    room.markCommitted(room.beginCommit({ now: start })!, committed(start.toISOString()));
 
     edit(room, '2');
     const soon = room.beginCommit({ now: new Date(start.getTime() + 60_000) })!;
-    room.markCommitted(soon, 'v3');
+    room.markCommitted(soon, committed('v3'));
     edit(room, '3');
     const later = room.beginCommit({
       now: new Date(start.getTime() + REVISION_INTERVAL_MS),
@@ -547,7 +556,7 @@ describe('CollabRoomCore の確定', () => {
     const request = room.beginCommit({ now: new Date() })!;
 
     edit(room, '2');
-    room.markCommitted(request, 'v2');
+    room.markCommitted(request, committed('v2'));
 
     assert.equal(room.needsCommit(), true);
     assert.equal(storage.current().uncommitted, true);
@@ -562,11 +571,12 @@ describe('CollabRoomCore の確定', () => {
     const request = room.beginCommit({ now: new Date() })!;
     viewer.sent.length = 0;
 
-    room.markCommitted(request, 'v2');
+    const result = committed();
+    room.markCommitted(request, result);
 
     assert.deepEqual(readStatus(viewer.sent.at(-1)!), {
       type: 'saved',
-      updatedAt: 'v2',
+      updatedAt: result.updatedAt,
       pending: false,
     });
     assert.equal(room.needsCommit(), false);
@@ -654,7 +664,7 @@ describe('CollabRoomCore の確定', () => {
 
     assert.deepEqual(readStatus(writer.sent[0]!), {
       type: 'saved',
-      updatedAt: 'v1',
+      updatedAt: null,
       pending: false,
     });
   });
@@ -681,7 +691,7 @@ describe('CollabRoomCore の確定', () => {
     edit(room, '新');
     room.receive('writer', saveMessage());
     const first = room.beginCommit({ now: new Date() })!;
-    room.markCommitted(first, new Date().toISOString());
+    room.markCommitted(first, committed(new Date().toISOString()));
     edit(room, '再び');
     const second = room.beginCommit({ now: new Date() })!;
 
@@ -695,7 +705,7 @@ describe('CollabRoomCore の確定', () => {
     const writer = createConnection('writer');
     room.addConnection(writer.connection);
     edit(room, '1');
-    room.markCommitted(room.beginCommit({ now: new Date() })!, 'v2');
+    room.markCommitted(room.beginCommit({ now: new Date() })!, committed('v2'));
     edit(room, '2');
     room.receive('writer', saveMessage());
 
@@ -711,9 +721,9 @@ describe('CollabRoomCore の確定', () => {
     const request = room.beginCommit({ now: new Date() })!;
 
     room.discard(CLOSE_CODE_DOCUMENT_CHANGED, '文書が更新されました。');
-    room.markCommitted(request, 'v2');
+    room.markCommitted(request, committed('v2'));
 
-    assert.equal(storage.current().baseUpdatedAt, null);
+    assert.equal(storage.current().baseContentKey, null);
     assert.equal(room.isReady(), false);
   });
 
@@ -722,7 +732,7 @@ describe('CollabRoomCore の確定', () => {
     const writer = createConnection('writer');
     room.addConnection(writer.connection);
     edit(room, '1');
-    room.markCommitted(room.beginCommit({ now: new Date() })!, new Date().toISOString());
+    room.markCommitted(room.beginCommit({ now: new Date() })!, committed(new Date().toISOString()));
     edit(room, '2');
     room.receive('writer', saveMessage());
     room.flush();

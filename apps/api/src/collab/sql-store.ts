@@ -55,7 +55,7 @@ export function createSqlRoomStore(options: SqlStoreOptions): RoomStore {
       return {
         state: chunks.length > 0 ? concatenate(chunks) : null,
         seeded: meta.get('seeded') === '1',
-        baseUpdatedAt: meta.get('baseUpdatedAt') ?? null,
+        baseContentKey: meta.get('baseContentKey') ?? null,
         documentId: meta.get('documentId') ?? null,
         uncommitted: meta.get('uncommitted') === '1',
         pendingMeta: parsePendingMeta(meta.get('pendingMeta')),
@@ -83,7 +83,7 @@ export function createSqlRoomStore(options: SqlStoreOptions): RoomStore {
           }
         }
         upsertMeta(sql, 'seeded', snapshot.seeded ? '1' : '0');
-        writeOptionalMeta(sql, 'baseUpdatedAt', snapshot.baseUpdatedAt);
+        writeOptionalMeta(sql, 'baseContentKey', snapshot.baseContentKey);
         writeOptionalMeta(sql, 'documentId', snapshot.documentId ?? null);
         upsertMeta(sql, 'uncommitted', snapshot.uncommitted ? '1' : '0');
         writeOptionalMeta(

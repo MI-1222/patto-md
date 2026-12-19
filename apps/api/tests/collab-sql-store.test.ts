@@ -53,7 +53,7 @@ function createSql() {
 const EMPTY = {
   state: null,
   seeded: false,
-  baseUpdatedAt: null,
+  baseContentKey: null,
   documentId: null,
   uncommitted: false,
   pendingMeta: null,
@@ -74,13 +74,13 @@ describe('部屋の SQLite の保存先', () => {
     store.save({
       state: new Uint8Array([1, 2, 3, 4]),
       seeded: true,
-      baseUpdatedAt: '2026-12-17T00:00:00.000Z',
+      baseContentKey: '2026-12-17T00:00:00.000Z',
     });
     const loaded = store.load();
 
     assert.deepEqual([...loaded.state!], [1, 2, 3, 4]);
     assert.equal(loaded.seeded, true);
-    assert.equal(loaded.baseUpdatedAt, '2026-12-17T00:00:00.000Z');
+    assert.equal(loaded.baseContentKey, '2026-12-17T00:00:00.000Z');
   });
 
   test('1 MiB を超える状態は、複数の行に分けて保存し、つないで読み出す。', () => {
@@ -90,7 +90,7 @@ describe('部屋の SQLite の保存先', () => {
       (_, index) => index % 251,
     );
 
-    store.save({ state, seeded: true, baseUpdatedAt: null });
+    store.save({ state, seeded: true, baseContentKey: null });
     const rows = database.prepare('SELECT COUNT(*) AS n FROM room_state').get() as {
       n: number;
     };
@@ -105,30 +105,30 @@ describe('部屋の SQLite の保存先', () => {
     store.save({
       state: new Uint8Array(STATE_CHUNK_BYTES + 1),
       seeded: true,
-      baseUpdatedAt: 'v1',
+      baseContentKey: 'v1',
     });
 
-    store.save({ state: new Uint8Array([9]), seeded: true, baseUpdatedAt: null });
+    store.save({ state: new Uint8Array([9]), seeded: true, baseContentKey: null });
     const rows = database.prepare('SELECT COUNT(*) AS n FROM room_state').get() as {
       n: number;
     };
 
     assert.equal(rows.n, 1);
     assert.deepEqual([...store.load().state!], [9]);
-    assert.equal(store.load().baseUpdatedAt, null);
+    assert.equal(store.load().baseContentKey, null);
   });
 
   test('状態が `null` の保存でも、投入済みの印は残る。', () => {
     const store = createSqlRoomStore(createSql().options);
 
-    store.save({ state: null, seeded: true, baseUpdatedAt: 'v1' });
+    store.save({ state: null, seeded: true, baseContentKey: 'v1' });
 
-    assert.deepEqual(store.load(), { ...EMPTY, seeded: true, baseUpdatedAt: 'v1' });
+    assert.deepEqual(store.load(), { ...EMPTY, seeded: true, baseContentKey: 'v1' });
   });
 
   test('消去すると、空の状態に戻る。', () => {
     const store = createSqlRoomStore(createSql().options);
-    store.save({ state: new Uint8Array([1]), seeded: true, baseUpdatedAt: 'v1' });
+    store.save({ state: new Uint8Array([1]), seeded: true, baseContentKey: 'v1' });
 
     store.clear();
 
@@ -141,7 +141,7 @@ describe('部屋の SQLite の保存先', () => {
     store.save({
       state: new Uint8Array([1]),
       seeded: true,
-      baseUpdatedAt: 'v1',
+      baseContentKey: 'v1',
       documentId: 'doc1',
       uncommitted: true,
       pendingMeta: { title: '題名', description: null },
@@ -156,7 +156,7 @@ describe('部屋の SQLite の保存先', () => {
     assert.equal(loaded.lastRevisionAt, '2026-12-19T00:00:00.000Z');
     assert.equal(loaded.saveRequested, true);
 
-    store.save({ state: new Uint8Array([1]), seeded: true, baseUpdatedAt: 'v1' });
+    store.save({ state: new Uint8Array([1]), seeded: true, baseContentKey: 'v1' });
     const cleared = store.load();
     assert.equal(cleared.uncommitted, false);
     assert.equal(cleared.pendingMeta, null);
@@ -168,7 +168,7 @@ describe('部屋の SQLite の保存先', () => {
     createSqlRoomStore(options).save({
       state: new Uint8Array([7]),
       seeded: true,
-      baseUpdatedAt: 'v1',
+      baseContentKey: 'v1',
     });
 
     const reopened = createSqlRoomStore(options);
@@ -179,7 +179,7 @@ describe('部屋の SQLite の保存先', () => {
   test('保存の途中で失敗すると、前の状態が残る。', () => {
     const { options } = createSql();
     const store = createSqlRoomStore(options);
-    store.save({ state: new Uint8Array([1]), seeded: true, baseUpdatedAt: 'v1' });
+    store.save({ state: new Uint8Array([1]), seeded: true, baseContentKey: 'v1' });
     const failing = createSqlRoomStore({
       ...options,
       sql: {
@@ -193,10 +193,10 @@ describe('部屋の SQLite の保存先', () => {
     });
 
     assert.throws(() =>
-      failing.save({ state: new Uint8Array([2]), seeded: true, baseUpdatedAt: 'v2' }),
+      failing.save({ state: new Uint8Array([2]), seeded: true, baseContentKey: 'v2' }),
     );
 
     assert.deepEqual([...store.load().state!], [1]);
-    assert.equal(store.load().baseUpdatedAt, 'v1');
+    assert.equal(store.load().baseContentKey, 'v1');
   });
 });

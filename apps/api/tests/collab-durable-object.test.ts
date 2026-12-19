@@ -146,7 +146,7 @@ async function createFixture(
   roomStore.save({
     state: Y.encodeStateAsUpdate(doc),
     seeded: true,
-    baseUpdatedAt: BASE,
+    baseContentKey: 'exp-7d/uploads/old-id/content.md',
     documentId: 'doc1',
     uncommitted: options.uncommitted ?? true,
     pendingMeta: options.meta ?? null,
@@ -310,7 +310,7 @@ describe('同時編集の Durable Object の確定', () => {
   test('文書が部屋の外で更新されていた場合は、接続を閉じ、部屋の状態を捨てる。', async () => {
     const fixture = await createFixture();
     fixture.sqlite
-      .prepare("UPDATE documents SET updated_at = '2026-12-02T00:00:00.000Z'")
+      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
       .run();
 
     await fixture.room.alarm();
@@ -336,7 +336,7 @@ describe('同時編集の Durable Object の確定', () => {
       updateMessage(Y.encodeStateAsUpdate(new Y.Doc())),
     );
     fixture.sqlite
-      .prepare("UPDATE documents SET updated_at = '2026-12-02T00:00:00.000Z'")
+      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
       .run();
 
     await fixture.room.alarm();

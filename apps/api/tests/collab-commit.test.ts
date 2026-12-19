@@ -99,7 +99,7 @@ function createFixture(
       { DB: db, BUCKET: bucket },
       {
         documentId: 'doc1',
-        baseUpdatedAt: BASE,
+        baseContentKey: oldKey,
         markdown: '# 新しい本文',
         title: null,
         createRevision: false,
@@ -136,10 +136,10 @@ describe('同時編集の確定保存', () => {
     assert.equal(row().description, null);
   });
 
-  test('基準の版から文書が変わっていたら、何も書き込まずに conflict を返す。', async () => {
+  test('基準の本文から文書の本文が変わっていたら、何も書き込まずに conflict を返す。', async () => {
     const { commit, row, objects, sqlite } = createFixture();
     sqlite
-      .prepare("UPDATE documents SET updated_at = '2026-12-02T00:00:00.000Z'")
+      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
       .run();
     const before = objects.size;
 
@@ -159,18 +159,32 @@ describe('同時編集の確定保存', () => {
     assert.deepEqual([...objects.keys()], [oldKey]);
   });
 
-  test('確定の直前に文書が更新された場合は、書いた本文を削除して conflict を返す。', async () => {
+  test('本文を変えない更新 (題名、フォルダ、日時) は、衝突にしない。', async () => {
+    const { commit, row, sqlite } = createFixture();
+    sqlite
+      .prepare(
+        "UPDATE documents SET updated_at = '2026-12-02T00:00:00.000Z', title = '別の題名'",
+      )
+      .run();
+
+    const result = await commit();
+
+    assert.equal(result.status, 'committed');
+    assert.equal(row().title, '別の題名');
+  });
+
+  test('確定の直前に文書の本文が更新された場合は、書いた本文を削除して conflict を返す。', async () => {
     const { commit, row, objects, sqlite, hooks, oldKey } = createFixture();
     hooks.beforeBatch = () => {
       sqlite
-        .prepare("UPDATE documents SET updated_at = '2026-12-02T00:00:00.000Z'")
+        .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
         .run();
     };
 
     const result = await commit();
 
     assert.equal(result.status, 'conflict');
-    assert.equal(row().content_r2_key, oldKey);
+    assert.equal(row().content_r2_key, 'exp-7d/uploads/other/content.md');
     assert.deepEqual([...objects.keys()], [oldKey]);
   });
 

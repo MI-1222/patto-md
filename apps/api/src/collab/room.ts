@@ -45,10 +45,11 @@ export interface RoomSnapshot {
   /** 初期の本文を投入済みか。 */
   seeded: boolean;
   /**
-   * 部屋の状態の元になった文書の `updated_at`。
-   * 文書が部屋の外 (CLI や MCP) で更新されたかの判定に使う。不明なら `null`。
+   * 部屋の状態の元になった文書の本文の R2 キー。
+   * 本文を書き換えるたびに新しいキーになるため、文書の本文が部屋の外 (CLI や MCP) で更新されたかの判定に使う。
+   * 題名やフォルダなど、本文を変えない更新では変わらない。不明なら `null`。
    */
-  baseUpdatedAt: string | null;
+  baseContentKey: string | null;
   /** 部屋が対応する文書の識別子。休止から復帰した後の確定保存で使う。省略時は `null`。 */
   documentId?: string | null;
   /** 文書へ確定していない編集があるか。省略時は `false`。 */
@@ -87,8 +88,8 @@ export interface RoomConnection {
 export interface RoomPreparation {
   /** 文書の識別子。 */
   documentId: string;
-  /** 文書の現在の `updated_at`。 */
-  baseUpdatedAt: string;
+  /** 文書の現在の本文の R2 キー。部屋の基準の版を兼ねる。 */
+  contentKey: string;
   /** 初期の本文を読む関数。部屋が空のときだけ呼ぶ。 */
   loadSeedText: () => Promise<string>;
 }
@@ -97,8 +98,8 @@ export interface RoomPreparation {
 export interface CommitRequest {
   /** 文書の識別子。 */
   documentId: string;
-  /** 部屋が基準にした、文書の `updated_at`。 */
-  baseUpdatedAt: string;
+  /** 部屋が基準にした、文書の本文の R2 キー。 */
+  baseContentKey: string;
   /** 確定する Markdown の本文。 */
   markdown: string;
   /** 新しい題名。未指定なら `null`。 */
@@ -120,7 +121,7 @@ export interface CommitRequest {
  */
 export class CollabRoomCore {
   private sync: CollabSync | null = null;
-  private baseUpdatedAt: string | null = null;
+  private baseContentKey: string | null = null;
   private dirty = false;
   private documentId: string | null = null;
   private uncommitted = false;
@@ -145,7 +146,7 @@ export class CollabRoomCore {
    * 部屋を使える状態にする。接続を受ける前に呼ぶ。
    *
    * 保存済みの状態を復元する。ただし、接続が 1 つも無く、文書が部屋の外で更新されていた場合
-   * (`baseUpdatedAt` が保存した値と違う場合) は、メモリと保存済みの状態を捨てて、文書から作り直す。
+   * (基準の本文のキーが保存した値と違う場合) は、メモリと保存済みの状態を捨てて、文書から作り直す。
    * 準備済みで、接続があるか、文書が更新されていなければ、何もしない。
    * 空の部屋には、初期の本文を投入する。
    *
@@ -154,13 +155,13 @@ export class CollabRoomCore {
   async prepare(preparation: RoomPreparation): Promise<void> {
     if (this.sync) {
       // 使用中、または文書が部屋の外で更新されていなければ、メモリの状態をそのまま使う。
-      if (this.baseUpdatedAt === null) {
+      if (this.baseContentKey === null) {
         // 基準の版が未記録の状態は、与えられた版を基準にする。
-        this.baseUpdatedAt = preparation.baseUpdatedAt;
+        this.baseContentKey = preparation.contentKey;
       }
       if (
         this.connections.size > 0 ||
-        this.baseUpdatedAt === preparation.baseUpdatedAt
+        this.baseContentKey === preparation.contentKey
       ) {
         return;
       }
@@ -172,11 +173,11 @@ export class CollabRoomCore {
     }
     const stored = this.store.load();
     const isStale =
-      stored.baseUpdatedAt !== null &&
-      stored.baseUpdatedAt !== preparation.baseUpdatedAt;
+      stored.baseContentKey !== null &&
+      stored.baseContentKey !== preparation.contentKey;
     // 古い状態の保存先は、新しい本文の投入の保存で置き換わる。投入に失敗した場合は、残して次の準備で再び古いと判定する。
     const snapshot: RoomSnapshot = isStale
-      ? { state: null, seeded: false, baseUpdatedAt: null }
+      ? { state: null, seeded: false, baseContentKey: null }
       : stored;
 
     // 投入に失敗したときに、空の部屋が残らないよう、成功してから公開する。
@@ -188,7 +189,7 @@ export class CollabRoomCore {
     this.adopt(snapshot);
     this.documentId = preparation.documentId;
     this.sync = sync;
-    this.baseUpdatedAt = snapshot.baseUpdatedAt ?? preparation.baseUpdatedAt;
+    this.baseContentKey = snapshot.baseContentKey ?? preparation.contentKey;
     this.dirty = this.documentId !== snapshot.documentId;
     // 保存に失敗しても、更新の中継と未保存の印が働くよう、先に結びつける。
     this.watchUpdates(sync);
@@ -239,7 +240,7 @@ export class CollabRoomCore {
     }
     this.adopt(stored);
     this.sync = sync;
-    this.baseUpdatedAt = stored.baseUpdatedAt;
+    this.baseContentKey = stored.baseContentKey;
     this.watchUpdates(sync);
   }
 
@@ -331,12 +332,12 @@ export class CollabRoomCore {
           } else if (this.uncommitted) {
             this.saveRequested = true;
             this.dirty = true;
-          } else if (this.baseUpdatedAt !== null) {
-            // 確定する編集が無いことを、現在の版と合わせて返す。
+          } else {
+            // 確定する編集が無いことを返す。
             connection.send(
               encodeStatusMessage({
                 type: 'saved',
-                updatedAt: this.baseUpdatedAt,
+                updatedAt: null,
                 pending: false,
               }),
             );
@@ -387,7 +388,7 @@ export class CollabRoomCore {
     this.store.save({
       state: this.sync.encodeState(),
       seeded: this.sync.hasSeeded(),
-      baseUpdatedAt: this.baseUpdatedAt,
+      baseContentKey: this.baseContentKey,
       documentId: this.documentId,
       uncommitted: this.uncommitted,
       pendingMeta: this.pendingMeta,
@@ -433,7 +434,7 @@ export class CollabRoomCore {
       !this.sync ||
       !this.uncommitted ||
       this.documentId === null ||
-      this.baseUpdatedAt === null
+      this.baseContentKey === null
     ) {
       return null;
     }
@@ -442,7 +443,7 @@ export class CollabRoomCore {
       this.lastRevisionAt === null ? null : Date.parse(this.lastRevisionAt);
     return {
       documentId: this.documentId,
-      baseUpdatedAt: this.baseUpdatedAt,
+      baseContentKey: this.baseContentKey,
       markdown: this.sync.getText(),
       title: this.pendingMeta?.title ?? null,
       description: this.pendingMeta?.description,
@@ -465,14 +466,18 @@ export class CollabRoomCore {
    * 確定の準備の後に編集があった場合は、未確定のままにする。
    *
    * @param request - 確定した内容 (`beginCommit` の戻り値)。
-   * @param updatedAt - 確定後の文書の `updated_at`。
+   * @param committed - 確定後の文書の `updated_at` と、本文の R2 キー。
    */
-  markCommitted(request: CommitRequest, updatedAt: string): void {
+  markCommitted(
+    request: CommitRequest,
+    committed: { updatedAt: string; contentKey: string },
+  ): void {
+    const { updatedAt, contentKey } = committed;
     // 確定の最中に部屋が捨てられた場合は、新しい部屋の状態を触らない。
     if (!this.sync || request.epoch !== this.epoch) {
       return;
     }
-    this.baseUpdatedAt = updatedAt;
+    this.baseContentKey = contentKey;
     if (this.revision === request.revision) {
       this.uncommitted = false;
       this.pendingMeta = null;
@@ -526,7 +531,7 @@ export class CollabRoomCore {
     }
     this.connections.clear();
     this.sync = null;
-    this.baseUpdatedAt = null;
+    this.baseContentKey = null;
     this.dirty = false;
     this.epoch += 1;
     this.resetPending();

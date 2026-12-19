@@ -8,7 +8,6 @@
 import { SLUG_PATTERN } from '@patto-md/shared';
 import { Hono } from 'hono';
 import {
-  COLLAB_BASE_UPDATED_AT_HEADER,
   COLLAB_CONTENT_KEY_HEADER,
   COLLAB_DOCUMENT_ID_HEADER,
   COLLAB_READ_ONLY_HEADER,
@@ -125,11 +124,10 @@ collabRouter.get('/:id/collab', async (c) => {
     | 'expires_at'
     | 'passcode_hash'
     | 'content_r2_key'
-    | 'updated_at'
   > | null;
   try {
     doc = await c.env.DB.prepare(
-      `SELECT id, status, expires_at, passcode_hash, content_r2_key, updated_at
+      `SELECT id, status, expires_at, passcode_hash, content_r2_key
        FROM documents WHERE id = ? LIMIT 1`,
     )
       .bind(id)
@@ -171,7 +169,6 @@ collabRouter.get('/:id/collab', async (c) => {
   // 運用の判断で、ここで `1` を付ける。
   const headers = new Headers(c.req.raw.headers);
   headers.set(COLLAB_DOCUMENT_ID_HEADER, doc.id);
-  headers.set(COLLAB_BASE_UPDATED_AT_HEADER, doc.updated_at);
   headers.set(COLLAB_CONTENT_KEY_HEADER, doc.content_r2_key);
   headers.set(COLLAB_READ_ONLY_HEADER, '0');
   const stub = c.env.COLLAB_ROOM.get(c.env.COLLAB_ROOM.idFromName(doc.id));
