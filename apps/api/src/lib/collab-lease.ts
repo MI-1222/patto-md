@@ -8,12 +8,13 @@
  * 期限は文字列のまま比較する。書き込みは、必ず `Date#toISOString` の書式 (ミリ秒と `Z` を含む) に限る。
  */
 
+import { COLLAB_ACTIVE_MESSAGE as SHARED_COLLAB_ACTIVE_MESSAGE } from '@patto-md/shared';
+
 /** 貸出の期間 (ミリ秒)。部屋が異常終了した場合に、本文の更新が止まる最長の期間でもある。 */
 export const COLLAB_LEASE_MS = 10 * 60 * 1000;
 
-/** 貸出中に、部屋の外からの本文の更新を拒否するときのメッセージ。 */
-export const COLLAB_ACTIVE_MESSAGE =
-  '同時編集中のため、本文を更新できません。同時編集が終わってから、再度お試しください。';
+/** 貸出中に、部屋の外からの本文の更新を拒否するときのメッセージ。画面が見分けられるよう、共有の定数を使う。 */
+export const COLLAB_ACTIVE_MESSAGE = SHARED_COLLAB_ACTIVE_MESSAGE;
 
 /**
  * 貸出が有効かを判定する。

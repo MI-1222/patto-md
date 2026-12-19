@@ -45,3 +45,10 @@ export const COLLAB_TICKET_TTL_SECONDS = 60;
  * 画面の「約 60 秒後に自動で保存」の案内も、この値から作る。
  */
 export const COLLAB_COMMIT_INTERVAL_MS = 60_000;
+
+/**
+ * 同時編集中に、部屋の外からの本文の更新を、409 で断るときのメッセージ。
+ * 編集画面は、このメッセージで、同時編集中の拒否を他の 409 と見分ける。
+ */
+export const COLLAB_ACTIVE_MESSAGE =
+  '同時編集中のため、本文を更新できません。同時編集が終わってから、再度お試しください。';
