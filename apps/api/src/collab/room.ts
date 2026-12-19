@@ -12,6 +12,7 @@ import {
   COLLAB_CLOSE_PROTOCOL_VIOLATION,
   COLLAB_MAX_CONNECTIONS,
   COLLAB_MAX_EDITORS,
+  COLLAB_REVISION_INTERVAL_MS,
   MAX_DESCRIPTION_LENGTH,
   MAX_TITLE_LENGTH,
 } from '@patto-md/shared';
@@ -40,7 +41,7 @@ export const CLOSE_CODE_DOCUMENT_GONE = COLLAB_CLOSE_DOCUMENT_GONE;
 export const CLOSE_CODE_ACCESS_CHANGED = COLLAB_CLOSE_ACCESS_CHANGED;
 
 /** 前回のリビジョンから、次のリビジョンを残すまでの最短の間隔 (ミリ秒)。 */
-export const REVISION_INTERVAL_MS = 15 * 60 * 1000;
+export const REVISION_INTERVAL_MS = COLLAB_REVISION_INTERVAL_MS;
 
 /** 文書へ保存する、題名と概要。 */
 export interface CommitMeta {
