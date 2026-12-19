@@ -657,6 +657,10 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       descriptionOf('update_document'),
       /自分が所有するドキュメントのみ/,
     );
+    assert.match(
+      descriptionOf('update_document'),
+      /同時編集中の文書は、本文を更新できず/,
+    );
     assert.match(descriptionOf('manage_folder'), /公開範囲の既定が unlisted/);
     assert.match(
       descriptionOf('manage_folder'),
