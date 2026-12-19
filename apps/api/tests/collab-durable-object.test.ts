@@ -677,6 +677,23 @@ describe('同時編集の Durable Object の無操作と継続時間の上限', 
     ) as ArrayBuffer;
   }
 
+  /** 状態が `awarenessKeepalive` と違う awareness のメッセージ (カーソルが動いた)。 */
+  function awarenessMovedKeepalive(clock: number): ArrayBuffer {
+    const update = encoding.createEncoder();
+    encoding.writeVarUint(update, 1);
+    encoding.writeVarUint(update, 7);
+    encoding.writeVarUint(update, clock);
+    encoding.writeVarString(update, JSON.stringify({ cursor: 99 }));
+    const message = encoding.createEncoder();
+    encoding.writeVarUint(message, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(message, encoding.toUint8Array(update));
+    const bytes = encoding.toUint8Array(message);
+    return bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+  }
+
   test('操作が無いまま上限が過ぎた接続は、alarm の機会に、理由つきで閉じる。', async () => {
     const stale = Date.now() - COLLAB_IDLE_LIMIT_MS - 1000;
     const fixture = await createFixture({
@@ -731,6 +748,42 @@ describe('同時編集の Durable Object の無操作と継続時間の上限', 
       fixture.sockets[0] as unknown as WebSocket,
       awarenessKeepalive(1),
     );
+
+    assert.equal(fixture.sockets[0].closed.length, 0);
+  });
+
+  test('休止から復帰しても、状態が同じ生存の知らせは操作にならず、無操作の接続を閉じる。', async () => {
+    const fixture = await createFixture({ uncommitted: false });
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+    // 最初の awareness は状態が変わるため、操作になり、指紋が接続の添付に残る。
+    await fixture.room.webSocketMessage(socket, awarenessKeepalive(1));
+    const stale = Date.now() - COLLAB_IDLE_LIMIT_MS - 1000;
+    fixture.sockets[0].serializeAttachment({
+      ...(fixture.sockets[0].deserializeAttachment() as object),
+      connectedAt: stale,
+      lastActivityAt: stale,
+    });
+
+    // 休止から復帰した Object は、中継が持つ状態を失っている。
+    const woken = await fixture.wake();
+    await woken.webSocketMessage(socket, awarenessKeepalive(2));
+
+    assert.equal(fixture.sockets[0].closed[0]?.code, COLLAB_CLOSE_IDLE);
+  });
+
+  test('休止から復帰した後でも、状態が変わった awareness は操作になる。', async () => {
+    const fixture = await createFixture({ uncommitted: false });
+    const socket = fixture.sockets[0] as unknown as WebSocket;
+    await fixture.room.webSocketMessage(socket, awarenessKeepalive(1));
+    const stale = Date.now() - COLLAB_IDLE_LIMIT_MS - 1000;
+    fixture.sockets[0].serializeAttachment({
+      ...(fixture.sockets[0].deserializeAttachment() as object),
+      connectedAt: stale,
+      lastActivityAt: stale,
+    });
+
+    const woken = await fixture.wake();
+    await woken.webSocketMessage(socket, awarenessMovedKeepalive(2));
 
     assert.equal(fixture.sockets[0].closed.length, 0);
   });

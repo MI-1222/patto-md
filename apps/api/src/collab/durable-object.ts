@@ -82,6 +82,11 @@ interface ConnectionAttachment {
   connectedAt: number;
   /** 最後に操作した時刻 (ミリ秒)。無操作の判定に使う。記録は `ACTIVITY_RECORD_INTERVAL_MS` ごとに間引く。 */
   lastActivityAt: number;
+  /**
+   * 直前に受け取った awareness の指紋。状態が変わったかを、休止をまたいで比べるために残す。
+   * 部屋は休止すると、中継が持つ状態を失うため、比べる相手は、接続の添付に持たせる。
+   */
+  awarenessFingerprint?: string;
 }
 
 /** 操作の時刻を、接続の添付へ記録する間隔 (ミリ秒)。無操作の上限に比べて十分に短い。 */
@@ -345,10 +350,13 @@ export class CollabRoom implements DurableObject {
       await this.renewLeaseQuietly();
     }
     const hadSaveRequest = this.core.hasSaveRequest();
-    const activity = this.core.receive(attachment.id, new Uint8Array(message));
-    if (activity) {
-      this.recordActivity(socket, attachment);
-    }
+    const received = this.core.receive(attachment.id, new Uint8Array(message));
+    this.recordActivity(
+      socket,
+      attachment,
+      received.activity,
+      received.awarenessFingerprint,
+    );
     await this.closeExpiredConnectionsQuietly();
     this.scheduleFlush();
     if (!hadSaveRequest && this.core.hasSaveRequest()) {
@@ -406,17 +414,36 @@ export class CollabRoom implements DurableObject {
   }
 
   /**
-   * 操作の時刻を、接続の添付へ記録する。添付の書き換えを減らすため、直前の記録から一定の間隔が空いたときだけ書く。
+   * 操作の時刻と、awareness の指紋を、接続の添付へ記録する。
+   * 時刻は、書き換えを減らすため、直前の記録から一定の間隔が空いたときだけ書く。指紋は、変わったときに書く。
+   *
+   * awareness は、指紋が前回と変わったときだけ操作とする。送り直し (生存の知らせ) は、操作にしない。
+   *
+   * @param isActivity - 本文の更新などの、利用者の操作か。
+   * @param fingerprint - 取り込んだ awareness の指紋。awareness でなければ `null`。
    */
   private recordActivity(
     socket: WebSocket,
     attachment: ConnectionAttachment,
+    isActivity: boolean,
+    fingerprint: string | null,
   ): void {
     const now = Date.now();
-    if (now - attachment.lastActivityAt < ACTIVITY_RECORD_INTERVAL_MS) {
+    const fingerprintChanged =
+      fingerprint !== null && fingerprint !== attachment.awarenessFingerprint;
+    const timeDue =
+      (isActivity || fingerprintChanged) &&
+      now - attachment.lastActivityAt >= ACTIVITY_RECORD_INTERVAL_MS;
+    if (!fingerprintChanged && !timeDue) {
       return;
     }
-    socket.serializeAttachment({ ...attachment, lastActivityAt: now });
+    socket.serializeAttachment({
+      ...attachment,
+      lastActivityAt: timeDue ? now : attachment.lastActivityAt,
+      awarenessFingerprint: fingerprintChanged
+        ? fingerprint
+        : attachment.awarenessFingerprint,
+    });
   }
 
   /**

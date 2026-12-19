@@ -490,7 +490,7 @@ describe('CollabSync の操作の判定', () => {
     return encoding.toUint8Array(message);
   }
 
-  test('状態が変わった awareness は操作とし、状態が同じ送り直しは操作としない。', () => {
+  test('awareness の指紋は、状態が同じなら時計が進んでも同じで、状態が変われば変わる。', () => {
     const sync = new CollabSync();
     const options = { readOnly: false };
 
@@ -510,9 +510,33 @@ describe('CollabSync の操作の判定', () => {
       options,
     );
 
-    assert.equal(first.activity, true);
-    assert.equal(keepalive.activity, false);
-    assert.equal(moved.activity, true);
+    assert.notEqual(first.awarenessFingerprint, null);
+    assert.equal(keepalive.awarenessFingerprint, first.awarenessFingerprint);
+    assert.notEqual(moved.awarenessFingerprint, first.awarenessFingerprint);
+    assert.equal(first.activity, false);
+  });
+
+  test('指紋は、中継の状態に依らず、新しい部屋でも同じ内容から同じ値になる。', () => {
+    const options = { readOnly: false };
+    const message = awarenessMessage(7, { cursor: 3 });
+
+    const a = new CollabSync().receive('a', message, options);
+    const b = new CollabSync().receive('b', message, options);
+
+    assert.equal(a.awarenessFingerprint, b.awarenessFingerprint);
+  });
+
+  test('awareness 以外のメッセージは、指紋を持たない。', () => {
+    const sync = new CollabSync();
+    const message = encoding.createEncoder();
+    encoding.writeVarUint(message, MESSAGE_SYNC);
+    syncProtocol.writeSyncStep1(message, new Y.Doc());
+
+    const result = sync.receive('a', encoding.toUint8Array(message), {
+      readOnly: false,
+    });
+
+    assert.equal(result.awarenessFingerprint, null);
   });
 
   test('同期のメッセージは操作とし、読み取り専用の接続のメッセージは操作としない。', () => {
@@ -702,5 +726,55 @@ describe('AwarenessRelay の検査', () => {
 
     assert.equal(relay.snapshot(), null);
     assert.equal(relay.size() <= 256, true);
+  });
+});
+
+describe('CollabSync の awareness の指紋の取り込み', () => {
+  /** awareness のメッセージを作る。 */
+  function message(
+    items: Array<{ clientId: number; clock: number; state: unknown }>,
+  ): Uint8Array {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(encoder, awarenessUpdate(items));
+    return encoding.toUint8Array(encoder);
+  }
+
+  test('時計が古く取り込まれなかった項目は、指紋を持たず、操作にしない。', () => {
+    const sync = new CollabSync();
+    const options = { readOnly: false };
+    sync.receive(
+      'a',
+      message([{ clientId: 7, clock: 5, state: { c: 1 } }]),
+      options,
+    );
+
+    const stale = sync.receive(
+      'a',
+      message([{ clientId: 7, clock: 1, state: { c: 2 } }]),
+      options,
+    );
+
+    assert.equal(stale.awarenessFingerprint, null);
+  });
+
+  test('項目の数が違う内容は、別の指紋になる。', () => {
+    const options = { readOnly: false };
+    const one = new CollabSync().receive(
+      'a',
+      message([{ clientId: 1, clock: 1, state: { k: 'a' } }]),
+      options,
+    );
+    const two = new CollabSync().receive(
+      'a',
+      message([
+        { clientId: 1, clock: 1, state: { k: 'a' } },
+        { clientId: 2, clock: 1, state: { k: 'b' } },
+      ]),
+      options,
+    );
+
+    assert.notEqual(one.awarenessFingerprint, null);
+    assert.notEqual(one.awarenessFingerprint, two.awarenessFingerprint);
   });
 });

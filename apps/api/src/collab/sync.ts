@@ -79,10 +79,16 @@ export interface ReceiveResult {
   /** 読み取り専用の接続からの、本文を変える更新を捨てたか。呼び出し側が、接続の閉鎖などで知らせられる。 */
   rejectedWrite: boolean;
   /**
-   * 利用者の操作とみなせるか。同期のメッセージと、状態が変わった awareness。
-   * 状態が同じ awareness の送り直し (生存の知らせ) は含めない。読み取り専用の接続は、常に `false`。
+   * 利用者の操作とみなせるか。同期のメッセージ。読み取り専用の接続は、常に `false`。
+   * awareness は含めない。状態が変わったかは、呼び出し側が `awarenessFingerprint` を、直前の値と比べて判断する。
    */
   activity: boolean;
+  /**
+   * 受け取った awareness の内容 (クライアントと状態。時計は除く) の指紋。awareness でなければ `null`。
+   * 状態が同じ送り直し (生存の知らせ) は、同じ指紋になる。
+   * 部屋は休止すると、中継が持つ状態を失うため、接続ごとの比較は、休止をまたいで残る場所に持たせる。
+   */
+  awarenessFingerprint: string | null;
 }
 
 /** 受信の設定。 */
@@ -96,6 +102,23 @@ interface AwarenessEntry {
   clock: number;
   /** 状態の JSON 文字列。退出は `null` の JSON (`"null"`)。 */
   state: string;
+}
+
+/**
+ * awareness の内容の指紋を作る。時計は含めないため、状態が同じ送り直しは、同じ指紋になる。
+ * 暗号の強度は要らない。操作の有無の判定に使うだけで、衝突しても、操作を 1 回数え損なう程度である (FNV-1a の 32 ビット)。
+ */
+function fingerprintAwareness(
+  items: ReadonlyArray<{ clientId: number; state: string }>,
+): string {
+  let hash = 0x811c9dc5;
+  // 状態は任意の文字列のため、区切り文字ではなく JSON で連結し、項目の境目を曖昧にしない。
+  const text = JSON.stringify(items.map((item) => [item.clientId, item.state]));
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16);
 }
 
 /**
@@ -115,14 +138,13 @@ export class AwarenessRelay {
    *
    * @param update - `y-protocols` の awareness の更新 (クライアント数、続く各項目)。
    * @param connectionId - 送信元の接続の識別子。
-   * @param outcome - 指定すると、取り込んだ項目のうち、状態の内容が変わったものがあるかを `changed` へ書く。
-   *   状態が同じで時計だけが進んだ項目 (生存の知らせ) は、変わったとみなさない。
+   * @param outcome - 指定すると、取り込んだ内容 (クライアントと状態。時計は除く) の指紋を `fingerprint` へ書く。取り込んだ項目が無ければ、書かない。
    * @returns 中継する更新。取り込む項目が無い場合は `null`。
    */
   apply(
     update: Uint8Array,
     connectionId: string,
-    outcome?: { changed: boolean },
+    outcome?: { fingerprint: string },
   ): Uint8Array | null {
     // 途中で壊れた更新が、一部だけ反映されないよう、全体を読み取ってから反映する。
     const decoder = decoding.createDecoder(update);
@@ -164,9 +186,6 @@ export class AwarenessRelay {
       if (state === 'null') {
         owned.delete(clientId);
       }
-      if (outcome && current?.state !== state) {
-        outcome.changed = true;
-      }
       const entry = { clock, state };
       this.entries.set(clientId, entry);
       accepted.push({ clientId, entry });
@@ -174,6 +193,15 @@ export class AwarenessRelay {
 
     if (owned.size > 0) {
       this.owners.set(connectionId, owned);
+    }
+    // 指紋は、取り込んだ項目だけから作る。時計が古い項目や、他の接続が持つ項目は、操作にしない。
+    if (outcome && accepted.length > 0) {
+      outcome.fingerprint = fingerprintAwareness(
+        accepted.map(({ clientId, entry }) => ({
+          clientId,
+          state: entry.state,
+        })),
+      );
     }
     return accepted.length > 0 ? encodeAwareness(accepted) : null;
   }
@@ -511,6 +539,7 @@ export class CollabSync {
       changedDocument: false,
       rejectedWrite: false,
       activity: false,
+      awarenessFingerprint: null,
     };
     const decoder = decoding.createDecoder(data);
     const messageType = decoding.readVarUint(decoder);
@@ -522,13 +551,14 @@ export class CollabSync {
       if (options.readOnly) {
         return result;
       }
-      const outcome = { changed: false };
+      const outcome = { fingerprint: '' };
       const relayed = this.awareness.apply(
         decoding.readVarUint8Array(decoder),
         connectionId,
         outcome,
       );
-      result.activity = outcome.changed;
+      // 取り込んだ項目が無ければ、指紋は空で、操作にしない。
+      result.awarenessFingerprint = outcome.fingerprint || null;
       if (relayed) {
         result.broadcasts.push(wrapAwareness(relayed));
       }

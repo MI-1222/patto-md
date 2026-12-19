@@ -95,6 +95,20 @@ export type Admission =
       full: boolean;
     };
 
+/** メッセージを受けた結果。 */
+export interface ReceiveOutcome {
+  /** 利用者の操作とみなせるか。本文の更新、題名と保存の要求。 */
+  readonly activity: boolean;
+  /** 取り込んだ awareness の内容の指紋。awareness でない、または取り込んだ項目が無ければ `null`。 */
+  readonly awarenessFingerprint: string | null;
+}
+
+/** 操作が無く、awareness でもない結果。 */
+const NO_ACTIVITY: ReceiveOutcome = Object.freeze({
+  activity: false,
+  awarenessFingerprint: null,
+});
+
 /** 部屋が扱う接続。 */
 export interface RoomConnection {
   /** 接続の識別子。 */
@@ -372,13 +386,14 @@ export class CollabRoomCore {
    *
    * @param connectionId - 送信元の接続の識別子。
    * @param data - 受信したバイト列。
-   * @returns 利用者の操作とみなせるか。本文の更新、題名と保存の要求、状態が変わった awareness。
-   *   生存の知らせ (状態が同じ awareness の送り直し) と、読み取り専用の接続のメッセージは `false`。
+   * @returns 操作とみなせるか (`activity`。本文の更新、題名と保存の要求) と、awareness の指紋。
+   *   読み取り専用の接続のメッセージは、操作にならない。awareness の状態が変わったかは、
+   *   呼び出し側が指紋を、接続ごとの直前の値と比べて判断する。
    */
-  receive(connectionId: string, data: Uint8Array): boolean {
+  receive(connectionId: string, data: Uint8Array): ReceiveOutcome {
     const connection = this.connections.get(connectionId);
     if (!connection) {
-      return false;
+      return NO_ACTIVITY;
     }
     const sync = this.requireSync();
     try {
@@ -401,7 +416,7 @@ export class CollabRoomCore {
             );
           }
         }
-        return !connection.readOnly;
+        return { activity: !connection.readOnly, awarenessFingerprint: null };
       }
       const result = sync.receive(connectionId, data, {
         readOnly: connection.readOnly,
@@ -412,14 +427,17 @@ export class CollabRoomCore {
       for (const broadcast of result.broadcasts) {
         this.broadcastExcept(connectionId, broadcast);
       }
-      return result.activity;
+      return {
+        activity: result.activity,
+        awarenessFingerprint: result.awarenessFingerprint,
+      };
     } catch (error) {
       if (!(error instanceof CollabProtocolError)) {
         throw error;
       }
       connection.close(CLOSE_CODE_PROTOCOL_VIOLATION, error.message);
       this.removeConnection(connectionId);
-      return false;
+      return NO_ACTIVITY;
     }
   }
 
