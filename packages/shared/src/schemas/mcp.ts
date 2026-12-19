@@ -338,12 +338,13 @@ export const mcpGetDocumentSchema = z.object({
     .regex(SLUG_PATTERN, '無効なドキュメントID形式です。')
     .describe('取得対象ドキュメントのID(Slug 12文字)'),
 
-  /** パスコード保護時の暗証番号(任意)。 */
+  /**
+   * パスコード保護時の暗証番号(任意)。
+   *
+   * 最小文字数を引き上げる前に設定された短いパスコードでも閲覧できるよう、下限は空でないことだけを検査する。
+   */
   passcode: passcodeInputSchema
-    .min(
-      MIN_PASSCODE_LENGTH,
-      `パスコードは${MIN_PASSCODE_LENGTH}文字以上で指定してください。`,
-    )
+    .min(1, 'パスコードを指定してください。')
     .max(
       MAX_PASSCODE_LENGTH,
       `パスコードは${MAX_PASSCODE_LENGTH}文字以内で指定してください。`,
