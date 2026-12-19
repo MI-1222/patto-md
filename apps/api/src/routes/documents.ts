@@ -81,6 +81,11 @@ import {
   type DocumentViewAccess,
   type DocumentViewTarget,
 } from '../lib/document-view-access.ts';
+import {
+  COLLAB_ACTIVE_MESSAGE,
+  COLLAB_LEASE_FREE_SQL,
+  isCollabLeaseActive,
+} from '../lib/collab-lease.ts';
 import { canAccessExpiredDocument } from '../lib/grace-access.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
 import {
@@ -1939,6 +1944,11 @@ documentsRouter.put(
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
 
+    // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
+    if (isCollabLeaseActive(authDoc.collab_until)) {
+      return c.json({ error: { message: COLLAB_ACTIVE_MESSAGE } }, 409);
+    }
+
     let rawBody: unknown;
     try {
       rawBody = await c.req.json();
@@ -2235,8 +2245,9 @@ documentsRouter.put(
       sql: `EXISTS (
         SELECT 1 FROM documents
         WHERE id = ? AND updated_at = ? AND status = 'published'
+          AND ${COLLAB_LEASE_FREE_SQL}
       )`,
-      params: [id, authDoc.updated_at],
+      params: [id, authDoc.updated_at, new Date().toISOString()],
     };
 
     const documentStatement = c.env.DB.prepare(
@@ -2354,10 +2365,14 @@ documentsRouter.put(
         }
         // どの文も書き込まれていない。原因を読み直して、応答を分ける。
         const current = await c.env.DB.prepare(
-          'SELECT status, updated_at FROM documents WHERE id = ?',
+          'SELECT status, updated_at, collab_until FROM documents WHERE id = ?',
         )
           .bind(id)
-          .first<{ status: DocumentRecord['status']; updated_at: string }>();
+          .first<{
+            status: DocumentRecord['status'];
+            updated_at: string;
+            collab_until: string | null;
+          }>();
 
         if (!current || current.status === 'deleted') {
           return c.json(
@@ -2374,6 +2389,10 @@ documentsRouter.put(
             },
             403,
           );
+        }
+        // 認可の後に、同時編集が始まった。
+        if (isCollabLeaseActive(current.collab_until)) {
+          return c.json({ error: { message: COLLAB_ACTIVE_MESSAGE } }, 409);
         }
         if (
           current.status !== 'published' ||
@@ -2781,6 +2800,11 @@ documentsRouter.post(
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
 
+    // 再公開は、有効期限の変更で本文のキーを付け替えるため、同時編集中は断る。
+    if (isCollabLeaseActive(authDoc.collab_until)) {
+      return c.json({ error: { message: COLLAB_ACTIVE_MESSAGE } }, 409);
+    }
+
     let rawBody: unknown;
     try {
       rawBody = await c.req.json();
@@ -3133,8 +3157,9 @@ documentsRouter.post(
         sql: `EXISTS (
           SELECT 1 FROM documents
           WHERE id = ? AND updated_at = ? AND status = ?
+            AND ${COLLAB_LEASE_FREE_SQL}
         )`,
-        params: [id, authDoc.updated_at, authDoc.status],
+        params: [id, authDoc.updated_at, authDoc.status, new Date().toISOString()],
       };
 
       // キーが変わらない添付の行は、書き直さない。

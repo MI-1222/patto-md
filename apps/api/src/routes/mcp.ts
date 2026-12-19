@@ -73,6 +73,11 @@ import {
   type AssetPathMapping,
   type ProcessedMcpAttachmentRecord,
 } from '../lib/mcp.ts';
+import {
+  COLLAB_ACTIVE_MESSAGE,
+  COLLAB_LEASE_FREE_SQL,
+  isCollabLeaseActive,
+} from '../lib/collab-lease.ts';
 import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
 import {
   checkOwnerStorageQuota,
@@ -777,6 +782,14 @@ mcpRouter.post('/', async (c) => {
         };
       }
 
+      // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
+      if (isCollabLeaseActive(doc.collab_until)) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: COLLAB_ACTIVE_MESSAGE }],
+        };
+      }
+
       // 取得の後に他の更新があった場合は、保存より前に断る。現在の更新日時は返さず、取得し直させる。
       if (
         expectedUpdatedAt !== undefined &&
@@ -1029,8 +1042,9 @@ mcpRouter.post('/', async (c) => {
         sql: `EXISTS (
           SELECT 1 FROM documents
           WHERE id = ? AND updated_at = ? AND status = ?
+            AND ${COLLAB_LEASE_FREE_SQL}
         )`,
-        params: [id, doc.updated_at, doc.status],
+        params: [id, doc.updated_at, doc.status, new Date().toISOString()],
       };
 
       const updateDocStatement = c.env.DB.prepare(

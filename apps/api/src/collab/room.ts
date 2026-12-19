@@ -398,6 +398,11 @@ export class CollabRoomCore {
     this.dirty = false;
   }
 
+  /** 部屋が対応する文書の識別子。準備前は `null`。 */
+  getDocumentId(): string | null {
+    return this.documentId;
+  }
+
   /** 本文、題名と概要の編集の通し番号。再試行で成功しない失敗の後に、新しい編集の有無を調べるために使う。 */
   editRevision(): number {
     return this.revision;

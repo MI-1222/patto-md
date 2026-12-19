@@ -16,6 +16,7 @@ import { CollabRoom } from '../src/collab/durable-object.ts';
 import {
   CLOSE_CODE_DOCUMENT_CHANGED,
   CLOSE_CODE_DOCUMENT_GONE,
+  type RoomConnection,
 } from '../src/collab/room.ts';
 import { createSqlRoomStore } from '../src/collab/sql-store.ts';
 import {
@@ -72,6 +73,7 @@ async function createFixture(
     uncommitted?: boolean;
     meta?: { title?: string; description?: string | null };
     sockets?: number;
+    readOnly?: boolean;
   } = {},
 ) {
   (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class {};
@@ -155,7 +157,11 @@ async function createFixture(
 
   const sockets = Array.from(
     { length: options.sockets ?? 1 },
-    (_, index) => new FakeSocket({ id: `socket-${index}`, readOnly: false }),
+    (_, index) =>
+      new FakeSocket({
+        id: `socket-${index}`,
+        readOnly: options.readOnly ?? false,
+      }),
   );
   let alarmAt: number | null = null;
   const pending: Promise<unknown>[] = [];
@@ -201,6 +207,16 @@ async function createFixture(
         content_r2_key: string;
         updated_at: string;
       },
+    leaseUntil: () =>
+      (
+        sqlite
+          .prepare('SELECT collab_until FROM documents WHERE id = ?')
+          .get('doc1') as { collab_until: string | null }
+      ).collab_until,
+    setLease: () =>
+      sqlite
+        .prepare("UPDATE documents SET collab_until = '2099-01-01T00:00:00.000Z'")
+        .run(),
   };
 }
 
@@ -384,5 +400,147 @@ describe('同時編集の Durable Object の確定', () => {
     assert.equal(fixture.sockets[0]!.statuses().at(-1)?.reason, 'quota');
     assert.equal(fixture.document().updated_at, BASE);
     assert.equal(fixture.roomStore.load().uncommitted, true);
+  });
+
+  test('メッセージを受けると、同時編集中の貸出を記録する。', async () => {
+    const fixture = await createFixture({ uncommitted: false });
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      updateMessage(Y.encodeStateAsUpdate(new Y.Doc())),
+    );
+
+    const until = fixture.leaseUntil();
+    assert.ok(until !== null && until > new Date().toISOString());
+  });
+
+  test('最後の接続が閉じて確定に成功すると、貸出を解除する。', async () => {
+    const fixture = await createFixture();
+    fixture.setLease();
+
+    await fixture.room.webSocketClose(
+      fixture.sockets[0] as unknown as WebSocket,
+      1000,
+      '',
+    );
+
+    assert.equal(fixture.leaseUntil(), null);
+  });
+
+  test('接続が残っている間は、貸出を解除しない。', async () => {
+    const fixture = await createFixture({ sockets: 2 });
+    fixture.setLease();
+
+    await fixture.room.webSocketClose(
+      fixture.sockets[0] as unknown as WebSocket,
+      1000,
+      '',
+    );
+
+    assert.notEqual(fixture.leaseUntil(), null);
+  });
+
+  test('確定できなかった編集が残る間は、貸出を解除しない。', async () => {
+    const fixture = await createFixture();
+    fixture.setLease();
+    fixture.sqlite
+      .prepare(
+        `UPDATE documents SET owner_provider = 'github', owner_user_id = 'owner'`,
+      )
+      .run();
+    fixture.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, created_at,
+          updated_at, content_size, owner_provider, owner_user_id)
+         VALUES ('big', 'x', 'exp-7d/uploads/b/content.md', 'published', ?, ?, ?, 'github', 'owner')`,
+      )
+      .run(BASE, BASE, 500 * 1024 * 1024);
+
+    await fixture.room.webSocketClose(
+      fixture.sockets[0] as unknown as WebSocket,
+      1000,
+      '',
+    );
+
+    assert.notEqual(fixture.leaseUntil(), null);
+  });
+
+  test('部屋を捨てると、貸出を解除する。', async () => {
+    const fixture = await createFixture();
+    fixture.setLease();
+    fixture.sqlite
+      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
+      .run();
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.leaseUntil(), null);
+  });
+
+  test('確定の待ち中に別の接続が来た場合は、貸出を解除しない。', async () => {
+    const fixture = await createFixture();
+    fixture.setLease();
+
+    // 確定の待ち中 (最初の await の時点) に、別の接続が部屋へ加わる。
+    const closing = fixture.room.webSocketClose(
+      fixture.sockets[0] as unknown as WebSocket,
+      1000,
+      '',
+    );
+    (
+      fixture.room as unknown as {
+        core: { addConnection(connection: RoomConnection): void };
+      }
+    ).core.addConnection({
+      id: 'socket-rejoin',
+      readOnly: false,
+      send: () => {},
+      close: () => {},
+    });
+    await closing;
+
+    assert.notEqual(fixture.leaseUntil(), null);
+  });
+
+  test('alarm で最後の確定に成功した場合は、貸出を解除する。', async () => {
+    const fixture = await createFixture({ sockets: 0 });
+    fixture.setLease();
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.leaseUntil(), null);
+  });
+
+  test('読み取り専用の接続のメッセージは、貸出を延ばさない。', async () => {
+    const fixture = await createFixture({ uncommitted: false, readOnly: true });
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      updateMessage(Y.encodeStateAsUpdate(new Y.Doc())),
+    );
+
+    assert.equal(fixture.leaseUntil(), null);
+  });
+
+  test('接続が無くても確定できていない編集が残る間は、alarm で貸出を延ばす。', async () => {
+    const fixture = await createFixture({ sockets: 0 });
+    // 確定に失敗させるため、文書の本文のキーを部屋の外から変えずに、容量の超過で確定を止める。
+    fixture.sqlite
+      .prepare(
+        `UPDATE documents SET owner_provider = 'github', owner_user_id = 'owner'`,
+      )
+      .run();
+    fixture.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, created_at,
+          updated_at, content_size, owner_provider, owner_user_id)
+         VALUES ('big', 'x', 'exp-7d/uploads/b/content.md', 'published', ?, ?, ?, 'github', 'owner')`,
+      )
+      .run(BASE, BASE, 500 * 1024 * 1024);
+
+    await fixture.room.alarm();
+
+    const until = fixture.leaseUntil();
+    assert.ok(until !== null && until > new Date().toISOString());
   });
 });

@@ -83,6 +83,9 @@ export interface AuthenticatedDocument {
   /** OGP 画像の大きさ (バイト)。取得する問い合わせによっては含まれない。 */
   ogp_image_size?: number | null;
 
+  /** 同時編集中の期限 (ISO 8601文字列)。期限より前は、部屋の外からの本文の更新を拒否する。取得する問い合わせによっては含まれない。 */
+  collab_until?: string | null;
+
   /** レコード作成日時(ISO 8601文字列)。 */
   created_at: string;
 

@@ -11,6 +11,11 @@
 
 import { commitCollabContent } from '../lib/collab-commit.ts';
 import {
+  COLLAB_LEASE_MS,
+  releaseCollabLease,
+  renewCollabLease,
+} from '../lib/collab-lease.ts';
+import {
   CLOSE_CODE_DOCUMENT_CHANGED,
   CLOSE_CODE_DOCUMENT_GONE,
   CollabRoomCore,
@@ -59,6 +64,10 @@ export class CollabRoom implements DurableObject {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** 確定の alarm を設定済みか。 */
   private commitAlarmSet = false;
+  /** 同時編集中の貸出を最後に延ばした時刻 (ミリ秒)。 */
+  private leaseRenewedAt = 0;
+  /** 貸出の記録を順に実行するための、直前の記録の完了を表す Promise。 */
+  private leaseChain: Promise<void> = Promise.resolve();
   /** 再試行で成功しない失敗 (容量の超過など) で確定できなかった時点の、編集の通し番号。 */
   private blockedRevision: number | null = null;
   /** 接続が無い間に、確定をやり直した回数。 */
@@ -131,20 +140,41 @@ export class CollabRoom implements DurableObject {
       return new Response('同時編集の準備に失敗しました。', { status: 500 });
     }
 
-    const pair = new WebSocketPair();
-    const [client, server] = [pair[0], pair[1]];
-    const attachment: ConnectionAttachment = {
-      id: crypto.randomUUID(),
-      readOnly: request.headers.get(COLLAB_READ_ONLY_HEADER) === '1',
-    };
-    this.ctx.acceptWebSocket(server);
-    server.serializeAttachment(attachment);
-    const connection = this.toConnection(server);
-    if (!connection) {
-      server.close(CLOSE_CODE_ROOM_NOT_READY, '接続の情報がありません。');
-      return new Response('接続の準備に失敗しました。', { status: 500 });
+    const readOnly = request.headers.get(COLLAB_READ_ONLY_HEADER) === '1';
+    // 本文を部屋に預けたことを、文書に記録する。記録できない間は、部屋の外から本文が書き換わる恐れがあるため、受け付けない。
+    // 閲覧だけの接続は、貸出を延ばさない。
+    if (!readOnly) {
+      try {
+        await this.renewLease(documentId, true);
+      } catch (error) {
+        console.error('同時編集の貸出の記録に失敗しました。', error);
+        return new Response('同時編集の準備に失敗しました。', { status: 500 });
+      }
     }
-    this.core.addConnection(connection);
+
+    let client: WebSocket;
+    try {
+      const pair = new WebSocketPair();
+      client = pair[0];
+      const server = pair[1];
+      const attachment: ConnectionAttachment = {
+        id: crypto.randomUUID(),
+        readOnly,
+      };
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment(attachment);
+      const connection = this.toConnection(server);
+      if (!connection) {
+        server.close(CLOSE_CODE_ROOM_NOT_READY, '接続の情報がありません。');
+        await this.releaseLeaseIfIdle();
+        return new Response('接続の準備に失敗しました。', { status: 500 });
+      }
+      this.core.addConnection(connection);
+    } catch (error) {
+      // 接続が成り立たなかった場合に、記録した貸出を残さない。
+      await this.releaseLeaseIfIdle();
+      throw error;
+    }
     this.idleCommitRetries = 0;
     // 準備での保存に失敗していた場合や、復元した未確定の編集に備え、保存と確定を予約する。
     this.scheduleFlush();
@@ -170,6 +200,10 @@ export class CollabRoom implements DurableObject {
     if (!attachment) {
       socket.close(CLOSE_CODE_ROOM_NOT_READY, '接続の情報がありません。');
       return;
+    }
+    // 閲覧だけの接続が、所有者の更新を止め続けないように、書き込める接続のメッセージだけで延ばす。
+    if (!attachment.readOnly) {
+      await this.renewLeaseQuietly();
     }
     const hadSaveRequest = this.core.hasSaveRequest();
     this.core.receive(attachment.id, new Uint8Array(message));
@@ -209,6 +243,12 @@ export class CollabRoom implements DurableObject {
   async alarm(): Promise<void> {
     this.commitAlarmSet = false;
     await this.commit({ sessionEnd: this.core.connectionCount() === 0 });
+    if (this.core.connectionCount() > 0 || this.core.needsCommit()) {
+      // 操作の無い接続だけが残る場合や、接続が無くても確定できていない編集が残る場合も、貸出を保つ。
+      await this.renewLeaseQuietly();
+    } else {
+      await this.releaseLeaseIfIdle();
+    }
   }
 
   /** 接続を部屋から外し、最後の接続だった場合は、すぐに保存し、文書へ確定する。 */
@@ -221,7 +261,100 @@ export class CollabRoom implements DurableObject {
     if (remaining === 0) {
       this.flushNow();
       await this.commit({ sessionEnd: true });
+      await this.releaseLeaseIfIdle();
     }
+  }
+
+  /**
+   * 貸出の記録を、1 つずつ順に実行する。
+   * 延長と解除の書き込みが重なって、後から届いた解除が、直前の延長を打ち消すのを防ぐ。
+   */
+  private enqueueLease<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.leaseChain.then(task);
+    this.leaseChain = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  }
+
+  /**
+   * 同時編集中の貸出を延ばす。直前に延ばしてから期間の半分が過ぎていなければ、何もしない。
+   * 接続が開いている間の延長は、クライアントが定期的に送る awareness のメッセージに頼る。
+   *
+   * @param documentId - 文書の識別子。
+   * @param force - 期間にかかわらず延ばす。接続の開始で使う。
+   * @throws {Error} 記録に失敗した場合。
+   */
+  private renewLease(documentId: string, force = false): Promise<void> {
+    return this.enqueueLease(async () => {
+      if (!force && Date.now() - this.leaseRenewedAt < COLLAB_LEASE_MS / 2) {
+        return;
+      }
+      await renewCollabLease(this.env.DB, documentId);
+      this.leaseRenewedAt = Date.now();
+    });
+  }
+
+  /** 貸出を延ばす。失敗しても、接続中の編集は続ける。次の活動で再び試す。 */
+  private async renewLeaseQuietly(): Promise<void> {
+    const documentId = this.core.getDocumentId();
+    if (documentId === null) {
+      return;
+    }
+    try {
+      await this.renewLease(documentId);
+    } catch (error) {
+      console.error('同時編集の貸出の更新に失敗しました。', error);
+    }
+  }
+
+  /** 貸出を終える。失敗しても、期限が切れれば自然に解除される。 */
+  private releaseLease(documentId?: string | null): Promise<void> {
+    return this.enqueueLease(async () => {
+      const id = documentId ?? this.core.getDocumentId();
+      this.leaseRenewedAt = 0;
+      if (id === null) {
+        return;
+      }
+      try {
+        await releaseCollabLease(this.env.DB, id);
+      } catch (error) {
+        console.error('同時編集の貸出の解除に失敗しました。', error);
+      }
+    });
+  }
+
+  /**
+   * 接続が無く、確定していない編集も無い場合に、貸出を解除する。
+   * 確定の待ち中に別の接続が来た場合や、確定できなかった編集が残る場合は、解除せず、期限が切れるまで本文を預かったままにする。
+   * 条件は、順番が回ってきた時点で確かめる。
+   */
+  private releaseLeaseIfIdle(): Promise<void> {
+    return this.enqueueLease(async () => {
+      if (
+        !this.core.isReady() ||
+        this.core.connectionCount() > 0 ||
+        this.core.needsCommit()
+      ) {
+        return;
+      }
+      const id = this.core.getDocumentId();
+      this.leaseRenewedAt = 0;
+      if (id === null) {
+        return;
+      }
+      try {
+        await releaseCollabLease(this.env.DB, id);
+        // 書き込みの待ち中に、接続の開始が延長を済ませて、接続を加えていた場合は、解除を取り消す。
+        if (this.core.connectionCount() > 0) {
+          await renewCollabLease(this.env.DB, id);
+          this.leaseRenewedAt = Date.now();
+        }
+      } catch (error) {
+        console.error('同時編集の貸出の解除に失敗しました。', error);
+      }
+    });
   }
 
   /**
@@ -317,6 +450,7 @@ export class CollabRoom implements DurableObject {
             '文書が別の経路で更新されました。',
           );
           await this.cancelCommitAlarm();
+          await this.releaseLease(request.documentId);
           break;
         case 'gone':
           this.core.discard(
@@ -324,6 +458,7 @@ export class CollabRoom implements DurableObject {
             '文書が削除されたか、編集できない状態です。',
           );
           await this.cancelCommitAlarm();
+          await this.releaseLease(request.documentId);
           break;
         case 'quota':
           this.blockedRevision = request.revision;

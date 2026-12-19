@@ -112,6 +112,7 @@ export function createDocumentAuthMiddleware(
           content_size,
           ogp_image_key,
           ogp_image_size,
+          collab_until,
           created_at,
           updated_at
         FROM documents

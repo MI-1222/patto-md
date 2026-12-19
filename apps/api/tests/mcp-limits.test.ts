@@ -728,3 +728,39 @@ describe('MCP の公開と更新の回数の制限', () => {
     assert.doesNotMatch(update.text, /上限を超えました/);
   });
 });
+
+describe('MCP の同時編集中の更新', () => {
+  test('同時編集中の update_document は、本文を保存せずに拒否。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = {
+      ...(await createProtectedDocument('COLLABdoc001')),
+      collab_until: '2099-01-01T00:00:00.000Z',
+    };
+    const { app, putKeys } = createTestApp([record], [doc]);
+
+    const rejected = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content: '本文',
+    });
+
+    assert.equal(rejected.isError, true);
+    assert.match(rejected.text, /同時編集中/);
+    assert.equal(putKeys.length, 0);
+  });
+
+  test('同時編集の期限が過ぎた文書の update_document は、拒否しない。', async () => {
+    const { token, record } = await createToken('github:owner');
+    const doc = {
+      ...(await createProtectedDocument('COLLABdoc002')),
+      collab_until: '2020-01-01T00:00:00.000Z',
+    };
+    const { app } = createTestApp([record], [doc]);
+
+    const result = await callTool(app, token, 'update_document', {
+      id: doc.id,
+      content: '本文',
+    });
+
+    assert.doesNotMatch(result.text, /同時編集中/);
+  });
+});

@@ -160,9 +160,20 @@ function createMockD1Database(
     if (!sql.includes('updated_at = ? AND status = ?')) {
       return true;
     }
-    const [id, updatedAt, status] = params.slice(-3);
+    // 同時編集の貸出の条件がある場合は、末尾に現在日時の引数が加わる。
+    const hasLease = sql.includes('collab_until');
+    const [id, updatedAt, status] = hasLease
+      ? params.slice(-4, -1)
+      : params.slice(-3);
+    const now = hasLease ? (params[params.length - 1] as string) : null;
     return docStore.some(
-      (d) => d.id === id && d.updated_at === updatedAt && d.status === status,
+      (d) =>
+        d.id === id &&
+        d.updated_at === updatedAt &&
+        d.status === status &&
+        (now === null ||
+          !(d as { collab_until?: string | null }).collab_until ||
+          (d as { collab_until: string }).collab_until <= now),
     );
   }
 
