@@ -69,3 +69,9 @@ AUTH_REDIRECT_BASE_URL="http://localhost:8787"
 # `ENVIRONMENT` が `development` の場合に限り、未指定でも R2_SECRET_ACCESS_KEY か開発用の固定値で代用する。
 # それ以外で未指定の場合、セッション、閲覧トークン、通報を扱う処理はエラーになる。
 JWT_SECRET="your-jwt-secret-key-at-least-32-chars"
+
+# 匿名のアップロードを禁止する場合は false。未設定と空文字は許可。true と false 以外は 500。
+# ALLOW_ANONYMOUS_UPLOAD=false
+
+# 編集を指定のフォルダ (子孫を含む) に限る場合の slug のカンマ区切り (最大 20 件)。未設定と空白は制限なし。
+# EDIT_PROTECTED_FOLDERS=team,notes

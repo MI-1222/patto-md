@@ -192,13 +192,17 @@ describe('createFolder', () => {
     );
     const slugFills = [0, 0, 1];
     let slugCalls = 0;
-    mock.method(globalThis.crypto, 'getRandomValues', (array: Uint8Array) => {
-      if (array.length === 24) {
-        array.fill(slugFills[slugCalls++]);
-        return array;
-      }
-      return originalGetRandomValues(array);
-    });
+    mock.method(
+      globalThis.crypto,
+      'getRandomValues',
+      (array: Uint8Array<ArrayBuffer>) => {
+        if (array.length === 24) {
+          array.fill(slugFills[slugCalls++]);
+          return array;
+        }
+        return originalGetRandomValues(array);
+      },
+    );
     try {
       const first = await createFolder(db, BASE_INPUT);
       assert.equal(first.folder.slug, 'a'.repeat(12));
@@ -216,13 +220,17 @@ describe('createFolder', () => {
     const originalGetRandomValues = globalThis.crypto.getRandomValues.bind(
       globalThis.crypto,
     );
-    mock.method(globalThis.crypto, 'getRandomValues', (array: Uint8Array) => {
-      if (array.length === 24) {
-        array.fill(0);
-        return array;
-      }
-      return originalGetRandomValues(array);
-    });
+    mock.method(
+      globalThis.crypto,
+      'getRandomValues',
+      (array: Uint8Array<ArrayBuffer>) => {
+        if (array.length === 24) {
+          array.fill(0);
+          return array;
+        }
+        return originalGetRandomValues(array);
+      },
+    );
     try {
       await assert.rejects(createFolder(db, BASE_INPUT), FolderSlugTakenError);
     } finally {
@@ -949,6 +957,7 @@ describe('toFolderResponse', () => {
       effective_visibility: 'protected',
       access_root_id: 'parent-id',
       passcode_hash: null,
+      tag_limit: null,
       accept_submissions: 0,
       edit_token_hash: null,
       created_at: '2026-12-14T00:00:00.000Z',

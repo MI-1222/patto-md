@@ -214,7 +214,7 @@ describe('保護のフォルダの文書の取得 (GET /api/documents/:id)', () 
     for (const headers of [
       { Cookie: cookie },
       { Authorization: `Bearer ${token}` },
-    ]) {
+    ] as Array<Record<string, string>>) {
       const res = await api.get('docInFolder1', headers);
       assert.equal(res.status, 200);
       assert.equal(
@@ -251,7 +251,7 @@ describe('保護のフォルダの文書の取得 (GET /api/documents/:id)', () 
     for (const headers of [
       { Authorization: `Bearer ${folder.editToken}` },
       { Cookie: await sessionCookie('folder-owner') },
-    ]) {
+    ] as Array<Record<string, string>>) {
       assert.equal((await api.get('docInFolder1', headers)).status, 200);
     }
   });
@@ -268,7 +268,7 @@ describe('保護のフォルダの文書の取得 (GET /api/documents/:id)', () 
     for (const headers of [
       { Authorization: `Bearer ${documentToken}` },
       { Cookie: await sessionCookie('doc-owner') },
-    ]) {
+    ] as Array<Record<string, string>>) {
       assert.equal((await api.get('docInFolder1', headers)).status, 200);
     }
   });
@@ -329,7 +329,7 @@ describe('保護のフォルダの文書の取得 (GET /api/documents/:id)', () 
     for (const headers of [
       { Cookie: await sessionCookie('stranger') },
       { Authorization: `Bearer ${other.editToken}` },
-    ]) {
+    ] as Array<Record<string, string>>) {
       assert.equal((await api.get('docInFolder1', headers)).status, 401);
     }
   });
@@ -439,7 +439,7 @@ describe('フォルダと文書の両方が保護されている場合', () => {
     for (const headers of [
       { Authorization: `Bearer ${folder.editToken}` },
       { Cookie: await sessionCookie('folder-owner') },
-    ]) {
+    ] as Array<Record<string, string>>) {
       assert.equal((await api.get('docInFolder1', headers)).status, 401);
     }
   });

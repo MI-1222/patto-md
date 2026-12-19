@@ -100,7 +100,7 @@ async function createApi(
       contentR2Key: `exp-7d/uploads/${crypto.randomUUID()}/content.md`,
       expiration: '7days',
       visibility,
-      ...(visibility === 'protected' ? { passcode: 'secret' } : {}),
+      ...(visibility === 'protected' ? { passcode: 'secret-pass' } : {}),
     },
   );
   assert.equal(created.status, 201);

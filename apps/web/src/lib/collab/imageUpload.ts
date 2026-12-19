@@ -168,7 +168,6 @@ export async function uploadCollabImages(
     expiresAt: options.expiresAt,
     createdAt: options.createdAt,
   });
-  // 無期限の署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
   /** 署名の発行に失敗したときに、処理できなかった画像すべてを失敗として返す。 */
   const failAll = (message: string) => {
     for (const { result } of ready) {
@@ -183,7 +182,8 @@ export async function uploadCollabImages(
       options.apiBaseUrl,
       options.turnstileToken,
       expiration,
-      expiration === 'never' && options.token
+      // ログインしていない共同編集者は、文書の ID とトークンを付けて、文書の更新として署名を許可される。
+      options.token
         ? { documentId: options.documentId, token: options.token }
         : undefined,
     );

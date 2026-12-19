@@ -26,7 +26,7 @@ export interface FolderMoveModalProps {
 }
 
 /** 親の選択肢の字下げに使う文字。 */
-const INDENT = '　';
+const INDENT = '\u3000';
 
 /** 説明の種類ごとの、枠の配色。 */
 const TONE_CLASSES: Record<MovePlanDescription['tone'], string> = {

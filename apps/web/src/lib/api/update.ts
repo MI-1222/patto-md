@@ -386,14 +386,15 @@ export async function executeUpdatePipeline(
     },
   ];
 
-  // 無期限の署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
-  // 有期の署名と、トークンを持たない所有者の署名 (セッションで認可する) には、トークンを送らない。
+  // 署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
+  // 無期限の署名では必須で、匿名の作成を禁止する運用のサイトでは、有期の署名でも更新と認められるために要る。
+  // トークンを持たない所有者の署名には、トークンを送らない (セッションで認可する)。
   const signResponse = await requestUploadSign(
     fileSignItems,
     baseUrl,
     turnstileToken,
     resolvedExpiration,
-    resolvedExpiration === 'never' && token ? { documentId, token } : undefined,
+    token ? { documentId, token } : undefined,
     ogpImage?.signRequest,
   );
   const signedFiles = signResponse.files;

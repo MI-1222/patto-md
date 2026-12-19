@@ -468,7 +468,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
   });
 
   test('PUT /api/documents/:id で特権トークンを用いて protected と パスコード を更新できること。', async () => {
-    const rawEditToken = generateCapabilityToken();
+    const rawEditToken = generateCapabilityToken('edit');
     const editTokenHash = await hashToken(rawEditToken);
     const validContentKey = 'temp/uploads/valid-uuid/content.md';
 

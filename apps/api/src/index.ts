@@ -11,6 +11,7 @@ import { authRouter } from './routes/auth.ts';
 import { userProfileRouter } from './routes/user-profile.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
 import { mcpRouter } from './routes/mcp.ts';
+import { configRouter } from './routes/config.ts';
 import { resolveAllowedOrigin } from './lib/cors.ts';
 import { createRequestLogger } from './middlewares/request-logger.ts';
 import type { AppEnv } from './types.ts';
@@ -96,6 +97,9 @@ app.get('/api/health', (c) => {
     module: SHARED_MODULE_NAME,
   });
 });
+
+/** サイト設定APIサブルーターのマウント。 */
+app.route('/api/config', configRouter);
 
 /** ファイルアップロード関連APIサブルーターのマウント。 */
 app.route('/api/upload', uploadRouter);

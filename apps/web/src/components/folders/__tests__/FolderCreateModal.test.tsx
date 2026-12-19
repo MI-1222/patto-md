@@ -184,7 +184,7 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
     );
     await type('#folder-create-title-input', '限定');
     await submit();
-    expect(container.textContent).toContain('パスコードは 4〜32 文字');
+    expect(container.textContent).toContain('パスコードは 8〜32 文字');
     expect(mockedCreateFolder).not.toHaveBeenCalled();
     await type('#folder-create-passcode', 'letmein1');
     await submit();
@@ -243,9 +243,9 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
     await type('#folder-create-title-input', '限定');
     await type('#folder-create-passcode', 'abc');
     await submit();
-    expect(container.textContent).toContain('パスコードは 4〜32 文字');
-    await type('#folder-create-passcode', 'abcd');
-    expect(container.textContent).not.toContain('パスコードは 4〜32 文字');
+    expect(container.textContent).toContain('パスコードは 8〜32 文字');
+    await type('#folder-create-passcode', 'abcd1234');
+    expect(container.textContent).not.toContain('パスコードは 8〜32 文字');
   });
 
   it('ランダム生成で、形式に合う URL が入る。', async () => {

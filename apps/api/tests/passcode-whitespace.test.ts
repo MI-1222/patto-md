@@ -8,6 +8,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import type { DocumentCommitResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { hashPasscode } from '../src/lib/passcode.ts';
 import { hashPat } from '../src/lib/pat.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
@@ -158,12 +159,12 @@ function createApi() {
   const documentId = (): string =>
     String(sqlite.prepare('SELECT id FROM documents').get()?.id);
 
-  return { send, commit, verify, connectMcp, documentId };
+  return { send, commit, verify, connectMcp, documentId, sqlite };
 }
 
 /** 登録済みの文書を作り、パスコードの更新を要求する関数と ID を返す。 */
 async function commitEditable(api: ReturnType<typeof createApi>) {
-  const res = await api.commit('initial');
+  const res = await api.commit('initial-pass');
   assert.equal(res.status, 201);
   const { id, editToken } = (await res.json()) as DocumentCommitResponse;
 
@@ -186,26 +187,26 @@ async function commitEditable(api: ReturnType<typeof createApi>) {
 describe('パスコードの前後の空白', () => {
   test('前後に空白を付けて登録した文書は、空白なしのパスコードで解錠に成功。', async () => {
     const { commit, verify } = createApi();
-    const committed = await commit(' abcd ');
+    const committed = await commit(' abcd1234 ');
     assert.equal(committed.status, 201);
     const { id } = (await committed.json()) as DocumentCommitResponse;
 
-    assert.equal((await verify(id, 'abcd')).status, 200);
+    assert.equal((await verify(id, 'abcd1234')).status, 200);
   });
 
   test('照合に指定したパスコードの前後の空白は無視。', async () => {
     const { commit, verify } = createApi();
-    const committed = await commit('abcd');
+    const committed = await commit('abcd1234');
     const { id } = (await committed.json()) as DocumentCommitResponse;
 
-    assert.equal((await verify(id, '  abcd\u3000')).status, 200);
+    assert.equal((await verify(id, '  abcd1234\u3000')).status, 200);
     assert.equal((await verify(id, '    ')).status, 400);
   });
 
   test('登録の長さは、空白を除いた値で検査。', async () => {
     const { commit } = createApi();
 
-    assert.equal((await commit('abc ')).status, 400);
+    assert.equal((await commit('abcd123 ')).status, 400);
     assert.equal((await commit('    ')).status, 400);
     assert.equal((await commit(` ${'a'.repeat(32)} `)).status, 201);
     assert.equal((await commit(` ${'a'.repeat(33)} `)).status, 400);
@@ -215,17 +216,17 @@ describe('パスコードの前後の空白', () => {
     const api = createApi();
     const { id, update } = await commitEditable(api);
 
-    assert.equal((await update(' changed ')).status, 200);
+    assert.equal((await update(' changed-pass ')).status, 200);
 
-    assert.equal((await api.verify(id, 'changed')).status, 200);
-    assert.equal((await api.verify(id, ' changed ')).status, 200);
+    assert.equal((await api.verify(id, 'changed-pass')).status, 200);
+    assert.equal((await api.verify(id, ' changed-pass ')).status, 200);
   });
 
   test('更新の長さは、空白を除いた値で検査。', async () => {
     const api = createApi();
     const { id, update } = await commitEditable(api);
 
-    assert.equal((await update('abc ')).status, 400);
+    assert.equal((await update('abcd123 ')).status, 400);
     assert.equal((await update(` ${'a'.repeat(32)} `)).status, 200);
     assert.equal((await api.verify(id, 'a'.repeat(32))).status, 200);
     assert.equal((await update(` ${'b'.repeat(33)} `)).status, 400);
@@ -246,7 +247,7 @@ describe('パスコードの前後の空白', () => {
 
     assert.equal((await update('    ')).status, 200);
 
-    assert.equal((await api.verify(id, 'initial')).status, 200);
+    assert.equal((await api.verify(id, 'initial-pass')).status, 200);
   });
 });
 
@@ -260,33 +261,33 @@ describe('MCP のパスコードの前後の空白', () => {
       title: '公開',
       content: '# 本文',
       visibility: 'protected',
-      passcode: ' abcd ',
+      passcode: ' abcd1234 ',
     });
     assert.equal(published.isError, false, published.text);
     const id = api.documentId();
-    assert.equal((await api.verify(id, 'abcd')).status, 200);
+    assert.equal((await api.verify(id, 'abcd1234')).status, 200);
 
     const updated = await owner('update_document', {
       id,
       content: '# 更新',
       visibility: 'protected',
-      passcode: ' changed ',
+      passcode: ' changed-pass ',
     });
     assert.equal(updated.isError, false, updated.text);
-    assert.equal((await api.verify(id, 'changed')).status, 200);
+    assert.equal((await api.verify(id, 'changed-pass')).status, 200);
 
     const fetched = await visitor('get_document', {
       id,
-      passcode: ' changed ',
+      passcode: ' changed-pass ',
     });
     assert.equal(fetched.isError, false, fetched.text);
   });
 
-  test('空白を除くと 4 文字に満たないパスコードは拒否。', async () => {
+  test('空白を除くと 8 文字に満たないパスコードは拒否。', async () => {
     const api = createApi();
     const owner = await api.connectMcp(OWNER_PAT, 'owner');
 
-    for (const passcode of ['abc ', '    ']) {
+    for (const passcode of ['abcd123 ', '    ']) {
       const result = await owner('publish_document', {
         title: '公開',
         content: '# 本文',
@@ -294,7 +295,7 @@ describe('MCP のパスコードの前後の空白', () => {
         passcode,
       });
       assert.equal(result.isError, true, result.text);
-      assert.match(result.text, /パスコードは4文字以上/);
+      assert.match(result.text, /パスコードは8文字以上/);
     }
   });
 
@@ -311,10 +312,14 @@ describe('MCP のパスコードの前後の空白', () => {
     assert.equal(published.isError, false, published.text);
     const id = api.documentId();
 
-    for (const [passcode, message] of [
-      ['abc ', /パスコードは4文字以上/],
-      ['    ', /パスコードは4文字以上/],
-      [` ${'b'.repeat(33)} `, /パスコードは32文字以内/],
+    for (const [passcode, updateMessage, fetchMessage] of [
+      ['abcd123 ', /パスコードは8文字以上/, null],
+      ['    ', /パスコードは8文字以上/, /パスコードを指定してください/],
+      [
+        ` ${'b'.repeat(33)} `,
+        /パスコードは32文字以内/,
+        /パスコードは32文字以内/,
+      ],
     ] as const) {
       const updated = await owner('update_document', {
         id,
@@ -323,13 +328,38 @@ describe('MCP のパスコードの前後の空白', () => {
         passcode,
       });
       assert.equal(updated.isError, true, updated.text);
-      assert.match(updated.text, message);
+      assert.match(updated.text, updateMessage);
 
+      // 取得の下限は空でないことだけで、最小文字数は課さない。
       const fetched = await visitor('get_document', { id, passcode });
       assert.equal(fetched.isError, true, fetched.text);
-      assert.match(fetched.text, message);
+      if (fetchMessage) {
+        assert.match(fetched.text, fetchMessage);
+      }
     }
 
     assert.equal((await api.verify(id, 'a'.repeat(32))).status, 200);
+  });
+
+  test('最小文字数を引き上げる前に設定した短いパスコードでも、取得と照合に成功。', async () => {
+    const api = createApi();
+    const owner = await api.connectMcp(OWNER_PAT, 'owner');
+    const visitor = await api.connectMcp(VISITOR_PAT, 'visitor');
+    const published = await owner('publish_document', {
+      title: '公開',
+      content: '# 本文',
+      visibility: 'protected',
+      passcode: 'abcd1234',
+    });
+    assert.equal(published.isError, false, published.text);
+    const id = api.documentId();
+    api.sqlite
+      .prepare('UPDATE documents SET passcode_hash = ? WHERE id = ?')
+      .run(await hashPasscode('abcd'), id);
+
+    const fetched = await visitor('get_document', { id, passcode: 'abcd' });
+
+    assert.equal(fetched.isError, false, fetched.text);
+    assert.equal((await api.verify(id, 'abcd')).status, 200);
   });
 });

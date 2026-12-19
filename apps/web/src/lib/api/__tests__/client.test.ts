@@ -13,6 +13,7 @@ import {
   verifyPasscode,
   claimDocument,
   fetchCurrentUser,
+  fetchSiteConfig,
   fetchDocumentOwnership,
   updateDocument,
   reportDocument,
@@ -1402,6 +1403,58 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       ).rejects.toThrow(
         'このドキュメントは既に別のアカウントに所有されています。',
       );
+    });
+  });
+
+  describe('fetchSiteConfig', () => {
+    it('サイト設定を取得し、Cookie を送らずに要求。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ allowAnonymousUpload: false }),
+      } as unknown as Response);
+
+      const config = await fetchSiteConfig('http://localhost:8787');
+
+      expect(config).toEqual({
+        allowAnonymousUpload: false,
+        editProtectedFolders: null,
+      });
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        'http://localhost:8787/api/config',
+        { method: 'GET' },
+      );
+    });
+
+    it('応答の状態が不正な場合、状態を持つ ApiError で失敗。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+      } as unknown as Response);
+
+      await expect(
+        fetchSiteConfig('http://localhost:8787'),
+      ).rejects.toMatchObject({ name: 'ApiError', status: 500 });
+    });
+
+    it('応答の形式が不正な場合、ApiError で失敗。', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ allowAnonymousUpload: 'false' }),
+      } as unknown as Response);
+
+      await expect(
+        fetchSiteConfig('http://localhost:8787'),
+      ).rejects.toMatchObject({ name: 'ApiError' });
+    });
+
+    it('接続に失敗した場合、状態 0 の ApiError で失敗。', async () => {
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error('network'));
+
+      await expect(
+        fetchSiteConfig('http://localhost:8787'),
+      ).rejects.toMatchObject({ name: 'ApiError', status: 0 });
     });
   });
 

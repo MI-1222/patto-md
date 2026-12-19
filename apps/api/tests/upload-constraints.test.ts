@@ -662,7 +662,9 @@ describe('S3 互換 API で確認する実体の属性', () => {
 
   // 大きさが分からない応答を 0 バイトとみなすと、上限の検査を通る。
   test('大きさのヘッダーが無いか空の応答は、数値にならない大きさ。', async () => {
-    for (const headers of [{}, { 'Content-Length': '' }]) {
+    for (const headers of [{}, { 'Content-Length': '' }] as Array<
+      Record<string, string>
+    >) {
       mock.method(
         globalThis,
         'fetch',

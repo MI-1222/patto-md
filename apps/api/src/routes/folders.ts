@@ -72,6 +72,7 @@ import {
 } from '../lib/folder-store.ts';
 import { verifyPasscode } from '../lib/passcode.ts';
 import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
+import { respondIfProtectedFolderSlugReserved } from '../middlewares/edit-scope.ts';
 import { createPatUserRateLimitMiddleware } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import {
@@ -228,6 +229,13 @@ foldersRouter.post(
         errorBody('カスタム URL を指定するにはログインが必要です。'),
         403,
       );
+    }
+
+    if (input.slug) {
+      const reserved = respondIfProtectedFolderSlugReserved(c, input.slug);
+      if (reserved) {
+        return reserved;
+      }
     }
 
     let parent: FolderRecord | undefined;
@@ -748,6 +756,21 @@ foldersRouter.put(
       if (denied) {
         return denied;
       }
+      // 自身の別名 (以前の slug) に戻す場合は、他のフォルダが横取りするのではないため、予約の判定を省く。
+      let isOwnAlias: boolean;
+      try {
+        isOwnAlias = (
+          await listFolderAliases(c.env.DB, loaded.folder.id)
+        ).includes(parsed.data.slug);
+      } catch (error) {
+        return respondToStoreError(c, error);
+      }
+      const reserved = isOwnAlias
+        ? null
+        : respondIfProtectedFolderSlugReserved(c, parsed.data.slug);
+      if (reserved) {
+        return reserved;
+      }
     }
 
     try {
@@ -978,6 +1001,11 @@ foldersRouter.post(
     const denied = rejectCustomSlugForAnonymousFolder(c, loaded.folder);
     if (denied) {
       return denied;
+    }
+
+    const reserved = respondIfProtectedFolderSlugReserved(c, parsed.data.alias);
+    if (reserved) {
+      return reserved;
     }
 
     try {

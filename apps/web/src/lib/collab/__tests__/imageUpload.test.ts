@@ -176,6 +176,10 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
         'turnstile-token',
       );
       expect(vi.mocked(requestUploadSign).mock.calls[0][3]).toBe('7days');
+      expect(vi.mocked(requestUploadSign).mock.calls[0][4]).toEqual({
+        documentId: 'doc-1',
+        token: 'pt_mod_x',
+      });
       expect(uploadToR2).toHaveBeenCalledWith(
         'https://r2.example.test/put',
         file,

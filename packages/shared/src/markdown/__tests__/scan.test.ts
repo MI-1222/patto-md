@@ -277,8 +277,8 @@ describe('scanImageReferences 軽い走査', () => {
     },
     {
       name: '先頭の BOM',
-      source: '﻿![a](/api/assets/k/a.png)\n',
-      replaced: `﻿![a](${HOSTED_PREFIX}/api/assets/k/a.png)\n`,
+      source: '\uFEFF![a](/api/assets/k/a.png)\n',
+      replaced: `\uFEFF![a](${HOSTED_PREFIX}/api/assets/k/a.png)\n`,
     },
     {
       name: '表のセルの中の画像',

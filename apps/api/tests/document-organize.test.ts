@@ -182,6 +182,7 @@ function createApi() {
     folderId: string,
     passcodeHash: string | null,
   ) => {
+    assert.ok(passcodeHash, '保護のフォルダのパスコードハッシュが未設定です。');
     const { token } = await createViewToken(
       getFolderViewSubject(folderId),
       resolveViewTokenSecret({ JWT_SECRET }, passcodeHash),
@@ -443,7 +444,7 @@ describe('文書の所有者による整理', () => {
         Authorization: `Bearer ${await api.issuePat('github:stranger', ['documents:write'])}`,
       },
       {},
-    ]) {
+    ] as Array<Record<string, string>>) {
       const res = await api.organize('docAaaaaaa01', { tags: ['x'] }, headers);
       assert.ok([401, 403].includes(res.status), String(res.status));
       assert.notEqual(res.status, 200);

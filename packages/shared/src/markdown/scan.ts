@@ -137,7 +137,7 @@ const NAMED_CHARACTER_REFERENCES: Readonly<Record<string, string>> = {
   gt: '>',
   quot: '"',
   apos: "'",
-  nbsp: ' ',
+  nbsp: '\u00a0',
 };
 
 /** 丸括弧の入れ子の上限 (micromark と同じ)。 */

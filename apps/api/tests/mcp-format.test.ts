@@ -14,9 +14,9 @@ describe('toSingleLine', () => {
     ['NUL', 'a\u0000b', 'a b'],
     ['ESC', 'a\u001b[31mb', 'a [31mb'],
     ['NEL (U+0085)', 'a\u0085b', 'a b'],
-    ['行区切り (U+2028)', 'a b', 'a b'],
-    ['段落区切り (U+2029)', 'a b', 'a b'],
-    ['右から左への上書き (U+202E)', 'a‮b', 'a b'],
+    ['行区切り (U+2028)', 'a\u2028b', 'a b'],
+    ['段落区切り (U+2029)', 'a\u2029b', 'a b'],
+    ['右から左への上書き (U+202E)', 'a\u202Eb', 'a b'],
     ['連続する空白', 'a   b\t\tc', 'a b c'],
     ['前後の空白', '  a  ', 'a'],
   ] as const) {
@@ -27,13 +27,13 @@ describe('toSingleLine', () => {
 
   test('ZWJ を残す。', () => {
     assert.strictEqual(
-      toSingleLine('\u{1F468}‍\u{1F4BB}'),
-      '\u{1F468}‍\u{1F4BB}',
+      toSingleLine('\u{1F468}\u200D\u{1F4BB}'),
+      '\u{1F468}\u200D\u{1F4BB}',
     );
   });
 
   test('ZWNJ を残す。', () => {
-    assert.strictEqual(toSingleLine('می‌خواهم'), 'می‌خواهم');
+    assert.strictEqual(toSingleLine('می\u200Cخواهم'), 'می\u200Cخواهم');
   });
 });
 

@@ -239,7 +239,7 @@ describe('更新の書き込みの条件', () => {
     const api = createApi();
     const { id, update } = await createEditable(api, {
       visibility: 'protected',
-      passcode: '1234',
+      passcode: '12345678',
     });
     api.hooks.beforeHead = () =>
       api.sqlite

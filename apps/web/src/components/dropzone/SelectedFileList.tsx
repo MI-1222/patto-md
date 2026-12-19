@@ -18,6 +18,7 @@ import { EyeIcon, EyeSlashIcon, LockIcon } from '../svg/ActionIcons';
 import { PublishSvg } from '../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
+import { AnonymousUploadWarning } from './AnonymousUploadWarning';
 import type { ParsedFiles, VirtualFile } from './types';
 import { compareRelativePaths } from './useFileDrop';
 import type {
@@ -128,6 +129,21 @@ interface SelectedFileListProps {
    */
   canSelectNeverExpiration?: boolean;
   /**
+   * ログインしないと公開できないか。真の間は、公開を止め、ログインが要ることを示す。
+   * 省略した場合は、偽として扱う。
+   */
+  isLoginRequiredToPublish?: boolean;
+  /**
+   * 公開が指定のフォルダの中に限られていて、投稿先のフォルダをまだ選んでいないか。
+   * 真の間は、公開を止め、フォルダを選ぶことを示す。省略した場合は、偽として扱う。
+   */
+  isFolderRequiredToPublish?: boolean;
+  /**
+   * 公開のボタンの近くに、悪質な文書を削除することがあるという注意書きを出すか。
+   * 一般のアップロードを許可しているサイトで真にする。省略した場合は、偽として扱う。
+   */
+  showAnonymousUploadWarning?: boolean;
+  /**
    * 公開の操作の上に置く、投稿先 (フォルダとタグ) の入力欄。
    * 省略した場合は、何も出さない。
    */
@@ -175,6 +191,9 @@ export function SelectedFileList({
   progressPercent = 0,
   publishErrorMessage = null,
   canSelectNeverExpiration,
+  isLoginRequiredToPublish = false,
+  isFolderRequiredToPublish = false,
+  showAnonymousUploadWarning = false,
   destinationFields,
   isDestinationValid = true,
   isDestinationPending = false,
@@ -290,7 +309,9 @@ export function SelectedFileList({
     isFilesReady &&
     Boolean(turnstileToken) &&
     isPasscodeValid &&
-    isDestinationValid;
+    isDestinationValid &&
+    !isLoginRequiredToPublish &&
+    !isFolderRequiredToPublish;
 
   /**
    * 公開処理を実行する。
@@ -802,21 +823,25 @@ export function SelectedFileList({
             </div>
           ) : !canPublish ? (
             <p className="text-xs text-amber-400/90">
-              {markdownFile === null
-                ? 'Markdownファイルをドロップしてください。'
-                : missingCount > 0 && !allowIncompletePublish
-                  ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、そのまま公開にチェックを入れてください。`
-                  : hasFileErrors
-                    ? 'ファイルエラーを解消してください。'
-                    : !isPasscodeValid
-                      ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
-                      : !isDestinationValid
-                        ? isDestinationPending
-                          ? '投稿先のフォルダを確認しています...'
-                          : '投稿先の入力を直してください。'
-                        : isFilesReady && !turnstileToken
-                          ? 'ボット検証(認証)を行っています...'
-                          : 'ファイルを解決中...'}
+              {isLoginRequiredToPublish
+                ? '公開するには、ログインしてください。'
+                : markdownFile === null
+                  ? 'Markdownファイルをドロップしてください。'
+                  : missingCount > 0 && !allowIncompletePublish
+                    ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、そのまま公開にチェックを入れてください。`
+                    : hasFileErrors
+                      ? 'ファイルエラーを解消してください。'
+                      : !isPasscodeValid
+                        ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
+                        : isFolderRequiredToPublish
+                          ? 'このサイトでは、指定のフォルダの中にだけ公開できます。投稿先のフォルダを選んでください。'
+                          : !isDestinationValid
+                            ? isDestinationPending
+                              ? '投稿先のフォルダを確認しています...'
+                              : '投稿先の入力を直してください。'
+                            : isFilesReady && !turnstileToken
+                              ? 'ボット検証(認証)を行っています...'
+                              : 'ファイルを解決中...'}
             </p>
           ) : (
             <p className="text-xs text-emerald-400">
@@ -950,6 +975,10 @@ export function SelectedFileList({
             )}
           </button>
         </div>
+
+        {showAnonymousUploadWarning && (
+          <AnonymousUploadWarning className="sm:text-right" />
+        )}
 
         <details className="rounded-lg border border-neutral-800 bg-neutral-900/40 px-3 py-2 text-xs text-neutral-400">
           <summary className="cursor-pointer text-neutral-300 select-none">

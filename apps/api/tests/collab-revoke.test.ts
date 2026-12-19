@@ -206,7 +206,7 @@ describe('文書の操作による通知', () => {
     );
 
     assert.equal(res.status, 200);
-    assert.deepEqual(api.calls, []);
+    assert.equal(api.calls.length, 0);
   });
 
   test('フォルダの移動では access を通知し、タグだけの変更では通知しない。', async () => {
@@ -220,7 +220,7 @@ describe('文書の操作による通知', () => {
       api.auth(api.editToken),
     );
     assert.equal(tagged.status, 200);
-    assert.deepEqual(api.calls, []);
+    assert.equal(api.calls.length, 0);
 
     // 現在と同じフォルダの指定は、移動にならない。
     const same = await api.send(
@@ -230,7 +230,7 @@ describe('文書の操作による通知', () => {
       api.auth(api.editToken),
     );
     assert.equal(same.status, 200);
-    assert.deepEqual(api.calls, []);
+    assert.equal(api.calls.length, 0);
 
     insertTopLevelFolder(api.sqlite, {
       id: 'moveTarget01',

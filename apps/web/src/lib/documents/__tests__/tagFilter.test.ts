@@ -49,7 +49,7 @@ describe('タグの絞り込みの状態(src/lib/documents/tagFilter.ts)', () =>
     });
 
     it('正のタグだけの AND は、チップへ戻す。全角の空白も区切りにする。', () => {
-      expect(parseTagFilterQuery('rust　議事録')).toEqual({
+      expect(parseTagFilterQuery('rust\u3000議事録')).toEqual({
         chips: ['rust', '議事録'],
         expression: '',
       });

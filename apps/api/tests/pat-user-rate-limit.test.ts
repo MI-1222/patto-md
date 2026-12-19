@@ -151,7 +151,7 @@ describe('PAT の利用者ごとの回数の制限', () => {
   /** 指定の回数だけ送り、応答の状態の一覧を返す。 */
   const sendTimes = async (
     times: number,
-    request: () => Promise<Response>,
+    request: () => Response | Promise<Response>,
   ): Promise<number[]> => {
     const statuses: number[] = [];
     for (let index = 0; index < times; index++) {

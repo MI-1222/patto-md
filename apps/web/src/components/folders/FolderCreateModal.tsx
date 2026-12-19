@@ -46,7 +46,7 @@ const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
 };
 
 /** 親の選択肢の字下げに使う文字。 */
-const INDENT = '　';
+const INDENT = '\u3000';
 
 /**
  * フォルダを作るモーダル。

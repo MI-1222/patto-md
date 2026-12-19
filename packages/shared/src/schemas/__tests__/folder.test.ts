@@ -214,10 +214,10 @@ describe('folderCreateRequestSchema', () => {
       folderCreateRequestSchema.safeParse({
         title: '資料',
         visibility: 'protected',
-        passcode: '  abcd  ',
+        passcode: '  abcd1234  ',
       }),
     );
-    expect(data.passcode).toBe('abcd');
+    expect(data.passcode).toBe('abcd1234');
   });
 
   it.each(['public', 'unlisted'])(
@@ -256,8 +256,8 @@ describe('folderUpdateRequestSchema', () => {
     ['投稿の受付', { acceptSubmissions: true }],
     ['投稿の受付の停止', { acceptSubmissions: false }],
     ['公開範囲 (保護以外)', { visibility: 'unlisted' }],
-    ['公開範囲とパスコード', { visibility: 'protected', passcode: 'abcd' }],
-    ['保護に変えず、パスコードだけ', { passcode: 'abcd' }],
+    ['公開範囲とパスコード', { visibility: 'protected', passcode: 'abcd1234' }],
+    ['保護に変えず、パスコードだけ', { passcode: 'abcd1234' }],
     ['タグの上限', { tagLimit: 50 }],
     ['タグの上限 0 件', { tagLimit: 0 }],
     ['タグの上限の既定値', { tagLimit: MAX_TAGS_PER_FOLDER }],
@@ -295,14 +295,14 @@ describe('folderUpdateRequestSchema の値の正規化と境界', () => {
         title: '  新しい名前  ',
         slug: ' New-Slug ',
         visibility: 'protected',
-        passcode: '  abcd  ',
+        passcode: '  abcd1234  ',
       }),
     );
     expect(data).toEqual({
       title: '新しい名前',
       slug: 'new-slug',
       visibility: 'protected',
-      passcode: 'abcd',
+      passcode: 'abcd1234',
     });
   });
 

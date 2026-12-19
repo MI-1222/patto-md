@@ -176,6 +176,15 @@ GitHub Actions のワークフローで行う。
 | APIの Workers の secret     | `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TURNSTILE_SECRET_KEY`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_SECRET`, `JWT_SECRET`, `AUTH_REDIRECT_BASE_URL`(任意) |
 
 - `ENVIRONMENT`, `GITHUB_CLIENT_ID`, `DISCORD_CLIENT_ID`, `R2_BUCKET_NAME` は`apps/api/wrangler.jsonc`の`vars`にある。`ENVIRONMENT`をsecretに登録しない
+- 自分の環境で、ログインしていない利用者の公開を禁止するときは、`apps/api/wrangler.jsonc`の`vars`に`"ALLOW_ANONYMOUS_UPLOAD": "false"`を足す(ローカルは`apps/api/.dev.vars`)。未設定と空文字は許可で、`true`と`false`以外の値は、設定が不正であるとして`/api/config`と公開の要求が`500`を返す
+  - 禁止すると、PATかセッションで利用者を特定できない文書の作成を拒否する。文書のトークンによる、既存の文書の更新は拒否しない
+  - Webは`GET /api/config`で設定を取得し、作成画面にログインの案内を出して公開を止める。許可している場合は、悪質な文書を削除することがあるという注意書きを、作成画面と公開のボタンの近くに出す
+- 自分の環境で、編集を指定のフォルダの中に限るときは、同じく`vars`に`"EDIT_PROTECTED_FOLDERS": "team,notes"`のように、フォルダのslugをカンマで区切って足す。未設定と空白だけの値は制限しない。slugの形式が不正な値と、20件を超える値は、設定が不正であるとして`/api/config`と書き込みの要求が`500`を返す
+  - 指定したフォルダと、その子孫のフォルダの中だけで、文書の作成、本文の更新、再公開、整理、削除、履歴の設定、同時編集ができる。フォルダに入っていない文書と、指定の外の文書は、閲覧だけできる。MCPの`publish_document`, `update_document`, `delete_document`にも同じ制限がかかる
+  - 指定の外の文書は、所有者でも削除や整理ができない。片付けるときは、いったん環境変数を外す
+  - 保護フォルダは、環境変数を指定する前に作る。指定した後は、同じslugのフォルダの作成、slugの変更、別名の追加が拒否される(他の利用者が同じslugのフォルダを作り、制限をすり抜けるのを防ぐ)。slugは、現在のslugと別名のどちらでも引くため、slugを変えても保護は外れない
+  - フォルダ自体の管理(作成、移動、設定、タグの削除)は制限しない。フォルダへの投稿の可否は、従来どおりフォルダの設定(投稿の受け付け、パスコード)で決まる。そのため、ログインした利用者だけに書かせるときは、`ALLOW_ANONYMOUS_UPLOAD`の禁止と、フォルダの投稿の受け付けの停止を組み合わせる
+  - 署名(`POST /api/upload/sign`)は、フォルダを受け取らないため制限しない。保護フォルダの外への登録は、登録の時点で拒否される
 - 自分の環境に構築するときは、`apps/api/wrangler.jsonc`の D1の`database_id`, R2のバケット名, OAuthのクライアントID と、`apps/web/wrangler.jsonc`の Turnstileのサイトキー を自分のものに変える。WebのService Bindingは、APIのWorker名`patto-md-api`を前提にしている
 - D1のマイグレーションはデプロイに含まれない。マイグレーションを含む版は、デプロイの前に`pnpm --filter @patto-md/api db:migrate:remote`で本番のD1に当てる。当て忘れると、足りない列やテーブルを参照するAPIがエラーになる
 - R2のライフサイクルルール(上の日数)と、ブラウザからのアップロードを許すCORSは、バケットの設定として手で入れる。CORSでは、`PUT`と、署名に含めるヘッダー(`Content-Type`, `If-None-Match`)を許可する。ライフサイクルルールが無いと、期限の切れたファイルの実体が削除されない

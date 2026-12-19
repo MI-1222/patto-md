@@ -335,7 +335,7 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     );
     await type('#folder-settings-passcode', 'abc');
     await submit();
-    expect(container.textContent).toContain('パスコードは 4〜32 文字');
+    expect(container.textContent).toContain('パスコードは 8〜32 文字');
     expect(mockedUpdateFolder).not.toHaveBeenCalled();
     await type('#folder-settings-passcode', 'letmein1');
     await submit();

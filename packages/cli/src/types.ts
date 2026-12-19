@@ -22,7 +22,7 @@ export interface PublishCommandOptions {
   expiration?: ExpirationPreset;
   /** ドキュメントの公開範囲(`'public' | 'unlisted' | 'protected'`)。既定値は `'unlisted'`。 */
   visibility?: DocumentVisibility;
-  /** パスコード保護時の暗証番号(4〜32文字)。 */
+  /** パスコード保護時の暗証番号(8〜32文字)。 */
   passcode?: string;
   /** ワンタイムで指定するパーソナルアクセストークン(PAT)。 */
   token?: string;

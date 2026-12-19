@@ -1,4 +1,5 @@
 import {
+  ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
   CAPABILITY_TOKEN_PATTERN,
   RATE_LIMIT_UPLOAD_SIGN_LIMIT,
   RATE_LIMIT_UPLOAD_SIGN_WINDOW_SECONDS,
@@ -8,6 +9,7 @@ import {
   z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { canSignWithDocumentToken } from '../lib/anonymous-upload.ts';
 import { extractBearerToken } from '../lib/auth.ts';
 import {
   canSignNeverWithDocumentToken,
@@ -15,6 +17,10 @@ import {
 } from '../lib/expiration-policy.ts';
 import { parseUserId } from '../lib/pat.ts';
 import { createPresignedPutUrl, generateR2Key } from '../lib/r2.ts';
+import {
+  INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
+  resolveAllowAnonymousUpload,
+} from '../lib/site-config.ts';
 import {
   createOptionalPatOrTurnstileMiddleware,
   createPatUserRateLimitMiddleware,
@@ -38,6 +44,9 @@ export const uploadRouter = new Hono<AppEnv>();
  * ただし、公開中の無期限の文書の ID (`documentId`) と、その文書の編集用・更新用のトークン
  * (`Authorization`) を指定した要求は、既存の文書の更新として匿名でも許す。
  * セッションや能力トークンがあっても、PAT が無ければ Turnstile の検証は省かない。
+ * 環境変数 `ALLOW_ANONYMOUS_UPLOAD` が `false` の場合は、匿名の署名を有効期限によらず 403 で拒否する。
+ * ただし、公開中で有効期限内の文書の ID と、その文書の編集用・更新用のトークンを指定した要求は、
+ * 既存の文書の更新として匿名でも許す。設定の値が不正な場合は 500 を返す。
  */
 uploadRouter.post(
   '/sign',
@@ -88,9 +97,21 @@ uploadRouter.post(
       documentId,
     } = parseResult.data;
 
+    let allowAnonymousUpload: boolean;
+    try {
+      allowAnonymousUpload = resolveAllowAnonymousUpload(c.env);
+    } catch (error) {
+      console.error('サイト設定の解決に失敗:', error);
+      return c.json(
+        { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
+        500,
+      );
+    }
+
     // 無期限のキーは R2 のライフサイクルで消えないため、利用者を特定できる要求に限る。
+    // 匿名の作成を禁止する設定でも、利用者を特定できる要求に限る。
     // 登録と同じく、PAT (ミドルウェアで検証済み) があれば PAT の利用者 ID を、無ければセッションを見る。
-    if (expiration === 'never') {
+    if (expiration === 'never' || !allowAnonymousUpload) {
       const patUser = c.get('patUser');
       const isUserIdentified = patUser
         ? parseUserId(patUser.userId) !== null
@@ -98,8 +119,9 @@ uploadRouter.post(
       let isDocumentUpdate = false;
       if (!isUserIdentified) {
         try {
-          isDocumentUpdate = await isNeverDocumentUpdate(
+          isDocumentUpdate = await isAnonymousDocumentUpdate(
             c.env.DB,
+            expiration,
             documentId,
             c.req.header('Authorization'),
           );
@@ -113,7 +135,13 @@ uploadRouter.post(
       }
       if (!isUserIdentified && !isDocumentUpdate) {
         return c.json(
-          { error: { message: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } },
+          {
+            error: {
+              message: allowAnonymousUpload
+                ? NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE
+                : ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
+            },
+          },
           403,
         );
       }
@@ -193,16 +221,21 @@ uploadRouter.post(
 );
 
 /**
- * 要求が、文書の能力トークンによる既存の無期限の文書の更新かを判定する。
+ * 利用者を特定できない要求が、文書の能力トークンによる既存の文書の更新かを判定する。
+ *
+ * 無期限 (`never`) の署名では、公開中の無期限の文書に限る。
+ * それ以外の署名では、公開中で有効期限内の文書であればよい。
  *
  * @param db - D1 データベース。
+ * @param expiration - 要求の有効期限のプリセット。
  * @param documentId - 要求で指定された文書の ID。
  * @param authHeader - 要求の `Authorization` ヘッダーの値。
- * @returns 無期限の文書の ID と、その文書の能力トークンがそろう場合は `true`。
+ * @returns 文書の ID と、その文書の能力トークンがそろう場合は `true`。
  * @throws {Error} D1 の参照に失敗した場合。
  */
-async function isNeverDocumentUpdate(
+async function isAnonymousDocumentUpdate(
   db: D1Database,
+  expiration: string,
   documentId: string | undefined,
   authHeader: string | undefined,
 ): Promise<boolean> {
@@ -210,5 +243,7 @@ async function isNeverDocumentUpdate(
   if (!documentId || !token || !CAPABILITY_TOKEN_PATTERN.test(token)) {
     return false;
   }
-  return canSignNeverWithDocumentToken(db, documentId, token);
+  return expiration === 'never'
+    ? canSignNeverWithDocumentToken(db, documentId, token)
+    : canSignWithDocumentToken(db, documentId, token);
 }

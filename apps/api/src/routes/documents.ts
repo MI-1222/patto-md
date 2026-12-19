@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import {
+  ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
   DOCUMENT_META_EXCERPT_BYTES,
   documentClaimRequestSchema,
   documentCommitRequestSchema,
@@ -93,6 +94,10 @@ import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
 } from '../lib/expiration-policy.ts';
+import {
+  INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
+  resolveAllowAnonymousUpload,
+} from '../lib/site-config.ts';
 import { authorizeFolderPost } from '../lib/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
@@ -169,6 +174,10 @@ import {
 import { buildDocumentScope } from '../lib/document-scope.ts';
 import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
+import {
+  createEditScopeMiddleware,
+  respondIfEditNotAllowedInFolder,
+} from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import { createTurnstileMiddleware } from '../middlewares/turnstile.ts';
@@ -237,6 +246,10 @@ async function respondIfStorageQuotaExceeded(
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
  * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
+ * 環境変数 `ALLOW_ANONYMOUS_UPLOAD` が `false` の場合は、有効期限によらず、匿名の登録を R2 を確認せずに 403 で拒否する。
+ * 設定の値が不正な場合は 500 を返す。
+ * 環境変数 `EDIT_PROTECTED_FOLDERS` を指定したサイトでは、保護フォルダ (子孫を含む) の中への登録に限り、
+ * フォルダを指定しない登録と、保護フォルダの外への登録を、R2 を確認せずに 403 で拒否する。
  * フォルダ (`folderId`) を指定する場合は、フォルダの管理者か、投稿を受け付けるフォルダ (保護なら閲覧認証も要る) に限り、
  * 存在しなければ 404、投稿できなければ 403 または 401 を、R2 の確認より前に返す。
  * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
@@ -339,6 +352,35 @@ documentsRouter.post(
         ownerUserId = sessionUser.providerUserId;
         ownerProvider = sessionUser.provider;
       }
+    }
+
+    // 匿名の作成を禁止する設定では、所有者を特定できない要求を R2 の確認より前に拒否する。
+    if (!ownerUserId) {
+      let allowAnonymousUpload: boolean;
+      try {
+        allowAnonymousUpload = resolveAllowAnonymousUpload(c.env);
+      } catch (error) {
+        console.error('サイト設定の解決に失敗:', error);
+        return c.json(
+          { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
+          500,
+        );
+      }
+      if (!allowAnonymousUpload) {
+        return c.json(
+          { error: { message: ANONYMOUS_UPLOAD_DISABLED_MESSAGE } },
+          403,
+        );
+      }
+    }
+
+    // 編集を保護フォルダに限る設定では、保護フォルダの外への作成を、R2 の確認より前に拒否する。
+    const scopeRejection = await respondIfEditNotAllowedInFolder(
+      c,
+      requestedFolderId,
+    );
+    if (scopeRejection) {
+      return scopeRejection;
     }
 
     // 投稿先のフォルダは、R2 の確認より前に確かめる。投稿できない要求で R2 を読ませない。
@@ -1833,6 +1875,7 @@ documentsRouter.patch(
     windowSeconds: RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit'),
+  createEditScopeMiddleware(),
   async (c) => {
     c.header('Cache-Control', 'no-store');
     const id = c.get('authDoc')!.id;
@@ -1941,6 +1984,7 @@ documentsRouter.put(
     windowSeconds: RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('modify'),
+  createEditScopeMiddleware(),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
@@ -2502,6 +2546,7 @@ documentsRouter.patch(
     windowSeconds: RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
+  createEditScopeMiddleware(),
   async (c) => {
     c.header('Cache-Control', 'no-store');
     const authDoc = c.get('authDoc')!;
@@ -2534,6 +2579,16 @@ documentsRouter.patch(
     let nextFolderId = currentFolderId;
     if (requestedFolderId !== undefined) {
       nextFolderId = requestedFolderId;
+      // 編集を保護フォルダに限る設定では、保護フォルダの外へ文書を移さない。
+      if (requestedFolderId !== currentFolderId) {
+        const scopeRejection = await respondIfEditNotAllowedInFolder(
+          c,
+          requestedFolderId,
+        );
+        if (scopeRejection) {
+          return scopeRejection;
+        }
+      }
       if (requestedFolderId !== null && requestedFolderId !== currentFolderId) {
         try {
           const target = await findFolderById(c.env.DB, requestedFolderId);
@@ -2717,6 +2772,7 @@ documentsRouter.delete(
     windowSeconds: RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit', { allowFolderAdmin: true }),
+  createEditScopeMiddleware(),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
@@ -2808,6 +2864,7 @@ documentsRouter.post(
     windowSeconds: RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
   }),
   createDocumentAuthMiddleware('edit'),
+  createEditScopeMiddleware(),
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;

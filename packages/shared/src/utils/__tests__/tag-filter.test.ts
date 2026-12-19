@@ -33,7 +33,7 @@ describe('parseTagFilter の成功', () => {
     ['空白区切りは AND', 'a b', and(tag('a'), tag('b'))],
     ['3 つの AND', 'a b c', and(tag('a'), tag('b'), tag('c'))],
     ['連続した空白', 'a   b', and(tag('a'), tag('b'))],
-    ['全角空白も区切り', 'a　b', and(tag('a'), tag('b'))],
+    ['全角空白も区切り', 'a\u3000b', and(tag('a'), tag('b'))],
     ['縦棒は OR', 'a|b', or(tag('a'), tag('b'))],
     ['縦棒の前後の空白', 'a | b', or(tag('a'), tag('b'))],
     [
@@ -77,7 +77,7 @@ describe('parseTagFilter の成功', () => {
     ],
     [
       '全角の括弧、縦棒、ハイフンマイナス',
-      '（設計｜運用）　－古い',
+      '（設計｜運用）\u3000－古い',
       and(or(tag('設計'), tag('運用')), not(tag('古い'))),
     ],
     ['途中のハイフン', 'a-b', tag('a-b')],
