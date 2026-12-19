@@ -138,7 +138,10 @@ describe('貸出の判定', () => {
           .prepare('SELECT collab_until FROM documents WHERE id = ?')
           .get(id) as { collab_until: string | null }
       ).collab_until;
-    assert.equal(until, new Date(now.getTime() + COLLAB_LEASE_MS).toISOString());
+    assert.equal(
+      until,
+      new Date(now.getTime() + COLLAB_LEASE_MS).toISOString(),
+    );
     assert.equal(read(), until);
 
     await releaseCollabLease(db, id);

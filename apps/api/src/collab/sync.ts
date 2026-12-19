@@ -267,7 +267,9 @@ function isAcceptableAwarenessState(state: string): boolean {
   }
   try {
     const parsed: unknown = JSON.parse(state);
-    return parsed === null || (typeof parsed === 'object' && !Array.isArray(parsed));
+    return (
+      parsed === null || (typeof parsed === 'object' && !Array.isArray(parsed))
+    );
   } catch {
     return false;
   }
@@ -310,7 +312,11 @@ export type StatusPayload =
   /** 文書への保存に成功。`updatedAt` は新しい版の日時 (確定する編集が無かった場合は `null`)。`pending` は、保存後にも未保存の編集があるか。 */
   | { type: 'saved'; updatedAt: string | null; pending: boolean }
   /** 文書への保存に失敗、または題名と概要が不正。保存の失敗では、編集は部屋に残り、後で再試行する。 */
-  | { type: 'error'; reason: 'quota' | 'too-large' | 'failed' | 'invalid'; message: string };
+  | {
+      type: 'error';
+      reason: 'quota' | 'too-large' | 'failed' | 'invalid';
+      message: string;
+    };
 
 /**
  * 保存の状態の通知を、メッセージ (種別つき) にする。
@@ -376,7 +382,9 @@ export class CollabSync {
    * @param listener - 更新のたびに呼ぶ関数。
    * @returns 購読を解除する関数。
    */
-  onUpdate(listener: (update: Uint8Array, origin: unknown) => void): () => void {
+  onUpdate(
+    listener: (update: Uint8Array, origin: unknown) => void,
+  ): () => void {
     this.updateListeners.add(listener);
     return () => this.updateListeners.delete(listener);
   }

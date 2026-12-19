@@ -121,7 +121,10 @@ describe('同時編集の確定保存', () => {
     assert.notEqual(current.content_r2_key, oldKey);
     assert.equal(objects.get(current.content_r2_key), '# 新しい本文');
     assert.equal(objects.has(oldKey), false);
-    assert.equal(current.content_size, new TextEncoder().encode('# 新しい本文').length);
+    assert.equal(
+      current.content_size,
+      new TextEncoder().encode('# 新しい本文').length,
+    );
     assert.notEqual(current.updated_at, BASE);
     assert.equal(current.title, '元の題名');
     assert.equal(current.description, '元の概要');
@@ -139,7 +142,9 @@ describe('同時編集の確定保存', () => {
   test('基準の本文から文書の本文が変わっていたら、何も書き込まずに conflict を返す。', async () => {
     const { commit, row, objects, sqlite } = createFixture();
     sqlite
-      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
+      .prepare(
+        "UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'",
+      )
       .run();
     const before = objects.size;
 
@@ -177,7 +182,9 @@ describe('同時編集の確定保存', () => {
     const { commit, row, objects, sqlite, hooks, oldKey } = createFixture();
     hooks.beforeBatch = () => {
       sqlite
-        .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
+        .prepare(
+          "UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'",
+        )
         .run();
     };
 
@@ -280,7 +287,9 @@ describe('同時編集の確定保存', () => {
   test('本文が単一ファイルの上限を超える場合は too-large を返す。', async () => {
     const { commit } = createFixture();
 
-    const result = await commit({ markdown: 'a'.repeat(MAX_SINGLE_FILE_SIZE + 1) });
+    const result = await commit({
+      markdown: 'a'.repeat(MAX_SINGLE_FILE_SIZE + 1),
+    });
 
     assert.equal(result.status, 'too-large');
   });

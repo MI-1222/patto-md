@@ -103,7 +103,9 @@ export class CollabRoom implements DurableObject {
       }
     });
     // クライアントの生存確認を、Object を起こさずに返す。
-    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair('ping', 'pong'),
+    );
   }
 
   /**
@@ -196,7 +198,8 @@ export class CollabRoom implements DurableObject {
       socket.close(CLOSE_CODE_ROOM_NOT_READY, '部屋の準備が済んでいません。');
       return;
     }
-    const attachment = socket.deserializeAttachment() as ConnectionAttachment | null;
+    const attachment =
+      socket.deserializeAttachment() as ConnectionAttachment | null;
     if (!attachment) {
       socket.close(CLOSE_CODE_ROOM_NOT_READY, '接続の情報がありません。');
       return;
@@ -253,7 +256,8 @@ export class CollabRoom implements DurableObject {
 
   /** 接続を部屋から外し、最後の接続だった場合は、すぐに保存し、文書へ確定する。 */
   private async release(socket: WebSocket): Promise<void> {
-    const attachment = socket.deserializeAttachment() as ConnectionAttachment | null;
+    const attachment =
+      socket.deserializeAttachment() as ConnectionAttachment | null;
     if (!attachment) {
       return;
     }
@@ -520,7 +524,8 @@ export class CollabRoom implements DurableObject {
 
   /** WebSocket を、部屋の接続として包む。接続の情報が無い場合は `null`。 */
   private toConnection(socket: WebSocket): RoomConnection | null {
-    const attachment = socket.deserializeAttachment() as ConnectionAttachment | null;
+    const attachment =
+      socket.deserializeAttachment() as ConnectionAttachment | null;
     if (!attachment) {
       return null;
     }

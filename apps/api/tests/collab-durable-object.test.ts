@@ -76,7 +76,8 @@ async function createFixture(
     readOnly?: boolean;
   } = {},
 ) {
-  (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class {};
+  (globalThis as Record<string, unknown>).WebSocketRequestResponsePair =
+    class {};
 
   // 文書の保存先 (D1 と R2)。
   const { db, sqlite } = createSqliteD1();
@@ -186,10 +187,10 @@ async function createFixture(
     setWebSocketAutoResponse: () => {},
     acceptWebSocket: () => {},
   };
-  const room = new CollabRoom(
-    ctx as unknown as DurableObjectState,
-    { DB: db, BUCKET: bucket },
-  );
+  const room = new CollabRoom(ctx as unknown as DurableObjectState, {
+    DB: db,
+    BUCKET: bucket,
+  });
   await Promise.all(pending);
 
   return {
@@ -215,7 +216,9 @@ async function createFixture(
       ).collab_until,
     setLease: () =>
       sqlite
-        .prepare("UPDATE documents SET collab_until = '2099-01-01T00:00:00.000Z'")
+        .prepare(
+          "UPDATE documents SET collab_until = '2099-01-01T00:00:00.000Z'",
+        )
         .run(),
   };
 }
@@ -326,12 +329,17 @@ describe('同時編集の Durable Object の確定', () => {
   test('文書が部屋の外で更新されていた場合は、接続を閉じ、部屋の状態を捨てる。', async () => {
     const fixture = await createFixture();
     fixture.sqlite
-      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
+      .prepare(
+        "UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'",
+      )
       .run();
 
     await fixture.room.alarm();
 
-    assert.equal(fixture.sockets[0]!.closed[0]?.code, CLOSE_CODE_DOCUMENT_CHANGED);
+    assert.equal(
+      fixture.sockets[0]!.closed[0]?.code,
+      CLOSE_CODE_DOCUMENT_CHANGED,
+    );
     assert.equal(fixture.roomStore.load().state, null);
     assert.equal(fixture.document().title, '元の題名');
   });
@@ -352,7 +360,9 @@ describe('同時編集の Durable Object の確定', () => {
       updateMessage(Y.encodeStateAsUpdate(new Y.Doc())),
     );
     fixture.sqlite
-      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
+      .prepare(
+        "UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'",
+      )
       .run();
 
     await fixture.room.alarm();
@@ -469,7 +479,9 @@ describe('同時編集の Durable Object の確定', () => {
     const fixture = await createFixture();
     fixture.setLease();
     fixture.sqlite
-      .prepare("UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'")
+      .prepare(
+        "UPDATE documents SET content_r2_key = 'exp-7d/uploads/other/content.md'",
+      )
       .run();
 
     await fixture.room.alarm();

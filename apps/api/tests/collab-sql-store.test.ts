@@ -91,7 +91,9 @@ describe('部屋の SQLite の保存先', () => {
     );
 
     store.save({ state, seeded: true, baseContentKey: null });
-    const rows = database.prepare('SELECT COUNT(*) AS n FROM room_state').get() as {
+    const rows = database
+      .prepare('SELECT COUNT(*) AS n FROM room_state')
+      .get() as {
       n: number;
     };
 
@@ -108,8 +110,14 @@ describe('部屋の SQLite の保存先', () => {
       baseContentKey: 'v1',
     });
 
-    store.save({ state: new Uint8Array([9]), seeded: true, baseContentKey: null });
-    const rows = database.prepare('SELECT COUNT(*) AS n FROM room_state').get() as {
+    store.save({
+      state: new Uint8Array([9]),
+      seeded: true,
+      baseContentKey: null,
+    });
+    const rows = database
+      .prepare('SELECT COUNT(*) AS n FROM room_state')
+      .get() as {
       n: number;
     };
 
@@ -123,12 +131,20 @@ describe('部屋の SQLite の保存先', () => {
 
     store.save({ state: null, seeded: true, baseContentKey: 'v1' });
 
-    assert.deepEqual(store.load(), { ...EMPTY, seeded: true, baseContentKey: 'v1' });
+    assert.deepEqual(store.load(), {
+      ...EMPTY,
+      seeded: true,
+      baseContentKey: 'v1',
+    });
   });
 
   test('消去すると、空の状態に戻る。', () => {
     const store = createSqlRoomStore(createSql().options);
-    store.save({ state: new Uint8Array([1]), seeded: true, baseContentKey: 'v1' });
+    store.save({
+      state: new Uint8Array([1]),
+      seeded: true,
+      baseContentKey: 'v1',
+    });
 
     store.clear();
 
@@ -156,7 +172,11 @@ describe('部屋の SQLite の保存先', () => {
     assert.equal(loaded.lastRevisionAt, '2026-12-19T00:00:00.000Z');
     assert.equal(loaded.saveRequested, true);
 
-    store.save({ state: new Uint8Array([1]), seeded: true, baseContentKey: 'v1' });
+    store.save({
+      state: new Uint8Array([1]),
+      seeded: true,
+      baseContentKey: 'v1',
+    });
     const cleared = store.load();
     assert.equal(cleared.uncommitted, false);
     assert.equal(cleared.pendingMeta, null);
@@ -179,7 +199,11 @@ describe('部屋の SQLite の保存先', () => {
   test('保存の途中で失敗すると、前の状態が残る。', () => {
     const { options } = createSql();
     const store = createSqlRoomStore(options);
-    store.save({ state: new Uint8Array([1]), seeded: true, baseContentKey: 'v1' });
+    store.save({
+      state: new Uint8Array([1]),
+      seeded: true,
+      baseContentKey: 'v1',
+    });
     const failing = createSqlRoomStore({
       ...options,
       sql: {
@@ -193,7 +217,11 @@ describe('部屋の SQLite の保存先', () => {
     });
 
     assert.throws(() =>
-      failing.save({ state: new Uint8Array([2]), seeded: true, baseContentKey: 'v2' }),
+      failing.save({
+        state: new Uint8Array([2]),
+        seeded: true,
+        baseContentKey: 'v2',
+      }),
     );
 
     assert.deepEqual([...store.load().state!], [1]);

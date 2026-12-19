@@ -21,7 +21,11 @@ import {
 } from '../src/collab/sync.ts';
 
 /** クライアントを模す、Yjs の文書とサーバーとのやり取り。 */
-function createClient(sync: CollabSync, connectionId: string, readOnly = false) {
+function createClient(
+  sync: CollabSync,
+  connectionId: string,
+  readOnly = false,
+) {
   const doc = new Y.Doc();
   /** サーバーへ送ったメッセージ。 */
   const sentUpdates: Uint8Array[] = [];
@@ -138,7 +142,10 @@ describe('CollabSync の本文', () => {
     const original = new CollabSync();
     original.seed('');
 
-    const restored = new CollabSync(original.encodeState(), original.hasSeeded());
+    const restored = new CollabSync(
+      original.encodeState(),
+      original.hasSeeded(),
+    );
 
     assert.equal(restored.seed('別の本文'), false);
     assert.equal(restored.getText(), '');
@@ -163,7 +170,10 @@ describe('CollabSync の同期', () => {
 
     client.connect();
 
-    assert.equal(client.doc.getText(COLLAB_TEXT_NAME).toString(), 'サーバーの本文');
+    assert.equal(
+      client.doc.getText(COLLAB_TEXT_NAME).toString(),
+      'サーバーの本文',
+    );
   });
 
   test('クライアントの編集が、サーバーと他のクライアントに届く。', () => {
@@ -238,7 +248,8 @@ describe('CollabSync の同期', () => {
       CollabProtocolError,
     );
     assert.throws(
-      () => sync.receive('a', new Uint8Array([MESSAGE_SYNC]), { readOnly: false }),
+      () =>
+        sync.receive('a', new Uint8Array([MESSAGE_SYNC]), { readOnly: false }),
       CollabProtocolError,
     );
     assert.throws(
@@ -283,7 +294,10 @@ describe('AwarenessRelay', () => {
 
   test('時計が古い、または同じ更新は、取り込まない。', () => {
     const relay = new AwarenessRelay();
-    relay.apply(awarenessUpdate([{ clientId: 1, clock: 5, state: { v: 'new' } }]), 'a');
+    relay.apply(
+      awarenessUpdate([{ clientId: 1, clock: 5, state: { v: 'new' } }]),
+      'a',
+    );
 
     const stale = relay.apply(
       awarenessUpdate([{ clientId: 1, clock: 5, state: { v: 'same' } }]),
@@ -310,7 +324,10 @@ describe('AwarenessRelay', () => {
 
   test('同じクライアントの識別子で別の接続から更新が届くと、持ち主を付け替え、旧い接続の退出で消さない。', () => {
     const relay = new AwarenessRelay();
-    relay.apply(awarenessUpdate([{ clientId: 1, clock: 1, state: { v: 'old' } }]), 'old-conn');
+    relay.apply(
+      awarenessUpdate([{ clientId: 1, clock: 1, state: { v: 'old' } }]),
+      'old-conn',
+    );
 
     const moved = relay.apply(
       awarenessUpdate([{ clientId: 1, clock: 2, state: { v: 'new' } }]),
@@ -326,8 +343,14 @@ describe('AwarenessRelay', () => {
   test('退出を知らせたクライアントは、接続のクライアント数の枠を使わない。', () => {
     const relay = new AwarenessRelay();
     for (let index = 0; index < 20; index += 1) {
-      relay.apply(awarenessUpdate([{ clientId: 500 + index, clock: 1, state: {} }]), 'a');
-      relay.apply(awarenessUpdate([{ clientId: 500 + index, clock: 2, state: null }]), 'a');
+      relay.apply(
+        awarenessUpdate([{ clientId: 500 + index, clock: 1, state: {} }]),
+        'a',
+      );
+      relay.apply(
+        awarenessUpdate([{ clientId: 500 + index, clock: 2, state: null }]),
+        'a',
+      );
     }
 
     const next = relay.apply(
@@ -341,7 +364,9 @@ describe('AwarenessRelay', () => {
   test('大きすぎる状態と、1 接続のクライアント数の上限を超える分は、捨てる。', () => {
     const relay = new AwarenessRelay();
     const tooLarge = relay.apply(
-      awarenessUpdate([{ clientId: 1, clock: 1, state: { v: 'x'.repeat(5000) } }]),
+      awarenessUpdate([
+        { clientId: 1, clock: 1, state: { v: 'x'.repeat(5000) } },
+      ]),
       'a',
     );
     const many = relay.apply(
@@ -368,18 +393,28 @@ describe('AwarenessRelay', () => {
       ]),
       'conn-a',
     );
-    relay.apply(awarenessUpdate([{ clientId: 3, clock: 1, state: {} }]), 'conn-b');
+    relay.apply(
+      awarenessUpdate([{ clientId: 3, clock: 1, state: {} }]),
+      'conn-b',
+    );
 
     const removal = relay.release('conn-a');
 
     assert.deepEqual(
-      readAwareness(removal!).map((item) => [item.clientId, item.clock, item.state]),
+      readAwareness(removal!).map((item) => [
+        item.clientId,
+        item.clock,
+        item.state,
+      ]),
       [
         [1, 4, null],
         [2, 2, null],
       ],
     );
-    assert.deepEqual(readAwareness(relay.snapshot()!).map((item) => item.clientId), [3]);
+    assert.deepEqual(
+      readAwareness(relay.snapshot()!).map((item) => item.clientId),
+      [3],
+    );
   });
 
   test('クライアントを持たない接続の退出は、`null` を返す。全員が退出した全体の状態は `null`。', () => {
@@ -503,16 +538,20 @@ describe('CollabSync の上限', () => {
     const nested = new Y.Doc();
     nested.getText(COLLAB_TEXT_NAME).insertEmbed(0, { image: 'x' });
     const typed = new Y.Doc();
-    typed.getText(COLLAB_TEXT_NAME).applyDelta([
-      { insert: 'a', attributes: { bold: true } },
-    ]);
+    typed
+      .getText(COLLAB_TEXT_NAME)
+      .applyDelta([{ insert: 'a', attributes: { bold: true } }]);
 
     for (const source of [nested, typed]) {
       assert.throws(
         () =>
-          sync.receive('a', encodeUpdateMessage(Y.encodeStateAsUpdate(source)), {
-            readOnly: false,
-          }),
+          sync.receive(
+            'a',
+            encodeUpdateMessage(Y.encodeStateAsUpdate(source)),
+            {
+              readOnly: false,
+            },
+          ),
         CollabProtocolError,
       );
     }
@@ -531,8 +570,7 @@ describe('CollabSync の上限', () => {
     assert.ok(first.byteLength > 0);
 
     assert.throws(
-      () =>
-        sync.receive('a', encodeUpdateMessage(second), { readOnly: false }),
+      () => sync.receive('a', encodeUpdateMessage(second), { readOnly: false }),
       CollabProtocolError,
     );
     assert.equal(sync.doc.store.pendingStructs, null);
@@ -556,7 +594,9 @@ describe('CollabSync の上限', () => {
   test('読み取り専用の接続の大きすぎる本文の更新は、取り込まずに無視する。', () => {
     const sync = new CollabSync();
     const source = new Y.Doc();
-    source.getText(COLLAB_TEXT_NAME).insert(0, 'a'.repeat(MAX_COLLAB_TEXT_LENGTH + 1));
+    source
+      .getText(COLLAB_TEXT_NAME)
+      .insert(0, 'a'.repeat(MAX_COLLAB_TEXT_LENGTH + 1));
     const message = encodeUpdateMessage(Y.encodeStateAsUpdate(source));
 
     sync.receive('v', message, { readOnly: true });
@@ -604,7 +644,10 @@ describe('AwarenessRelay の検査', () => {
   test('退出済みの項目は、上限を超えた分を古い順に捨てる。', () => {
     const relay = new AwarenessRelay();
     for (let index = 0; index < 300; index += 1) {
-      relay.apply(awarenessUpdate([{ clientId: 1000 + index, clock: 1, state: {} }]), `c${index}`);
+      relay.apply(
+        awarenessUpdate([{ clientId: 1000 + index, clock: 1, state: {} }]),
+        `c${index}`,
+      );
       relay.release(`c${index}`);
     }
 

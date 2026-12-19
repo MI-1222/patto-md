@@ -91,7 +91,11 @@ export function createSqlRoomStore(options: SqlStoreOptions): RoomStore {
           'pendingMeta',
           snapshot.pendingMeta ? JSON.stringify(snapshot.pendingMeta) : null,
         );
-        writeOptionalMeta(sql, 'lastRevisionAt', snapshot.lastRevisionAt ?? null);
+        writeOptionalMeta(
+          sql,
+          'lastRevisionAt',
+          snapshot.lastRevisionAt ?? null,
+        );
         upsertMeta(sql, 'saveRequested', snapshot.saveRequested ? '1' : '0');
       });
     },

@@ -3159,7 +3159,12 @@ documentsRouter.post(
           WHERE id = ? AND updated_at = ? AND status = ?
             AND ${COLLAB_LEASE_FREE_SQL}
         )`,
-        params: [id, authDoc.updated_at, authDoc.status, new Date().toISOString()],
+        params: [
+          id,
+          authDoc.updated_at,
+          authDoc.status,
+          new Date().toISOString(),
+        ],
       };
 
       // キーが変わらない添付の行は、書き直さない。

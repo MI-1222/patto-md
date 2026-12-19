@@ -12,7 +12,10 @@ import {
   COLLAB_DOCUMENT_ID_HEADER,
   COLLAB_READ_ONLY_HEADER,
 } from '../collab/durable-object.ts';
-import { createCollabTicket, verifyCollabTicket } from '../lib/collab-ticket.ts';
+import {
+  createCollabTicket,
+  verifyCollabTicket,
+} from '../lib/collab-ticket.ts';
 import { resolveAllowedOrigin } from '../lib/cors.ts';
 import { resolveDocumentViewAccess } from '../lib/document-view-access.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
@@ -69,10 +72,7 @@ collabRouter.post(
       );
     }
     if (access.status !== 'granted') {
-      return c.json(
-        { error: { message: '閲覧の認証が必要です。' } },
-        403,
-      );
+      return c.json({ error: { message: '閲覧の認証が必要です。' } }, 403);
     }
 
     try {
@@ -95,10 +95,7 @@ collabRouter.post(
 
 collabRouter.get('/:id/collab', async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') {
-    return c.json(
-      { error: { message: 'WebSocket の接続が必要です。' } },
-      426,
-    );
+    return c.json({ error: { message: 'WebSocket の接続が必要です。' } }, 426);
   }
 
   // 他のサイトのページからの接続を拒む。オリジンの無い要求 (CLI など) は、チケットで認可する。
@@ -107,23 +104,25 @@ collabRouter.get('/:id/collab', async (c) => {
     origin &&
     !resolveAllowedOrigin(origin, c.req.url, c.env.FRONTEND_ORIGIN)
   ) {
-    return c.json({ error: { message: '許可されていないオリジンです。' } }, 403);
+    return c.json(
+      { error: { message: '許可されていないオリジンです。' } },
+      403,
+    );
   }
 
   const id = c.req.param('id');
   const ticket = c.req.query('ticket');
   // D1 を引く前に、JWT の形でないチケットを弾く。
   if (!SLUG_PATTERN.test(id) || !ticket || ticket.split('.').length !== 3) {
-    return c.json({ error: { message: 'チケットが指定されていません。' } }, 401);
+    return c.json(
+      { error: { message: 'チケットが指定されていません。' } },
+      401,
+    );
   }
 
   let doc: Pick<
     AuthenticatedDocument,
-    | 'id'
-    | 'status'
-    | 'expires_at'
-    | 'passcode_hash'
-    | 'content_r2_key'
+    'id' | 'status' | 'expires_at' | 'passcode_hash' | 'content_r2_key'
   > | null;
   try {
     doc = await c.env.DB.prepare(
@@ -140,7 +139,10 @@ collabRouter.get('/:id/collab', async (c) => {
     );
   }
   if (!doc || !isCollaborative(doc, new Date())) {
-    return c.json({ error: { message: 'ドキュメントが見つかりません。' } }, 404);
+    return c.json(
+      { error: { message: 'ドキュメントが見つかりません。' } },
+      404,
+    );
   }
 
   try {
@@ -151,10 +153,7 @@ collabRouter.get('/:id/collab', async (c) => {
       doc.passcode_hash,
     );
     if (!role) {
-      return c.json(
-        { error: { message: '無効なチケットです。' } },
-        401,
-      );
+      return c.json({ error: { message: '無効なチケットです。' } }, 401);
     }
   } catch (error) {
     console.error('同時編集のチケットの検証に失敗:', error);

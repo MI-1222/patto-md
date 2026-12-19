@@ -103,7 +103,11 @@ describe('CollabRoomCore の準備', () => {
     const room = new CollabRoomCore(store);
     const seed = createSeedLoader('# 見出し\r\n本文');
 
-    await room.prepare({ documentId: 'doc1', contentKey: 'v1', loadSeedText: seed.loadSeedText });
+    await room.prepare({
+      documentId: 'doc1',
+      contentKey: 'v1',
+      loadSeedText: seed.loadSeedText,
+    });
 
     assert.equal(room.getText(), '# 見出し\n本文');
     assert.equal(seed.state.calls, 1);
@@ -196,7 +200,11 @@ describe('CollabRoomCore の準備', () => {
 
     const roomB = new CollabRoomCore(createStore(first.current()).store);
     const seed = createSeedLoader('使われない');
-    await roomB.prepare({ documentId: 'doc1', contentKey: 'v1', loadSeedText: seed.loadSeedText });
+    await roomB.prepare({
+      documentId: 'doc1',
+      contentKey: 'v1',
+      loadSeedText: seed.loadSeedText,
+    });
 
     assert.equal(roomB.getText(), '保存された本文');
     assert.equal(seed.state.calls, 0);
@@ -278,7 +286,11 @@ describe('CollabRoomCore の準備', () => {
     });
     const seed = createSeedLoader('別の本文');
 
-    await room.prepare({ documentId: 'doc1', contentKey: 'v1', loadSeedText: seed.loadSeedText });
+    await room.prepare({
+      documentId: 'doc1',
+      contentKey: 'v1',
+      loadSeedText: seed.loadSeedText,
+    });
 
     assert.equal(room.getText(), '本文');
     assert.equal(seed.state.calls, 0);
@@ -321,7 +333,8 @@ describe('CollabRoomCore の接続', () => {
     handshake(room, 'alice', alice.sent, aliceDoc);
     handshake(room, 'bob', bob.sent, bobDoc);
     aliceDoc.on('update', (update: Uint8Array, origin: unknown) => {
-      if (origin !== 'server') room.receive('alice', encodeUpdateMessage(update));
+      if (origin !== 'server')
+        room.receive('alice', encodeUpdateMessage(update));
     });
     bob.sent.length = 0;
 
@@ -353,9 +366,10 @@ describe('CollabRoomCore の接続', () => {
 
     room.receive('alice', new Uint8Array([99]));
 
-    assert.deepEqual(alice.closed.map((item) => item.code), [
-      CLOSE_CODE_PROTOCOL_VIOLATION,
-    ]);
+    assert.deepEqual(
+      alice.closed.map((item) => item.code),
+      [CLOSE_CODE_PROTOCOL_VIOLATION],
+    );
     assert.equal(room.connectionCount(), 1);
   });
 
@@ -463,7 +477,8 @@ function edit(room: CollabRoomCore, text: string): void {
   room.addConnection(connection.connection);
   handshake(room, 'editor', connection.sent, doc);
   doc.on('update', (update: Uint8Array, origin: unknown) => {
-    if (origin !== 'server') room.receive('editor', encodeUpdateMessage(update));
+    if (origin !== 'server')
+      room.receive('editor', encodeUpdateMessage(update));
   });
   const content = doc.getText(COLLAB_TEXT_NAME);
   content.delete(0, content.length);
@@ -488,7 +503,10 @@ function rawMetaMessage(text: string): Uint8Array {
 }
 
 /** 保存の状態の通知を読む。 */
-function readStatus(message: Uint8Array): { type: string; [key: string]: unknown } {
+function readStatus(message: Uint8Array): {
+  type: string;
+  [key: string]: unknown;
+} {
   const decoder = decoding.createDecoder(message);
   assert.equal(decoding.readVarUint(decoder), MESSAGE_STATUS);
   return JSON.parse(decoding.readVarString(decoder));
@@ -533,7 +551,10 @@ describe('CollabRoomCore の確定', () => {
     const { room } = await prepared();
     const start = new Date('2026-12-19T00:00:00.000Z');
     edit(room, '1');
-    room.markCommitted(room.beginCommit({ now: start })!, committed(start.toISOString()));
+    room.markCommitted(
+      room.beginCommit({ now: start })!,
+      committed(start.toISOString()),
+    );
 
     edit(room, '2');
     const soon = room.beginCommit({ now: new Date(start.getTime() + 60_000) })!;
@@ -732,7 +753,10 @@ describe('CollabRoomCore の確定', () => {
     const writer = createConnection('writer');
     room.addConnection(writer.connection);
     edit(room, '1');
-    room.markCommitted(room.beginCommit({ now: new Date() })!, committed(new Date().toISOString()));
+    room.markCommitted(
+      room.beginCommit({ now: new Date() })!,
+      committed(new Date().toISOString()),
+    );
     edit(room, '2');
     room.receive('writer', saveMessage());
     room.flush();
@@ -741,7 +765,10 @@ describe('CollabRoomCore の確定', () => {
     revived.restore();
 
     assert.equal(revived.hasSaveRequest(), true);
-    assert.equal(revived.beginCommit({ now: new Date() })!.createRevision, true);
+    assert.equal(
+      revived.beginCommit({ now: new Date() })!.createRevision,
+      true,
+    );
   });
 
   test('空の概要は、概要なしとして扱う。', async () => {

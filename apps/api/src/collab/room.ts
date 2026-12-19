@@ -561,7 +561,11 @@ export class CollabRoomCore {
     } catch {
       throw new CollabProtocolError('題名と概要を解釈できません。');
     }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
       throw new CollabProtocolError('題名と概要の形式が不正です。');
     }
     const { title, description } = parsed as Record<string, unknown>;
@@ -582,7 +586,8 @@ export class CollabRoomCore {
     }
     if (description !== undefined) {
       // 空の概要は、概要なしとして扱う。
-      const trimmed = typeof description === 'string' ? description.trim() : null;
+      const trimmed =
+        typeof description === 'string' ? description.trim() : null;
       if (
         (description !== null && typeof description !== 'string') ||
         (trimmed !== null && trimmed.length > MAX_DESCRIPTION_LENGTH)

@@ -72,13 +72,18 @@ async function createApi(visibility: 'public' | 'protected' = 'public') {
     );
   };
 
-  const created = await request('POST', '/api/documents', {}, {
-    title: '共同編集の文書',
-    contentR2Key: `exp-7d/uploads/${crypto.randomUUID()}/content.md`,
-    expiration: '7days',
-    visibility,
-    ...(visibility === 'protected' ? { passcode: 'secret' } : {}),
-  });
+  const created = await request(
+    'POST',
+    '/api/documents',
+    {},
+    {
+      title: '共同編集の文書',
+      contentR2Key: `exp-7d/uploads/${crypto.randomUUID()}/content.md`,
+      expiration: '7days',
+      visibility,
+      ...(visibility === 'protected' ? { passcode: 'secret' } : {}),
+    },
+  );
   assert.equal(created.status, 201);
   const { id, editToken, modifyToken } =
     (await created.json()) as DocumentCommitResponse;
@@ -137,10 +142,7 @@ describe('同時編集のチケットの発行', () => {
     const { issue } = await createApi();
 
     assert.equal((await issue({})).status, 401);
-    assert.equal(
-      (await issue(bearer(`pt_edt_${'x'.repeat(43)}`))).status,
-      403,
-    );
+    assert.equal((await issue(bearer(`pt_edt_${'x'.repeat(43)}`))).status, 403);
   });
 
   test('パスコード保護の文書でも、トークンの持ち主はチケットの発行に成功。', async () => {
@@ -186,7 +188,10 @@ describe('同時編集の WebSocket の昇格', () => {
       ticket: string;
     };
 
-    const res = await request('GET', `/api/documents/${id}/collab?ticket=${ticket}`);
+    const res = await request(
+      'GET',
+      `/api/documents/${id}/collab?ticket=${ticket}`,
+    );
 
     assert.equal(res.status, 426);
   });
