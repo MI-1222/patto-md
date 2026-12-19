@@ -9,7 +9,10 @@
  * 継承すると、Node.js の単体テストが `src/index.ts` を読み込めなくなるためである。
  */
 
-import { COLLAB_CLOSE_ROOM_NOT_READY } from '@patto-md/shared';
+import {
+  COLLAB_CLOSE_ROOM_NOT_READY,
+  COLLAB_COMMIT_INTERVAL_MS,
+} from '@patto-md/shared';
 import { commitCollabContent } from '../lib/collab-commit.ts';
 import {
   COLLAB_LEASE_MS,
@@ -53,7 +56,7 @@ export const CLOSE_CODE_ROOM_NOT_READY = COLLAB_CLOSE_ROOM_NOT_READY;
 const FLUSH_DELAY_MS = 5_000;
 
 /** 編集を文書へ確定するまでの待ち時間 (ミリ秒)。alarm で待つため、待機中は休止できる。 */
-const COMMIT_INTERVAL_MS = 60_000;
+const COMMIT_INTERVAL_MS = COLLAB_COMMIT_INTERVAL_MS;
 
 /** 接続が無い間に、確定をやり直す回数の上限。待機中に資源を使い続けないための上限である。 */
 const MAX_IDLE_COMMIT_RETRIES = 3;

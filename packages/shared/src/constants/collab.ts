@@ -39,3 +39,9 @@ export const COLLAB_CLOSE_ROOM_NOT_READY = 4500;
 
 /** 同時編集のチケットの有効秒数。発行から接続までの猶予で、接続した後は関係しない。 */
 export const COLLAB_TICKET_TTL_SECONDS = 60;
+
+/**
+ * 同時編集の部屋が、編集を文書へ確定するまでの待ち時間 (ミリ秒)。
+ * 画面の「約 60 秒後に自動で保存」の案内も、この値から作る。
+ */
+export const COLLAB_COMMIT_INTERVAL_MS = 60_000;
