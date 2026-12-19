@@ -9,7 +9,13 @@
  * 継承すると、Node.js の単体テストが `src/index.ts` を読み込めなくなるためである。
  */
 
-import { CollabRoomCore, type RoomConnection } from './room.ts';
+import { commitCollabContent } from '../lib/collab-commit.ts';
+import {
+  CLOSE_CODE_DOCUMENT_CHANGED,
+  CLOSE_CODE_DOCUMENT_GONE,
+  CollabRoomCore,
+  type RoomConnection,
+} from './room.ts';
 import { createSqlRoomStore } from './sql-store.ts';
 
 /** API の Worker が付ける、文書の識別子のヘッダー。 */
@@ -30,6 +36,12 @@ export const CLOSE_CODE_ROOM_NOT_READY = 4500;
 /** 本文の更新を、保存先 (SQLite) へ書くまでの待ち時間 (ミリ秒)。この間だけ、休止が遅れる。 */
 const FLUSH_DELAY_MS = 5_000;
 
+/** 編集を文書へ確定するまでの待ち時間 (ミリ秒)。alarm で待つため、待機中は休止できる。 */
+const COMMIT_INTERVAL_MS = 60_000;
+
+/** 接続が無い間に、確定をやり直す回数の上限。待機中に資源を使い続けないための上限である。 */
+const MAX_IDLE_COMMIT_RETRIES = 3;
+
 /** 休止の間も、接続ごとに保つ情報。`serializeAttachment` で WebSocket に結びつける。 */
 interface ConnectionAttachment {
   id: string;
@@ -39,6 +51,7 @@ interface ConnectionAttachment {
 /** この Object が使う、環境のバインディング。 */
 interface CollabRoomEnv {
   BUCKET: R2Bucket;
+  DB: D1Database;
 }
 
 /** 文書ごとの同時編集の部屋。 */
@@ -47,6 +60,12 @@ export class CollabRoom implements DurableObject {
   private readonly env: CollabRoomEnv;
   private readonly core: CollabRoomCore;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 確定の alarm を設定済みか。 */
+  private commitAlarmSet = false;
+  /** 接続が無い間に、確定をやり直した回数。 */
+  private idleCommitRetries = 0;
+  /** 文書への確定を 1 つずつ実行するための、直前の確定の完了を表す Promise。 */
+  private commitChain: Promise<void> = Promise.resolve();
 
   /**
    * 保存済みの状態の復元と、休止前から続く接続の復帰を行う。
@@ -64,6 +83,7 @@ export class CollabRoom implements DurableObject {
       }),
     );
     ctx.blockConcurrencyWhile(async () => {
+      this.commitAlarmSet = (await ctx.storage.getAlarm()) !== null;
       this.core.restore();
       for (const socket of ctx.getWebSockets()) {
         const connection = this.toConnection(socket);
@@ -109,7 +129,7 @@ export class CollabRoom implements DurableObject {
       }
     });
     if (failure !== null) {
-      console.error('同時編集の部屋の準備に失敗:', failure);
+      console.error('同時編集の部屋の準備に失敗しました。', failure);
       return new Response('同時編集の準備に失敗しました。', { status: 500 });
     }
 
@@ -127,13 +147,18 @@ export class CollabRoom implements DurableObject {
       return new Response('接続の準備に失敗しました。', { status: 500 });
     }
     this.core.addConnection(connection);
-    // 準備での保存に失敗していた場合に備え、未保存なら保存を予約する。
+    this.idleCommitRetries = 0;
+    // 準備での保存に失敗していた場合や、復元した未確定の編集に備え、保存と確定を予約する。
     this.scheduleFlush();
+    await this.scheduleCommit();
     return new Response(null, { status: 101, webSocket: client });
   }
 
   /** 受信したメッセージを処理する。バイナリ以外は、接続を閉じる。 */
-  webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
+  async webSocketMessage(
+    socket: WebSocket,
+    message: string | ArrayBuffer,
+  ): Promise<void> {
     if (typeof message === 'string') {
       socket.close(1003, 'バイナリのメッセージだけを受け付けます。');
       return;
@@ -148,28 +173,48 @@ export class CollabRoom implements DurableObject {
       socket.close(CLOSE_CODE_ROOM_NOT_READY, '接続の情報がありません。');
       return;
     }
+    const hadSaveRequest = this.core.hasSaveRequest();
     this.core.receive(attachment.id, new Uint8Array(message));
     this.scheduleFlush();
+    if (!hadSaveRequest && this.core.hasSaveRequest()) {
+      // 版を残す保存の要求を受けた時だけ、待たずに確定する。失敗後の再試行は、alarm に任せる。
+      await this.commit({});
+    } else {
+      await this.scheduleCommit();
+    }
   }
 
-  /** 接続が閉じたときに、部屋から外す。最後の接続なら、すぐに保存する。 */
-  webSocketClose(socket: WebSocket, code: number, reason: string): void {
-    this.release(socket);
+  /** 接続が閉じたときに、部屋から外す。最後の接続なら、すぐに保存し、文書へ確定する。 */
+  async webSocketClose(
+    socket: WebSocket,
+    code: number,
+    reason: string,
+  ): Promise<void> {
     // 互換性日付の設定では、Close への応答が自動で返らない。閉じ切るために、応答する。
     try {
       socket.close(code === 1005 || code === 1006 ? 1000 : code, reason);
     } catch {
       // 既に閉じている接続への応答の失敗は、無視する。
     }
+    await this.release(socket);
   }
 
   /** 接続にエラーが起きたときに、部屋から外す。 */
-  webSocketError(socket: WebSocket): void {
-    this.release(socket);
+  async webSocketError(socket: WebSocket): Promise<void> {
+    await this.release(socket);
   }
 
-  /** 接続を部屋から外し、最後の接続だった場合は、すぐに保存する。 */
-  private release(socket: WebSocket): void {
+  /**
+   * 確定の時刻になったときに、編集を文書へ確定する。
+   * 確定していない編集が残り、接続が続いている場合は、次の確定を予約する。
+   */
+  async alarm(): Promise<void> {
+    this.commitAlarmSet = false;
+    await this.commit({ sessionEnd: this.core.connectionCount() === 0 });
+  }
+
+  /** 接続を部屋から外し、最後の接続だった場合は、すぐに保存し、文書へ確定する。 */
+  private async release(socket: WebSocket): Promise<void> {
     const attachment = socket.deserializeAttachment() as ConnectionAttachment | null;
     if (!attachment) {
       return;
@@ -177,6 +222,125 @@ export class CollabRoom implements DurableObject {
     const remaining = this.core.removeConnection(attachment.id);
     if (remaining === 0) {
       this.flushNow();
+      await this.commit({ sessionEnd: true });
+    }
+  }
+
+  /**
+   * 確定していない編集があり、確定の alarm が無ければ、設定する。待機中は休止できる。
+   * 失敗しても例外は送出せず、記録に留める。次の編集や接続で、再び予約する。
+   */
+  private async scheduleCommit(): Promise<void> {
+    if (this.commitAlarmSet || !this.core.needsCommit()) {
+      return;
+    }
+    if (this.core.connectionCount() === 0) {
+      // 接続が無い間のやり直しは、回数を限る。残った編集は、次の接続で確定する。
+      if (this.idleCommitRetries >= MAX_IDLE_COMMIT_RETRIES) {
+        console.warn(
+          '接続が無い間の確定のやり直しが上限に達しました。次の接続で確定します。',
+        );
+        return;
+      }
+      this.idleCommitRetries += 1;
+    }
+    try {
+      await this.ctx.storage.setAlarm(Date.now() + COMMIT_INTERVAL_MS);
+      this.commitAlarmSet = true;
+    } catch (error) {
+      console.error('同時編集の確定の予約に失敗しました。', error);
+    }
+  }
+
+  /**
+   * 編集を文書へ確定する。確定は 1 つずつ実行し、並行して同じ版へ書き込まない。
+   *
+   * 文書が部屋の外で更新されていた場合や、編集できなくなった場合は、部屋を捨てて接続を閉じる。
+   * 容量の超過など、再試行しても成功しない失敗は、接続へ知らせて編集を残す。
+   */
+  private commit(options: { sessionEnd?: boolean }): Promise<void> {
+    this.commitChain = this.commitChain
+      .then(() => this.runCommit(options))
+      .then(() => this.scheduleCommit())
+      .catch((error) => {
+        // 後続の確定を止めないよう、失敗は記録して流す。
+        console.error('同時編集の確定の予約に失敗しました。', error);
+      });
+    return this.commitChain;
+  }
+
+  /** 部屋を捨てた後に、確定の予約とやり直しの回数を戻す。 */
+  private async cancelCommitAlarm(): Promise<void> {
+    this.idleCommitRetries = 0;
+    this.commitAlarmSet = false;
+    try {
+      await this.ctx.storage.deleteAlarm();
+    } catch (error) {
+      console.error('同時編集の確定の予約の取り消しに失敗しました。', error);
+    }
+  }
+
+  /** 確定の本体。例外は呼び出し側へ送出せず、記録して、次の確定を予約する。 */
+  private async runCommit(options: { sessionEnd?: boolean }): Promise<void> {
+    this.flushNow();
+    const request = this.core.beginCommit({
+      now: new Date(),
+      sessionEnd: options.sessionEnd,
+    });
+    if (!request) {
+      return;
+    }
+    try {
+      const result = await commitCollabContent(this.env, {
+        documentId: request.documentId,
+        baseUpdatedAt: request.baseUpdatedAt,
+        markdown: request.markdown,
+        title: request.title,
+        description: request.description,
+        createRevision: request.createRevision,
+        actor: null,
+      });
+      switch (result.status) {
+        case 'committed':
+          this.idleCommitRetries = 0;
+          this.core.markCommitted(request, result.updatedAt);
+          break;
+        case 'conflict':
+          this.core.discard(
+            CLOSE_CODE_DOCUMENT_CHANGED,
+            '文書が別の経路で更新されました。',
+          );
+          await this.cancelCommitAlarm();
+          break;
+        case 'gone':
+          this.core.discard(
+            CLOSE_CODE_DOCUMENT_GONE,
+            '文書が削除されたか、編集できない状態です。',
+          );
+          await this.cancelCommitAlarm();
+          break;
+        case 'quota':
+          this.core.reportCommitFailure(request, {
+            type: 'error',
+            reason: 'quota',
+            message: result.message,
+          });
+          break;
+        case 'too-large':
+          this.core.reportCommitFailure(request, {
+            type: 'error',
+            reason: 'too-large',
+            message: '本文が大きすぎるため、保存できません。',
+          });
+          break;
+      }
+    } catch (error) {
+      console.error('同時編集の文書への保存に失敗しました。', error);
+      this.core.reportCommitFailure(request, {
+        type: 'error',
+        reason: 'failed',
+        message: '文書への保存に失敗しました。再試行します。',
+      });
     }
   }
 
@@ -197,7 +361,7 @@ export class CollabRoom implements DurableObject {
     try {
       this.core.flush();
     } catch (error) {
-      console.error('同時編集の部屋の保存に失敗:', error);
+      console.error('同時編集の部屋の保存に失敗しました。', error);
       this.scheduleFlush();
     }
   }

@@ -1,0 +1,368 @@
+/**
+ * 同時編集の Durable Object (`CollabRoom`) の、休止からの復帰と、文書への確定の検査。
+ *
+ * Workers の実行環境が無いため、保存の機能と接続を代用品に置き換え、復帰した後の経路 (メッセージ、alarm、
+ * 接続の終了) を検査する。接続の受け付け (`fetch`) は、`WebSocketPair` が Node.js に無いため、対象に含めない。
+ */
+
+import assert from 'node:assert/strict';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import test, { describe } from 'node:test';
+import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
+import * as syncProtocol from 'y-protocols/sync';
+import * as Y from 'yjs';
+import { CollabRoom } from '../src/collab/durable-object.ts';
+import {
+  CLOSE_CODE_DOCUMENT_CHANGED,
+  CLOSE_CODE_DOCUMENT_GONE,
+} from '../src/collab/room.ts';
+import { createSqlRoomStore } from '../src/collab/sql-store.ts';
+import {
+  COLLAB_TEXT_NAME,
+  MESSAGE_SAVE,
+  MESSAGE_STATUS,
+  MESSAGE_SYNC,
+} from '../src/collab/sync.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+
+/** 文書の更新の基準にする版。 */
+const BASE = '2026-12-01T00:00:00.000Z';
+
+/** 接続の代用品。 */
+class FakeSocket {
+  sent: Uint8Array[] = [];
+  closed: Array<{ code: number; reason: string }> = [];
+  private attachment: unknown;
+
+  constructor(attachment: unknown) {
+    this.attachment = attachment;
+  }
+
+  send(data: Uint8Array): void {
+    this.sent.push(data);
+  }
+
+  close(code: number, reason: string): void {
+    this.closed.push({ code, reason });
+  }
+
+  deserializeAttachment(): unknown {
+    return this.attachment;
+  }
+
+  serializeAttachment(value: unknown): void {
+    this.attachment = value;
+  }
+
+  /** 受け取った保存の状態の通知を返す。 */
+  statuses(): Array<Record<string, unknown>> {
+    return this.sent.flatMap((message) => {
+      const decoder = decoding.createDecoder(message);
+      if (decoding.readVarUint(decoder) !== MESSAGE_STATUS) return [];
+      return [JSON.parse(decoding.readVarString(decoder))];
+    });
+  }
+}
+
+/** 休止から復帰した Durable Object と、文書の保存先を用意する。 */
+async function createFixture(
+  options: {
+    text?: string;
+    uncommitted?: boolean;
+    meta?: { title?: string; description?: string | null };
+    sockets?: number;
+  } = {},
+) {
+  (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class {};
+
+  // 文書の保存先 (D1 と R2)。
+  const { db, sqlite } = createSqliteD1();
+  const objects = new Map<string, string>();
+  const bucket = {
+    put: async (key: string, value: unknown) => {
+      objects.set(
+        key,
+        value instanceof Uint8Array
+          ? new TextDecoder().decode(value)
+          : String(value),
+      );
+    },
+    get: async (key: string) => {
+      const text = objects.get(key);
+      return text === undefined
+        ? null
+        : {
+            body: text,
+            text: async () => text,
+            httpMetadata: { contentType: 'text/markdown' },
+            customMetadata: {},
+          };
+    },
+    delete: async (key: string) => {
+      objects.delete(key);
+    },
+  } as unknown as R2Bucket;
+  const oldKey = 'exp-7d/uploads/old-id/content.md';
+  objects.set(oldKey, '# 元の本文');
+  sqlite
+    .prepare(
+      `INSERT INTO documents (id, title, description, content_r2_key, status,
+        expires_at, created_at, updated_at, content_size, revisions_enabled)
+       VALUES ('doc1', '元の題名', '元の概要', ?, 'published', ?, ?, ?, 100, 1)`,
+    )
+    .run(oldKey, new Date(Date.now() + 86_400_000).toISOString(), BASE, BASE);
+
+  // Durable Object の保存先 (SQLite と alarm)。
+  const storage = new DatabaseSync(':memory:');
+  const sql = {
+    exec(query: string, ...rawBindings: unknown[]) {
+      const bindings = rawBindings.map((value) =>
+        value instanceof ArrayBuffer ? new Uint8Array(value) : value,
+      ) as SQLInputValue[];
+      const statement = storage.prepare(query);
+      const rows = /^\s*SELECT/i.test(query)
+        ? (statement.all(...bindings) as Array<Record<string, unknown>>)
+        : (statement.run(...bindings), []);
+      return { toArray: () => rows };
+    },
+  };
+  const transaction = <T>(callback: () => T): T => {
+    storage.exec('BEGIN');
+    try {
+      const result = callback();
+      storage.exec('COMMIT');
+      return result;
+    } catch (error) {
+      storage.exec('ROLLBACK');
+      throw error;
+    }
+  };
+  const roomStore = createSqlRoomStore({ sql, transaction });
+
+  // 休止の前に、部屋が保存した状態。
+  const doc = new Y.Doc();
+  doc.getText(COLLAB_TEXT_NAME).insert(0, options.text ?? '# 新しい本文');
+  roomStore.save({
+    state: Y.encodeStateAsUpdate(doc),
+    seeded: true,
+    baseUpdatedAt: BASE,
+    documentId: 'doc1',
+    uncommitted: options.uncommitted ?? true,
+    pendingMeta: options.meta ?? null,
+    lastRevisionAt: null,
+  });
+
+  const sockets = Array.from(
+    { length: options.sockets ?? 1 },
+    (_, index) => new FakeSocket({ id: `socket-${index}`, readOnly: false }),
+  );
+  let alarmAt: number | null = null;
+  const pending: Promise<unknown>[] = [];
+  const ctx = {
+    storage: {
+      sql,
+      transactionSync: transaction,
+      getAlarm: async () => alarmAt,
+      setAlarm: async (time: number) => {
+        alarmAt = time;
+      },
+      deleteAlarm: async () => {
+        alarmAt = null;
+      },
+    },
+    blockConcurrencyWhile: (callback: () => Promise<unknown>) => {
+      const promise = callback();
+      pending.push(promise);
+      return promise;
+    },
+    getWebSockets: () => sockets,
+    setWebSocketAutoResponse: () => {},
+    acceptWebSocket: () => {},
+  };
+  const room = new CollabRoom(
+    ctx as unknown as DurableObjectState,
+    { DB: db, BUCKET: bucket },
+  );
+  await Promise.all(pending);
+
+  return {
+    room,
+    sockets,
+    sqlite,
+    objects,
+    oldKey,
+    roomStore,
+    alarmAt: () => alarmAt,
+    document: () =>
+      sqlite.prepare('SELECT * FROM documents WHERE id = ?').get('doc1') as {
+        title: string;
+        description: string | null;
+        content_r2_key: string;
+        updated_at: string;
+      },
+  };
+}
+
+/** 同期の更新のメッセージを作る。 */
+function updateMessage(update: Uint8Array): ArrayBuffer {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, MESSAGE_SYNC);
+  syncProtocol.writeUpdate(encoder, update);
+  const bytes = encoding.toUint8Array(encoder);
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+}
+
+describe('同時編集の Durable Object の確定', () => {
+  test('休止から復帰して alarm が鳴ると、未確定の編集を文書へ確定し、接続へ通知。', async () => {
+    const fixture = await createFixture({ meta: { title: '新題名' } });
+
+    await fixture.room.alarm();
+
+    const document = fixture.document();
+    assert.equal(document.title, '新題名');
+    assert.equal(fixture.objects.get(document.content_r2_key), '# 新しい本文');
+    assert.notEqual(document.updated_at, BASE);
+    assert.equal(fixture.objects.has(fixture.oldKey), false);
+    assert.equal(fixture.sockets[0]!.statuses().at(-1)?.type, 'saved');
+    assert.equal(fixture.roomStore.load().uncommitted, false);
+  });
+
+  test('未確定の編集が無い場合、alarm は文書を変更しない。', async () => {
+    const fixture = await createFixture({ uncommitted: false });
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.document().updated_at, BASE);
+  });
+
+  test('最後の接続が閉じると、文書へ確定し、リビジョンを残す。', async () => {
+    const fixture = await createFixture();
+
+    await fixture.room.webSocketClose(
+      fixture.sockets[0] as unknown as WebSocket,
+      1000,
+      '',
+    );
+
+    assert.notEqual(fixture.document().updated_at, BASE);
+    const revisions = fixture.sqlite
+      .prepare('SELECT COUNT(*) AS n FROM document_revisions')
+      .get() as { n: number };
+    assert.equal(revisions.n, 1);
+  });
+
+  test('接続が残っている間に 1 つが閉じても、確定しない。', async () => {
+    const fixture = await createFixture({ sockets: 2 });
+
+    await fixture.room.webSocketClose(
+      fixture.sockets[0] as unknown as WebSocket,
+      1000,
+      '',
+    );
+
+    assert.equal(fixture.document().updated_at, BASE);
+  });
+
+  test('編集のメッセージを受けると、確定の alarm を予約する。', async () => {
+    const fixture = await createFixture({ uncommitted: false });
+    const client = new Y.Doc();
+    Y.applyUpdate(client, fixture.roomStore.load().state!);
+    let captured: Uint8Array | null = null;
+    client.on('update', (update: Uint8Array) => {
+      captured = update;
+    });
+    client.getText(COLLAB_TEXT_NAME).insert(0, '追記');
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      updateMessage(captured!),
+    );
+
+    assert.notEqual(fixture.alarmAt(), null);
+    assert.equal(fixture.document().updated_at, BASE);
+  });
+
+  test('版を残す保存の要求を受けると、待たずに確定し、リビジョンを残す。', async () => {
+    const fixture = await createFixture();
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_SAVE);
+    const bytes = encoding.toUint8Array(encoder);
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      bytes.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength,
+      ) as ArrayBuffer,
+    );
+
+    assert.notEqual(fixture.document().updated_at, BASE);
+    const revisions = fixture.sqlite
+      .prepare('SELECT COUNT(*) AS n FROM document_revisions')
+      .get() as { n: number };
+    assert.equal(revisions.n, 1);
+  });
+
+  test('文書が部屋の外で更新されていた場合は、接続を閉じ、部屋の状態を捨てる。', async () => {
+    const fixture = await createFixture();
+    fixture.sqlite
+      .prepare("UPDATE documents SET updated_at = '2026-12-02T00:00:00.000Z'")
+      .run();
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.sockets[0]!.closed[0]?.code, CLOSE_CODE_DOCUMENT_CHANGED);
+    assert.equal(fixture.roomStore.load().state, null);
+    assert.equal(fixture.document().title, '元の題名');
+  });
+
+  test('文書が削除されていた場合は、接続を閉じて部屋の状態を捨てる。', async () => {
+    const fixture = await createFixture();
+    fixture.sqlite.prepare("UPDATE documents SET status = 'deleted'").run();
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.sockets[0]!.closed[0]?.code, CLOSE_CODE_DOCUMENT_GONE);
+  });
+
+  test('文書が部屋の外で更新されていた場合は、確定の予約も取り消す。', async () => {
+    const fixture = await createFixture();
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      updateMessage(Y.encodeStateAsUpdate(new Y.Doc())),
+    );
+    fixture.sqlite
+      .prepare("UPDATE documents SET updated_at = '2026-12-02T00:00:00.000Z'")
+      .run();
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.alarmAt(), null);
+  });
+
+  test('保存容量の超過は、接続へ通知し、編集を残す。', async () => {
+    const fixture = await createFixture();
+    fixture.sqlite
+      .prepare(
+        `UPDATE documents SET owner_provider = 'github', owner_user_id = 'owner'`,
+      )
+      .run();
+    fixture.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, created_at,
+          updated_at, content_size, owner_provider, owner_user_id)
+         VALUES ('big', 'x', 'exp-7d/uploads/b/content.md', 'published', ?, ?, ?, 'github', 'owner')`,
+      )
+      .run(BASE, BASE, 500 * 1024 * 1024);
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.sockets[0]!.statuses().at(-1)?.reason, 'quota');
+    assert.equal(fixture.document().updated_at, BASE);
+    assert.equal(fixture.roomStore.load().uncommitted, true);
+  });
+});
