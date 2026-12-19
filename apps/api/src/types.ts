@@ -31,6 +31,11 @@ export type AppBindings = Env & {
    * 値の解釈は `resolveAllowAnonymousUpload` (`lib/site-config.ts`) が持つ。
    */
   ALLOW_ANONYMOUS_UPLOAD?: string;
+  /**
+   * 編集を許可する保護フォルダの slug のカンマ区切り。未設定は、編集をフォルダで制限しない。
+   * 値の解釈は `resolveEditProtectedFolders` (`lib/site-config.ts`) が持つ。
+   */
+  EDIT_PROTECTED_FOLDERS?: string;
   /** 文書ごとの同時編集の部屋 (`CollabRoom`)。`wrangler types` の再生成までは、ここで型を補う。 */
   COLLAB_ROOM: DurableObjectNamespace;
 };

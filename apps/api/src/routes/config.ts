@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   resolveAllowAnonymousUpload,
+  resolveEditProtectedFolders,
 } from '../lib/site-config.ts';
 import type { AppEnv } from '../types.ts';
 
@@ -19,8 +20,10 @@ export const configRouter = new Hono<AppEnv>();
  */
 configRouter.get('/', (c) => {
   let allowAnonymousUpload: boolean;
+  let editProtectedFolders: string[] | null;
   try {
     allowAnonymousUpload = resolveAllowAnonymousUpload(c.env);
+    editProtectedFolders = resolveEditProtectedFolders(c.env);
   } catch (error) {
     console.error('サイト設定の解決に失敗:', error);
     return c.json(
@@ -30,6 +33,9 @@ configRouter.get('/', (c) => {
   }
 
   c.header('Cache-Control', 'public, max-age=60');
-  const responsePayload: SiteConfigResponse = { allowAnonymousUpload };
+  const responsePayload: SiteConfigResponse = {
+    allowAnonymousUpload,
+    editProtectedFolders,
+  };
   return c.json(responsePayload, 200);
 });
