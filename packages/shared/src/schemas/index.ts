@@ -10,3 +10,4 @@ export * from './folder.ts';
 export * from './tag.ts';
 export * from './revision.ts';
 export * from './profile.ts';
+export * from './site-config.ts';
