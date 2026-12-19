@@ -135,7 +135,7 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
       visibilitySelect!.dispatchEvent(new Event('change', { bubbles: true }));
     });
     const passcodeInput = container.querySelector(
-      'input[placeholder="パスコード (4〜32文字)"]',
+      'input[placeholder="パスコード (8〜32文字)"]',
     );
     expect(passcodeInput).not.toBeNull();
 
