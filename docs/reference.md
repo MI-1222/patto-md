@@ -179,6 +179,7 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 | `GET`    | `/api/assets/:key`                   | なし(下記の場合を除く)                     | 添付とOGP用の画像の配信                                                                        |
 | `GET`    | `/api/tags`                          | なし(`mine`はセッションかPAT)              | タグと件数の一覧                                                                               |
 
+- 環境変数`ALLOW_ANONYMOUS_UPLOAD`が`false`のサイトでは、`POST /api/upload/sign`と`POST /api/documents`は、PATかセッションで利用者を特定できない要求を`403`で拒否する。ただし署名は、公開中で有効期限内の文書のIDと、その文書のトークンを付けた要求を、更新として許可する。`GET /api/config`の`allowAnonymousUpload`で、この設定を確かめられる
 - 表の「特権トークン」の操作は、ログインした所有者(セッション)と、文書の所有者のPATでも行える。PATは、更新, 整理, 延長, 履歴の設定 に`documents:write`、削除に`documents:delete`が要る
 - `GET /api/assets/:key`は、パスコード保護のフォルダの文書の添付を、閲覧の許可, フォルダの管理者, 文書の所有者 にだけ配信する。猶予期間中の文書の添付は、所有者とフォルダの管理者にだけ配信する。パスコード保護の文書のOGP用の画像は配信しない
 - 一覧の`mine`には、PATなら`documents:read`が要る。パスコード保護のフォルダを`folder`に指定するには、閲覧の許可か、フォルダの管理者であることが要る
@@ -211,6 +212,7 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 | `DELETE`      | `/api/user/tokens/:id`         | セッション                                | PATの失効                                                                 |
 | `POST`        | `/api/mcp`, `/mcp`             | PAT                                       | Remote MCP([CLIと Remote MCP](cli-and-mcp.md))                            |
 | `GET`         | `/api/health`, `/health`       | なし                                      | 稼働の確認                                                                |
+| `GET`         | `/api/config`                  | なし                                      | サイト設定(`allowAnonymousUpload`)                                        |
 
 ### 一覧のページ送り
 
