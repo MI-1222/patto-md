@@ -19,6 +19,7 @@ function snapshot(patch: Partial<CollabSnapshot> = {}): CollabSnapshot {
     closeReason: null,
     role: 'edit',
     status: null,
+    readOnlyReason: null,
     statusCount: 0,
     ...patch,
   };
@@ -226,6 +227,27 @@ describe('同時編集の状態の表示(`presentation`)', () => {
   });
 
   describe('describeBanner', () => {
+    it('編集できる人数の上限のために読み取り専用で参加した場合は、理由と再接続の操作を示す。', () => {
+      const banner = describeBanner(
+        snapshot({ readOnlyReason: 'full' }),
+        false,
+      );
+
+      expect(banner?.title).toContain('上限');
+      expect(banner?.title).toContain('閲覧のみ');
+      expect(banner?.actions).toEqual(['restart']);
+    });
+
+    it('部屋の接続の数が上限で入れなかった場合は、待ってからの再接続を案内する。', () => {
+      const banner = describeBanner(
+        snapshot({ state: 'closed', closeReason: 'room-full' }),
+        false,
+      );
+
+      expect(banner?.title).toContain('上限');
+      expect(banner?.actions).toEqual(['restart']);
+    });
+
     it('通常の接続では、帯を出さない。', () => {
       expect(describeBanner(snapshot(), false)).toBeNull();
     });

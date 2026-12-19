@@ -10,6 +10,8 @@ import {
   COLLAB_CLOSE_DOCUMENT_CHANGED,
   COLLAB_CLOSE_DOCUMENT_GONE,
   COLLAB_CLOSE_PROTOCOL_VIOLATION,
+  COLLAB_MAX_CONNECTIONS,
+  COLLAB_MAX_EDITORS,
   MAX_DESCRIPTION_LENGTH,
   MAX_TITLE_LENGTH,
 } from '@patto-md/shared';
@@ -81,6 +83,17 @@ export interface RoomStore {
   /** 保存済みの状態を消す。 */
   clear(): void;
 }
+
+/** 接続を受け付けるかの判定の結果。 */
+export type Admission =
+  | { accepted: false }
+  | {
+      accepted: true;
+      /** 読み取り専用で受け付けるか。 */
+      readOnly: boolean;
+      /** 読み取り専用の理由が、編集できる人数の上限か。 */
+      full: boolean;
+    };
 
 /** 部屋が扱う接続。 */
 export interface RoomConnection {
@@ -309,13 +322,46 @@ export class CollabRoomCore {
   }
 
   /**
+   * 新しい接続を受け付けるかと、受け付ける場合の役割を判定する。
+   *
+   * 接続の総数が上限 (`COLLAB_MAX_CONNECTIONS`) に達していれば、受け付けない。
+   * 編集できる接続が上限 (`COLLAB_MAX_EDITORS`) に達していれば、読み取り専用で受け付ける (`full`)。
+   *
+   * @param requestedReadOnly - 認可の側が、読み取り専用と指定したか。
+   * @returns 判定の結果。
+   */
+  admit(requestedReadOnly: boolean): Admission {
+    if (this.connections.size >= COLLAB_MAX_CONNECTIONS) {
+      return { accepted: false };
+    }
+    let editors = 0;
+    for (const connection of this.connections.values()) {
+      if (!connection.readOnly) {
+        editors++;
+      }
+    }
+    const full = !requestedReadOnly && editors >= COLLAB_MAX_EDITORS;
+    return { accepted: true, readOnly: requestedReadOnly || full, full };
+  }
+
+  /**
    * 接続を加え、同期の開始のメッセージを送る。
    *
    * @param connection - 加える接続。
+   * @param options - `fullReadOnly`: 編集できる人数の上限のために、読み取り専用で加えたことを、接続へ知らせる。
    */
-  addConnection(connection: RoomConnection): void {
+  addConnection(
+    connection: RoomConnection,
+    options: { fullReadOnly?: boolean } = {},
+  ): void {
     const sync = this.requireSync();
     this.connections.set(connection.id, connection);
+    // 役割の通知は、同期の開始より先に送る。同期が済んだ時点で、画面が編集を許さないようにするため。
+    if (options.fullReadOnly) {
+      connection.send(
+        encodeStatusMessage({ type: 'readonly', reason: 'full' }),
+      );
+    }
     for (const message of sync.greeting()) {
       connection.send(message);
     }

@@ -118,7 +118,10 @@ export function CollabWorkspace({
   const markdown = useYTextValue(session?.ytext ?? null);
 
   const editable =
-    snapshot.state === 'connected' && snapshot.synced && !viewOnlyDevice;
+    snapshot.state === 'connected' &&
+    snapshot.synced &&
+    !viewOnlyDevice &&
+    snapshot.readOnlyReason === null;
 
   // 画像のアップロードの署名には、Turnstile のトークンを 1 回ずつ使う。
   const [turnstileToken, setTurnstileToken] = useState('');

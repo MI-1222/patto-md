@@ -7,7 +7,8 @@
 
 import {
   COLLAB_COMMIT_INTERVAL_MS,
-  type CollabStatusPayload,
+  COLLAB_MAX_EDITORS,
+  type CollabSaveStatusPayload,
 } from '@patto-md/shared';
 import type { CollabSnapshot } from './connection';
 
@@ -33,7 +34,7 @@ export type SaveEvent =
   /** 同期が済んだ後に、文書が変わった (自分の編集も、他の参加者の編集も含む)。 */
   | { type: 'edited' }
   /** 部屋から、保存の状態の通知を受け取った。 */
-  | { type: 'status'; status: CollabStatusPayload }
+  | { type: 'status'; status: CollabSaveStatusPayload }
   /** 参加が作り直された (文書の切り替えや再接続)。追跡を初期の状態へ戻す。 */
   | { type: 'reset' };
 
@@ -98,6 +99,8 @@ export function describeConnection(
         return { tone: 'err', text: '切断: 文書が別の経路で更新されました' };
       case 'document-gone':
         return { tone: 'err', text: '切断: 文書が削除されました' };
+      case 'room-full':
+        return { tone: 'warn', text: '切断: 部屋の参加者の数が上限です' };
       case 'protocol':
       case 'connect-failed':
         return { tone: 'err', text: '切断: 通信に失敗しました' };
@@ -261,6 +264,13 @@ export function describeBanner(
           body: '手元の本文は、コピーして保存できます。',
           actions: ['copy'],
         };
+      case 'room-full':
+        return {
+          tone: 'warn',
+          title: 'この文書の同時編集は、参加者の数が上限に達しています。',
+          body: '空きができると、入れます。しばらくしてから、再接続してください。',
+          actions: ['restart'],
+        };
       case 'protocol':
       case 'connect-failed':
         return {
@@ -272,6 +282,14 @@ export function describeBanner(
       default:
         return null;
     }
+  }
+  if (snapshot.readOnlyReason === 'full') {
+    return {
+      tone: 'info',
+      title: `編集できる人数の上限 (${COLLAB_MAX_EDITORS} 人) に達しているため、閲覧のみで参加しています。`,
+      body: '他の人の編集が、画面に反映されます。空きが出たあとに再接続すると、編集できます。',
+      actions: ['restart'],
+    };
   }
   if (viewOnlyDevice) {
     return {

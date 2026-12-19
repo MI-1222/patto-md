@@ -108,6 +108,9 @@ export function decodeStatusMessage(
         pending: parsed.pending,
       };
     }
+    if (parsed.type === 'readonly' && parsed.reason === 'full') {
+      return { type: 'readonly', reason: 'full' };
+    }
     if (
       parsed.type === 'error' &&
       (parsed.reason === 'quota' ||

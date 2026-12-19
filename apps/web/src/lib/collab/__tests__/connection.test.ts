@@ -3,6 +3,7 @@ import {
   COLLAB_CLOSE_DOCUMENT_CHANGED,
   COLLAB_CLOSE_DOCUMENT_GONE,
   COLLAB_CLOSE_PROTOCOL_VIOLATION,
+  COLLAB_CLOSE_ROOM_FULL,
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_MESSAGE_AWARENESS,
   COLLAB_MESSAGE_META,
@@ -509,6 +510,7 @@ describe('同時編集の接続(`CollabConnection`)', () => {
       [COLLAB_CLOSE_DOCUMENT_CHANGED, 'document-changed'],
       [COLLAB_CLOSE_DOCUMENT_GONE, 'document-gone'],
       [COLLAB_CLOSE_PROTOCOL_VIOLATION, 'protocol'],
+      [COLLAB_CLOSE_ROOM_FULL, 'room-full'],
     ])(
       'Close Code %i は、再接続せずに「%s」で終了する。',
       async (code, reason) => {
@@ -784,6 +786,55 @@ describe('同時編集の接続(`CollabConnection`)', () => {
 
       expect(client.snapshot().status).toEqual(payload);
       expect(client.snapshot().statusCount).toBe(2);
+    });
+  });
+
+  describe('読み取り専用の参加の通知', () => {
+    /** 状態の通知のメッセージを作る。 */
+    function statusMessage(payload: CollabStatusPayload): Uint8Array {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, COLLAB_MESSAGE_STATUS);
+      encoding.writeVarString(encoder, JSON.stringify(payload));
+      return encoding.toUint8Array(encoder);
+    }
+
+    it('読み取り専用の通知は、理由を保ち、保存の状態を置き換えない。', async () => {
+      const room = new FakeRoom();
+      const client = createClient(room);
+      client.connection.connect();
+      await advance();
+
+      room.created[0].deliver(
+        statusMessage({ type: 'saved', updatedAt: null, pending: false }),
+      );
+      room.created[0].deliver(
+        statusMessage({ type: 'readonly', reason: 'full' }),
+      );
+      await advance();
+
+      expect(client.snapshot().readOnlyReason).toBe('full');
+      expect(client.snapshot().status).toEqual({
+        type: 'saved',
+        updatedAt: null,
+        pending: false,
+      });
+      expect(client.snapshot().statusCount).toBe(1);
+    });
+
+    it('切断すると、読み取り専用の理由を外す。再接続で、役割をやり直す。', async () => {
+      const room = new FakeRoom();
+      const client = createClient(room);
+      client.connection.connect();
+      await advance();
+      room.created[0].deliver(
+        statusMessage({ type: 'readonly', reason: 'full' }),
+      );
+      await advance();
+
+      room.created[0].closeFromServer(1006);
+      await advance();
+
+      expect(client.snapshot().readOnlyReason).toBeNull();
     });
   });
 

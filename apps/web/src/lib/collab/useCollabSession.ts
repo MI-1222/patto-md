@@ -30,6 +30,7 @@ const IDLE_SNAPSHOT: CollabSnapshot = {
   closeReason: null,
   role: null,
   status: null,
+  readOnlyReason: null,
   statusCount: 0,
 };
 

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { COLLAB_MESSAGE_META } from '@patto-md/shared';
+import { COLLAB_MESSAGE_META, COLLAB_MESSAGE_STATUS } from '@patto-md/shared';
+import * as encoding from 'lib0/encoding';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FakeRoom,
@@ -475,6 +476,33 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
 
     expect(uploadCollabImages).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain('画像をアップロード中です');
+  });
+
+  it('編集できる人数の上限のために読み取り専用で参加した場合は、編集を無効にし、理由と再接続の操作を示す。', async () => {
+    await mount();
+    const editor = () => container.querySelector('.cm-content');
+    expect(editor()?.getAttribute('contenteditable')).toBe('true');
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, COLLAB_MESSAGE_STATUS);
+    encoding.writeVarString(
+      encoder,
+      JSON.stringify({ type: 'readonly', reason: 'full' }),
+    );
+
+    await act(async () => {
+      room.created[0].deliver(encoding.toUint8Array(encoder));
+    });
+    await settle();
+
+    expect(editor()?.getAttribute('contenteditable')).toBe('false');
+    expect(container.textContent).toContain('閲覧のみで参加しています');
+    const restart = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === '再接続する',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      restart.click();
+    });
+    expect(onRestart).toHaveBeenCalledTimes(1);
   });
 
   it('プレビューを隠すと、プレビューを作らず、表示すると作る。', async () => {

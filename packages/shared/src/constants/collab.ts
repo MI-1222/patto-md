@@ -37,6 +37,18 @@ export const COLLAB_CLOSE_DOCUMENT_GONE = 4410;
 /** 接続を閉じるときの Close Code: 部屋の準備が済んでいない。クライアントは、少し待って再接続する。 */
 export const COLLAB_CLOSE_ROOM_NOT_READY = 4500;
 
+/** 接続を閉じるときの Close Code: 部屋の接続の総数が上限に達している。再接続しても、空きが出るまで入れない。 */
+export const COLLAB_CLOSE_ROOM_FULL = 4503;
+
+/**
+ * 1 つの部屋で、本文を編集できる接続の上限。
+ * 技術の限界ではなく、表示と配信の負荷による運用の線である。上限を超えた接続は、読み取り専用で参加する。
+ */
+export const COLLAB_MAX_EDITORS = 30;
+
+/** 1 つの部屋の接続の総数の上限。読み取り専用の接続も、他の参加者への配信の負荷になるため数える。 */
+export const COLLAB_MAX_CONNECTIONS = 60;
+
 /** 同時編集のチケットの有効秒数。発行から接続までの猶予で、接続した後は関係しない。 */
 export const COLLAB_TICKET_TTL_SECONDS = 60;
 

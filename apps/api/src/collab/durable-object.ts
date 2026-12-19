@@ -10,6 +10,7 @@
  */
 
 import {
+  COLLAB_CLOSE_ROOM_FULL,
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_COMMIT_INTERVAL_MS,
 } from '@patto-md/shared';
@@ -153,6 +154,13 @@ export class CollabRoom implements DurableObject {
       return new Response('文書の情報が不足しています。', { status: 400 });
     }
 
+    // 接続の総数が上限に達している場合は、部屋の準備も貸出の記録もせずに、理由を示して閉じる。
+    const requestedReadOnly =
+      request.headers.get(COLLAB_READ_ONLY_HEADER) === '1';
+    if (!this.core.admit(requestedReadOnly).accepted) {
+      return this.rejectConnection();
+    }
+
     // `blockConcurrencyWhile` の中で例外が起きると Object ごと再起動されるため、中で受け止めて外へ返す。
     const failure = await this.ctx.blockConcurrencyWhile(async () => {
       try {
@@ -171,7 +179,12 @@ export class CollabRoom implements DurableObject {
       return new Response('同時編集の準備に失敗しました。', { status: 500 });
     }
 
-    const readOnly = request.headers.get(COLLAB_READ_ONLY_HEADER) === '1';
+    // 準備の間に他の接続が加わった場合があるため、貸出を記録する前にも判定する。
+    const earlyAdmission = this.core.admit(requestedReadOnly);
+    if (!earlyAdmission.accepted) {
+      return this.rejectConnection();
+    }
+    const readOnly = earlyAdmission.readOnly;
     // 本文を部屋に預けたことを、文書に記録する。記録できない間は、部屋の外から本文が書き換わる恐れがあるため、受け付けない。
     // 閲覧だけの接続は、貸出を延ばさない。
     if (!readOnly) {
@@ -183,6 +196,12 @@ export class CollabRoom implements DurableObject {
       }
     }
 
+    // 貸出の記録の間にも他の接続が加わりうる。加える直前の判定を、最終とする。
+    const admission = this.core.admit(requestedReadOnly);
+    if (!admission.accepted) {
+      await this.releaseLeaseIfIdle();
+      return this.rejectConnection();
+    }
     let client: WebSocket;
     try {
       const pair = new WebSocketPair();
@@ -190,7 +209,7 @@ export class CollabRoom implements DurableObject {
       const server = pair[1];
       const attachment: ConnectionAttachment = {
         id: crypto.randomUUID(),
-        readOnly,
+        readOnly: admission.readOnly,
       };
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment(attachment);
@@ -200,7 +219,7 @@ export class CollabRoom implements DurableObject {
         await this.releaseLeaseIfIdle();
         return new Response('接続の準備に失敗しました。', { status: 500 });
       }
-      this.core.addConnection(connection);
+      this.core.addConnection(connection, { fullReadOnly: admission.full });
     } catch (error) {
       // 接続が成り立たなかった場合に、記録した貸出を残さない。
       await this.releaseLeaseIfIdle();
@@ -211,6 +230,23 @@ export class CollabRoom implements DurableObject {
     this.scheduleFlush();
     await this.scheduleCommit();
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * 接続の総数が上限に達しているため、昇格はするが、理由を示してすぐに閉じる。
+   * ブラウザは、昇格に失敗した理由 (HTTP のステータス) を読めない。Close Code なら、画面が理由を区別できる。
+   *
+   * @returns 昇格の応答。
+   */
+  private rejectConnection(): Response {
+    const pair = new WebSocketPair();
+    const server = pair[1];
+    server.accept();
+    server.close(
+      COLLAB_CLOSE_ROOM_FULL,
+      '部屋の接続の数が上限に達しています。',
+    );
+    return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   /**

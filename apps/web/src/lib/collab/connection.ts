@@ -16,12 +16,13 @@ import {
   COLLAB_CLOSE_DOCUMENT_CHANGED,
   COLLAB_CLOSE_DOCUMENT_GONE,
   COLLAB_CLOSE_PROTOCOL_VIOLATION,
+  COLLAB_CLOSE_ROOM_FULL,
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_MESSAGE_AWARENESS,
   COLLAB_MESSAGE_STATUS,
   COLLAB_MESSAGE_SYNC,
   type CollabRole,
-  type CollabStatusPayload,
+  type CollabSaveStatusPayload,
   type CollabTicketResponse,
 } from '@patto-md/shared';
 import * as decoding from 'lib0/decoding';
@@ -89,6 +90,7 @@ export type CollabConnectionState =
  * - `document-changed`: 文書が別の経路で更新され、部屋の状態が古くなった。
  * - `document-gone`: 文書が削除、凍結、期限切れになった。
  * - `protocol`: 形式の不正や上限の超過で、部屋が接続を閉じた。
+ * - `room-full`: 部屋の接続の数が上限に達していて、入れない。
  * - `connect-failed`: 接続先の URL が不正などで、接続を作れない。再試行しても成功しない。
  */
 export type CollabCloseReason =
@@ -97,6 +99,7 @@ export type CollabCloseReason =
   | 'document-changed'
   | 'document-gone'
   | 'protocol'
+  | 'room-full'
   | 'connect-failed';
 
 /** 公開する状態のスナップショット。値が変わるたびに、新しいオブジェクトに置き換わる。 */
@@ -111,8 +114,10 @@ export interface CollabSnapshot {
   closeReason: CollabCloseReason | null;
   /** 取得したチケットが示す権限。取得前は `null`。 */
   role: CollabRole | null;
-  /** 部屋から最後に受け取った、保存の状態の通知。 */
-  status: CollabStatusPayload | null;
+  /** 部屋から最後に受け取った、保存の状態の通知。読み取り専用で参加した通知は含めない。 */
+  status: CollabSaveStatusPayload | null;
+  /** 読み取り専用で参加した理由。`full` は、編集できる人数の上限に達していたため。編集できる接続や、再接続の間は `null`。 */
+  readOnlyReason: 'full' | null;
   /** 保存の状態の通知を受け取った回数。同じ内容の通知も、受け取りを区別できる。 */
   statusCount: number;
 }
@@ -150,6 +155,7 @@ export class CollabConnection {
     closeReason: null,
     role: null,
     status: null,
+    readOnlyReason: null,
     statusCount: 0,
   };
   private readonly listeners = new Set<() => void>();
@@ -434,7 +440,9 @@ export class CollabConnection {
       );
     } else if (messageType === COLLAB_MESSAGE_STATUS) {
       const status = decodeStatusMessage(data);
-      if (status) {
+      if (status?.type === 'readonly') {
+        this.setSnapshot({ readOnlyReason: status.reason });
+      } else if (status) {
         this.setSnapshot({
           status,
           statusCount: this.snapshot.statusCount + 1,
@@ -458,7 +466,8 @@ export class CollabConnection {
     }
     this.openedAt = null;
     this.clearRemoteAwareness();
-    this.setSnapshot({ synced: false });
+    // 役割は接続ごとに決まる。再接続で、編集できる枠が空いていれば、編集できる。
+    this.setSnapshot({ synced: false, readOnlyReason: null });
 
     if (code === COLLAB_CLOSE_DOCUMENT_CHANGED) {
       this.finish('document-changed');
@@ -466,6 +475,8 @@ export class CollabConnection {
       this.finish('document-gone');
     } else if (code === COLLAB_CLOSE_PROTOCOL_VIOLATION) {
       this.finish('protocol');
+    } else if (code === COLLAB_CLOSE_ROOM_FULL) {
+      this.finish('room-full');
     } else if (
       code === COLLAB_CLOSE_ACCESS_CHANGED ||
       code === COLLAB_CLOSE_ROOM_NOT_READY

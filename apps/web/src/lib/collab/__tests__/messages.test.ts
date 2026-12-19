@@ -100,6 +100,22 @@ describe('同時編集のメッセージ(`messages`)', () => {
       ).toEqual(payload);
     });
 
+    it('読み取り専用での参加を、理由つきで読む。', () => {
+      const payload = { type: 'readonly', reason: 'full' };
+
+      expect(
+        decodeStatusMessage(statusMessage(JSON.stringify(payload))),
+      ).toEqual(payload);
+    });
+
+    it('未知の理由の読み取り専用の通知は、`null` を返す。', () => {
+      expect(
+        decodeStatusMessage(
+          statusMessage(JSON.stringify({ type: 'readonly', reason: 'x' })),
+        ),
+      ).toBeNull();
+    });
+
     it.each([
       ['JSON でない文字列', 'not json'],
       ['`null`', 'null'],

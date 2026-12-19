@@ -4,7 +4,12 @@
 
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
-import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from '@patto-md/shared';
+import {
+  COLLAB_MAX_CONNECTIONS,
+  COLLAB_MAX_EDITORS,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_TITLE_LENGTH,
+} from '@patto-md/shared';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
@@ -387,6 +392,93 @@ describe('CollabRoomCore の接続', () => {
     assert.equal(room.removeConnection('alice'), 1);
     assert.equal(room.removeConnection('alice'), 1);
     assert.equal(room.removeConnection('bob'), 0);
+  });
+});
+
+describe('CollabRoomCore の人数の上限', () => {
+  /** 準備済みの部屋に、指定した人数を加える。 */
+  async function fill(editors: number, viewers = 0) {
+    const { room } = await prepared();
+    for (let index = 0; index < editors; index++) {
+      room.addConnection(createConnection(`editor-${index}`).connection);
+    }
+    for (let index = 0; index < viewers; index++) {
+      room.addConnection(createConnection(`viewer-${index}`, true).connection);
+    }
+    return room;
+  }
+
+  test('編集できる人数が上限に満たなければ、編集できる役割で受け付ける。', async () => {
+    const room = await fill(COLLAB_MAX_EDITORS - 1);
+
+    assert.deepEqual(room.admit(false), {
+      accepted: true,
+      readOnly: false,
+      full: false,
+    });
+  });
+
+  test('編集できる人数が上限に達していれば、読み取り専用で受け付ける。', async () => {
+    const room = await fill(COLLAB_MAX_EDITORS);
+
+    assert.deepEqual(room.admit(false), {
+      accepted: true,
+      readOnly: true,
+      full: true,
+    });
+  });
+
+  test('読み取り専用の接続は、編集できる人数に数えない。', async () => {
+    const room = await fill(COLLAB_MAX_EDITORS - 1, 10);
+
+    assert.equal(room.admit(false).accepted, true);
+    assert.equal((room.admit(false) as { readOnly: boolean }).readOnly, false);
+  });
+
+  test('認可の側が読み取り専用と指定した接続は、人数の上限の理由にしない。', async () => {
+    const room = await fill(COLLAB_MAX_EDITORS);
+
+    assert.deepEqual(room.admit(true), {
+      accepted: true,
+      readOnly: true,
+      full: false,
+    });
+  });
+
+  test('接続の総数が上限に達していれば、受け付けない。', async () => {
+    const room = await fill(
+      COLLAB_MAX_EDITORS,
+      COLLAB_MAX_CONNECTIONS - COLLAB_MAX_EDITORS,
+    );
+
+    assert.deepEqual(room.admit(false), { accepted: false });
+    assert.deepEqual(room.admit(true), { accepted: false });
+  });
+
+  test('人数の上限のために読み取り専用で加えた接続へは、同期の開始より先に、理由を通知する。', async () => {
+    const { room } = await prepared();
+    const viewer = createConnection('viewer', true);
+
+    room.addConnection(viewer.connection, { fullReadOnly: true });
+    const notices = viewer.sent
+      .filter((message) => message[0] === MESSAGE_STATUS)
+      .map(readStatus);
+
+    assert.deepEqual(notices, [{ type: 'readonly', reason: 'full' }]);
+    assert.equal(viewer.sent[0][0], MESSAGE_STATUS);
+  });
+
+  test('読み取り専用の接続の更新は、文書へ反映しない。', async () => {
+    const { room } = await prepared('元');
+    const viewer = createConnection('viewer', true);
+    room.addConnection(viewer.connection, { fullReadOnly: true });
+    const doc = new Y.Doc();
+    doc.getText(COLLAB_TEXT_NAME).insert(0, '書き込み');
+    const update = Y.encodeStateAsUpdate(doc);
+
+    room.receive('viewer', encodeUpdateMessage(update));
+
+    assert.equal(room.getText(), '元');
   });
 });
 
