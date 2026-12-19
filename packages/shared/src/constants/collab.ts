@@ -80,3 +80,17 @@ export const COLLAB_COMMIT_INTERVAL_MS = 60_000;
  */
 export const COLLAB_ACTIVE_MESSAGE =
   '同時編集中のため、本文を更新できません。同時編集が終わってから、再度お試しください。';
+
+/**
+ * 同時に動く部屋 (同時編集中の文書) の数の上限。
+ * 公式インフラの無料枠 (Durable Objects の実行時間) を、1 日の間に使い切らないための運用の線である。
+ * 動いている部屋への参加は、この上限に関係なく許可し、新しい部屋を始めるときだけ判定する。
+ */
+export const COLLAB_MAX_ROOMS = 3;
+
+/** チケットの発行を 503 で断るときの、エラーの種別: 同時に動く部屋の数が上限に達している。 */
+export const COLLAB_ERROR_ROOMS_FULL = 'COLLAB_ROOMS_FULL';
+
+/** チケットの発行を 503 で断るときのメッセージ: 同時に動く部屋の数が上限に達している。 */
+export const COLLAB_ROOMS_FULL_MESSAGE =
+  '同時編集の部屋が、いま混み合っています。しばらくしてから、再度お試しください。通常の編集画面は、いつでも使えます。';

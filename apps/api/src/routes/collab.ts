@@ -6,6 +6,8 @@
  */
 
 import {
+  COLLAB_ERROR_ROOMS_FULL,
+  COLLAB_ROOMS_FULL_MESSAGE,
   collabAttachmentRequestSchema,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_TOTAL_FILE_SIZE,
@@ -21,6 +23,11 @@ import {
   COLLAB_DOCUMENT_ID_HEADER,
   COLLAB_READ_ONLY_HEADER,
 } from '../collab/durable-object.ts';
+import {
+  canStartCollabRoom,
+  countActiveCollabRooms,
+} from '../lib/collab-capacity.ts';
+import { isCollabLeaseActive } from '../lib/collab-lease.ts';
 import {
   createCollabTicket,
   verifyCollabTicket,
@@ -95,6 +102,30 @@ collabRouter.post(
     }
     if (access.status !== 'granted') {
       return c.json({ error: { message: '閲覧の認証が必要です。' } }, 403);
+    }
+
+    // 動いている部屋への参加は常に許可し、新しい部屋を始めるときだけ、部屋の数の上限を確かめる。
+    if (!isCollabLeaseActive(doc.collab_until)) {
+      try {
+        const activeRooms = await countActiveCollabRooms(c.env.DB);
+        if (!canStartCollabRoom(activeRooms)) {
+          return c.json(
+            {
+              error: {
+                message: COLLAB_ROOMS_FULL_MESSAGE,
+                code: COLLAB_ERROR_ROOMS_FULL,
+              },
+            },
+            503,
+          );
+        }
+      } catch (error) {
+        console.error('同時編集の部屋の数の参照に失敗:', error);
+        return c.json(
+          { error: { message: 'データベースの参照に失敗しました。' } },
+          500,
+        );
+      }
     }
 
     try {

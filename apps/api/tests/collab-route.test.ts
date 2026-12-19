@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
+  COLLAB_ERROR_ROOMS_FULL,
+  COLLAB_MAX_ROOMS,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_TOTAL_FILE_SIZE,
   type DocumentCommitResponse,
@@ -173,6 +175,72 @@ describe('同時編集のチケットの発行', () => {
       .run(id);
 
     assert.equal((await issue(bearer(editToken))).status, 403);
+  });
+});
+
+describe('同時編集の部屋の数の上限', () => {
+  /** 他の文書を、同時編集中の状態で用意する。 */
+  function occupyRooms(
+    sqlite: Awaited<ReturnType<typeof createApi>>['sqlite'],
+    count: number,
+    until: string,
+  ) {
+    for (let index = 0; index < count; index++) {
+      sqlite
+        .prepare(
+          `INSERT INTO documents (id, title, content_r2_key, status, collab_until, created_at, updated_at)
+           VALUES (?, 't', ?, 'published', ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+        )
+        .run(
+          `busy-room-${index}`,
+          `exp-7d/uploads/busy-${index}/content.md`,
+          until,
+        );
+    }
+  }
+
+  const future = () => new Date(Date.now() + 5 * 60_000).toISOString();
+
+  test('部屋の数が上限に達していると、新しい部屋のチケットは 503 と専用の種別で断る。', async () => {
+    const { issue, editToken, sqlite } = await createApi();
+    occupyRooms(sqlite, COLLAB_MAX_ROOMS, future());
+
+    const res = await issue(bearer(editToken));
+    const body = (await res.json()) as {
+      error: { code: string; message: string };
+    };
+
+    assert.equal(res.status, 503);
+    assert.equal(body.error.code, COLLAB_ERROR_ROOMS_FULL);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  });
+
+  test('上限の手前であれば、チケットを発行する。', async () => {
+    const { issue, editToken, sqlite } = await createApi();
+    occupyRooms(sqlite, COLLAB_MAX_ROOMS - 1, future());
+
+    assert.equal((await issue(bearer(editToken))).status, 200);
+  });
+
+  test('動いている部屋への参加は、上限に達していても許可する。', async () => {
+    const { issue, editToken, sqlite, id } = await createApi();
+    occupyRooms(sqlite, COLLAB_MAX_ROOMS, future());
+    sqlite
+      .prepare('UPDATE documents SET collab_until = ? WHERE id = ?')
+      .run(future(), id);
+
+    assert.equal((await issue(bearer(editToken))).status, 200);
+  });
+
+  test('期限が切れた貸出は、部屋の数に数えない。', async () => {
+    const { issue, editToken, sqlite } = await createApi();
+    occupyRooms(
+      sqlite,
+      COLLAB_MAX_ROOMS,
+      new Date(Date.now() - 60_000).toISOString(),
+    );
+
+    assert.equal((await issue(bearer(editToken))).status, 200);
   });
 });
 
