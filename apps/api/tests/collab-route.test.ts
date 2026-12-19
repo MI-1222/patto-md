@@ -4,7 +4,11 @@
 
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
-import type { DocumentCommitResponse } from '@patto-md/shared';
+import {
+  MAX_ATTACHMENTS_PER_DOCUMENT,
+  MAX_TOTAL_FILE_SIZE,
+  type DocumentCommitResponse,
+} from '@patto-md/shared';
 import { Hono } from 'hono';
 import { COLLAB_CONTENT_KEY_HEADER } from '../src/collab/durable-object.ts';
 import { collabRouter } from '../src/routes/collab.ts';
@@ -19,13 +23,24 @@ let clientNumber = 0;
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 /** 文書を登録し、同時編集の入口を呼ぶ手段を返す。 */
-async function createApi(visibility: 'public' | 'protected' = 'public') {
+async function createApi(
+  visibility: 'public' | 'protected' = 'public',
+  /** 本文以外のキーの実体。省略したキーは、実体が無いものとして扱う。 */
+  objects: Record<string, { size: number; contentType: string }> = {},
+) {
   const { db, sqlite } = createSqliteD1();
   const bucket = {
-    head: async () => ({
-      size: 100,
-      httpMetadata: { contentType: 'text/markdown' },
-    }),
+    head: async (key: string) => {
+      const object = objects[key];
+      return object
+        ? {
+            size: object.size,
+            httpMetadata: { contentType: object.contentType },
+          }
+        : key.endsWith('content.md')
+          ? { size: 100, httpMetadata: { contentType: 'text/markdown' } }
+          : null;
+    },
     get: async () => ({ text: async () => '# 本文' }),
     put: async () => ({}),
     delete: async () => {},
@@ -245,5 +260,330 @@ describe('同時編集の WebSocket の昇格', () => {
 
     assert.equal(res.status, 403);
     assert.equal(forwarded.length, 0);
+  });
+});
+
+describe('同時編集中の添付の登録', () => {
+  /** 画像の添付の要求の本文を作る。 */
+  const attachmentBody = (
+    id: string,
+    over: Partial<{
+      id: string;
+      fileName: string;
+      fileSize: number;
+      mimeType: string;
+      r2Key: string;
+    }> = {},
+  ) => ({
+    attachment: {
+      id: crypto.randomUUID(),
+      fileName: 'shot.png',
+      fileSize: 2048,
+      mimeType: 'image/png',
+      r2Key: `exp-7d/uploads/${id}/shot.png`,
+      ...over,
+    },
+  });
+
+  /** 登録済みの添付の行数を数える。 */
+  const countAttachments = (
+    sqlite: Awaited<ReturnType<typeof createApi>>['sqlite'],
+    id: string,
+  ) =>
+    (
+      sqlite
+        .prepare('SELECT COUNT(*) AS n FROM attachments WHERE document_id = ?')
+        .get(id) as { n: number }
+    ).n;
+
+  const png = { size: 2048, contentType: 'image/png' };
+
+  test('modify トークンで、実体のある画像の登録に成功し、本文は変えない。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken, sqlite } = await createApi('public', {
+      [key]: png,
+    });
+    const before = sqlite
+      .prepare('SELECT updated_at, content_r2_key FROM documents WHERE id = ?')
+      .get(id);
+
+    const body = attachmentBody('x', { r2Key: key });
+    const res = await request(
+      'POST',
+      `/api/documents/${id}/collab/attachments`,
+      bearer(modifyToken),
+      body,
+    );
+
+    assert.equal(res.status, 201);
+    assert.deepEqual(await res.json(), { attachment: body.attachment });
+    assert.equal(countAttachments(sqlite, id), 1);
+    assert.deepEqual(
+      sqlite
+        .prepare(
+          'SELECT updated_at, content_r2_key FROM documents WHERE id = ?',
+        )
+        .get(id),
+      before,
+    );
+  });
+
+  test('edit トークンでも登録に成功。パスコード保護の文書でも登録できる。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, editToken, sqlite } = await createApi('protected', {
+      [key]: png,
+    });
+
+    const res = await request(
+      'POST',
+      `/api/documents/${id}/collab/attachments`,
+      bearer(editToken),
+      attachmentBody('x', { r2Key: key }),
+    );
+
+    assert.equal(res.status, 201);
+    assert.equal(countAttachments(sqlite, id), 1);
+  });
+
+  test('認証が無い、または誤ったトークンの要求は拒否し、何も書き込まない。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, sqlite } = await createApi('public', { [key]: png });
+    const path = `/api/documents/${id}/collab/attachments`;
+    const body = attachmentBody('x', { r2Key: key });
+
+    assert.equal((await request('POST', path, {}, body)).status, 401);
+    assert.equal(
+      (await request('POST', path, bearer(`pt_edt_${'z'.repeat(43)}`), body))
+        .status,
+      403,
+    );
+    assert.equal(countAttachments(sqlite, id), 0);
+  });
+
+  test('画像以外の型や、不正な形の要求は 400 で拒否。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/a.txt`;
+    const { request, id, modifyToken } = await createApi('public', {
+      [key]: { size: 2048, contentType: 'text/plain' },
+    });
+    const path = `/api/documents/${id}/collab/attachments`;
+
+    const notImage = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key, mimeType: 'text/plain' }),
+    );
+    const empty = await request('POST', path, bearer(modifyToken), {});
+
+    assert.equal(notImage.status, 400);
+    assert.equal(empty.status, 400);
+  });
+
+  test('実体が無い、または申告の大きさや型と違う場合は 400 で拒否。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken, sqlite } = await createApi('public', {
+      [key]: png,
+    });
+    const path = `/api/documents/${id}/collab/attachments`;
+
+    const missing = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x'),
+    );
+    const wrongSize = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key, fileSize: 4096 }),
+    );
+    const wrongType = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key, mimeType: 'image/jpeg' }),
+    );
+
+    assert.equal(missing.status, 400);
+    assert.equal(wrongSize.status, 400);
+    assert.equal(wrongType.status, 400);
+    assert.equal(countAttachments(sqlite, id), 0);
+  });
+
+  test('文書の有効期限に合わないキー、移行前のキー、不正な形のキーは 400 で拒否。', async () => {
+    const wrongPrefix = `exp-30d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken } = await createApi('public', {
+      [wrongPrefix]: png,
+    });
+    const path = `/api/documents/${id}/collab/attachments`;
+
+    const mismatch = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: wrongPrefix }),
+    );
+    const invalid = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: '../secret.png' }),
+    );
+
+    const legacyKey = `temp/uploads/${crypto.randomUUID()}/shot.png`;
+    const legacy = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: legacyKey }),
+    );
+
+    assert.equal(mismatch.status, 400);
+    assert.equal(invalid.status, 400);
+    assert.equal(legacy.status, 400);
+  });
+
+  test('添付の件数の上限に達している場合は 400 で拒否。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken, sqlite } = await createApi('public', {
+      [key]: png,
+    });
+    for (let index = 0; index < MAX_ATTACHMENTS_PER_DOCUMENT; index++) {
+      sqlite
+        .prepare(
+          `INSERT INTO attachments (id, document_id, file_name, file_size, mime_type, r2_key, created_at)
+           VALUES (?, ?, 'a.png', 1, 'image/png', ?, '2026-01-01T00:00:00.000Z')`,
+        )
+        .run(crypto.randomUUID(), id, `exp-7d/uploads/${index}/a.png`);
+    }
+
+    const res = await request(
+      'POST',
+      `/api/documents/${id}/collab/attachments`,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key }),
+    );
+
+    assert.equal(res.status, 400);
+    assert.equal(countAttachments(sqlite, id), MAX_ATTACHMENTS_PER_DOCUMENT);
+  });
+
+  test('他の文書が参照するキーや、重複した ID は 409 で拒否し、行を増やさない。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken, sqlite } = await createApi('public', {
+      [key]: png,
+    });
+    const path = `/api/documents/${id}/collab/attachments`;
+    sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, created_at, updated_at)
+         VALUES ('OtherDoc0001', '別の文書', 'exp-7d/uploads/o/content.md', 'published', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        `INSERT INTO attachments (id, document_id, file_name, file_size, mime_type, r2_key, created_at)
+         VALUES (?, 'OtherDoc0001', 'shot.png', 2048, 'image/png', ?, '2026-01-01T00:00:00.000Z')`,
+      )
+      .run(crypto.randomUUID(), key);
+
+    const inUse = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key }),
+    );
+
+    assert.equal(inUse.status, 409);
+    assert.equal(countAttachments(sqlite, id), 0);
+
+    // 同じ ID を 2 回登録する。
+    const freeKey = `exp-7d/uploads/${crypto.randomUUID()}/b.png`;
+    const second = await createApi('public', { [freeKey]: png });
+    const duplicate = attachmentBody('x', { r2Key: freeKey });
+    const url = `/api/documents/${second.id}/collab/attachments`;
+    assert.equal(
+      (await second.request('POST', url, bearer(second.modifyToken), duplicate))
+        .status,
+      201,
+    );
+    const again = await second.request(
+      'POST',
+      url,
+      bearer(second.modifyToken),
+      {
+        attachment: { ...duplicate.attachment, r2Key: freeKey },
+      },
+    );
+    assert.equal(again.status, 409);
+  });
+
+  test('同じ文書に登録済みのキーを、別の ID で重ねて登録すると 409 で拒否。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken, sqlite } = await createApi('public', {
+      [key]: png,
+    });
+    const path = `/api/documents/${id}/collab/attachments`;
+
+    const first = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key }),
+    );
+    const second = await request(
+      'POST',
+      path,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key }),
+    );
+
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 409);
+    assert.equal(countAttachments(sqlite, id), 1);
+  });
+
+  test('添付の合計サイズの上限を超える場合は 400 で拒否。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken, sqlite } = await createApi('public', {
+      [key]: png,
+    });
+    sqlite
+      .prepare(
+        `INSERT INTO attachments (id, document_id, file_name, file_size, mime_type, r2_key, created_at)
+         VALUES (?, ?, 'big.png', ?, 'image/png', 'exp-7d/uploads/big/big.png', '2026-01-01T00:00:00.000Z')`,
+      )
+      .run(crypto.randomUUID(), id, MAX_TOTAL_FILE_SIZE - 1000);
+
+    const res = await request(
+      'POST',
+      `/api/documents/${id}/collab/attachments`,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key }),
+    );
+
+    assert.equal(res.status, 400);
+    assert.equal(countAttachments(sqlite, id), 1);
+  });
+
+  test('凍結された文書への登録は拒否し、何も書き込まない。', async () => {
+    const key = `exp-7d/uploads/${crypto.randomUUID()}/shot.png`;
+    const { request, id, modifyToken, sqlite } = await createApi('public', {
+      [key]: png,
+    });
+    sqlite
+      .prepare("UPDATE documents SET status = 'suspended' WHERE id = ?")
+      .run(id);
+
+    const res = await request(
+      'POST',
+      `/api/documents/${id}/collab/attachments`,
+      bearer(modifyToken),
+      attachmentBody('x', { r2Key: key }),
+    );
+
+    assert.equal(res.status, 403);
+    assert.equal(countAttachments(sqlite, id), 0);
   });
 });
