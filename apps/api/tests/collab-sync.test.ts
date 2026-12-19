@@ -478,6 +478,55 @@ describe('CollabSync の awareness', () => {
   });
 });
 
+describe('CollabSync の操作の判定', () => {
+  /** awareness のメッセージを作る。 */
+  function awarenessMessage(clock: number, state: unknown): Uint8Array {
+    const message = encoding.createEncoder();
+    encoding.writeVarUint(message, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(
+      message,
+      awarenessUpdate([{ clientId: 7, clock, state }]),
+    );
+    return encoding.toUint8Array(message);
+  }
+
+  test('状態が変わった awareness は操作とし、状態が同じ送り直しは操作としない。', () => {
+    const sync = new CollabSync();
+    const options = { readOnly: false };
+
+    const first = sync.receive(
+      'a',
+      awarenessMessage(1, { cursor: 1 }),
+      options,
+    );
+    const keepalive = sync.receive(
+      'a',
+      awarenessMessage(2, { cursor: 1 }),
+      options,
+    );
+    const moved = sync.receive(
+      'a',
+      awarenessMessage(3, { cursor: 5 }),
+      options,
+    );
+
+    assert.equal(first.activity, true);
+    assert.equal(keepalive.activity, false);
+    assert.equal(moved.activity, true);
+  });
+
+  test('同期のメッセージは操作とし、読み取り専用の接続のメッセージは操作としない。', () => {
+    const sync = new CollabSync();
+    const message = encoding.createEncoder();
+    encoding.writeVarUint(message, MESSAGE_SYNC);
+    syncProtocol.writeSyncStep1(message, new Y.Doc());
+    const data = encoding.toUint8Array(message);
+
+    assert.equal(sync.receive('a', data, { readOnly: false }).activity, true);
+    assert.equal(sync.receive('v', data, { readOnly: true }).activity, false);
+  });
+});
+
 describe('CollabSync の上限', () => {
   test('大きさの上限を超えるメッセージは、CollabProtocolError を投げる。', () => {
     const sync = new CollabSync();

@@ -2,9 +2,11 @@ import {
   COLLAB_CLOSE_ACCESS_CHANGED,
   COLLAB_CLOSE_DOCUMENT_CHANGED,
   COLLAB_CLOSE_DOCUMENT_GONE,
+  COLLAB_CLOSE_IDLE,
   COLLAB_CLOSE_PROTOCOL_VIOLATION,
   COLLAB_CLOSE_ROOM_FULL,
   COLLAB_CLOSE_ROOM_NOT_READY,
+  COLLAB_CLOSE_SESSION_LIMIT,
   COLLAB_MESSAGE_AWARENESS,
   COLLAB_MESSAGE_META,
   COLLAB_MESSAGE_SAVE,
@@ -511,6 +513,8 @@ describe('同時編集の接続(`CollabConnection`)', () => {
       [COLLAB_CLOSE_DOCUMENT_GONE, 'document-gone'],
       [COLLAB_CLOSE_PROTOCOL_VIOLATION, 'protocol'],
       [COLLAB_CLOSE_ROOM_FULL, 'room-full'],
+      [COLLAB_CLOSE_IDLE, 'idle'],
+      [COLLAB_CLOSE_SESSION_LIMIT, 'session-limit'],
     ])(
       'Close Code %i は、再接続せずに「%s」で終了する。',
       async (code, reason) => {

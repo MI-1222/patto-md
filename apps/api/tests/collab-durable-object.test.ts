@@ -13,6 +13,12 @@ import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import {
+  COLLAB_CLOSE_IDLE,
+  COLLAB_CLOSE_SESSION_LIMIT,
+  COLLAB_IDLE_LIMIT_MS,
+  COLLAB_SESSION_LIMIT_MS,
+} from '@patto-md/shared';
+import {
   COLLAB_REVOKE_PATH_PREFIX,
   CollabRoom,
 } from '../src/collab/durable-object.ts';
@@ -25,6 +31,7 @@ import {
 import { createSqlRoomStore } from '../src/collab/sql-store.ts';
 import {
   COLLAB_TEXT_NAME,
+  MESSAGE_AWARENESS,
   MESSAGE_SAVE,
   MESSAGE_STATUS,
   MESSAGE_SYNC,
@@ -78,6 +85,8 @@ async function createFixture(
     meta?: { title?: string; description?: string | null };
     sockets?: number;
     readOnly?: boolean;
+    /** 接続の添付を、一部だけ置き換える。 */
+    attachment?: Record<string, unknown>;
   } = {},
 ) {
   (globalThis as Record<string, unknown>).WebSocketRequestResponsePair =
@@ -166,6 +175,9 @@ async function createFixture(
       new FakeSocket({
         id: `socket-${index}`,
         readOnly: options.readOnly ?? false,
+        connectedAt: Date.now(),
+        lastActivityAt: Date.now(),
+        ...options.attachment,
       }),
   );
   let alarmAt: number | null = null;
@@ -562,9 +574,12 @@ describe('同時編集の Durable Object の確定', () => {
 
   const revoke = (room: CollabRoom, kind: string, method = 'POST') =>
     room.fetch(
-      new Request(`https://collab.internal${COLLAB_REVOKE_PATH_PREFIX}${kind}`, {
-        method,
-      }),
+      new Request(
+        `https://collab.internal${COLLAB_REVOKE_PATH_PREFIX}${kind}`,
+        {
+          method,
+        },
+      ),
     );
 
   test('権限の変更の通知で、未確定の編集を確定してから全員を切り、貸出を解除。', async () => {
@@ -628,5 +643,132 @@ describe('同時編集の Durable Object の確定', () => {
     assert.equal((await revoke(fixture.room, 'other')).status, 400);
     assert.equal((await revoke(fixture.room, 'access', 'GET')).status, 426);
     assert.deepEqual(fixture.sockets[0]!.closed, []);
+  });
+});
+
+describe('同時編集の Durable Object の無操作と継続時間の上限', () => {
+  /** 生存の知らせ (状態が同じ awareness の送り直し) のメッセージ。 */
+  function awarenessKeepalive(clock: number): ArrayBuffer {
+    const update = encoding.createEncoder();
+    encoding.writeVarUint(update, 1);
+    encoding.writeVarUint(update, 7);
+    encoding.writeVarUint(update, clock);
+    encoding.writeVarString(update, JSON.stringify({ cursor: 1 }));
+    const message = encoding.createEncoder();
+    encoding.writeVarUint(message, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(message, encoding.toUint8Array(update));
+    const bytes = encoding.toUint8Array(message);
+    return bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+  }
+
+  test('操作が無いまま上限が過ぎた接続は、alarm の機会に、理由つきで閉じる。', async () => {
+    const stale = Date.now() - COLLAB_IDLE_LIMIT_MS - 1000;
+    const fixture = await createFixture({
+      uncommitted: false,
+      attachment: { connectedAt: stale, lastActivityAt: stale },
+    });
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.sockets[0].closed.length, 1);
+    assert.equal(fixture.sockets[0].closed[0].code, COLLAB_CLOSE_IDLE);
+  });
+
+  test('状態が変わる生存の知らせは操作であり、無操作の接続も閉じない。', async () => {
+    const stale = Date.now() - COLLAB_IDLE_LIMIT_MS - 1000;
+    const fixture = await createFixture({
+      uncommitted: false,
+      attachment: { connectedAt: stale, lastActivityAt: stale },
+    });
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      awarenessKeepalive(1),
+    );
+
+    assert.equal(fixture.sockets[0].closed.length, 0);
+  });
+
+  test('上限で閉じた接続の close の通知では、確定を重ねて実行しない。', async () => {
+    const stale = Date.now() - COLLAB_IDLE_LIMIT_MS - 1000;
+    const fixture = await createFixture({
+      attachment: { connectedAt: stale, lastActivityAt: stale },
+    });
+
+    await fixture.room.alarm();
+    const first = fixture.document().updated_at;
+    const leaseAfterAlarm = fixture.leaseUntil();
+    await fixture.room.webSocketClose(
+      fixture.sockets[0] as unknown as WebSocket,
+      COLLAB_CLOSE_IDLE,
+      '',
+    );
+
+    assert.equal(fixture.document().updated_at, first);
+    assert.equal(fixture.leaseUntil(), leaseAfterAlarm);
+  });
+
+  test('最近操作した接続は、閉じない。', async () => {
+    const fixture = await createFixture({ uncommitted: false });
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      awarenessKeepalive(1),
+    );
+
+    assert.equal(fixture.sockets[0].closed.length, 0);
+  });
+
+  test('継続時間の上限を超えた接続は、操作していても閉じる。', async () => {
+    const fixture = await createFixture({
+      uncommitted: false,
+      attachment: { connectedAt: Date.now() - COLLAB_SESSION_LIMIT_MS - 1000 },
+    });
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      awarenessKeepalive(1),
+    );
+
+    assert.equal(fixture.sockets[0].closed[0].code, COLLAB_CLOSE_SESSION_LIMIT);
+  });
+
+  test('閉じた最後の接続の編集は、文書へ確定される。', async () => {
+    const stale = Date.now() - COLLAB_IDLE_LIMIT_MS - 1000;
+    const fixture = await createFixture({
+      attachment: { connectedAt: stale, lastActivityAt: stale },
+    });
+
+    await fixture.room.alarm();
+
+    assert.notEqual(fixture.document().updated_at, BASE);
+  });
+
+  test('本文を編集すると、操作の時刻を添付へ記録する。', async () => {
+    const stale = Date.now() - 60_000;
+    const fixture = await createFixture({
+      uncommitted: false,
+      attachment: { lastActivityAt: stale },
+    });
+    const client = new Y.Doc();
+    Y.applyUpdate(client, fixture.roomStore.load().state!);
+    let captured: Uint8Array | null = null;
+    client.on('update', (update: Uint8Array) => {
+      captured = update;
+    });
+    client.getText(COLLAB_TEXT_NAME).insert(0, '追記');
+
+    await fixture.room.webSocketMessage(
+      fixture.sockets[0] as unknown as WebSocket,
+      updateMessage(captured!),
+    );
+
+    const recorded = (
+      fixture.sockets[0].deserializeAttachment() as { lastActivityAt: number }
+    ).lastActivityAt;
+    assert.ok(recorded > stale);
   });
 });

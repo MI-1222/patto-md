@@ -16,7 +16,9 @@ import {
   COLLAB_CLOSE_DOCUMENT_CHANGED,
   COLLAB_CLOSE_DOCUMENT_GONE,
   COLLAB_CLOSE_PROTOCOL_VIOLATION,
+  COLLAB_CLOSE_IDLE,
   COLLAB_CLOSE_ROOM_FULL,
+  COLLAB_CLOSE_SESSION_LIMIT,
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_MESSAGE_AWARENESS,
   COLLAB_MESSAGE_STATUS,
@@ -91,6 +93,8 @@ export type CollabConnectionState =
  * - `document-gone`: 文書が削除、凍結、期限切れになった。
  * - `protocol`: 形式の不正や上限の超過で、部屋が接続を閉じた。
  * - `room-full`: 部屋の接続の数が上限に達していて、入れない。
+ * - `idle`: 操作が無い状態が続き、部屋が接続を閉じた。
+ * - `session-limit`: 接続の継続時間の上限に達し、部屋が接続を閉じた。
  * - `connect-failed`: 接続先の URL が不正などで、接続を作れない。再試行しても成功しない。
  */
 export type CollabCloseReason =
@@ -100,6 +104,8 @@ export type CollabCloseReason =
   | 'document-gone'
   | 'protocol'
   | 'room-full'
+  | 'idle'
+  | 'session-limit'
   | 'connect-failed';
 
 /** 公開する状態のスナップショット。値が変わるたびに、新しいオブジェクトに置き換わる。 */
@@ -477,6 +483,10 @@ export class CollabConnection {
       this.finish('protocol');
     } else if (code === COLLAB_CLOSE_ROOM_FULL) {
       this.finish('room-full');
+    } else if (code === COLLAB_CLOSE_IDLE) {
+      this.finish('idle');
+    } else if (code === COLLAB_CLOSE_SESSION_LIMIT) {
+      this.finish('session-limit');
     } else if (
       code === COLLAB_CLOSE_ACCESS_CHANGED ||
       code === COLLAB_CLOSE_ROOM_NOT_READY

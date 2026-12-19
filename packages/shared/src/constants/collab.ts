@@ -40,6 +40,22 @@ export const COLLAB_CLOSE_ROOM_NOT_READY = 4500;
 /** 接続を閉じるときの Close Code: 部屋の接続の総数が上限に達している。再接続しても、空きが出るまで入れない。 */
 export const COLLAB_CLOSE_ROOM_FULL = 4503;
 
+/** 接続を閉じるときの Close Code: 操作が無い状態が続いた。クライアントは、自動では再接続しない。 */
+export const COLLAB_CLOSE_IDLE = 4504;
+
+/** 接続を閉じるときの Close Code: 1 回の接続の継続の上限に達した。クライアントは、自動では再接続しない。 */
+export const COLLAB_CLOSE_SESSION_LIMIT = 4505;
+
+/**
+ * 操作が無い接続を閉じるまでの時間 (ミリ秒)。
+ * 操作は、本文の更新、題名と保存の要求、カーソルなどの状態が変わる awareness で、状態が同じ送り直しは含めない。
+ * 閲覧だけの接続は、部屋のだれも操作しない状態が、この時間続いたときに閉じる。
+ */
+export const COLLAB_IDLE_LIMIT_MS = 15 * 60 * 1000;
+
+/** 1 回の接続の継続の上限 (ミリ秒)。放置された画面が、実行時間の枠を使い続けるのを防ぐ。 */
+export const COLLAB_SESSION_LIMIT_MS = 8 * 60 * 60 * 1000;
+
 /**
  * 1 つの部屋で、本文を編集できる接続の上限。
  * 技術の限界ではなく、表示と配信の負荷による運用の線である。上限を超えた接続は、読み取り専用で参加する。

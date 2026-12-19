@@ -248,6 +248,27 @@ describe('同時編集の状態の表示(`presentation`)', () => {
       expect(banner?.actions).toEqual(['restart']);
     });
 
+    it('無操作で切断された場合は、保存済みであることと、再接続を案内する。', () => {
+      const banner = describeBanner(
+        snapshot({ state: 'closed', closeReason: 'idle' }),
+        false,
+      );
+
+      expect(banner?.title).toContain('操作が無かった');
+      expect(banner?.body).toContain('保存');
+      expect(banner?.actions).toEqual(['restart']);
+    });
+
+    it('継続時間の上限で切断された場合は、再接続を案内する。', () => {
+      const banner = describeBanner(
+        snapshot({ state: 'closed', closeReason: 'session-limit' }),
+        false,
+      );
+
+      expect(banner?.title).toContain('8 時間');
+      expect(banner?.actions).toEqual(['restart']);
+    });
+
     it('通常の接続では、帯を出さない。', () => {
       expect(describeBanner(snapshot(), false)).toBeNull();
     });

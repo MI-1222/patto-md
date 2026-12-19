@@ -8,9 +8,13 @@
 import {
   COLLAB_COMMIT_INTERVAL_MS,
   COLLAB_MAX_EDITORS,
+  COLLAB_SESSION_LIMIT_MS,
   type CollabSaveStatusPayload,
 } from '@patto-md/shared';
 import type { CollabSnapshot } from './connection';
+
+/** 接続の継続時間の上限を、バナーに出す時間 (時間単位) にしたもの。 */
+const SESSION_LIMIT_HOURS = Math.round(COLLAB_SESSION_LIMIT_MS / 3_600_000);
 
 /** チップの種類。色だけに頼らず、文言でも状態が分かるようにする。 */
 export type ChipTone = 'ok' | 'warn' | 'err' | 'busy';
@@ -101,6 +105,10 @@ export function describeConnection(
         return { tone: 'err', text: '切断: 文書が削除されました' };
       case 'room-full':
         return { tone: 'warn', text: '切断: 部屋の参加者の数が上限です' };
+      case 'idle':
+        return { tone: 'warn', text: '切断: 操作が無いため' };
+      case 'session-limit':
+        return { tone: 'warn', text: '切断: 接続の継続時間の上限' };
       case 'protocol':
       case 'connect-failed':
         return { tone: 'err', text: '切断: 通信に失敗しました' };
@@ -269,6 +277,20 @@ export function describeBanner(
           tone: 'warn',
           title: 'この文書の同時編集は、参加者の数が上限に達しています。',
           body: '空きができると、入れます。しばらくしてから、再接続してください。',
+          actions: ['restart'],
+        };
+      case 'idle':
+        return {
+          tone: 'info',
+          title: '操作が無かったため、同時編集を切断しました。',
+          body: 'それまでの編集は、部屋が保存しています。再接続すると、続きから編集できます。',
+          actions: ['restart'],
+        };
+      case 'session-limit':
+        return {
+          tone: 'info',
+          title: `同時編集を続けて ${SESSION_LIMIT_HOURS} 時間が経ったため、切断しました。`,
+          body: '無料枠を守るための上限です。それまでの編集は、部屋が保存しています。再接続すると、続きから編集できます。',
           actions: ['restart'],
         };
       case 'protocol':

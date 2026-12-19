@@ -372,11 +372,13 @@ export class CollabRoomCore {
    *
    * @param connectionId - 送信元の接続の識別子。
    * @param data - 受信したバイト列。
+   * @returns 利用者の操作とみなせるか。本文の更新、題名と保存の要求、状態が変わった awareness。
+   *   生存の知らせ (状態が同じ awareness の送り直し) と、読み取り専用の接続のメッセージは `false`。
    */
-  receive(connectionId: string, data: Uint8Array): void {
+  receive(connectionId: string, data: Uint8Array): boolean {
     const connection = this.connections.get(connectionId);
     if (!connection) {
-      return;
+      return false;
     }
     const sync = this.requireSync();
     try {
@@ -399,7 +401,7 @@ export class CollabRoomCore {
             );
           }
         }
-        return;
+        return !connection.readOnly;
       }
       const result = sync.receive(connectionId, data, {
         readOnly: connection.readOnly,
@@ -410,12 +412,14 @@ export class CollabRoomCore {
       for (const broadcast of result.broadcasts) {
         this.broadcastExcept(connectionId, broadcast);
       }
+      return result.activity;
     } catch (error) {
       if (!(error instanceof CollabProtocolError)) {
         throw error;
       }
       connection.close(CLOSE_CODE_PROTOCOL_VIOLATION, error.message);
       this.removeConnection(connectionId);
+      return false;
     }
   }
 

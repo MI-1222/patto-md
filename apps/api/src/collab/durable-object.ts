@@ -27,6 +27,11 @@ import {
   CollabRoomCore,
   type RoomConnection,
 } from './room.ts';
+import {
+  EXPIRY_CLOSE,
+  findExpiredConnections,
+  type ConnectionActivity,
+} from './limits.ts';
 import { createSqlRoomStore } from './sql-store.ts';
 
 /** API の Worker が付ける、文書の識別子のヘッダー。 */
@@ -66,7 +71,17 @@ const MAX_IDLE_COMMIT_RETRIES = 3;
 interface ConnectionAttachment {
   id: string;
   readOnly: boolean;
+  /** 接続を受け付けた時刻 (ミリ秒)。継続時間の上限の判定に使う。 */
+  connectedAt: number;
+  /** 最後に操作した時刻 (ミリ秒)。無操作の判定に使う。記録は `ACTIVITY_RECORD_INTERVAL_MS` ごとに間引く。 */
+  lastActivityAt: number;
 }
+
+/** 操作の時刻を、接続の添付へ記録する間隔 (ミリ秒)。無操作の上限に比べて十分に短い。 */
+const ACTIVITY_RECORD_INTERVAL_MS = 30_000;
+
+/** 無操作と継続時間の上限を確かめる間隔 (ミリ秒)。メッセージのたびには確かめない。 */
+const EXPIRY_CHECK_INTERVAL_MS = 10_000;
 
 /** この Object が使う、環境のバインディング。 */
 interface CollabRoomEnv {
@@ -92,6 +107,10 @@ export class CollabRoom implements DurableObject {
   private idleCommitRetries = 0;
   /** 文書への確定を 1 つずつ実行するための、直前の確定の完了を表す Promise。 */
   private commitChain: Promise<void> = Promise.resolve();
+  /** 無操作と継続時間の上限を最後に確かめた時刻 (ミリ秒)。 */
+  private expiryCheckedAt = 0;
+  /** 上限に達して閉じ、部屋から外し済みの接続の識別子。閉じ切るまでの、二重の解放と再判定を避ける。 */
+  private readonly closedByExpiry = new Set<string>();
 
   /**
    * 保存済みの状態の復元と、休止前から続く接続の復帰を行う。
@@ -207,9 +226,12 @@ export class CollabRoom implements DurableObject {
       const pair = new WebSocketPair();
       client = pair[0];
       const server = pair[1];
+      const now = Date.now();
       const attachment: ConnectionAttachment = {
         id: crypto.randomUUID(),
         readOnly: admission.readOnly,
+        connectedAt: now,
+        lastActivityAt: now,
       };
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment(attachment);
@@ -314,7 +336,11 @@ export class CollabRoom implements DurableObject {
       await this.renewLeaseQuietly();
     }
     const hadSaveRequest = this.core.hasSaveRequest();
-    this.core.receive(attachment.id, new Uint8Array(message));
+    const activity = this.core.receive(attachment.id, new Uint8Array(message));
+    if (activity) {
+      this.recordActivity(socket, attachment);
+    }
+    await this.closeExpiredConnectionsQuietly();
     this.scheduleFlush();
     if (!hadSaveRequest && this.core.hasSaveRequest()) {
       // 版を残す保存の要求を受けた時だけ、待たずに確定する。失敗後の再試行は、alarm に任せる。
@@ -336,11 +362,21 @@ export class CollabRoom implements DurableObject {
     } catch {
       // 既に閉じている接続への応答の失敗は、無視する。
     }
+    const attachment =
+      socket.deserializeAttachment() as ConnectionAttachment | null;
+    if (attachment && this.closedByExpiry.delete(attachment.id)) {
+      return;
+    }
     await this.release(socket);
   }
 
   /** 接続にエラーが起きたときに、部屋から外す。 */
   async webSocketError(socket: WebSocket): Promise<void> {
+    const attachment =
+      socket.deserializeAttachment() as ConnectionAttachment | null;
+    if (attachment && this.closedByExpiry.delete(attachment.id)) {
+      return;
+    }
     await this.release(socket);
   }
 
@@ -350,12 +386,94 @@ export class CollabRoom implements DurableObject {
    */
   async alarm(): Promise<void> {
     this.commitAlarmSet = false;
+    await this.closeExpiredConnectionsQuietly();
     await this.commit({ sessionEnd: this.core.connectionCount() === 0 });
     if (this.core.connectionCount() > 0 || this.core.needsCommit()) {
       // 操作の無い接続だけが残る場合や、接続が無くても確定できていない編集が残る場合も、貸出を保つ。
       await this.renewLeaseQuietly();
     } else {
       await this.releaseLeaseIfIdle();
+    }
+  }
+
+  /**
+   * 操作の時刻を、接続の添付へ記録する。添付の書き換えを減らすため、直前の記録から一定の間隔が空いたときだけ書く。
+   */
+  private recordActivity(
+    socket: WebSocket,
+    attachment: ConnectionAttachment,
+  ): void {
+    const now = Date.now();
+    if (now - attachment.lastActivityAt < ACTIVITY_RECORD_INTERVAL_MS) {
+      return;
+    }
+    socket.serializeAttachment({ ...attachment, lastActivityAt: now });
+  }
+
+  /**
+   * 上限の確認を実行し、失敗しても、呼び出し元のメッセージの処理を妨げない。
+   * 確認の失敗は、次の機会にやり直される。
+   */
+  private async closeExpiredConnectionsQuietly(): Promise<void> {
+    try {
+      await this.closeExpiredConnections();
+    } catch (error) {
+      console.error('同時編集の接続の上限の確認に失敗しました。', error);
+    }
+  }
+
+  /**
+   * 無操作や継続時間の上限に達した接続を閉じる。
+   * 生存の知らせ (awareness) のたびに Object が起きるため、その機会に確かめ、専用の alarm は持たない。
+   * 閉じた接続は、部屋から外す。最後の接続だった場合は、そのまま文書へ確定する。
+   */
+  private async closeExpiredConnections(): Promise<void> {
+    const now = Date.now();
+    if (now - this.expiryCheckedAt < EXPIRY_CHECK_INTERVAL_MS) {
+      return;
+    }
+    this.expiryCheckedAt = now;
+    const entries: Array<{
+      socket: WebSocket;
+      activity: ConnectionActivity;
+    }> = [];
+    for (const socket of this.ctx.getWebSockets()) {
+      const attachment =
+        socket.deserializeAttachment() as ConnectionAttachment | null;
+      if (attachment && !this.closedByExpiry.has(attachment.id)) {
+        entries.push({
+          socket,
+          activity: {
+            id: attachment.id,
+            readOnly: attachment.readOnly,
+            connectedAt: attachment.connectedAt ?? now,
+            lastActivityAt: attachment.lastActivityAt ?? now,
+          },
+        });
+      }
+    }
+    const expired = findExpiredConnections(
+      entries.map((entry) => entry.activity),
+      now,
+    );
+    for (const { socket, activity } of entries) {
+      const reason = expired.get(activity.id);
+      if (!reason) {
+        continue;
+      }
+      const { code, message } = EXPIRY_CLOSE[reason];
+      try {
+        socket.close(code, message);
+      } catch {
+        // 既に閉じている接続は、その接続の close で片付く。
+      }
+      this.closedByExpiry.add(activity.id);
+      try {
+        await this.release(socket);
+      } catch (error) {
+        // 1 つの接続の確定の失敗で、他の期限切れの接続を残さない。
+        console.error('同時編集の接続の解放に失敗しました。', error);
+      }
     }
   }
 

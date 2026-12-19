@@ -78,6 +78,11 @@ export interface ReceiveResult {
   changedDocument: boolean;
   /** 読み取り専用の接続からの、本文を変える更新を捨てたか。呼び出し側が、接続の閉鎖などで知らせられる。 */
   rejectedWrite: boolean;
+  /**
+   * 利用者の操作とみなせるか。同期のメッセージと、状態が変わった awareness。
+   * 状態が同じ awareness の送り直し (生存の知らせ) は含めない。読み取り専用の接続は、常に `false`。
+   */
+  activity: boolean;
 }
 
 /** 受信の設定。 */
@@ -110,9 +115,15 @@ export class AwarenessRelay {
    *
    * @param update - `y-protocols` の awareness の更新 (クライアント数、続く各項目)。
    * @param connectionId - 送信元の接続の識別子。
+   * @param outcome - 指定すると、取り込んだ項目のうち、状態の内容が変わったものがあるかを `changed` へ書く。
+   *   状態が同じで時計だけが進んだ項目 (生存の知らせ) は、変わったとみなさない。
    * @returns 中継する更新。取り込む項目が無い場合は `null`。
    */
-  apply(update: Uint8Array, connectionId: string): Uint8Array | null {
+  apply(
+    update: Uint8Array,
+    connectionId: string,
+    outcome?: { changed: boolean },
+  ): Uint8Array | null {
     // 途中で壊れた更新が、一部だけ反映されないよう、全体を読み取ってから反映する。
     const decoder = decoding.createDecoder(update);
     const count = decoding.readVarUint(decoder);
@@ -152,6 +163,9 @@ export class AwarenessRelay {
       // 退出を知らせたクライアントは、接続の持ち分の数に数えない。
       if (state === 'null') {
         owned.delete(clientId);
+      }
+      if (outcome && current?.state !== state) {
+        outcome.changed = true;
       }
       const entry = { clock, state };
       this.entries.set(clientId, entry);
@@ -496,20 +510,25 @@ export class CollabSync {
       broadcasts: [],
       changedDocument: false,
       rejectedWrite: false,
+      activity: false,
     };
     const decoder = decoding.createDecoder(data);
     const messageType = decoding.readVarUint(decoder);
 
     if (messageType === MESSAGE_SYNC) {
       this.receiveSync(connectionId, decoder, options, result);
+      result.activity = !options.readOnly;
     } else if (messageType === MESSAGE_AWARENESS) {
       if (options.readOnly) {
         return result;
       }
+      const outcome = { changed: false };
       const relayed = this.awareness.apply(
         decoding.readVarUint8Array(decoder),
         connectionId,
+        outcome,
       );
+      result.activity = outcome.changed;
       if (relayed) {
         result.broadcasts.push(wrapAwareness(relayed));
       }
