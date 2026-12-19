@@ -1,3 +1,10 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+# 同時編集の画面で、これらが複数の版に解決されると、エラーが出ないまま同期が動かなくなることがある。
+# そのため、単一の版に固定する。
+overrides:
+  '@codemirror/state': ^6.7.6
+  '@codemirror/view': ^6.44.3
+  yjs: ^13.6.33

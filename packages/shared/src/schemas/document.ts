@@ -83,6 +83,31 @@ export type DocumentAttachmentCommit = z.infer<
 >;
 
 /**
+ * 同時編集中の添付の登録の要求。
+ * 同時編集中は本文を更新できないため、添付だけを 1 件ずつ登録する。内容の検証は、登録と更新の添付と同じ。
+ */
+export const collabAttachmentRequestSchema = z.object({
+  /** 登録する添付のメタデータ。 */
+  attachment: documentAttachmentCommitSchema,
+});
+
+/** 同時編集中の添付の登録の要求の型。 */
+export type CollabAttachmentRequest = z.infer<
+  typeof collabAttachmentRequestSchema
+>;
+
+/** 同時編集中の添付の登録の応答。登録した添付のメタデータを返す。 */
+export const collabAttachmentResponseSchema = z.object({
+  /** 登録した添付のメタデータ。 */
+  attachment: documentAttachmentSchema,
+});
+
+/** 同時編集中の添付の登録の応答の型。 */
+export type CollabAttachmentResponse = z.infer<
+  typeof collabAttachmentResponseSchema
+>;
+
+/**
  * 登録と更新の要求に含まれる添付一覧のスキーマ。件数と合計サイズを制限する。
  * 合計は添付だけで数え、本文を含めない。本文は、登録と更新の API が実体を単一ファイルの上限で確かめる。
  */

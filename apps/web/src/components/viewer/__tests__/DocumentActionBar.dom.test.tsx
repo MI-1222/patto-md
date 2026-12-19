@@ -711,6 +711,24 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     expect(labels).toContain('削除');
   });
 
+  it('編集の権限がある場合は、同時編集の画面へのリンクを出す。権限が無ければ出さない。', async () => {
+    stubApi({ user: LOGGED_IN_USER, isOwner: true });
+    await renderBar();
+    const link = container.querySelector(`a[href="/p/${DOCUMENT_ID}/collab"]`);
+    expect(link?.textContent).toBe('同時編集');
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    stubApi({ user: LOGGED_IN_USER, isOwner: false });
+    await renderBar();
+
+    expect(
+      container.querySelector(`a[href="/p/${DOCUMENT_ID}/collab"]`),
+    ).toBeNull();
+  });
+
   it('API が所有者でないと答えた場合は、編集のボタンを出さない。', async () => {
     stubApi({ user: LOGGED_IN_USER, isOwner: false });
 

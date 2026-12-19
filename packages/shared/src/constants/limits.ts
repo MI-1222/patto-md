@@ -184,6 +184,12 @@ export const RATE_LIMIT_DOCUMENT_UPDATE_LIMIT = 5;
 /** ドキュメント更新APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS = 60;
 
+/** 同時編集中の添付の登録APIのレートリミット上限(1分あたりの最大リクエスト数)。署名の発行と同じ回数にそろえる。 */
+export const RATE_LIMIT_COLLAB_ATTACHMENT_LIMIT = 10;
+
+/** 同時編集中の添付の登録APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_COLLAB_ATTACHMENT_WINDOW_SECONDS = 60;
+
 /** ドキュメント整理API (フォルダへの移動とタグの付け替え) のレートリミット上限(1分あたりの最大リクエスト数)。 */
 export const RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT = 30;
 
@@ -525,3 +531,9 @@ export const MAX_FOLDERS_PER_OWNER = 100;
  * 最上位の深さが 0 なので、深さは 0 以上 `MAX_FOLDER_DEPTH` 未満になる。
  */
 export const MAX_FOLDER_DEPTH = 10;
+
+/** 表示名の更新APIのレートリミット上限(1分あたりの最大リクエスト数、ユーザー単位)。 */
+export const RATE_LIMIT_PROFILE_UPDATE_LIMIT = 10;
+
+/** 表示名の更新APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_PROFILE_UPDATE_WINDOW_SECONDS = 60;

@@ -40,7 +40,7 @@ export function createSqliteD1(): SqliteD1 {
     let params: SQLInputValue[] = [];
     const runSync = (): StatementResult => {
       const statement = sqlite.prepare(query);
-      if (/^\s*(SELECT|WITH)/i.test(query)) {
+      if (/^\s*(SELECT|WITH)|\bRETURNING\b/i.test(query)) {
         const rows = statement.all(...params);
         return { results: rows, success: true, meta: { changes: 0 } };
       }

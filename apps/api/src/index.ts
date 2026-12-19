@@ -1,12 +1,14 @@
 import { SHARED_MODULE_NAME, TURNSTILE_TOKEN_HEADER } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { collabRouter } from './routes/collab.ts';
 import { documentsRouter } from './routes/documents.ts';
 import { uploadRouter } from './routes/upload.ts';
 import { foldersRouter } from './routes/folders.ts';
 import { tagsRouter } from './routes/tags.ts';
 import { assetsRouter } from './routes/assets.ts';
 import { authRouter } from './routes/auth.ts';
+import { userProfileRouter } from './routes/user-profile.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
 import { mcpRouter } from './routes/mcp.ts';
 import { resolveAllowedOrigin } from './lib/cors.ts';
@@ -15,6 +17,7 @@ import type { AppEnv } from './types.ts';
 
 export * from './types.ts';
 export { resolveAllowedOrigin } from './lib/cors.ts';
+export { CollabRoom } from './collab/durable-object.ts';
 
 /** Hono アプリケーションインスタンスの初期化。 */
 const app = new Hono<AppEnv>();
@@ -100,6 +103,9 @@ app.route('/api/upload', uploadRouter);
 /** ドキュメント関連APIサブルーターのマウント。 */
 app.route('/api/documents', documentsRouter);
 
+/** 同時編集の入口 (チケットの発行と WebSocket の昇格) のマウント。 */
+app.route('/api/documents', collabRouter);
+
 /** フォルダ関連APIサブルーターのマウント。 */
 app.route('/api/folders', foldersRouter);
 
@@ -114,6 +120,9 @@ app.route('/api/auth', authRouter);
 
 /** PAT管理関連APIサブルーターのマウント。 */
 app.route('/api/user/tokens', userTokensRouter);
+
+/** ユーザーのプロフィール (表示名) 関連APIサブルーターのマウント。 */
+app.route('/api/user/profile', userProfileRouter);
 
 /** Model Context Protocol (MCP) エンドポイントのマウント。 */
 app.route('/api/mcp', mcpRouter);

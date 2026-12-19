@@ -5,3 +5,4 @@ export * from './client';
 export * from './documentPage';
 export * from './publish';
 export * from './update';
+export * from './userProfile';

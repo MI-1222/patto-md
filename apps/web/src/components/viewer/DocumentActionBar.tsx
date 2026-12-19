@@ -19,6 +19,7 @@ import {
   RawTextIcon,
   DownloadIcon,
   EditIcon,
+  PersonIcon,
   TrashIcon,
   RenewIcon,
   ShieldCheckIcon,
@@ -729,6 +730,17 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                     <EditIcon className="size-3.5 text-blue-400" />
                     <span>編集</span>
                   </button>
+                )}
+
+                {hasManagementPermission && (
+                  <a
+                    href={`/p/${documentId}/collab`}
+                    className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    title="複数人で、同時に本文を編集"
+                  >
+                    <PersonIcon className="size-3.5 text-emerald-400" />
+                    <span>同時編集</span>
+                  </a>
                 )}
 
                 {isOwner && (

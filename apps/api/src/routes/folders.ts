@@ -36,6 +36,7 @@ import {
   hasFolderViewAccess,
   resolveRequester,
 } from '../lib/folder-access.ts';
+import { revokeFolderCollabSessions } from '../lib/collab-revoke.ts';
 import {
   addFolderAlias,
   createFolder,
@@ -751,6 +752,15 @@ foldersRouter.put(
 
     try {
       const updated = await updateFolder(c.env.DB, loaded.folder, parsed.data);
+      // 保護の変更は、配下の文書の閲覧の条件を変えるため、同時編集中の接続を切る。
+      // 公開範囲の値が変わらない保存や、題名だけの変更では切らない。パスコードは、指定があれば変更として扱う。
+      if (
+        (parsed.data.visibility !== undefined &&
+          parsed.data.visibility !== loaded.folder.visibility) ||
+        parsed.data.passcode !== undefined
+      ) {
+        await revokeFolderCollabSessions(c.env, updated.path, 'access');
+      }
       const aliases = await listFolderAliases(c.env.DB, updated.id);
       return c.json(toFolderResponse(updated, aliases), 200);
     } catch (error) {
@@ -863,6 +873,8 @@ foldersRouter.post(
         parent,
         confirm: parsed.data.confirm,
       });
+      // 部分木の保護の継承が変わるため、配下の文書の同時編集中の接続を切る。
+      await revokeFolderCollabSessions(c.env, moved.path, 'access');
       const aliases = await listFolderAliases(c.env.DB, moved.id);
       return c.json(toFolderResponse(moved, aliases), 200);
     } catch (error) {

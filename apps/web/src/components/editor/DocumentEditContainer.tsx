@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, type FC } from 'react';
-import type { DocumentResponse } from '@patto-md/shared';
+import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
 import {
   EDIT_TOKEN_PATTERN,
   MODIFY_TOKEN_PATTERN,
@@ -1172,6 +1172,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       {errorMessage && (
         <div className="rounded-lg border border-rose-800/60 bg-rose-950/40 p-4 text-sm text-rose-300">
           <p role="alert">{errorMessage}</p>
+          {errorMessage === COLLAB_ACTIVE_MESSAGE && (
+            <p className="mt-2">
+              <a
+                href={`/p/${initialDocument.id}/collab`}
+                className="text-blue-400 hover:underline"
+              >
+                同時編集の画面を開く
+              </a>
+            </p>
+          )}
           {unresolvedPaths && unresolvedPaths.length > 0 && (
             <>
               <ul
