@@ -8,6 +8,7 @@ import { foldersRouter } from './routes/folders.ts';
 import { tagsRouter } from './routes/tags.ts';
 import { assetsRouter } from './routes/assets.ts';
 import { authRouter } from './routes/auth.ts';
+import { userProfileRouter } from './routes/user-profile.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
 import { mcpRouter } from './routes/mcp.ts';
 import { resolveAllowedOrigin } from './lib/cors.ts';
@@ -119,6 +120,9 @@ app.route('/api/auth', authRouter);
 
 /** PAT管理関連APIサブルーターのマウント。 */
 app.route('/api/user/tokens', userTokensRouter);
+
+/** ユーザーのプロフィール (表示名) 関連APIサブルーターのマウント。 */
+app.route('/api/user/profile', userProfileRouter);
 
 /** Model Context Protocol (MCP) エンドポイントのマウント。 */
 app.route('/api/mcp', mcpRouter);

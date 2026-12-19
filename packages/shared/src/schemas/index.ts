@@ -9,3 +9,4 @@ export * from './mcp.ts';
 export * from './folder.ts';
 export * from './tag.ts';
 export * from './revision.ts';
+export * from './profile.ts';

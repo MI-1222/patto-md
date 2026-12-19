@@ -525,3 +525,9 @@ export const MAX_FOLDERS_PER_OWNER = 100;
  * 最上位の深さが 0 なので、深さは 0 以上 `MAX_FOLDER_DEPTH` 未満になる。
  */
 export const MAX_FOLDER_DEPTH = 10;
+
+/** 表示名の更新APIのレートリミット上限(1分あたりの最大リクエスト数、ユーザー単位)。 */
+export const RATE_LIMIT_PROFILE_UPDATE_LIMIT = 10;
+
+/** 表示名の更新APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_PROFILE_UPDATE_WINDOW_SECONDS = 60;
