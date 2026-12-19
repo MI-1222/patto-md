@@ -108,7 +108,7 @@ describe('文書の操作による通知', () => {
         size: 100,
         httpMetadata: { contentType: 'text/markdown' },
       }),
-      get: async () => null,
+      get: async () => ({ size: 5, text: async () => '# 本文' }),
       put: async () => ({}),
       delete: async () => {},
     };
@@ -238,6 +238,24 @@ describe('文書の操作による通知', () => {
     assert.deepEqual(
       api.calls.map((call) => call.path),
       [`${COLLAB_REVOKE_PATH_PREFIX}access`],
+    );
+  });
+
+  test('貸出の期限が切れたまま接続が残る文書の再公開 (renew) は、changed を通知。', async () => {
+    const api = await createApi();
+    api.lease('2020-01-01T00:00:00.000Z');
+
+    const res = await api.send(
+      'POST',
+      `/api/documents/${api.id}/renew`,
+      { expiration: '30days' },
+      api.auth(api.editToken),
+    );
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(
+      api.calls.map((call) => call.path),
+      [`${COLLAB_REVOKE_PATH_PREFIX}changed`],
     );
   });
 

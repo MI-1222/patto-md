@@ -3269,6 +3269,9 @@ documentsRouter.post(
       }
     }
 
+    // 貸出の期限が切れたまま接続が残る部屋は、基準の本文を失うため、部屋を捨てて接続を切る。
+    await revokeCollabSessions(c.env, authDoc, 'changed');
+
     c.header('Cache-Control', 'no-store');
 
     const responsePayload: DocumentRenewResponse = {
