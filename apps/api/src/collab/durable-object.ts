@@ -62,6 +62,8 @@ export class CollabRoom implements DurableObject {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** 確定の alarm を設定済みか。 */
   private commitAlarmSet = false;
+  /** 再試行で成功しない失敗 (容量の超過など) で確定できなかった時点の、編集の通し番号。 */
+  private blockedRevision: number | null = null;
   /** 接続が無い間に、確定をやり直した回数。 */
   private idleCommitRetries = 0;
   /** 文書への確定を 1 つずつ実行するための、直前の確定の完了を表す Promise。 */
@@ -234,7 +236,12 @@ export class CollabRoom implements DurableObject {
     if (this.commitAlarmSet || !this.core.needsCommit()) {
       return;
     }
-    if (this.core.connectionCount() === 0) {
+    // 容量の超過などは、再試行しても成功しない。新しい編集があるまで、確定を予約しない。
+    if (this.blockedRevision === this.core.editRevision()) {
+      return;
+    }
+    const isIdle = this.core.connectionCount() === 0;
+    if (isIdle) {
       // 接続が無い間のやり直しは、回数を限る。残った編集は、次の接続で確定する。
       if (this.idleCommitRetries >= MAX_IDLE_COMMIT_RETRIES) {
         console.warn(
@@ -242,11 +249,13 @@ export class CollabRoom implements DurableObject {
         );
         return;
       }
-      this.idleCommitRetries += 1;
     }
     try {
       await this.ctx.storage.setAlarm(Date.now() + COMMIT_INTERVAL_MS);
       this.commitAlarmSet = true;
+      if (isIdle) {
+        this.idleCommitRetries += 1;
+      }
     } catch (error) {
       console.error('同時編集の確定の予約に失敗しました。', error);
     }
@@ -264,7 +273,7 @@ export class CollabRoom implements DurableObject {
       .then(() => this.scheduleCommit())
       .catch((error) => {
         // 後続の確定を止めないよう、失敗は記録して流す。
-        console.error('同時編集の確定の予約に失敗しました。', error);
+        console.error('同時編集の確定に失敗しました。', error);
       });
     return this.commitChain;
   }
@@ -280,7 +289,7 @@ export class CollabRoom implements DurableObject {
     }
   }
 
-  /** 確定の本体。例外は呼び出し側へ送出せず、記録して、次の確定を予約する。 */
+  /** 確定の本体。確定の失敗は、記録して接続へ通知する。次の確定の予約は、呼び出し側が行う。 */
   private async runCommit(options: { sessionEnd?: boolean }): Promise<void> {
     this.flushNow();
     const request = this.core.beginCommit({
@@ -303,6 +312,7 @@ export class CollabRoom implements DurableObject {
       switch (result.status) {
         case 'committed':
           this.idleCommitRetries = 0;
+          this.blockedRevision = null;
           this.core.markCommitted(request, result.updatedAt);
           break;
         case 'conflict':
@@ -320,6 +330,7 @@ export class CollabRoom implements DurableObject {
           await this.cancelCommitAlarm();
           break;
         case 'quota':
+          this.blockedRevision = request.revision;
           this.core.reportCommitFailure(request, {
             type: 'error',
             reason: 'quota',
@@ -327,6 +338,7 @@ export class CollabRoom implements DurableObject {
           });
           break;
         case 'too-large':
+          this.blockedRevision = request.revision;
           this.core.reportCommitFailure(request, {
             type: 'error',
             reason: 'too-large',

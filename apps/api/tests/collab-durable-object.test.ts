@@ -344,6 +344,26 @@ describe('同時編集の Durable Object の確定', () => {
     assert.equal(fixture.alarmAt(), null);
   });
 
+  test('保存容量の超過の後は、新しい編集があるまで、確定を予約しない。', async () => {
+    const fixture = await createFixture();
+    fixture.sqlite
+      .prepare(
+        `UPDATE documents SET owner_provider = 'github', owner_user_id = 'owner'`,
+      )
+      .run();
+    fixture.sqlite
+      .prepare(
+        `INSERT INTO documents (id, title, content_r2_key, status, created_at,
+          updated_at, content_size, owner_provider, owner_user_id)
+         VALUES ('big', 'x', 'exp-7d/uploads/b/content.md', 'published', ?, ?, ?, 'github', 'owner')`,
+      )
+      .run(BASE, BASE, 500 * 1024 * 1024);
+
+    await fixture.room.alarm();
+
+    assert.equal(fixture.alarmAt(), null);
+  });
+
   test('保存容量の超過は、接続へ通知し、編集を残す。', async () => {
     const fixture = await createFixture();
     fixture.sqlite

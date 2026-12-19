@@ -397,6 +397,11 @@ export class CollabRoomCore {
     this.dirty = false;
   }
 
+  /** 本文、題名と概要の編集の通し番号。再試行で成功しない失敗の後に、新しい編集の有無を調べるために使う。 */
+  editRevision(): number {
+    return this.revision;
+  }
+
   /** 文書へ確定していない編集があるか。 */
   needsCommit(): boolean {
     return this.sync !== null && this.uncommitted;
