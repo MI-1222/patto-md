@@ -29,7 +29,10 @@ vi.mock('../../turnstile', async () => {
 vi.mock('../../../lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../lib/api/client')>()),
   fetchCurrentUser: vi.fn(async () => null),
-  fetchSiteConfig: vi.fn(async () => ({ allowAnonymousUpload: false })),
+  fetchSiteConfig: vi.fn(async () => ({
+    allowAnonymousUpload: false,
+    editProtectedFolders: null,
+  })),
 }));
 
 vi.mock('../../../lib/api/folderAdmin', () => ({
@@ -52,6 +55,7 @@ describe('DropZoneContainer 匿名の公開を禁止するサイトの案内', (
     vi.mocked(fetchCurrentUser).mockResolvedValue(null);
     vi.mocked(fetchSiteConfig).mockResolvedValue({
       allowAnonymousUpload: false,
+      editProtectedFolders: null,
     });
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:x');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
@@ -147,6 +151,7 @@ describe('DropZoneContainer 匿名の公開を禁止するサイトの案内', (
   it('許可している場合、案内を出さない。', async () => {
     vi.mocked(fetchSiteConfig).mockResolvedValue({
       allowAnonymousUpload: true,
+      editProtectedFolders: null,
     });
     await renderContainer();
     await selectMarkdown();

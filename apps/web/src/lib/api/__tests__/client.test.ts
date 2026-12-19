@@ -1416,7 +1416,10 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
       const config = await fetchSiteConfig('http://localhost:8787');
 
-      expect(config).toEqual({ allowAnonymousUpload: false });
+      expect(config).toEqual({
+        allowAnonymousUpload: false,
+        editProtectedFolders: null,
+      });
       expect(globalThis.fetch).toHaveBeenCalledWith(
         'http://localhost:8787/api/config',
         { method: 'GET' },

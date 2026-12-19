@@ -134,6 +134,11 @@ interface SelectedFileListProps {
    */
   isLoginRequiredToPublish?: boolean;
   /**
+   * 公開が指定のフォルダの中に限られていて、投稿先のフォルダをまだ選んでいないか。
+   * 真の間は、公開を止め、フォルダを選ぶことを示す。省略した場合は、偽として扱う。
+   */
+  isFolderRequiredToPublish?: boolean;
+  /**
    * 公開のボタンの近くに、悪質な文書を削除することがあるという注意書きを出すか。
    * 一般のアップロードを許可しているサイトで真にする。省略した場合は、偽として扱う。
    */
@@ -187,6 +192,7 @@ export function SelectedFileList({
   publishErrorMessage = null,
   canSelectNeverExpiration,
   isLoginRequiredToPublish = false,
+  isFolderRequiredToPublish = false,
   showAnonymousUploadWarning = false,
   destinationFields,
   isDestinationValid = true,
@@ -304,7 +310,8 @@ export function SelectedFileList({
     Boolean(turnstileToken) &&
     isPasscodeValid &&
     isDestinationValid &&
-    !isLoginRequiredToPublish;
+    !isLoginRequiredToPublish &&
+    !isFolderRequiredToPublish;
 
   /**
    * 公開処理を実行する。
@@ -826,13 +833,15 @@ export function SelectedFileList({
                       ? 'ファイルエラーを解消してください。'
                       : !isPasscodeValid
                         ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
-                        : !isDestinationValid
-                          ? isDestinationPending
-                            ? '投稿先のフォルダを確認しています...'
-                            : '投稿先の入力を直してください。'
-                          : isFilesReady && !turnstileToken
-                            ? 'ボット検証(認証)を行っています...'
-                            : 'ファイルを解決中...'}
+                        : isFolderRequiredToPublish
+                          ? 'このサイトでは、指定のフォルダの中にだけ公開できます。投稿先のフォルダを選んでください。'
+                          : !isDestinationValid
+                            ? isDestinationPending
+                              ? '投稿先のフォルダを確認しています...'
+                              : '投稿先の入力を直してください。'
+                            : isFilesReady && !turnstileToken
+                              ? 'ボット検証(認証)を行っています...'
+                              : 'ファイルを解決中...'}
             </p>
           ) : (
             <p className="text-xs text-emerald-400">
