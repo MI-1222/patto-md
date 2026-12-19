@@ -18,6 +18,7 @@ import { EyeIcon, EyeSlashIcon, LockIcon } from '../svg/ActionIcons';
 import { PublishSvg } from '../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
+import { AnonymousUploadWarning } from './AnonymousUploadWarning';
 import type { ParsedFiles, VirtualFile } from './types';
 import { compareRelativePaths } from './useFileDrop';
 import type {
@@ -133,6 +134,11 @@ interface SelectedFileListProps {
    */
   isLoginRequiredToPublish?: boolean;
   /**
+   * 公開のボタンの近くに、悪質な文書を削除することがあるという注意書きを出すか。
+   * 一般のアップロードを許可しているサイトで真にする。省略した場合は、偽として扱う。
+   */
+  showAnonymousUploadWarning?: boolean;
+  /**
    * 公開の操作の上に置く、投稿先 (フォルダとタグ) の入力欄。
    * 省略した場合は、何も出さない。
    */
@@ -181,6 +187,7 @@ export function SelectedFileList({
   publishErrorMessage = null,
   canSelectNeverExpiration,
   isLoginRequiredToPublish = false,
+  showAnonymousUploadWarning = false,
   destinationFields,
   isDestinationValid = true,
   isDestinationPending = false,
@@ -959,6 +966,10 @@ export function SelectedFileList({
             )}
           </button>
         </div>
+
+        {showAnonymousUploadWarning && (
+          <AnonymousUploadWarning className="sm:text-right" />
+        )}
 
         <details className="rounded-lg border border-neutral-800 bg-neutral-900/40 px-3 py-2 text-xs text-neutral-400">
           <summary className="cursor-pointer text-neutral-300 select-none">

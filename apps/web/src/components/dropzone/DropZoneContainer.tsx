@@ -5,6 +5,7 @@ import { useMarkdownReconcile } from './useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
 import { useAllowAnonymousUpload } from './useAllowAnonymousUpload';
 import { LoginRequiredNotice } from './LoginRequiredNotice';
+import { AnonymousUploadWarning } from './AnonymousUploadWarning';
 import { DropZone } from './DropZone';
 import { SelectedFileList } from './SelectedFileList';
 import { MissingAssetsModal } from './MissingAssetsModal';
@@ -18,6 +19,7 @@ import { FolderCreateModal } from '../folders/FolderCreateModal';
  * およびDirect Uploadとコミット処理のパイプラインを統合管理する。
  * 無期限の公開はログインした利用者に限るため、ログインを確かめられた場合だけ無期限を選べるようにする。
  * 運用者が匿名の公開を禁止している場合は、ログインしていない利用者に、ログインの案内を出して公開を止める。
+ * 一般のアップロードを許可している場合は、悪質な文書を削除することがあると、赤い小さな文字で知らせる。
  * 投稿先のフォルダは、この画面から作れる。作った後はページを移らず、投稿先に加えて選ぶ (選んだファイルを保つため)。
  *
  * @returns 作成画面のUIコンテナ。
@@ -100,6 +102,9 @@ export function DropZoneContainer() {
   const isLoginRequired =
     allowAnonymousUpload === false && isSignedIn === false;
 
+  /** 一般のアップロードを許可していると確かめられたか。確かめられない間は注意書きを出さない。 */
+  const isAnonymousUploadAllowed = allowAnonymousUpload === true;
+
   const destination = usePublishDestination(isSignedIn);
   /** 投稿先のフォルダの作成のモーダルを開いているか。 */
   const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
@@ -178,14 +183,19 @@ export function DropZoneContainer() {
           </div>
         )}
       {!isReady ? (
-        <DropZone
-          status={status}
-          onDragEnter={handleDragEnter}
-          onDragLeave={handleDragLeave}
-          onDragOver={handleDragOver}
-          onDrop={handleDrop}
-          onFileInputChange={handleFileInputChange}
-        />
+        <>
+          <DropZone
+            status={status}
+            onDragEnter={handleDragEnter}
+            onDragLeave={handleDragLeave}
+            onDragOver={handleDragOver}
+            onDrop={handleDrop}
+            onFileInputChange={handleFileInputChange}
+          />
+          {isAnonymousUploadAllowed && (
+            <AnonymousUploadWarning className="mt-3 text-center" />
+          )}
+        </>
       ) : (
         <div className="space-y-6 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 sm:p-8">
           <SelectedFileList
@@ -204,6 +214,7 @@ export function DropZoneContainer() {
             publishErrorMessage={publishErrorMessage}
             canSelectNeverExpiration={isSignedIn ?? undefined}
             isLoginRequiredToPublish={isLoginRequired}
+            showAnonymousUploadWarning={isAnonymousUploadAllowed}
             destinationFields={
               <PublishDestinationFields
                 destination={destination}
