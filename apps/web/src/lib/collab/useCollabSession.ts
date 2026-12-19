@@ -2,10 +2,21 @@
  * 同時編集の参加を、React の画面から使うためのフック。
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Awareness } from 'y-protocols/awareness';
 import type { CollabConnection, CollabSnapshot } from './connection';
 import { listPeers, type CollabPeer } from './identity';
+import {
+  INITIAL_SAVE_TRACKING,
+  reduceSaveTracking,
+  type SaveTracking,
+} from './presentation';
 import { createCollabSession, type CollabSession } from './session';
 
 /**
@@ -140,4 +151,53 @@ function isSamePeers(left: CollabPeer[], right: CollabPeer[]): boolean {
       );
     })
   );
+}
+
+/**
+ * 保存の追跡を購読する。同期が済んだ後の文書の変更を未保存とし、部屋からの保存の通知で戻す。
+ *
+ * @param session - 参加の部品。まだ無い場合は `null`。
+ * @param snapshot - 接続のスナップショット。
+ * @returns 保存の追跡。
+ */
+export function useSaveTracking(
+  session: CollabSession | null,
+  snapshot: CollabSnapshot,
+): SaveTracking {
+  const [tracking, dispatch] = useReducer(
+    reduceSaveTracking,
+    INITIAL_SAVE_TRACKING,
+  );
+
+  useEffect(() => {
+    dispatch({ type: 'reset' });
+    if (!session) {
+      return;
+    }
+    const onUpdate = (_update: Uint8Array, origin: unknown) => {
+      // 自分の編集は、同期の前でも、再接続の最中でも、未保存に数える。
+      // 部屋から届いた更新は、接続の直後の同期 (部屋の本文の受け取り) を除き、他の参加者の編集として数える。
+      // 描画を待たず、接続の最新の状態で判断する。
+      if (
+        origin !== session.connection ||
+        session.connection.getSnapshot().synced
+      ) {
+        dispatch({ type: 'edited' });
+      }
+    };
+    session.doc.on('update', onUpdate);
+    return () => {
+      session.doc.off('update', onUpdate);
+    };
+  }, [session]);
+
+  const { status, statusCount } = snapshot;
+  useEffect(() => {
+    if (status) {
+      dispatch({ type: 'status', status });
+    }
+    // 同じ内容の通知も区別するため、受け取った回数を依存にする。
+  }, [session, statusCount]);
+
+  return tracking;
 }

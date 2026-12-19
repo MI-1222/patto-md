@@ -8,6 +8,7 @@ import {
   useCollabPeers,
   useCollabSession,
   useCollabSnapshot,
+  useSaveTracking,
 } from '../useCollabSession';
 import { FakeRoom } from './fakeRoom';
 
@@ -22,6 +23,7 @@ interface Captured {
   session: CollabSession | null;
   synced: boolean;
   peers: CollabPeer[];
+  dirty: boolean;
 }
 
 /** フックを使うだけの画面。 */
@@ -43,6 +45,7 @@ function Probe(props: {
   props.captured.session = session;
   props.captured.synced = snapshot.synced;
   props.captured.peers = peers;
+  props.captured.dirty = useSaveTracking(session, snapshot).dirty;
   return null;
 }
 
@@ -96,7 +99,12 @@ describe('同時編集の参加のフック(`useCollabSession`)', () => {
 
   it('画面を載せると接続し、同期が済むと本文を受け取り、自分が参加者に載る。', async () => {
     installRoom(new FakeRoom('初期の本文'));
-    const captured: Captured = { session: null, synced: false, peers: [] };
+    const captured: Captured = {
+      session: null,
+      synced: false,
+      peers: [],
+      dirty: false,
+    };
 
     await act(async () => {
       root.render(<Probe name="山田" captured={captured} />);
@@ -110,9 +118,85 @@ describe('同時編集の参加のフック(`useCollabSession`)', () => {
     ]);
   });
 
+  it('同期の直後は未保存とせず、その後の編集で未保存にする。', async () => {
+    installRoom(new FakeRoom('初期の本文'));
+    const captured: Captured = {
+      session: null,
+      synced: false,
+      peers: [],
+      dirty: false,
+    };
+    await act(async () => {
+      root.render(<Probe name="山田" captured={captured} />);
+    });
+    await settle();
+    expect(captured.synced).toBe(true);
+    expect(captured.dirty).toBe(false);
+
+    await act(async () => {
+      captured.session!.ytext.insert(0, '足した');
+    });
+
+    expect(captured.dirty).toBe(true);
+  });
+
+  it('同期の前の自分の編集も、未保存に数える。', async () => {
+    // チケットの取得が終わらず、同期の前の状態が続くようにする。
+    globalThis.fetch = vi.fn(
+      () => new Promise<Response>(() => undefined),
+    ) as unknown as typeof fetch;
+    const captured: Captured = {
+      session: null,
+      synced: false,
+      peers: [],
+      dirty: false,
+    };
+    await act(async () => {
+      root.render(<Probe name="山田" captured={captured} />);
+    });
+    expect(captured.synced).toBe(false);
+
+    await act(async () => {
+      captured.session!.ytext.insert(0, '先に打った');
+    });
+
+    expect(captured.dirty).toBe(true);
+  });
+
+  it('文書を切り替えると、前の文書の未保存の表示を引き継がない。', async () => {
+    installRoom(new FakeRoom('初期の本文'));
+    const captured: Captured = {
+      session: null,
+      synced: false,
+      peers: [],
+      dirty: false,
+    };
+    await act(async () => {
+      root.render(<Probe name="山田" documentId="aaa" captured={captured} />);
+    });
+    await settle();
+    await act(async () => {
+      captured.session!.ytext.insert(0, '足した');
+    });
+    expect(captured.dirty).toBe(true);
+
+    await act(async () => {
+      root.render(<Probe name="山田" documentId="bbb" captured={captured} />);
+    });
+    await settle();
+
+    expect(captured.synced).toBe(true);
+    expect(captured.dirty).toBe(false);
+  });
+
   it('表示名を変えても、参加は作り直さず、参加者の名前だけが変わる。', async () => {
     installRoom(new FakeRoom());
-    const captured: Captured = { session: null, synced: false, peers: [] };
+    const captured: Captured = {
+      session: null,
+      synced: false,
+      peers: [],
+      dirty: false,
+    };
     await act(async () => {
       root.render(<Probe name="山田" captured={captured} />);
     });
@@ -130,7 +214,12 @@ describe('同時編集の参加のフック(`useCollabSession`)', () => {
 
   it('文書を切り替えた直後の描画では、破棄される前の参加を返さない。', async () => {
     installRoom(new FakeRoom());
-    const captured: Captured = { session: null, synced: false, peers: [] };
+    const captured: Captured = {
+      session: null,
+      synced: false,
+      peers: [],
+      dirty: false,
+    };
     await act(async () => {
       root.render(<Probe name="山田" documentId="aaa" captured={captured} />);
     });
@@ -153,7 +242,12 @@ describe('同時編集の参加のフック(`useCollabSession`)', () => {
 
   it('画面を外すと、接続を終了する。', async () => {
     installRoom(new FakeRoom());
-    const captured: Captured = { session: null, synced: false, peers: [] };
+    const captured: Captured = {
+      session: null,
+      synced: false,
+      peers: [],
+      dirty: false,
+    };
     await act(async () => {
       root.render(<Probe name="山田" captured={captured} />);
     });
