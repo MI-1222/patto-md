@@ -2784,4 +2784,67 @@ describe('編集を保護フォルダに限る設定での slug の予約', () =
 
     assert.equal(response.status, 201);
   });
+
+  test('保護フォルダの slug を変えた後、自身の旧 slug (別名) への変更に成功。', async () => {
+    const api = createApi(restricted);
+    // 保護フォルダは、指定する前に作っておく。
+    await createFolder(api.db, {
+      title: '保護',
+      slug: 'protected-team',
+      visibility: 'public',
+      acceptSubmissions: false,
+      owner: {
+        ownerProvider: OWNER.provider,
+        ownerUserId: OWNER.providerUserId,
+      },
+    });
+    const headers = await sessionHeaders(OWNER);
+
+    const renamed = await api.send(
+      'PUT',
+      '/api/folders/protected-team',
+      { slug: 'protected-renamed' },
+      { headers },
+    );
+    assert.equal(renamed.status, 200);
+
+    const restored = await api.send(
+      'PUT',
+      '/api/folders/protected-renamed',
+      { slug: 'protected-team' },
+      { headers },
+    );
+    assert.equal(restored.status, 200);
+  });
+
+  test('保護フォルダの旧 slug (別名) への変更は、別のフォルダでは 403 で拒否。', async () => {
+    const api = createApi(restricted);
+    await createFolder(api.db, {
+      title: '保護',
+      slug: 'protected-team',
+      visibility: 'public',
+      acceptSubmissions: false,
+      owner: {
+        ownerProvider: OWNER.provider,
+        ownerUserId: OWNER.providerUserId,
+      },
+    });
+    const headers = await sessionHeaders(OWNER);
+    await api.send(
+      'PUT',
+      '/api/folders/protected-team',
+      { slug: 'protected-renamed' },
+      { headers },
+    );
+    await createOwnedFolder(api);
+
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      { slug: 'protected-team' },
+      { headers },
+    );
+
+    assert.equal(await isReservedRejection(response), true);
+  });
 });

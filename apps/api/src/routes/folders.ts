@@ -756,10 +756,18 @@ foldersRouter.put(
       if (denied) {
         return denied;
       }
-      const reserved = respondIfProtectedFolderSlugReserved(
-        c,
-        parsed.data.slug,
-      );
+      // 自身の別名 (以前の slug) に戻す場合は、他のフォルダが横取りするのではないため、予約の判定を省く。
+      let isOwnAlias: boolean;
+      try {
+        isOwnAlias = (
+          await listFolderAliases(c.env.DB, loaded.folder.id)
+        ).includes(parsed.data.slug);
+      } catch (error) {
+        return respondToStoreError(c, error);
+      }
+      const reserved = isOwnAlias
+        ? null
+        : respondIfProtectedFolderSlugReserved(c, parsed.data.slug);
       if (reserved) {
         return reserved;
       }
