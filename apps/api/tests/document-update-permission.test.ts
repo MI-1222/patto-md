@@ -300,7 +300,9 @@ describe('保護の設定を変えた後の閲覧トークン', () => {
         passcode: 'initial',
       });
       assert.equal(res.status, 200);
-      return ((await res.json()) as DocumentVerifyPasscodeResponse).token;
+      const { token } = (await res.json()) as DocumentVerifyPasscodeResponse;
+      assert.ok(token, '閲覧トークンが応答に含まれていません。');
+      return token;
     };
     /** 閲覧トークンで本文を要求し、状態コードを返す。 */
     const read = async (token: string) =>

@@ -22,6 +22,7 @@ import {
   hashPat,
   MAX_FOLDER_DEPTH,
   MAX_TAGS_PER_FOLDER,
+  type OwnerProvider,
   RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
   RATE_LIMIT_FOLDER_CREATE_LIMIT,
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
@@ -124,9 +125,10 @@ function createApi(extraEnv: Record<string, string> = {}) {
 }
 
 /** 指定のユーザーのセッションの Cookie ヘッダーを返す。 */
-async function sessionHeaders(
-  user: typeof OWNER | typeof STRANGER,
-): Promise<Record<string, string>> {
+async function sessionHeaders(user: {
+  readonly provider: OwnerProvider;
+  readonly providerUserId: string;
+}): Promise<Record<string, string>> {
   const { token } = await createSessionToken(
     { ...user, username: user.providerUserId, avatarUrl: null },
     JWT_SECRET,
@@ -294,7 +296,7 @@ describe('POST /api/folders', () => {
         headers: await sessionHeaders({
           provider: 'discord',
           providerUserId: OWNER.providerUserId,
-        } as typeof STRANGER),
+        }),
       },
     );
     assert.equal(response.status, 403);
@@ -2636,7 +2638,7 @@ describe('同時編集の部屋への通知', () => {
       { headers: await sessionHeaders(OWNER) },
     );
     assert.equal(renamed.status, 200);
-    assert.deepEqual(api.roomCalls, []);
+    assert.equal(api.roomCalls.length, 0);
 
     const unchanged = await api.send(
       'PUT',
@@ -2645,7 +2647,7 @@ describe('同時編集の部屋への通知', () => {
       { headers: await sessionHeaders(OWNER) },
     );
     assert.equal(unchanged.status, 200);
-    assert.deepEqual(api.roomCalls, []);
+    assert.equal(api.roomCalls.length, 0);
 
     const locked = await api.send(
       'PUT',

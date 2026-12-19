@@ -210,6 +210,7 @@ async function sessionCookie(providerUserId: string) {
 
 /** 保護のフォルダの閲覧認証を済ませた Cookie ヘッダーを返す。 */
 async function folderViewCookie(folderId: string, passcodeHash: string | null) {
+  assert.ok(passcodeHash, '保護のフォルダのパスコードハッシュが未設定です。');
   const { token } = await createViewToken(
     getFolderViewSubject(folderId),
     resolveViewTokenSecret({ JWT_SECRET }, passcodeHash),
@@ -458,7 +459,11 @@ describe('mine との組み合わせ', () => {
   test('mine の認証に失敗した応答は、共有キャッシュに保存させない。', async () => {
     const api = createApi();
     const noScopePat = await api.issuePat('github:me', ['documents:write']);
-    const cases = [
+    const cases: Array<{
+      name: string;
+      headers: Record<string, string>;
+      status: number;
+    }> = [
       { name: '未ログイン', headers: {}, status: 401 },
       {
         name: '無効な PAT',

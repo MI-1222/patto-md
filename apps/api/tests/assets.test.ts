@@ -605,7 +605,7 @@ describe('フォルダに所属する文書のアセット配信', () => {
     for (const headers of [
       { Cookie: cookie },
       { Authorization: `Bearer ${token}` },
-    ]) {
+    ] as Array<Record<string, string>>) {
       const res = await app.request(
         `/api/assets/${ASSET_KEY}`,
         { headers },
@@ -650,7 +650,7 @@ describe('フォルダに所属する文書のアセット配信', () => {
     for (const headers of [
       { Authorization: `Bearer ${folder.editToken}` },
       { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` },
-    ]) {
+    ] as Array<Record<string, string>>) {
       const res = await app.request(
         `/api/assets/${ASSET_KEY}`,
         { headers },
@@ -779,7 +779,7 @@ describe('フォルダに所属する文書のアセット配信', () => {
     for (const headers of [
       { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` },
       { Authorization: `Bearer ${pat}` },
-    ]) {
+    ] as Array<Record<string, string>>) {
       const res = await app.request(
         `/api/assets/${ASSET_KEY}`,
         { headers },
