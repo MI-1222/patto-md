@@ -64,7 +64,7 @@ patto-md publish ./notes/design.md -p secret123
 | `-t, --title <title>`       | 題名(100文字まで)                                                              | 最初の`# `見出し, 拡張子を除いたファイル名 |
 | `-e, --expiration <preset>` | `1day`, `7days`, `30days`, `never`                                             | `7days`                                    |
 | `--visibility <value>`      | `public`, `unlisted`, `protected`                                              | `unlisted`                                 |
-| `-p, --passcode <code>`     | パスコード(4〜32文字)。指定するとパスコード保護になる                          |                                            |
+| `-p, --passcode <code>`     | パスコード(8〜32文字)。指定するとパスコード保護になる                          |                                            |
 | `-f, --folder <folder>`     | 投稿先のフォルダ。slug, 別名, フォルダのURL(`https://.../f/<slug>`) のいずれか |                                            |
 | `--tag <tag>`               | タグ。繰り返して指定するか、空白かカンマで区切る(1文書30件まで)                |                                            |
 | `--root <dir>`              | 画像を読み込んでよいディレクトリ                                               | Markdownのあるディレクトリ                 |
