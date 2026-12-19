@@ -24,6 +24,7 @@ import {
 import {
   describeBanner,
   describeConnection,
+  describeRevisionNotes,
   describeSave,
   describeSaveDetail,
 } from '../../lib/collab/presentation';
@@ -78,6 +79,8 @@ export interface CollabWorkspaceProps {
   createdAt: string;
   /** Cloudflare Turnstile のサイトキー。空の場合は、検証を行わない。 */
   turnstileSiteKey: string;
+  /** 文書の履歴の保存が有効か。保護された文書など、分からない場合は `null`。省略時は `null`。 */
+  revisionsEnabled?: boolean | null;
   /** 退出または終了の後に呼ぶ。接続は、呼ぶ前に閉じている。 */
   onLeave: () => void;
   /** 接続を作り直す。 */
@@ -98,6 +101,7 @@ export function CollabWorkspace({
   expiresAt,
   createdAt,
   turnstileSiteKey,
+  revisionsEnabled = null,
   onLeave,
   onRestart,
 }: CollabWorkspaceProps) {
@@ -111,6 +115,7 @@ export function CollabWorkspace({
   const peers = useCollabPeers(session?.awareness ?? null);
   const tracking = useSaveTracking(session, snapshot);
   const viewOnlyDevice = useViewOnlyDevice();
+  const revisionNotes = describeRevisionNotes(revisionsEnabled);
 
   const [activeTab, setActiveTab] = useState<CollabTabId>('edit');
   const [previewVisible, setPreviewVisible] = useState(true);
@@ -327,11 +332,17 @@ export function CollabWorkspace({
             type="button"
             disabled={!showSaveNow}
             onClick={() => session?.connection.requestSave()}
-            title="いまの内容を、履歴に残る版として保存する"
+            title={
+              revisionsEnabled === true
+                ? 'いまの内容を保存し、履歴に版を加える'
+                : revisionsEnabled === false
+                  ? 'いまの内容を、文書へ保存する'
+                  : 'いまの内容を、文書へ保存する (履歴の保存が有効な文書では、版も加わる)'
+            }
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <SaveIcon className="size-4" />
-            版を残す
+            保存
           </button>
           <button
             type="button"
@@ -471,7 +482,7 @@ export function CollabWorkspace({
             </h2>
             <ul className="list-disc space-y-1 pl-4 text-xs text-neutral-500">
               <li>内容は、編集の後に自動で保存されます</li>
-              <li>履歴の版は、「版を残す」と、全員が退出したときに残ります</li>
+              <li>{revisionNotes.headline}</li>
               <li>CLI や MCP からの更新は、この間は断られます</li>
             </ul>
           </section>

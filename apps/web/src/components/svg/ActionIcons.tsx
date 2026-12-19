@@ -582,7 +582,7 @@ export const PersonAddIcon: FC<SVGProps<SVGSVGElement>> = ({
 );
 
 /**
- * 保存 (同時編集で履歴の版を残す) 用SVGアイコン。
+ * 保存 (同時編集で、いまの内容を文書へ保存する) 用SVGアイコン。
  */
 export const SaveIcon: FC<SVGProps<SVGSVGElement>> = ({
   className = 'w-4 h-4',

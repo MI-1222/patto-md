@@ -81,7 +81,11 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     }
   }
 
-  async function mount(initialTitle = '週次ふりかえり', documentId = 'abc') {
+  async function mount(
+    initialTitle = '週次ふりかえり',
+    documentId = 'abc',
+    revisionsEnabled: boolean | null = null,
+  ) {
     await act(async () => {
       root.render(
         <CollabWorkspace
@@ -93,6 +97,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
           expiresAt={null}
           createdAt="2026-12-01T00:00:00.000Z"
           turnstileSiteKey=""
+          revisionsEnabled={revisionsEnabled}
           onLeave={onLeave}
           onRestart={onRestart}
         />,
@@ -124,10 +129,27 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     ).toBe('true');
   });
 
-  it('編集すると、未保存のチップに変わり、「版を残す」が使える。', async () => {
+  it('「保存」の説明と、文書の欄の案内は、履歴の保存の有無に合わせる。', async () => {
+    await mount('週次ふりかえり', 'abc', true);
+    expect(findButton('保存').title).toBe(
+      'いまの内容を保存し、履歴に版を加える',
+    );
+    expect(container.textContent).toContain('履歴の保存が有効です');
+    expect(container.textContent).not.toContain('版を残す');
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    await mount('週次ふりかえり', 'abc', false);
+    expect(findButton('保存').title).toBe('いまの内容を、文書へ保存する');
+    expect(container.textContent).toContain('履歴の保存が無効です');
+  });
+
+  it('編集すると、未保存のチップに変わり、「保存」が使える。', async () => {
     await mount();
     const saveButton = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === '版を残す',
+      (button) => button.textContent === '保存',
     ) as HTMLButtonElement;
     expect(saveButton.disabled).toBe(true);
 

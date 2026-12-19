@@ -88,7 +88,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     }
   }
 
-  async function mount() {
+  async function mount(revisionsEnabled?: boolean | null) {
     await act(async () => {
       root.render(
         <CollabContainer
@@ -98,6 +98,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
           expiresAt={null}
           createdAt="2026-12-01T00:00:00.000Z"
           turnstileSiteKey=""
+          revisionsEnabled={revisionsEnabled}
         />,
       );
     });
@@ -251,6 +252,35 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     await mount();
 
     expect(container.textContent).toContain('「login-name」と表示されます');
+  });
+
+  it('履歴の保存が有効な文書では、始める前に、版が加わる条件と保存容量への影響を示す。', async () => {
+    storeToken();
+    await mount(true);
+
+    const list = container.querySelector('ul')!.textContent!;
+    expect(list).toContain('履歴の保存が有効です');
+    expect(list).toContain('保存容量');
+    expect(list).not.toContain('版を残す');
+  });
+
+  it('履歴の保存が無効な文書では、始める前に、過去の版が残らないことを示す。', async () => {
+    storeToken();
+    await mount(false);
+
+    const list = container.querySelector('ul')!.textContent!;
+    expect(list).toContain('履歴の保存が無効です');
+    expect(list).toContain('過去の版は残らず');
+    expect(list).toContain('「変更履歴」');
+  });
+
+  it('履歴の保存の有無が分からない文書では、どちらの場合も示す。', async () => {
+    storeToken();
+    await mount(null);
+
+    const list = container.querySelector('ul')!.textContent!;
+    expect(list).toContain('履歴の保存が有効な文書では');
+    expect(list).toContain('無効な文書では');
   });
 
   it('終えると、閲覧ページへ移る。', async () => {

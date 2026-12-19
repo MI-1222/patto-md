@@ -8,13 +8,24 @@
 import {
   COLLAB_COMMIT_INTERVAL_MS,
   COLLAB_MAX_EDITORS,
+  COLLAB_REVISION_INTERVAL_MS,
   COLLAB_SESSION_LIMIT_MS,
+  MAX_DOCUMENT_REVISIONS,
+  MAX_SINGLE_FILE_SIZE,
   type CollabSaveStatusPayload,
 } from '@patto-md/shared';
 import type { CollabSnapshot } from './connection';
 
 /** 接続の継続時間の上限を、バナーに出す時間 (時間単位) にしたもの。 */
 const SESSION_LIMIT_HOURS = Math.round(COLLAB_SESSION_LIMIT_MS / 3_600_000);
+
+/** 履歴の版が自動で加わる間隔を、案内に出す分にしたもの。 */
+const REVISION_INTERVAL_MINUTES = Math.round(
+  COLLAB_REVISION_INTERVAL_MS / 60_000,
+);
+
+/** 履歴の版 1 つの大きさの上限を、案内に出す MB にしたもの。 */
+const REVISION_MAX_SIZE_MB = Math.round(MAX_SINGLE_FILE_SIZE / (1024 * 1024));
 
 /** チップの種類。色だけに頼らず、文言でも状態が分かるようにする。 */
 export type ChipTone = 'ok' | 'warn' | 'err' | 'busy';
@@ -360,4 +371,46 @@ export function describeBanner(
 export function formatClockTime(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 履歴の保存についての案内。 */
+export interface RevisionNotes {
+  /** 版が加わる条件など、要点。 */
+  headline: string;
+  /** 保存容量への影響や、有効にする方法などの注意。無い場合は `null`。 */
+  caution: string | null;
+}
+
+/**
+ * 同時編集を始める前に伝える、履歴の保存についての案内を決める。
+ *
+ * 同時編集では、「保存」を押したとき、最初に自動で保存されたとき、編集が続く間の一定の間隔ごと、全員が退出したときに、
+ * 履歴の保存が有効な文書へ版が加わる。無効な文書では、本文は保存されるが、版は残らない。
+ *
+ * @param revisionsEnabled - 文書の履歴の保存が有効か。保護された文書など、分からない場合は `null`。
+ * @returns 要点と注意。
+ */
+export function describeRevisionNotes(
+  revisionsEnabled: boolean | null,
+): RevisionNotes {
+  const timing = `「保存」を押したときのほか、最初に自動で保存されたとき、編集が続く間は約 ${REVISION_INTERVAL_MINUTES} 分ごと、全員が退出したときに`;
+  if (revisionsEnabled === false) {
+    return {
+      headline:
+        'この文書は、履歴の保存が無効です。本文は保存されますが、過去の版は残らず、「保存」を押しても履歴には加わりません',
+      caution:
+        '版を残したい場合は、始める前に、文書のページの「変更履歴」で、履歴の保存を有効にしてください',
+    };
+  }
+  const cost = `版は更新前の本文の複製で、1 つあたり最大 ${REVISION_MAX_SIZE_MB}MB です。1 文書に ${MAX_DOCUMENT_REVISIONS} 版まで残り、超えると古い版から消えます。`;
+  if (revisionsEnabled === true) {
+    return {
+      headline: `この文書は、履歴の保存が有効です。${timing}、更新前の本文が版として履歴に加わります`,
+      caution: `${cost}長く編集すると、これまでの版が押し出されます。所有者の保存容量にも数えるため、上限に達すると保存できなくなります`,
+    };
+  }
+  return {
+    headline: `履歴の保存が有効な文書では、${timing}、版が履歴に加わります。無効な文書では、本文は保存されますが、過去の版は残りません`,
+    caution: `${cost}所有者の保存容量にも数えます`,
+  };
 }

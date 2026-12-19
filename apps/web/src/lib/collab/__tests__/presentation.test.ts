@@ -4,6 +4,7 @@ import {
   INITIAL_SAVE_TRACKING,
   describeBanner,
   describeConnection,
+  describeRevisionNotes,
   describeSave,
   describeSaveDetail,
   reduceSaveTracking,
@@ -341,5 +342,38 @@ describe('同時編集の状態の表示(`presentation`)', () => {
         ),
       ).toBeNull();
     });
+  });
+});
+
+describe('履歴の保存についての案内(`describeRevisionNotes`)', () => {
+  it('有効な文書では、版が加わる条件と、保存容量への影響を伝える。', () => {
+    const notes = describeRevisionNotes(true);
+
+    expect(notes.headline).toContain('履歴の保存が有効です');
+    expect(notes.headline).toContain('「保存」を押したとき');
+    expect(notes.headline).toContain('最初に自動で保存されたとき');
+    expect(notes.headline).toContain('約 15 分ごと');
+    expect(notes.headline).toContain('全員が退出したとき');
+    expect(notes.caution).toContain('最大 10MB');
+    expect(notes.caution).toContain('30 版まで');
+    expect(notes.caution).toContain('保存容量');
+    expect(notes.caution).toContain('押し出されます');
+  });
+
+  it('無効な文書では、本文は保存されるが版は残らないことと、有効にする場所を伝える。', () => {
+    const notes = describeRevisionNotes(false);
+
+    expect(notes.headline).toContain('履歴の保存が無効です');
+    expect(notes.headline).toContain('本文は保存されます');
+    expect(notes.headline).toContain('過去の版は残らず');
+    expect(notes.caution).toContain('「変更履歴」');
+  });
+
+  it('分からない場合は、有効な文書と無効な文書の両方の場合を伝える。', () => {
+    const notes = describeRevisionNotes(null);
+
+    expect(notes.headline).toContain('履歴の保存が有効な文書では');
+    expect(notes.headline).toContain('無効な文書では');
+    expect(notes.caution).toContain('保存容量');
   });
 });
