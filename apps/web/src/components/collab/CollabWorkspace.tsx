@@ -44,7 +44,7 @@ import {
 import { CollabPreview } from './CollabPreview';
 import { InviteModal } from './InviteModal';
 import { LeaveConfirmModal } from './LeaveConfirmModal';
-import { PersonAddIcon } from '../svg';
+import { PersonAddIcon, SaveIcon } from '../svg';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import { useCollabImageUpload } from './useCollabImageUpload';
 
@@ -267,8 +267,9 @@ export function CollabWorkspace({
             disabled={!showSaveNow}
             onClick={() => session?.connection.requestSave()}
             title="いまの内容を、履歴に残る版として保存する"
-            className="min-h-9 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
+            <SaveIcon className="size-4" />
             版を残す
           </button>
           <button
