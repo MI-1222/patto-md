@@ -64,12 +64,12 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     }
   }
 
-  async function mount() {
+  async function mount(initialTitle = '週次ふりかえり') {
     await act(async () => {
       root.render(
         <CollabWorkspace
           documentId="abc"
-          initialTitle="週次ふりかえり"
+          initialTitle={initialTitle}
           apiBaseUrl={BASE}
           getToken={() => 'edit_token_value'}
           displayName="山田"
@@ -318,6 +318,15 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       toggle.click();
     });
     expect(container.querySelector('.prose')).not.toBeNull();
+  });
+
+  it('題名が伏せられた文書では、入力されるまで、題名の警告を出さない。', async () => {
+    await mount('');
+
+    const input = container.querySelector('#collab-title') as HTMLInputElement;
+    expect(input.value).toBe('');
+    expect(input.placeholder).toContain('変えるときだけ');
+    expect(container.querySelector('#collab-title-hint')).toBeNull();
   });
 
   it('タブが出ない幅では、内容をタブの内容として扱わない。', async () => {

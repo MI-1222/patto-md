@@ -5,14 +5,7 @@
  * 3 つの内容をタブで切り替える。接続の状態と保存の状態は、別のチップで示す。
  */
 
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import * as Y from 'yjs';
 import { MAX_TITLE_LENGTH } from '@patto-md/shared';
 import {
@@ -107,19 +100,21 @@ export function CollabWorkspace({
     snapshot.state === 'connected' && snapshot.synced && !viewOnlyDevice;
 
   // 題名は、入力が止まってから部屋へ送る。空の題名と長すぎる題名は、部屋が断るため送らない。
-  const titleDirtyRef = useRef(false);
+  // 保護された文書では、題名が伏せられて空で渡される。入力されるまでは、不正とせず、送らない。
+  const [titleEdited, setTitleEdited] = useState(false);
   const titleLength = [...title.trim()].length;
-  const titleInvalid = titleLength === 0 || titleLength > MAX_TITLE_LENGTH;
+  const titleOutOfRange = titleLength === 0 || titleLength > MAX_TITLE_LENGTH;
+  const titleInvalid = titleEdited && titleOutOfRange;
   useEffect(() => {
-    if (!session || !titleDirtyRef.current || titleInvalid) {
+    if (!session || !titleEdited || titleOutOfRange) {
       return;
     }
     const timer = setTimeout(() => {
       session.connection.sendMeta({ title: title.trim() });
-      titleDirtyRef.current = false;
+      setTitleEdited(false);
     }, TITLE_SEND_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [title, titleInvalid, session]);
+  }, [title, titleEdited, titleOutOfRange, session]);
 
   const connectionChip = describeConnection(snapshot, peers.length || 1);
   const saveChip = describeSave(snapshot, tracking);
@@ -139,9 +134,9 @@ export function CollabWorkspace({
 
   const handleLeave = useCallback(() => {
     // 入力が止まるのを待っている題名は、待たずに送る。
-    if (session && titleDirtyRef.current && !titleInvalid) {
+    if (session && titleEdited && !titleOutOfRange) {
       session.connection.sendMeta({ title: title.trim() });
-      titleDirtyRef.current = false;
+      setTitleEdited(false);
     }
     if (session && editable && tracking.dirty) {
       session.connection.requestSave();
@@ -149,7 +144,15 @@ export function CollabWorkspace({
     session?.connection.disconnect();
     setLeaveOpen(false);
     onLeave();
-  }, [session, editable, tracking.dirty, title, titleInvalid, onLeave]);
+  }, [
+    session,
+    editable,
+    tracking.dirty,
+    title,
+    titleEdited,
+    titleOutOfRange,
+    onLeave,
+  ]);
 
   const showSaveNow = editable && tracking.dirty;
   // 見えていないプレビューは、変換と描画の負荷を避けるため、作らない。
@@ -190,9 +193,12 @@ export function CollabWorkspace({
             value={title}
             readOnly={!editable}
             onChange={(event) => {
-              titleDirtyRef.current = true;
+              setTitleEdited(true);
               setTitle(event.target.value);
             }}
+            placeholder={
+              initialTitle === '' ? '題名 (変えるときだけ入力)' : undefined
+            }
             aria-invalid={titleInvalid}
             aria-describedby={titleInvalid ? 'collab-title-hint' : undefined}
             className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 px-3.5 py-2 text-xl font-bold text-neutral-100 read-only:opacity-75 focus:border-blue-500 focus:outline-none"
