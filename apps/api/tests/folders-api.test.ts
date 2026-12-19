@@ -16,6 +16,7 @@ import {
   folderResolveResponseSchema,
   folderResponseSchema,
   folderTagRemoveResponseSchema,
+  PROTECTED_FOLDER_SLUG_RESERVED_MESSAGE,
   generateCapabilityToken,
   generatePat,
   hashPat,
@@ -60,12 +61,17 @@ interface SendOptions {
 }
 
 /** 全マイグレーションを適用した D1 の代用品と、API を呼ぶ手段を返す。 */
-function createApi() {
+function createApi(extraEnv: Record<string, string> = {}) {
   const { db, sqlite } = createSqliteD1();
   const app = new Hono<AppEnv>();
   app.route('/api/folders', foldersRouter);
   const room = createRoomRecorder();
-  const env = { DB: db, JWT_SECRET, COLLAB_ROOM: room.namespace };
+  const env = {
+    DB: db,
+    JWT_SECRET,
+    COLLAB_ROOM: room.namespace,
+    ...extraEnv,
+  };
 
   const send = (
     method: string,
@@ -2681,5 +2687,101 @@ describe('同時編集の部屋への通知', () => {
       api.roomCalls.map((call) => call.documentId),
       ['collabdoc002'],
     );
+  });
+});
+
+describe('編集を保護フォルダに限る設定での slug の予約', () => {
+  /** 保護フォルダとして指定する slug。 */
+  const restricted = { EDIT_PROTECTED_FOLDERS: 'protected-team' };
+
+  /** 応答の文言が、予約による拒否か。 */
+  const isReservedRejection = async (response: Response) => {
+    if (response.status !== 403) {
+      return false;
+    }
+    const body = (await response.json()) as { error: { message: string } };
+    return body.error.message === PROTECTED_FOLDER_SLUG_RESERVED_MESSAGE;
+  };
+
+  test('指定された slug のフォルダの作成を 403 で拒否し、大文字小文字を区別しない。', async () => {
+    const api = createApi(restricted);
+
+    for (const slug of ['protected-team', 'Protected-Team']) {
+      const response = await api.send(
+        'POST',
+        '/api/folders',
+        { title: '横取り', slug },
+        { headers: await sessionHeaders(STRANGER) },
+      );
+
+      assert.equal(await isReservedRejection(response), true, slug);
+    }
+  });
+
+  test('指定されていない slug のフォルダの作成に成功。', async () => {
+    const api = createApi(restricted);
+
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料', slug: 'other-team' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+
+    assert.equal(response.status, 201);
+  });
+
+  test('slug を指定しないフォルダの作成に成功。', async () => {
+    const api = createApi(restricted);
+
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+
+    assert.equal(response.status, 201);
+  });
+
+  test('指定された slug への変更を 403 で拒否。', async () => {
+    const api = createApi(restricted);
+    await createOwnedFolder(api);
+
+    const response = await api.send(
+      'PUT',
+      '/api/folders/team-notes',
+      { slug: 'protected-team' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+
+    assert.equal(await isReservedRejection(response), true);
+  });
+
+  test('指定された slug の別名の追加を 403 で拒否。', async () => {
+    const api = createApi(restricted);
+    await createOwnedFolder(api);
+
+    const response = await api.send(
+      'POST',
+      '/api/folders/team-notes/aliases',
+      { alias: 'protected-team' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+
+    assert.equal(await isReservedRejection(response), true);
+  });
+
+  test('設定が無ければ、どの slug のフォルダも作成できる。', async () => {
+    const api = createApi();
+
+    const response = await api.send(
+      'POST',
+      '/api/folders',
+      { title: '資料', slug: 'protected-team' },
+      { headers: await sessionHeaders(OWNER) },
+    );
+
+    assert.equal(response.status, 201);
   });
 });

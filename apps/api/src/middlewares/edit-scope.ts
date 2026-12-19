@@ -1,8 +1,14 @@
 /** 編集を保護フォルダの中に限る設定で、保護フォルダの外の文書の操作を拒否するミドルウェア。 */
 
-import { EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE } from '@patto-md/shared';
+import {
+  EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE,
+  PROTECTED_FOLDER_SLUG_RESERVED_MESSAGE,
+} from '@patto-md/shared';
 import type { Context, MiddlewareHandler } from 'hono';
-import { isEditAllowedInFolder } from '../lib/edit-scope.ts';
+import {
+  isEditAllowedInFolder,
+  isReservedProtectedFolderSlug,
+} from '../lib/edit-scope.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   InvalidSiteConfigError,
@@ -68,4 +74,36 @@ export function createEditScopeMiddleware(): MiddlewareHandler<AppEnv> {
     }
     return (await respondIfEditNotAllowedInFolder(c, doc.folder_id)) ?? next();
   };
+}
+
+/**
+ * 保護フォルダとして指定された slug を、別のフォルダが使おうとした場合の応答を返す。
+ *
+ * 保護フォルダがまだ作られていない間や、slug を変えた後に、他の利用者が同じ slug のフォルダを作ると、
+ * そのフォルダが保護フォルダになり、編集の制限をすり抜けられる。これを防ぐため、
+ * フォルダの作成、slug の変更、別名の追加で使う slug を、指定された slug と照合する。
+ * 保護フォルダは、指定する前に作っておく。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param slug - 使おうとしている slug。
+ * @returns 拒否の応答。使える場合は `null`。
+ */
+export function respondIfProtectedFolderSlugReserved(
+  c: Context<AppEnv>,
+  slug: string,
+): Response | null {
+  try {
+    return isReservedProtectedFolderSlug(c.env, slug)
+      ? c.json(
+          { error: { message: PROTECTED_FOLDER_SLUG_RESERVED_MESSAGE } },
+          403,
+        )
+      : null;
+  } catch (error) {
+    console.error('サイト設定の解決に失敗:', error);
+    return c.json(
+      { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
+      500,
+    );
+  }
 }
