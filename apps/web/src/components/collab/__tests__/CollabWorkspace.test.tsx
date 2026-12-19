@@ -520,13 +520,21 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     }
   });
 
-  it('スマートフォンの幅では、閲覧のみとし、本文と題名を編集できない。', async () => {
+  /** 画面の条件を、条件の文字列ごとに差し替える。戻す関数を返す。 */
+  function stubMatchMedia(matcher: (query: string) => boolean): () => void {
     const originalMatchMedia = window.matchMedia;
-    window.matchMedia = (() => ({
-      matches: true,
+    window.matchMedia = ((query: string) => ({
+      matches: matcher(query),
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     })) as unknown as typeof window.matchMedia;
+    return () => {
+      window.matchMedia = originalMatchMedia;
+    };
+  }
+
+  it('スマートフォン (狭い幅で、主な入力が指) では、閲覧のみとし、本文と題名を編集できない。', async () => {
+    const restore = stubMatchMedia(() => true);
     try {
       await mount();
 
@@ -543,7 +551,32 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
         '最初の本文',
       );
     } finally {
-      window.matchMedia = originalMatchMedia;
+      restore();
+    }
+  });
+
+  it('パソコンで幅を狭めても、編集でき、配置だけがタブになる。', async () => {
+    // 幅の条件だけが一致し、主な入力は指ではない。
+    const restore = stubMatchMedia(
+      (query) => query.includes('max-width') && !query.includes('pointer'),
+    );
+    try {
+      await mount();
+
+      expect(container.textContent).not.toContain('閲覧のみです');
+      expect(
+        container.querySelector('.cm-content')?.getAttribute('contenteditable'),
+      ).toBe('true');
+      expect(
+        (container.querySelector('#collab-title') as HTMLInputElement).readOnly,
+      ).toBe(false);
+      expect(
+        container.querySelector('#collab-panel-edit')?.getAttribute('role'),
+      ).toBe('tabpanel');
+      // 狭い配置では、見えていないプレビューを作らない。
+      expect(container.querySelector('.prose')).toBeNull();
+    } finally {
+      restore();
     }
   });
 

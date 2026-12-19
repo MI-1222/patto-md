@@ -28,7 +28,10 @@ import {
   describeSave,
   describeSaveDetail,
 } from '../../lib/collab/presentation';
-import { useViewOnlyDevice } from '../../lib/collab/useViewOnlyDevice';
+import {
+  useNarrowLayout,
+  useViewOnlyDevice,
+} from '../../lib/collab/useViewOnlyDevice';
 import {
   BANNER_ACTION_LABELS,
   BannerView,
@@ -115,6 +118,7 @@ export function CollabWorkspace({
   const peers = useCollabPeers(session?.awareness ?? null);
   const tracking = useSaveTracking(session, snapshot);
   const viewOnlyDevice = useViewOnlyDevice();
+  const narrowLayout = useNarrowLayout();
   const revisionNotes = describeRevisionNotes(revisionsEnabled);
 
   const [activeTab, setActiveTab] = useState<CollabTabId>('edit');
@@ -264,7 +268,7 @@ export function CollabWorkspace({
   const othersPresent = connected && peers.some((peer) => !peer.isSelf);
   const showSaveNow = editable && tracking.dirty;
   // 見えていないプレビューは、変換と描画の負荷を避けるため、作らない。
-  const showPreview = viewOnlyDevice ? activeTab === 'preview' : previewVisible;
+  const showPreview = narrowLayout ? activeTab === 'preview' : previewVisible;
 
   // コピーの結果の知らせは、しばらくして消す。
   useEffect(() => {
@@ -413,7 +417,7 @@ export function CollabWorkspace({
       >
         <aside
           id={collabPanelId('people')}
-          {...tabPanelProps('people', viewOnlyDevice)}
+          {...tabPanelProps('people', narrowLayout)}
           aria-label="参加者と文書の情報"
           className={`space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 md:order-first ${
             activeTab === 'people' ? '' : 'hidden md:block'
@@ -490,7 +494,7 @@ export function CollabWorkspace({
 
         <section
           id={collabPanelId('edit')}
-          {...tabPanelProps('edit', viewOnlyDevice)}
+          {...tabPanelProps('edit', narrowLayout)}
           aria-label="編集"
           className={activeTab === 'edit' ? '' : 'hidden md:block'}
         >
@@ -533,7 +537,7 @@ export function CollabWorkspace({
 
         <section
           id={collabPanelId('preview')}
-          {...tabPanelProps('preview', viewOnlyDevice)}
+          {...tabPanelProps('preview', narrowLayout)}
           aria-label="プレビュー"
           className={`${activeTab === 'preview' ? '' : 'hidden'} ${
             previewVisible ? 'md:block' : 'md:hidden'
@@ -572,7 +576,7 @@ export function CollabWorkspace({
 }
 
 /**
- * タブの内容の要素へ付ける属性を返す。タブが出るのは、スマートフォンの幅だけである。
+ * タブの内容の要素へ付ける属性を返す。タブが出るのは、狭い幅 (スマートフォン、または狭めたパソコンの画面) だけである。
  * それ以外の幅では、3 つの内容が並ぶため、タブの内容としては扱わない。
  *
  * @param id - タブの識別子。
