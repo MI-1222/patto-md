@@ -4,6 +4,7 @@ import {
   MAX_DOCUMENT_LIST_IDS,
   PRESIGNED_PUT_CONDITION_HEADER,
   PRESIGNED_PUT_CONDITION_VALUE,
+  siteConfigResponseSchema,
   TURNSTILE_TOKEN_HEADER,
   type AuthUser,
   type CreatePatRequest,
@@ -25,6 +26,7 @@ import {
   type ExpirationPreset,
   type FolderDetailResponse,
   type FolderResponse,
+  type SiteConfigResponse,
   type TagCountResponse,
   type UploadSignFileItem,
   type UploadSignOgpImage,
@@ -200,6 +202,41 @@ export interface UploadSignDocumentAuth {
   documentId: string;
   /** 文書の編集用・更新用のトークン。 */
   token: string;
+}
+
+/**
+ * サイト設定API (`GET /api/config`) を呼び出す。
+ * 運用者がデプロイ時に設定した、画面の出し分けに必要な設定を返す。
+ *
+ * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
+ * @param customFetch - 通信に使う関数。テストで差し替える。
+ * @returns サイト設定。
+ * @throws {ApiError} 接続、応答の状態、応答の形式のいずれかが不正な場合。
+ */
+export async function fetchSiteConfig(
+  baseUrl: string = getApiBaseUrl(),
+  customFetch: typeof fetch = fetch,
+): Promise<SiteConfigResponse> {
+  let response: Response;
+  try {
+    response = await customFetch(`${baseUrl}/api/config`, { method: 'GET' });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new ApiError(`設定APIへの接続に失敗しました: ${detail}`, 0);
+  }
+
+  if (!response.ok) {
+    throw new ApiError('サイト設定の取得に失敗しました。', response.status);
+  }
+
+  try {
+    return siteConfigResponseSchema.parse(await response.json());
+  } catch {
+    throw new ApiError(
+      'サイト設定の応答を解釈できませんでした。',
+      response.status,
+    );
+  }
 }
 
 /**
