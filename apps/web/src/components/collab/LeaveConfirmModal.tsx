@@ -2,7 +2,8 @@
  * 同時編集を終える前の確認。
  */
 
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
+import { useDialogBehavior } from './useDialogBehavior';
 
 /** `LeaveConfirmModal` の `props`。 */
 export interface LeaveConfirmModalProps {
@@ -29,55 +30,7 @@ export function LeaveConfirmModal({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const pressedOnBackdrop = useRef(false);
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
-
-  // 開いた時点で、取りやめるボタンへフォーカスを移し、閉じたときに元の位置へ戻す。
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    cancelRef.current?.focus();
-    return () => previous?.focus();
-  }, []);
-
-  useEffect(() => {
-    /**
-     * `Escape` で閉じる。日本語の変換中の `Escape` では閉じない。
-     * `Tab` は、ダイアログの中だけで循環させる。
-     */
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
-        onCancelRef.current();
-        return;
-      }
-      if (event.key !== 'Tab') {
-        return;
-      }
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled])',
-      );
-      if (!focusable || focusable.length === 0) {
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (
-        event.shiftKey &&
-        (active === first || !dialogRef.current?.contains(active))
-      ) {
-        event.preventDefault();
-        last.focus();
-      } else if (
-        !event.shiftKey &&
-        (active === last || !dialogRef.current?.contains(active))
-      ) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useDialogBehavior(dialogRef, cancelRef, onCancel);
 
   return (
     <div

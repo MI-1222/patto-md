@@ -35,7 +35,9 @@ import {
   type CollabTabId,
 } from './CollabTabBar';
 import { CollabPreview } from './CollabPreview';
+import { InviteModal } from './InviteModal';
 import { LeaveConfirmModal } from './LeaveConfirmModal';
+import { PersonAddIcon } from '../svg';
 
 /** CodeMirror は大きいため、同時編集の画面を開いたときだけ読み込む。 */
 const CollabEditor = lazy(() => import('./CollabEditor'));
@@ -92,6 +94,7 @@ export function CollabWorkspace({
   const [activeTab, setActiveTab] = useState<CollabTabId>('edit');
   const [previewVisible, setPreviewVisible] = useState(true);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [title, setTitle] = useState(initialTitle);
   const [notice, setNotice] = useState<string | null>(null);
   const markdown = useYTextValue(session?.ytext ?? null);
@@ -212,6 +215,14 @@ export function CollabWorkspace({
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <PeerAvatars peers={peers} />
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800"
+          >
+            <PersonAddIcon className="size-4" />
+            招待
+          </button>
           <button
             type="button"
             disabled={!showSaveNow}
@@ -365,6 +376,13 @@ export function CollabWorkspace({
           )}
         </section>
       </div>
+
+      {inviteOpen && (
+        <InviteModal
+          documentId={documentId}
+          onClose={() => setInviteOpen(false)}
+        />
+      )}
 
       {leaveOpen && (
         <LeaveConfirmModal

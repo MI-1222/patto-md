@@ -64,11 +64,11 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     }
   }
 
-  async function mount(initialTitle = '週次ふりかえり') {
+  async function mount(initialTitle = '週次ふりかえり', documentId = 'abc') {
     await act(async () => {
       root.render(
         <CollabWorkspace
-          documentId="abc"
+          documentId={documentId}
           initialTitle={initialTitle}
           apiBaseUrl={BASE}
           getToken={() => 'edit_token_value'}
@@ -299,6 +299,72 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     });
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(leave);
+  });
+
+  it('「招待」で、保存済みのトークンから作った招待のリンクを示し、コピーできる。トークンが無ければ、作れないことを伝える。', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const modifyToken = `pt_mod_${'z'.repeat(43)}`;
+    window.localStorage.setItem(
+      'patto_md_document_tokens',
+      JSON.stringify({
+        AbCdEfGhIjKl: { modifyToken, savedAt: new Date().toISOString() },
+      }),
+    );
+    try {
+      await mount('週次ふりかえり', 'AbCdEfGhIjKl');
+      const invite = [...container.querySelectorAll('button')].find(
+        (button) => button.textContent === '招待',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        invite.click();
+      });
+
+      const expected = `${window.location.origin}/p/AbCdEfGhIjKl/collab#modify_token=${modifyToken}`;
+      expect(
+        (container.querySelector('#collab-invite-url') as HTMLInputElement)
+          .value,
+      ).toBe(expected);
+      expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+        '取り消せません',
+      );
+      const copy = [
+        ...container.querySelectorAll('[role="dialog"] button'),
+      ].find(
+        (button) => button.textContent === 'リンクをコピー',
+      ) as HTMLButtonElement;
+      await act(async () => {
+        copy.click();
+      });
+      expect(writeText).toHaveBeenCalledWith(expected);
+      expect(container.textContent).toContain('招待のリンクをコピーしました。');
+
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      });
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+
+  it('保存済みの本文更新用のトークンが無ければ、招待のリンクを作れないことを伝える。', async () => {
+    await mount();
+    const invite = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === '招待',
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      invite.click();
+    });
+
+    expect(container.querySelector('#collab-invite-url')).toBeNull();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+      '招待のリンクに使うトークンが保存されていません',
+    );
   });
 
   it('プレビューを隠すと、プレビューを作らず、表示すると作る。', async () => {
