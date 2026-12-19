@@ -45,7 +45,7 @@ describe('入力中のタグの範囲 (`findActiveTagRange`)', () => {
     },
     {
       name: '全角の空白と読点の区切りを扱う',
-      text: 'あ、い　う',
+      text: 'あ、い\u3000う',
       caret: 5,
       expected: { start: 4, end: 5, query: 'う' },
     },

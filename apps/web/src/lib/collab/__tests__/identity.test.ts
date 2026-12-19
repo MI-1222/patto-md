@@ -82,7 +82,7 @@ describe('同時編集の参加者の表示(`identity`)', () => {
 
     it('名前が文字列でない、または空の場合は `null` を返し、長い名前は 30 文字に切り詰める。', () => {
       expect(sanitizeCollabUser({ name: '' }, 1)).toBeNull();
-      expect(sanitizeCollabUser({ name: '  　 ' }, 1)).toBeNull();
+      expect(sanitizeCollabUser({ name: '  \u3000 ' }, 1)).toBeNull();
       expect(sanitizeCollabUser({ name: 1 }, 1)).toBeNull();
       expect(sanitizeCollabUser('名前', 1)).toBeNull();
       expect(sanitizeCollabUser(null, 1)).toBeNull();

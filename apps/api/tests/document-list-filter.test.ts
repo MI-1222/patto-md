@@ -301,7 +301,7 @@ describe('タグによる絞り込み', () => {
     assert.deepEqual(await ids('(a | b) c'), ['docAaaaaaa01', 'docAaaaaaa03']);
     assert.deepEqual(await ids('c -a'), ['docAaaaaaa03', 'docAaaaaaa04']);
     assert.deepEqual(await ids('-(a | b | c)'), ['docAaaaaaa05']);
-    assert.deepEqual(await ids('（a｜b）　－ｃ'), ['docAaaaaaa02']);
+    assert.deepEqual(await ids('（a｜b）\u3000－ｃ'), ['docAaaaaaa02']);
   });
 
   test('除外の式でも、パスコード保護の文書は、タグの絞り込みに照合させない。', async () => {

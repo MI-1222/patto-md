@@ -76,7 +76,9 @@ describe('displayNameSchema', () => {
   });
 
   it('絵文字の結合 (ゼロ幅の結合子) を含む値の検証に成功。', () => {
-    expect(displayNameSchema.safeParse('👨‍👩‍👧 家族').success).toBe(true);
+    expect(displayNameSchema.safeParse('👨\u200D👩\u200D👧 家族').success).toBe(
+      true,
+    );
   });
 });
 
