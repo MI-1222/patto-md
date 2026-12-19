@@ -295,8 +295,14 @@ export const DOCUMENT_VISIBILITIES = [
   'protected',
 ] as const;
 
-/** パスコードの最小文字数。 */
-export const MIN_PASSCODE_LENGTH = 4;
+/**
+ * パスコードの最小文字数。
+ *
+ * 照合 API の試行回数の制限は、拠点ごとに数える Soft Rate Limit で、上限を保証しない。
+ * 総当たりを現実的でなくするため、文字数で強さを確保する。
+ * 既に設定済みのパスコードには適用せず、新しく設定または変更する場合だけ検証する。
+ */
+export const MIN_PASSCODE_LENGTH = 8;
 
 /** パスコードの最大文字数。 */
 export const MAX_PASSCODE_LENGTH = 32;
