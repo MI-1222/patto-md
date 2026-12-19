@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { DocumentResponse } from '@patto-md/shared';
+import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
 import { DocumentEditContainer } from '../DocumentEditContainer';
 import {
   DOCUMENT_TOKENS_STORAGE_KEY,
@@ -604,6 +604,45 @@ describe('DocumentEditContainer 保護文書の編集', () => {
       vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0]
         .allowedMissingPaths,
     ).toBeUndefined();
+  });
+
+  it('同時編集中のため保存を断られた場合は、同時編集の画面へのリンクを出す。他の失敗では出さない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.mocked(executeUpdatePipeline)
+      .mockRejectedValueOnce(new ApiError(COLLAB_ACTIVE_MESSAGE, 409))
+      .mockRejectedValueOnce(new Error('通信に失敗しました。'));
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+    const clickSave = async () => {
+      const saveButton = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button'),
+      ).find((button) => button.textContent?.includes('保存'));
+      await act(async () => {
+        saveButton!.click();
+      });
+    };
+
+    await clickSave();
+    expect(container.textContent).toContain(COLLAB_ACTIVE_MESSAGE);
+    expect(
+      container.querySelector(`a[href="/p/${DOCUMENT_ID}/collab"]`)
+        ?.textContent,
+    ).toBe('同時編集の画面を開く');
+
+    await clickSave();
+    expect(container.textContent).toContain('通信に失敗しました。');
+    expect(
+      container.querySelector(`a[href="/p/${DOCUMENT_ID}/collab"]`),
+    ).toBeNull();
   });
 
   it('未解決以外の理由で保存に失敗した場合は、前回の未解決の一覧と同意を消す。', async () => {
