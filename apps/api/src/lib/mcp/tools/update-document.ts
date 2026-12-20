@@ -83,6 +83,7 @@ import {
   sumAttachmentBytes,
   sumAttachmentRowBytes,
 } from '../../storage/storage-quota.ts';
+import { isOwnedBy } from '../../auth/ownership.ts';
 
 /**
  * D1 の更新が例外を返した後に、文書が指定の本文キーを指しているかを読み直す。
@@ -147,11 +148,7 @@ async function loadUpdatableDocument(
   }
 
   const parsedUser = parseUserId(patUser.userId);
-  if (
-    !parsedUser ||
-    doc.owner_user_id !== parsedUser.providerUserId ||
-    doc.owner_provider !== parsedUser.provider
-  ) {
+  if (!parsedUser || !isOwnedBy(doc, parsedUser)) {
     return stageError(
       'このドキュメントの更新権限がありません(所有者が一致しません)。',
     );

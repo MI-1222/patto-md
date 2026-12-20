@@ -17,6 +17,7 @@ import { REMOVE_FOLDER_TAG_GUIDANCE } from '../mcp-guidance.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../../auth/pat.ts';
 import { checkRateLimit } from '../../http/rate-limit.ts';
 import type { McpToolContext } from './context.ts';
+import { isOwnedBy } from '../../auth/ownership.ts';
 
 /**
  * `remove_folder_tag` ツールを MCP サーバーへ登録する。
@@ -70,11 +71,7 @@ export function registerRemoveFolderTagTool(
       try {
         const folder = await findFolderById(c.env.DB, folderId);
         // 存在しない場合と、他の利用者のフォルダの場合は、区別しない。
-        if (
-          !folder ||
-          folder.owner_provider !== requester.provider ||
-          folder.owner_user_id !== requester.providerUserId
-        ) {
+        if (!folder || !isOwnedBy(folder, requester)) {
           return toolError('フォルダが見つかりません。');
         }
 

@@ -16,6 +16,7 @@ import {
   resolvePatAuth,
   resolveSessionUser,
 } from '../lib/auth/request-user.ts';
+import { isOwnedBy } from '../lib/auth/ownership.ts';
 
 /** 認可の段の結果。失敗した場合は、そのまま返せる応答を持つ。 */
 type AuthStage<T> = { ok: true; value: T } | { ok: false; response: Response };
@@ -236,11 +237,7 @@ async function isDocumentOwnerSession(
     return false;
   }
   const sessionUser = currentUser ?? (await resolveSessionUser(c));
-  return Boolean(
-    sessionUser &&
-    sessionUser.providerUserId === doc.owner_user_id &&
-    sessionUser.provider === doc.owner_provider,
-  );
+  return Boolean(sessionUser && isOwnedBy(doc, sessionUser));
 }
 
 /**

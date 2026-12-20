@@ -22,6 +22,7 @@ import { getR2Text, resolveR2FallbackCredentials } from '../../storage/r2.ts';
 import { checkRateLimit } from '../../http/rate-limit.ts';
 import type { AuthenticatedDocument } from '../../../types.ts';
 import type { McpToolContext } from './context.ts';
+import { isOwnedBy } from '../../auth/ownership.ts';
 
 /**
  * `get_document` ツールを MCP サーバーへ登録する。
@@ -69,17 +70,12 @@ export function registerGetDocumentTool(
       }
       if (expiryState === 'grace') {
         const graceUser = parseUserId(patUser.userId);
-        const isGraceOwner =
-          graceUser !== null &&
-          doc.owner_user_id === graceUser.providerUserId &&
-          doc.owner_provider === graceUser.provider;
+        const isGraceOwner = graceUser !== null && isOwnedBy(doc, graceUser);
         let isGraceFolderOwner = false;
         if (!isGraceOwner && graceUser !== null && doc.folder_id) {
           const graceFolder = await findFolderById(c.env.DB, doc.folder_id);
           isGraceFolderOwner =
-            graceFolder !== null &&
-            graceFolder.owner_user_id === graceUser.providerUserId &&
-            graceFolder.owner_provider === graceUser.provider;
+            graceFolder !== null && isOwnedBy(graceFolder, graceUser);
         }
         if (!isGraceOwner && !isGraceFolderOwner) {
           return toolError('このドキュメントは有効期限切れです。');
@@ -97,14 +93,8 @@ export function registerGetDocumentTool(
           return toolError('ドキュメントが見つかりません。');
         }
         const folderUser = parseUserId(patUser.userId);
-        const isDocumentOwner =
-          folderUser &&
-          doc.owner_user_id === folderUser.providerUserId &&
-          doc.owner_provider === folderUser.provider;
-        const isFolderOwner =
-          folderUser &&
-          folder.owner_user_id === folderUser.providerUserId &&
-          folder.owner_provider === folderUser.provider;
+        const isDocumentOwner = folderUser && isOwnedBy(doc, folderUser);
+        const isFolderOwner = folderUser && isOwnedBy(folder, folderUser);
         if (
           folder.effective_visibility === 'public' ||
           isDocumentOwner ||
@@ -143,10 +133,7 @@ export function registerGetDocumentTool(
 
       if (doc.visibility === 'protected') {
         const parsedUser = parseUserId(patUser.userId);
-        const isOwner =
-          parsedUser &&
-          doc.owner_user_id === parsedUser.providerUserId &&
-          doc.owner_provider === parsedUser.provider;
+        const isOwner = parsedUser && isOwnedBy(doc, parsedUser);
 
         if (!isOwner) {
           if (!passcode) {

@@ -17,6 +17,7 @@ import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { resolveSessionUser } from '../../lib/auth/request-user.ts';
 import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
+import { isOwnedBy } from '../../lib/auth/ownership.ts';
 
 export const claimRouter = new Hono<AppEnv>();
 
@@ -153,10 +154,7 @@ claimRouter.post(
 
     const nowIso = new Date().toISOString();
 
-    if (
-      doc.owner_user_id === currentUser.providerUserId &&
-      doc.owner_provider === currentUser.provider
-    ) {
+    if (isOwnedBy(doc, currentUser)) {
       c.header('Cache-Control', 'no-store');
       const responsePayload: DocumentClaimResponse = {
         success: true,

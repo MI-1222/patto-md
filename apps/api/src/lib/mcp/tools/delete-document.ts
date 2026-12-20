@@ -17,6 +17,7 @@ import { toSingleLine } from '../mcp-format.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../../auth/pat.ts';
 import { checkRateLimit } from '../../http/rate-limit.ts';
 import type { McpToolContext } from './context.ts';
+import { isOwnedBy } from '../../auth/ownership.ts';
 
 /**
  * `delete_document` ツールを MCP サーバーへ登録する。
@@ -81,16 +82,10 @@ export function registerDeleteDocumentTool(
 
         // 文書の所有者か、文書が所属するフォルダの所有者だけが削除できる。
         const requester = parseUserId(patUser.userId);
-        let isAuthorized =
-          requester !== null &&
-          doc.owner_user_id === requester.providerUserId &&
-          doc.owner_provider === requester.provider;
+        let isAuthorized = requester !== null && isOwnedBy(doc, requester);
         if (!isAuthorized && requester !== null && doc.folder_id) {
           const folder = await findFolderById(c.env.DB, doc.folder_id);
-          isAuthorized =
-            folder !== null &&
-            folder.owner_user_id === requester.providerUserId &&
-            folder.owner_provider === requester.provider;
+          isAuthorized = folder !== null && isOwnedBy(folder, requester);
         }
         if (!isAuthorized) {
           return toolError(

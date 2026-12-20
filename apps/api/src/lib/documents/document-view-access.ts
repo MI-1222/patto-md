@@ -28,6 +28,7 @@ import {
   verifyViewToken,
 } from '../auth/view-token.ts';
 import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
+import { isOwnedBy } from '../auth/ownership.ts';
 
 /** 閲覧の判定に使う、文書の列。 */
 export type DocumentViewTarget = Pick<
@@ -166,11 +167,7 @@ async function isOwnerSession(
     return false;
   }
   const currentUser = await getSessionUser();
-  return Boolean(
-    currentUser &&
-    currentUser.providerUserId === doc.owner_user_id &&
-    currentUser.provider === doc.owner_provider,
-  );
+  return Boolean(currentUser && isOwnedBy(doc, currentUser));
 }
 
 /**

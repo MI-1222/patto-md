@@ -14,6 +14,7 @@ import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { resolveSessionUser } from '../../lib/auth/request-user.ts';
 import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
+import { isOwnedBy } from '../../lib/auth/ownership.ts';
 
 export const ownershipRouter = new Hono<AppEnv>();
 
@@ -80,8 +81,7 @@ ownershipRouter.get('/:id/ownership', async (c) => {
     isOwner:
       doc.owner_user_id !== null &&
       doc.owner_provider !== null &&
-      sessionUser.providerUserId === doc.owner_user_id &&
-      sessionUser.provider === doc.owner_provider,
+      isOwnedBy(doc, sessionUser),
   };
   return c.json(body, 200);
 });
