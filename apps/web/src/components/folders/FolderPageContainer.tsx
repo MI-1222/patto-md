@@ -30,7 +30,7 @@ import {
   type FolderPageView,
 } from '../../lib/folders/folderView';
 import { buildPublishHref } from '../../lib/publish/destination';
-import { TagFilterModal } from '../documents/TagFilterModal';
+import { TagFilterModal } from '../tags/TagFilterModal';
 import {
   FolderContentsTable,
   type FolderContentsTableProps,

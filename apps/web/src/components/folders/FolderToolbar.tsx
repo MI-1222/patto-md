@@ -4,7 +4,7 @@ import {
   isTagFilterActive,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
-import { TagFilterChips } from '../documents/TagFilterChips';
+import { TagFilterChips } from '../tags/TagFilterChips';
 import { FilterIcon, SearchIcon } from '../svg/ActionIcons';
 
 /** フォルダの表のツールバーの `props` 定義。 */

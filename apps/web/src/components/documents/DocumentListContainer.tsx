@@ -80,8 +80,8 @@ import {
 } from './DocumentRenewModal';
 import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from './useOwnedFolders';
-import { TagFilterChips } from './TagFilterChips';
-import { TagFilterModal } from './TagFilterModal';
+import { TagFilterChips } from '../tags/TagFilterChips';
+import { TagFilterModal } from '../tags/TagFilterModal';
 
 /** 一括の操作のモーダルで開いている内容。開いていなければ `null`。 */
 type BulkAction =
