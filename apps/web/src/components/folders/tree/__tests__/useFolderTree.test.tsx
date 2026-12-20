@@ -16,7 +16,7 @@ import type {
   FolderChild,
   FolderDetailResponse,
 } from '@patto-md/shared';
-import { ProtectedFolderError } from '../../../lib/api/client';
+import { ProtectedFolderError } from '../../../../lib/api/client';
 import {
   describeLoadError,
   useFolderTree,

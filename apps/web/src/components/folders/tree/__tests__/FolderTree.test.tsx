@@ -18,7 +18,7 @@ import {
   flattenTree,
   type TreeFolder,
   type TreeRow,
-} from '../../../lib/folders/folderTree';
+} from '../../../../lib/folders/folderTree';
 
 // React 19 の act 環境フラグを有効化。
 (

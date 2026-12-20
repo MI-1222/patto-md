@@ -12,14 +12,14 @@ import {
   resolveTreeKey,
   type TreeFolder,
   type TreeRow,
-} from '../../lib/folders/folderTree';
-import { describeFolderCounts } from '../../lib/folders/folderView';
+} from '../../../lib/folders/folderTree';
+import { describeFolderCounts } from '../../../lib/folders/folderView';
 import {
   ChevronRightIcon,
   DocumentIcon,
   FolderIcon,
   FolderOpenIcon,
-} from '../svg/ActionIcons';
+} from '../../svg/ActionIcons';
 
 /** フォルダの階層ツリーの `props` 定義。 */
 export interface FolderTreeProps {

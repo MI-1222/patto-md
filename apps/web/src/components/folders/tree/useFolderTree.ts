@@ -3,7 +3,7 @@ import type {
   DocumentListResponse,
   FolderDetailResponse,
 } from '@patto-md/shared';
-import { ProtectedFolderError } from '../../lib/api/client';
+import { ProtectedFolderError } from '../../../lib/api/client';
 import {
   applyChildren,
   applyDocuments,
@@ -18,7 +18,7 @@ import {
   TREE_DOCUMENTS_PAGE_SIZE,
   type FolderTreeState,
   type TreeRow,
-} from '../../lib/folders/folderTree';
+} from '../../../lib/folders/folderTree';
 
 /** ツリーが使う通信。画面から渡すことで、テストでは差し替えられる。 */
 export interface FolderTreeLoaders {

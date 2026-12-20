@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DocumentListItem, DocumentListResponse } from '@patto-md/shared';
-import { describeLoadError } from './useFolderTree';
+import { describeLoadError } from './tree/useFolderTree';
 
 /** 文書をまとめて表示するときの、1 回の取得件数。 */
 export const FLAT_DOCUMENTS_PAGE_SIZE = 20;

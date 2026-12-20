@@ -7,7 +7,7 @@ import {
 import { foldTags } from '../../lib/documents/tagFold';
 import type { TreeFolder } from '../../lib/folders/folderTree';
 import { DocumentIcon, FolderIcon } from '../svg/ActionIcons';
-import { describeFolderHover } from './FolderTree';
+import { describeFolderHover } from './tree/FolderTree';
 
 /** フォルダの中身の表の `props` 定義。 */
 export interface FolderContentsTableProps {

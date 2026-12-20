@@ -47,13 +47,13 @@ import {
   FolderViewTabs,
   folderViewTabId,
 } from './FolderViewTabs';
-import { FolderTree } from './FolderTree';
+import { FolderTree } from './tree/FolderTree';
 import {
   useFolderDocuments,
   type FolderDocumentsLoader,
 } from './useFolderDocuments';
 import { useFolderOwnership } from './useFolderOwnership';
-import { useFolderTree, type FolderTreeLoaders } from './useFolderTree';
+import { useFolderTree, type FolderTreeLoaders } from './tree/useFolderTree';
 
 /** フォルダのページの `props` 定義。 */
 export interface FolderPageContainerProps {
