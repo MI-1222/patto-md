@@ -73,7 +73,7 @@ import {
   rollbackUploadedR2Objects,
   type AssetPathMapping,
   type ProcessedMcpAttachmentRecord,
-} from '../lib/mcp.ts';
+} from '../lib/mcp/mcp.ts';
 import { revokeCollabSessions } from '../collab/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
@@ -114,7 +114,7 @@ import {
   formatManagedDocument,
   formatPageSummary,
   toSingleLine,
-} from '../lib/mcp-format.ts';
+} from '../lib/mcp/mcp-format.ts';
 import { isEditAllowedInFolder } from '../lib/edit-scope.ts';
 import { authorizeFolderPost } from '../lib/folder-access.ts';
 import {
@@ -127,7 +127,7 @@ import {
   MCP_SERVER_INSTRUCTIONS,
   PUBLISH_GUIDANCE,
   UPDATE_GUIDANCE,
-} from '../lib/mcp-guidance.ts';
+} from '../lib/mcp/mcp-guidance.ts';
 import { resolveFrontendOrigin } from '../lib/origin.ts';
 import {
   buildRevisionStatements,

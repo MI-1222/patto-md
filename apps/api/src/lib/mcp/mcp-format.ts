@@ -8,7 +8,7 @@ import {
   type FolderRecord,
   resolveExpiryState,
 } from '@patto-md/shared';
-import type { ManagedDocumentRow } from './managed-documents.ts';
+import type { ManagedDocumentRow } from '../managed-documents.ts';
 
 /**
  * 他の利用者が書いた文字列を、一覧の 1 項目の中に収まる 1 行にする。

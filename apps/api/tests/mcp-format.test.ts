@@ -4,7 +4,7 @@ import {
   describeExpiry,
   formatManagedDocument,
   toSingleLine,
-} from '../src/lib/mcp-format.ts';
+} from '../src/lib/mcp/mcp-format.ts';
 import type { ManagedDocumentRow } from '../src/lib/managed-documents.ts';
 
 describe('toSingleLine', () => {
