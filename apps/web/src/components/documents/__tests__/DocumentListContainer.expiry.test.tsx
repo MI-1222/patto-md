@@ -8,7 +8,7 @@ import type {
   FolderListItem,
 } from '@patto-md/shared';
 import { DocumentListContainer } from '../DocumentListContainer';
-import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../../lib/ui/headerNav';
+import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../../lib/documents/headerNav';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
 
 // React 19 の act 環境フラグを有効化。

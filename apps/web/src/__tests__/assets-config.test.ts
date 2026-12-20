@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FOLDER_SHELL_ASSET_PATH } from '../lib/folders/shellHandler';
-import { VIEWER_SHELL_ASSET_PATH } from '../lib/viewer/shellHandler';
+import { FOLDER_SHELL_ASSET_PATH } from '../lib/shell/folderShellHandler';
+import { VIEWER_SHELL_ASSET_PATH } from '../lib/shell/viewerShellHandler';
 
 const WEB_ROOT = join(__dirname, '..', '..');
 const PAGES_DIR = join(WEB_ROOT, 'src', 'pages');

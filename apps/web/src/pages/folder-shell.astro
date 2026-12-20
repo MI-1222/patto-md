@@ -2,13 +2,13 @@
 /**
  * フォルダのページの殻。ビルドで静的な HTML にし、Worker がフォルダごとのメタタグを差し込んで返す。
  *
- * 題名や OGP の値には、フォルダによらない目印の文字列を入れる。置き換えは `lib/viewer/shellTemplate.ts` が行う。
+ * 題名や OGP の値には、フォルダによらない目印の文字列を入れる。置き換えは `lib/shell/shellTemplate.ts` が行う。
  * フォルダの中身と周辺の画面は、ブラウザだけで描画する island (`FolderPageShell`) が、API から取って組み立てる。
  * この URL (`/folder-shell`) 自体は、検索エンジンの巡回を拒む。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { FolderPageShell } from '../components/folders';
-import { SHELL_TOKENS } from '../lib/viewer/shellTemplate';
+import { SHELL_TOKENS } from '../lib/shell/shellTemplate';
 
 export const prerender = true;
 ---

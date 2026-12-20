@@ -23,7 +23,7 @@ import {
 import {
   REPORT_DETAILS_INPUT_ID,
   REPORT_MODAL_TITLE_ID,
-} from '../../lib/viewer/elementIds';
+} from '../../lib/ui/elementIds';
 
 /** `ReportModal` コンポーネントのプロパティ定義。 */
 export interface ReportModalProps {

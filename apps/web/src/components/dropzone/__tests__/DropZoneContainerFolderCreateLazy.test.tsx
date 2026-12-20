@@ -6,7 +6,10 @@ import { fetchCurrentUser } from '../../../lib/api/client';
 import { DropZoneContainer } from '../DropZoneContainer';
 
 // フォルダの作成のモーダルの読み込みを終わらせず、読み込み中の表示を確かめる。
-vi.mock('../../folders/FolderCreateModal', () => new Promise<never>(() => {}));
+vi.mock(
+  '../../folders/manage/FolderCreateModal',
+  () => new Promise<never>(() => {}),
+);
 
 vi.mock('../../turnstile', () => ({ TurnstileWidget: () => null }));
 

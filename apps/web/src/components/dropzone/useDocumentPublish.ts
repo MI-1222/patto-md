@@ -7,14 +7,14 @@ import type {
 import {
   executePublishPipeline,
   type PublishProgressInfo,
-} from '../../lib/api/publish';
+} from '../../lib/api/pipeline/publish';
 import { ApiError } from '../../lib/api/client';
 import { addMyDocumentId, saveDocumentTokens } from '../../lib/storage';
 import type {
   MarkdownParseResult,
   ReconciliationResult,
 } from '../../lib/markdown';
-import type { ParsedFiles } from './types';
+import type { ParsedFiles } from '../../lib/publish/types';
 
 /** アップロードおよびコミット処理の進行状態。 */
 export type PublishStatus =

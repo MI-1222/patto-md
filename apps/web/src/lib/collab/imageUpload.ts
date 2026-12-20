@@ -19,8 +19,8 @@ import {
   requestUploadSign,
   uploadToR2,
 } from '../api/client';
-import { resolveFileMimeType } from '../api/publish';
-import { resolveUpdateExpiration } from '../api/update';
+import { resolveFileMimeType } from '../api/pipeline/publish';
+import { resolveUpdateExpiration } from '../api/pipeline/update';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,

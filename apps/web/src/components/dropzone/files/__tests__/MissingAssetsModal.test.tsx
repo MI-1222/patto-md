@@ -1,0 +1,145 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MissingAssetsModal } from '../MissingAssetsModal';
+import type { MissingAsset } from '../../../../lib/markdown';
+
+// React 19 の act 環境フラグを有効化。
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** テスト用の未解決画像。 */
+const MISSING_ASSETS: MissingAsset[] = [
+  {
+    cleanPath: 'images/figure.png',
+    refs: [],
+    reason: 'not_found',
+  },
+];
+
+describe('MissingAssetsModal 不足画像のモーダル', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('開いたとき、外側の要素が不透明度のフェードで現れ、遷移の指定を持たない。', async () => {
+    await act(async () => {
+      root.render(
+        <MissingAssetsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          missingAssets={MISSING_ASSETS}
+          onAppendDrop={vi.fn()}
+          onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={vi.fn()}
+        />,
+      );
+    });
+
+    const overlay = container.querySelector('[role="dialog"]');
+    expect(overlay).not.toBeNull();
+    expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+
+    // 外側の要素は状態でクラスが変わらないため、遷移の指定は何も動かさない。
+    const transitionClasses = Array.from(overlay?.classList ?? []).filter(
+      (className) =>
+        (className.split(':').pop() ?? '').startsWith('transition'),
+    );
+    expect(transitionClasses).toEqual([]);
+  });
+
+  it('同名のファイルが複数ある画像には候補を並べ、選んだ候補を参照のパスとともに渡す。', async () => {
+    const onSelectCandidate = vi.fn();
+    await act(async () => {
+      root.render(
+        <MissingAssetsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          missingAssets={[
+            {
+              cleanPath: 'img/x.png',
+              refs: [],
+              reason: 'ambiguous_basename',
+              candidatePaths: ['a/x.png', 'b/x.png'],
+            },
+            ...MISSING_ASSETS,
+          ]}
+          onAppendDrop={vi.fn()}
+          onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={onSelectCandidate}
+        />,
+      );
+    });
+
+    const candidateButtons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[data-candidate]'),
+    );
+    expect(candidateButtons.map((button) => button.textContent)).toEqual([
+      'a/x.png',
+      'b/x.png',
+    ]);
+    expect(candidateButtons[1].getAttribute('aria-label')).toBe(
+      'img/x.png の画像に b/x.png を使う',
+    );
+
+    await act(async () => {
+      candidateButtons[1].click();
+    });
+    expect(onSelectCandidate).toHaveBeenCalledWith('img/x.png', 'b/x.png');
+    // 選んだ項目は照合のやり直しで一覧から消えるため、フォーカスをダイアログへ移す。
+    expect(document.activeElement).toBe(
+      container.querySelector('[role="dialog"]'),
+    );
+    expect(candidateButtons[1].getAttribute('title')).toBe('b/x.png');
+  });
+
+  it('ファイルの選択は、公開できる画像の形式だけを受け付ける。', async () => {
+    await act(async () => {
+      root.render(
+        <MissingAssetsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          missingAssets={MISSING_ASSETS}
+          onAppendDrop={vi.fn()}
+          onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={vi.fn()}
+        />,
+      );
+    });
+
+    const accept = container
+      .querySelector('input[type="file"]')
+      ?.getAttribute('accept')
+      ?.split(',')
+      .sort();
+    expect(accept).toEqual(
+      [
+        'image/png',
+        'image/jpeg',
+        'image/gif',
+        'image/webp',
+        'image/svg+xml',
+        '.png',
+        '.jpg',
+        '.jpeg',
+        '.gif',
+        '.webp',
+        '.svg',
+      ].sort(),
+    );
+  });
+});

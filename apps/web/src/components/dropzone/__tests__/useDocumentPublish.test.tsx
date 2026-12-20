@@ -7,12 +7,12 @@ import {
   useDocumentPublish,
   type UseDocumentPublishReturn,
 } from '../useDocumentPublish';
-import type { ParsedFiles } from '../types';
+import type { ParsedFiles } from '../../../lib/publish/types';
 import { getDocumentTokens } from '../../../lib/storage/tokens';
 
 const executePublishPipeline = vi.fn();
 
-vi.mock('../../../lib/api/publish', () => ({
+vi.mock('../../../lib/api/pipeline/publish', () => ({
   executePublishPipeline: (params: unknown) => executePublishPipeline(params),
 }));
 

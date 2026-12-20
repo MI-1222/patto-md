@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MermaidBlock } from '../MermaidBlock';
-import { MERMAID_MODAL_CLOSE_BUTTON_ID } from '../../../lib/viewer/elementIds';
+import { MERMAID_MODAL_CLOSE_BUTTON_ID } from '../../../lib/ui/elementIds';
 
 // React 19 の act 環境フラグを有効化。
 (

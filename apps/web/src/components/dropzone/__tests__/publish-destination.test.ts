@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { documentCommitRequestSchema } from '@patto-md/shared';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { reconcileAssets } from '../../../lib/markdown/reconcile';
-import { executePublishPipeline } from '../../../lib/api/publish';
-import type { ParsedFiles, VirtualFile } from '../types';
+import { executePublishPipeline } from '../../../lib/api/pipeline/publish';
+import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
 
 const MARKDOWN = '# 投稿先の検査\n\n本文。\n';
 

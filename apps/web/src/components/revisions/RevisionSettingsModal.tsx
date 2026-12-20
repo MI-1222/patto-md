@@ -1,7 +1,7 @@
 import { useCallback, useState, type FC } from 'react';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { updateRevisionSettings } from '../../lib/api/revisions';
-import { DocumentActionModal } from '../documents/DocumentActionModal';
+import { DocumentActionModal } from '../documentActions/DocumentActionModal';
 
 /** 履歴の保存の設定のモーダルの `props` 定義。 */
 export interface RevisionSettingsModalProps {

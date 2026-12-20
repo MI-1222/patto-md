@@ -17,7 +17,7 @@ import {
   addMyDocumentId,
   getMyDocumentIds,
 } from '../../../lib/storage/myDocuments';
-import { APP_ELEMENT_ID_PREFIX } from '../../../lib/viewer/elementIds';
+import { APP_ELEMENT_ID_PREFIX } from '../../../lib/ui/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../../lib/ui/liveRegion';
 
 // 自分のフォルダの取得は、実際の API に接続させず、テストごとに決める。
@@ -70,9 +70,9 @@ function getVisibleLabel(element: Element | null | undefined): string {
 // 遅延読み込みのモーダルを先に読み込み、テストの実行順や単独実行に結果が左右されないようにする。
 beforeAll(async () => {
   await Promise.all([
-    import('../../documents/DocumentOrganizeModal'),
-    import('../../documents/DocumentRenewModal'),
-    import('../../documents/DocumentDeleteModal'),
+    import('../../documentActions/DocumentOrganizeModal'),
+    import('../../documentActions/DocumentRenewModal'),
+    import('../../documentActions/DocumentDeleteModal'),
   ]);
 });
 

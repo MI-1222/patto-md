@@ -30,30 +30,30 @@ import {
   type FolderPageView,
 } from '../../lib/folders/folderView';
 import { buildPublishHref } from '../../lib/publish/destination';
-import { TagFilterModal } from '../documents/TagFilterModal';
+import { TagFilterModal } from '../tags/TagFilterModal';
 import {
   FolderContentsTable,
   type FolderContentsTableProps,
-} from './FolderContentsTable';
-import { FolderCreateModal } from './FolderCreateModal';
-import { FolderHeader } from './FolderHeader';
-import { FolderMoveModal } from './FolderMoveModal';
+} from './list/FolderContentsTable';
+import { FolderCreateModal } from './manage/FolderCreateModal';
+import { FolderHeader } from './list/FolderHeader';
+import { FolderMoveModal } from './manage/FolderMoveModal';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
-import { FolderSettingsPanel } from './FolderSettingsPanel';
-import { FolderSubmissionNotice } from './FolderSubmissionNotice';
-import { FolderToolbar } from './FolderToolbar';
+import { FolderSettingsPanel } from './manage/FolderSettingsPanel';
+import { FolderSubmissionNotice } from '../destination/FolderSubmissionNotice';
+import { FolderToolbar } from './list/FolderToolbar';
 import {
   FOLDER_VIEW_PANEL_ID,
   FolderViewTabs,
   folderViewTabId,
-} from './FolderViewTabs';
-import { FolderTree } from './FolderTree';
+} from './list/FolderViewTabs';
+import { FolderTree } from './tree/FolderTree';
 import {
   useFolderDocuments,
   type FolderDocumentsLoader,
-} from './useFolderDocuments';
-import { useFolderOwnership } from './useFolderOwnership';
-import { useFolderTree, type FolderTreeLoaders } from './useFolderTree';
+} from './list/useFolderDocuments';
+import { useFolderOwnership } from './manage/useFolderOwnership';
+import { useFolderTree, type FolderTreeLoaders } from './tree/useFolderTree';
 
 /** フォルダのページの `props` 定義。 */
 export interface FolderPageContainerProps {

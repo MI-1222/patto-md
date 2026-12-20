@@ -12,8 +12,8 @@ import {
 import {
   executeUpdatePipeline,
   UnresolvedImagesError,
-} from '../../../lib/api/update';
-import { buildImageMarkdown } from '../imageMarkdown';
+} from '../../../lib/api/pipeline/update';
+import { buildImageMarkdown } from '../../../lib/editor/imageMarkdown';
 import { ApiError } from '../../../lib/api/client';
 import { renderMarkdown } from '../../../lib/markdown';
 import { renderAllMathBlocks } from '../../../lib/math';
@@ -28,8 +28,10 @@ vi.mock('../../../lib/markdown', async (importOriginal) => {
     renderMarkdown: vi.fn().mockResolvedValue({ html: '' }),
   };
 });
-vi.mock('../../../lib/api/update', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../lib/api/update')>()),
+vi.mock('../../../lib/api/pipeline/update', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../../lib/api/pipeline/update')
+  >()),
   executeUpdatePipeline: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('../../../lib/mermaid', () => ({

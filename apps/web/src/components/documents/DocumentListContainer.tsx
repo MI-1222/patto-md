@@ -27,7 +27,7 @@ import {
   getDocumentTokens,
   removeDocumentTokens,
 } from '../../lib/storage/tokens';
-import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../lib/ui/headerNav';
+import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../lib/documents/headerNav';
 import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
 import { clearTagCandidates } from '../../lib/documents/tagCandidateCache';
 import {
@@ -58,30 +58,30 @@ import {
   SearchIcon,
   UserCheckIcon,
 } from '../svg/ActionIcons';
-import { FolderCreateModal } from '../folders/FolderCreateModal';
+import { FolderCreateModal } from '../folders/manage/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
-import { BulkActionBar } from './BulkActionBar';
-import { BulkDeleteModal } from './BulkDeleteModal';
+import { BulkActionBar } from './bulk/BulkActionBar';
+import { BulkDeleteModal } from './bulk/BulkDeleteModal';
 import {
   BulkOrganizeModal,
   type BulkOrganizeTargetDocument,
-} from './BulkOrganizeModal';
-import { BulkRenewModal } from './BulkRenewModal';
+} from './bulk/BulkOrganizeModal';
+import { BulkRenewModal } from './bulk/BulkRenewModal';
 import { DocumentList, DocumentListSkeleton } from './DocumentList';
 import { DocumentRow } from './DocumentRow';
 import {
   DocumentDeleteModal,
   type DeleteTargetDocument,
-} from './DocumentDeleteModal';
-import { DocumentOrganizeModal } from './DocumentOrganizeModal';
+} from '../documentActions/DocumentDeleteModal';
+import { DocumentOrganizeModal } from '../documentActions/DocumentOrganizeModal';
 import {
   DocumentRenewModal,
   type RenewTargetDocument,
-} from './DocumentRenewModal';
+} from '../documentActions/DocumentRenewModal';
 import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from './useOwnedFolders';
-import { TagFilterChips } from './TagFilterChips';
-import { TagFilterModal } from './TagFilterModal';
+import { TagFilterChips } from '../tags/TagFilterChips';
+import { TagFilterModal } from '../tags/TagFilterModal';
 
 /** 一括の操作のモーダルで開いている内容。開いていなければ `null`。 */
 type BulkAction =

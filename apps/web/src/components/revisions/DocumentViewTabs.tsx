@@ -9,14 +9,14 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { getTabKeyTarget } from '../../lib/ui/tabKeys';
-import { useDocumentEditAccess } from '../../lib/viewer/useDocumentEditAccess';
+import { useDocumentEditAccess } from '../../lib/session/useDocumentEditAccess';
 import {
   DifferenceIcon,
   HistoryIcon,
   HistoryOffIcon,
 } from '../svg/ActionIcons';
 import { refitDisplayMathForPrint } from '../../lib/math/renderer';
-import { subscribePrintEvents } from '../../lib/viewer/printEvents';
+import { subscribePrintEvents } from '../../lib/ui/printEvents';
 
 /**
  * 変更履歴のパネル。

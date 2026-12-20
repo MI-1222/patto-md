@@ -7,15 +7,15 @@ import { saveDocumentTokens } from '../../../lib/storage';
 
 // モーダルの読み込みを終わらせず、読み込み中の表示を確かめる。
 vi.mock(
-  '../../documents/DocumentDeleteModal',
+  '../../documentActions/DocumentDeleteModal',
   () => new Promise<never>(() => {}),
 );
 vi.mock(
-  '../../documents/DocumentRenewModal',
+  '../../documentActions/DocumentRenewModal',
   () => new Promise<never>(() => {}),
 );
 vi.mock(
-  '../../documents/DocumentOrganizeModal',
+  '../../documentActions/DocumentOrganizeModal',
   () => new Promise<never>(() => {}),
 );
 vi.mock('../../../lib/api/folderAdmin', () => ({
