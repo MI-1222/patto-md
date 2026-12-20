@@ -70,9 +70,9 @@ function getVisibleLabel(element: Element | null | undefined): string {
 // 遅延読み込みのモーダルを先に読み込み、テストの実行順や単独実行に結果が左右されないようにする。
 beforeAll(async () => {
   await Promise.all([
-    import('../../documents/DocumentOrganizeModal'),
-    import('../../documents/DocumentRenewModal'),
-    import('../../documents/DocumentDeleteModal'),
+    import('../../documentActions/DocumentOrganizeModal'),
+    import('../../documentActions/DocumentRenewModal'),
+    import('../../documentActions/DocumentDeleteModal'),
   ]);
 });
 

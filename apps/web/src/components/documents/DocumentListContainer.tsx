@@ -72,12 +72,12 @@ import { DocumentRow } from './DocumentRow';
 import {
   DocumentDeleteModal,
   type DeleteTargetDocument,
-} from './DocumentDeleteModal';
-import { DocumentOrganizeModal } from './DocumentOrganizeModal';
+} from '../documentActions/DocumentDeleteModal';
+import { DocumentOrganizeModal } from '../documentActions/DocumentOrganizeModal';
 import {
   DocumentRenewModal,
   type RenewTargetDocument,
-} from './DocumentRenewModal';
+} from '../documentActions/DocumentRenewModal';
 import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from './useOwnedFolders';
 import { TagFilterChips } from '../tags/TagFilterChips';

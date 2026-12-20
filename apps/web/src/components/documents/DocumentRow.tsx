@@ -23,7 +23,10 @@ import {
   TrashIcon,
   PhotoIcon,
 } from '../svg/ActionIcons';
-import { RowActionMenu, type RowActionMenuItem } from './RowActionMenu';
+import {
+  RowActionMenu,
+  type RowActionMenuItem,
+} from '../documentActions/RowActionMenu';
 
 /**
  * 文書の一覧の 1 行の `props` 定義。

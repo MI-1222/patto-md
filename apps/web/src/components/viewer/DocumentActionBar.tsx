@@ -47,7 +47,7 @@ import {
   addMyDocumentId,
   removeMyDocumentId,
 } from '../../lib/storage/myDocuments';
-import type { OrganizeTargetDocument } from '../documents/DocumentOrganizeModal';
+import type { OrganizeTargetDocument } from '../documentActions/DocumentOrganizeModal';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
 import {
@@ -62,21 +62,21 @@ import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentDeleteModal = lazy(() =>
-  import('../documents/DocumentDeleteModal').then((module) => ({
+  import('../documentActions/DocumentDeleteModal').then((module) => ({
     default: module.DocumentDeleteModal,
   })),
 );
 
 /** 再公開のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentRenewModal = lazy(() =>
-  import('../documents/DocumentRenewModal').then((module) => ({
+  import('../documentActions/DocumentRenewModal').then((module) => ({
     default: module.DocumentRenewModal,
   })),
 );
 
 /** 整理のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentOrganizeModal = lazy(() =>
-  import('../documents/DocumentOrganizeModal').then((module) => ({
+  import('../documentActions/DocumentOrganizeModal').then((module) => ({
     default: module.DocumentOrganizeModal,
   })),
 );

@@ -12,8 +12,11 @@ import {
 } from '../../lib/documents/renewPreset';
 import { getDocumentTokens } from '../../lib/storage/tokens';
 import { BulkPaceNotice, BulkRunStatus } from './BulkRunStatus';
-import { DocumentActionModal } from './DocumentActionModal';
-import { RENEW_OPTIONS, type RenewTargetDocument } from './DocumentRenewModal';
+import { DocumentActionModal } from '../documentActions/DocumentActionModal';
+import {
+  RENEW_OPTIONS,
+  type RenewTargetDocument,
+} from '../documentActions/DocumentRenewModal';
 import { useBulkRun } from './useBulkRun';
 
 /** 文書の一括の再公開のモーダルの `props` 定義。 */

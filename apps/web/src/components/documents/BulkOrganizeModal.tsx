@@ -12,7 +12,7 @@ import { PublishDestinationFields } from '../destination/PublishDestinationField
 import { usePublishDestination } from '../destination/usePublishDestination';
 import { TagSuggestInput } from '../tags/TagSuggestInput';
 import { BulkRunStatus } from './BulkRunStatus';
-import { DocumentActionModal } from './DocumentActionModal';
+import { DocumentActionModal } from '../documentActions/DocumentActionModal';
 import { useBulkRun } from './useBulkRun';
 
 /** 一括の整理の対象の文書。 */

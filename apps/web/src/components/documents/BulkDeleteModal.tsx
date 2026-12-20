@@ -11,9 +11,9 @@ import {
   removeDocumentTokens,
 } from '../../lib/storage/tokens';
 import { BulkPaceNotice, BulkRunStatus } from './BulkRunStatus';
-import { DocumentActionModal } from './DocumentActionModal';
+import { DocumentActionModal } from '../documentActions/DocumentActionModal';
 import { useBulkRun } from './useBulkRun';
-import type { DeleteTargetDocument } from './DocumentDeleteModal';
+import type { DeleteTargetDocument } from '../documentActions/DocumentDeleteModal';
 
 /** 題名を一覧に出す文書の数の上限。 */
 const MAX_LISTED_TITLES = 5;
