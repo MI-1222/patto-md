@@ -236,9 +236,6 @@ export class CacheRateLimitStore implements RateLimitStore {
   }
 }
 
-/** アプリケーション全体で共有する既定のインメモリストアインスタンス。 */
-export const defaultInMemoryStore = new InMemoryRateLimitStore();
-
 /** アプリケーション全体で共有する既定のキャッシュストアインスタンス。 */
 export const defaultCacheStore = new CacheRateLimitStore();
 
