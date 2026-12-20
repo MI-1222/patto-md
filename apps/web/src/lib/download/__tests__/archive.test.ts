@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseMarkdown, reconcileAssets } from '../../markdown';
 import type { VirtualFile } from '../../../components/dropzone/types';
 import {
+  collectDocumentEntries,
   createDocumentArchive,
   createMarkdownDownload,
   describeAssetFailure,
@@ -294,6 +295,94 @@ describe('createDocumentArchive 取得の設定と中身', () => {
     // 先頭のローカルファイルヘッダ (署名 4 バイト、展開に必要な版 2 バイトの次) の、汎用目的のビットフラグ。
     expect(view.getUint32(0, true)).toBe(0x04034b50);
     expect(view.getUint16(6, true) & 0x0800).toBe(0x0800);
+  });
+});
+
+describe('collectDocumentEntries zip のエントリーの収集', () => {
+  it('本文と画像を、パスをキーにしたエントリーとして返す。本文は圧縮し、画像は圧縮しない。', async () => {
+    const result = await collectDocumentEntries({
+      title: 'ノート',
+      content,
+      attachments,
+      apiBaseUrl: API,
+      fetchAsset: okFetcher,
+    });
+
+    expect(result.baseName).toBe('ノート');
+    expect(result.includedAssetCount).toBe(2);
+    expect(result.failedAssetCount).toBe(0);
+    expect(Object.keys(result.entries).sort()).toEqual([
+      'images/a.png',
+      'images/b.png',
+      'ノート.md',
+    ]);
+    const [markdownBytes, markdownOptions] = result.entries['ノート.md'];
+    expect(strFromU8(markdownBytes)).toBe(
+      '# 題\n\n![a](images/a.png)\n\n![b](images/b.png)\n',
+    );
+    expect(markdownOptions).toEqual({ level: 6 });
+    const [imageBytes, imageOptions] = result.entries['images/a.png'];
+    expect(strFromU8(imageBytes)).toBe('bytes:exp-7d/u1/a.png');
+    expect(imageOptions).toEqual({ level: 0 });
+  });
+
+  it('同梱できる画像が無い文書は、画像の参照を絶対 URL にした本文だけを返す。', async () => {
+    const result = await collectDocumentEntries({
+      title: 'メモ',
+      content: '![a](/api/assets/exp-7d/u1/a.png)\n',
+      attachments: [],
+      apiBaseUrl: API,
+      fetchAsset: okFetcher,
+    });
+
+    expect(result.includedAssetCount).toBe(0);
+    expect(Object.keys(result.entries)).toEqual(['メモ.md']);
+    expect(strFromU8(result.entries['メモ.md'][0])).toBe(
+      `![a](${API}/api/assets/exp-7d/u1/a.png)\n`,
+    );
+    expect(result.entries['メモ.md'][1]).toEqual({ level: 6 });
+  });
+
+  it('一部の画像の取得に失敗した場合は、取得できた画像だけを集め、失敗した画像の参照は元のままにする。', async () => {
+    const result = await collectDocumentEntries({
+      title: 'ノート',
+      content,
+      attachments,
+      apiBaseUrl: API,
+      fetchAsset: async (r2Key) => {
+        if (r2Key === 'exp-7d/u2/b.png') throw new Error('取得できません。');
+        return bytesOf(r2Key);
+      },
+    });
+
+    expect(result.includedAssetCount).toBe(1);
+    expect(result.failedAssetCount).toBe(1);
+    expect(Object.keys(result.entries).sort()).toEqual([
+      'images/a.png',
+      'ノート.md',
+    ]);
+    expect(strFromU8(result.entries['ノート.md'][0])).toBe(
+      '# 題\n\n![a](images/a.png)\n\n![b](/api/assets/exp-7d/u2/b.png)\n',
+    );
+  });
+
+  it('すべての画像の取得に失敗した場合は、失敗の件数を返し、本文だけを返す。', async () => {
+    const result = await collectDocumentEntries({
+      title: 'ノート',
+      content,
+      attachments,
+      apiBaseUrl: API,
+      fetchAsset: async () => {
+        throw new Error('取得できません。');
+      },
+    });
+
+    expect(result.includedAssetCount).toBe(0);
+    expect(result.failedAssetCount).toBe(2);
+    expect(Object.keys(result.entries)).toEqual(['ノート.md']);
+    expect(strFromU8(result.entries['ノート.md'][0])).toBe(
+      `# 題\n\n![a](${API}/api/assets/exp-7d/u1/a.png)\n\n![b](${API}/api/assets/exp-7d/u2/b.png)\n`,
+    );
   });
 });
 

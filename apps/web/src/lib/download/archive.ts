@@ -113,7 +113,10 @@ export function describeAssetFailure(
   return `画像 ${download.failedAssetCount} 件を取得できませんでした。取得できなかった画像の参照は、本文に元のまま残しています。`;
 }
 
-/** `createDocumentArchive` の引数。 */
+/** zip の 1 件のエントリー。内容と、圧縮の設定。 */
+export type ZipEntry = [Uint8Array, { level: 0 | 6 }];
+
+/** `collectDocumentEntries` と `createDocumentArchive` の引数。 */
 export interface CreateDocumentArchiveParams {
   /** 文書のタイトル。 */
   title: string;
@@ -129,21 +132,33 @@ export interface CreateDocumentArchiveParams {
   concurrency?: number;
 }
 
+/** `collectDocumentEntries` の結果。 */
+export interface DocumentEntries {
+  /** 本文のファイル名から拡張子を除いた名前。本文のエントリーは `<名前>.md`。 */
+  baseName: string;
+  /** zip に入れるエントリー (キー: zip 内のパス)。本文は圧縮し、画像は圧縮済みの形式が多いため圧縮しない。 */
+  entries: Record<string, ZipEntry>;
+  /** `entries` に同梱した画像の数。 */
+  includedAssetCount: number;
+  /** 取得に失敗して、同梱できなかった画像の数。 */
+  failedAssetCount: number;
+}
+
 /**
- * 画像を同梱した zip をダウンロードするファイルとして作る。
+ * 文書 1 件の zip に入れるエントリーを集める。
  *
  * 本文の画像の参照は zip 内の相対パス (`images/...`) に書き換える。
- * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった画像の参照は元のまま残す。
- * 同梱できる画像が 1 つも無い場合 (参照が無い、またはすべて取得に失敗した場合) は、zip にせず、
- * 画像の参照を絶対 URL にした `.md` を返す。
- * 圧縮のライブラリは、この関数を呼んだときに読み込む。
+ * 一部の画像を取得できなかった場合は、取得できた画像だけを集め、取得できなかった画像の参照は元のまま残す。
+ * 同梱できる画像が 1 つも無い場合 (参照が無い、またはすべて取得に失敗した場合) は、
+ * 画像の参照を絶対 URL にした本文だけを返す。
+ * 圧縮は行わないため、圧縮のライブラリは読み込まない。
  *
  * @param params - 文書の内容と、取得の設定。
- * @returns ダウンロードするファイル。
+ * @returns zip のエントリーと、画像の数。
  */
-export async function createDocumentArchive(
+export async function collectDocumentEntries(
   params: CreateDocumentArchiveParams,
-): Promise<DocumentDownload> {
+): Promise<DocumentEntries> {
   const {
     title,
     content,
@@ -153,9 +168,26 @@ export async function createDocumentArchive(
     concurrency = DEFAULT_ASSET_FETCH_CONCURRENCY,
   } = params;
 
+  const baseName = toDownloadBaseName(title);
+  const encoder = new TextEncoder();
+  /** 画像の参照を絶対 URL にした本文だけのエントリーを作る。 */
+  const markdownOnly = async (
+    failedAssetCount: number,
+  ): Promise<DocumentEntries> => ({
+    baseName,
+    entries: {
+      [`${baseName}.md`]: [
+        encoder.encode(await rewriteToRemoteUrls(content, apiBaseUrl)),
+        { level: 6 },
+      ],
+    },
+    includedAssetCount: 0,
+    failedAssetCount,
+  });
+
   const firstPlan = await planArchive(content, attachments);
   if (firstPlan.assets.length === 0) {
-    return createMarkdownDownload(title, content, apiBaseUrl);
+    return markdownOnly(0);
   }
 
   /** 取得できた画像 (キー: R2 キー)。 */
@@ -181,27 +213,57 @@ export async function createDocumentArchive(
       ? firstPlan
       : await planArchive(content, attachments, { excludedR2Keys: failed });
   if (plan.assets.length === 0) {
-    return {
-      ...(await createMarkdownDownload(title, content, apiBaseUrl)),
-      failedAssetCount: failed.size,
-    };
+    return markdownOnly(failed.size);
   }
 
-  const { strToU8, zipSync } = await import('fflate');
-  const baseName = toDownloadBaseName(title);
-  /** zip に入れるファイル。画像は圧縮済みの形式が多いため、圧縮しない。 */
-  const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = {
-    [`${baseName}.md`]: [strToU8(plan.markdown), { level: 6 }],
+  const entries: Record<string, ZipEntry> = {
+    [`${baseName}.md`]: [encoder.encode(plan.markdown), { level: 6 }],
   };
   for (const asset of plan.assets) {
     entries[asset.path] = [fetched.get(asset.r2Key)!, { level: 0 }];
   }
 
   return {
-    blob: new Blob([zipSync(entries) as BlobPart], { type: 'application/zip' }),
-    fileName: `${baseName}.zip`,
+    baseName,
+    entries,
     includedAssetCount: plan.assets.length,
     failedAssetCount: failed.size,
+  };
+}
+
+/**
+ * 画像を同梱した zip をダウンロードするファイルとして作る。
+ *
+ * エントリーの集め方は `collectDocumentEntries` に従う。
+ * 同梱できる画像が 1 つも無い場合は、zip にせず、画像の参照を絶対 URL にした `.md` を返す。
+ * 圧縮のライブラリは、この関数を呼んだときに読み込む。
+ *
+ * @param params - 文書の内容と、取得の設定。
+ * @returns ダウンロードするファイル。
+ */
+export async function createDocumentArchive(
+  params: CreateDocumentArchiveParams,
+): Promise<DocumentDownload> {
+  const { baseName, entries, includedAssetCount, failedAssetCount } =
+    await collectDocumentEntries(params);
+
+  if (includedAssetCount === 0) {
+    return {
+      blob: new Blob([entries[`${baseName}.md`][0] as BlobPart], {
+        type: 'text/markdown;charset=utf-8',
+      }),
+      fileName: `${baseName}.md`,
+      includedAssetCount: 0,
+      failedAssetCount,
+    };
+  }
+
+  const { zipSync } = await import('fflate');
+  return {
+    blob: new Blob([zipSync(entries) as BlobPart], { type: 'application/zip' }),
+    fileName: `${baseName}.zip`,
+    includedAssetCount,
+    failedAssetCount,
   };
 }
 
