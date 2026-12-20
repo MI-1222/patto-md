@@ -23,6 +23,8 @@ import {
   resolvePublicUrl,
   rollbackUploadedR2Objects,
   type AssetPathMapping,
+  type AssetPathReplacementResult,
+  type ProcessMcpImageItem,
   type ProcessedMcpAttachmentRecord,
 } from '../mcp.ts';
 import {
@@ -226,6 +228,149 @@ async function resolveFolderMove(
   return { ok: true, value: { nextFolderId, targetFolder } };
 }
 
+/** 画像の保存と本文の組み立ての結果。 */
+interface PreparedContent {
+  /** 画像のパスを置換した後の本文。 */
+  finalMarkdown: string;
+  /** 本文の置換の結果。警告の表示に使う。 */
+  replacement: AssetPathReplacementResult;
+  /** 新しい本文の大きさ (バイト)。 */
+  contentSize: number;
+  /** この要求で保存した画像の R2 キー。失敗した場合に削除する。 */
+  uploadedImageKeys: string[];
+  /** この要求で追加する添付の記録。 */
+  newAttachments: ProcessedMcpAttachmentRecord[];
+  /** 新しい本文が参照しない既存の添付。更新で外す。 */
+  unusedAttachments: { id: string; r2_key: string; file_size: number }[];
+}
+
+/**
+ * 画像を保存して本文のパスを置換し、添付と保存容量の上限を確かめる。
+ *
+ * 失敗した場合は、この要求で保存した画像を削除してから応答を返す。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param doc - 更新の対象の文書。
+ * @param input - 要求の文書 ID、本文、画像、保存先のプレフィックス、OGP 画像を外すかどうか。
+ * @returns 保存と検査を済ませた結果。上限を超える場合は、そのまま返せるエラーの応答。
+ */
+async function prepareContentAndAttachments(
+  c: Context<AppEnv>,
+  doc: AuthenticatedDocument,
+  input: {
+    id: string;
+    content: string;
+    images: ProcessMcpImageItem[];
+    expectedPrefix: string;
+    dropsOgpImage: boolean;
+  },
+): Promise<ToolStageResult<PreparedContent>> {
+  const { id, content, images, expectedPrefix, dropsOgpImage } = input;
+  let pathMappings: AssetPathMapping[] = [];
+  let newAttachments: ProcessedMcpAttachmentRecord[] = [];
+  let uploadedImageKeys: string[] = [];
+
+  if (images.length > 0) {
+    const uploadResult = await processAndUploadMcpImages(
+      c.env.BUCKET,
+      images,
+      expectedPrefix,
+    );
+
+    if (!uploadResult.success) {
+      return stageError(uploadResult.error);
+    }
+
+    pathMappings = uploadResult.data.pathMappings;
+    newAttachments = uploadResult.data.attachmentRecords;
+    uploadedImageKeys = uploadResult.data.uploadedR2Keys;
+  }
+
+  const replacement = replaceMarkdownAssetPaths(content, pathMappings);
+  const finalMarkdown = replacement.content;
+
+  if (exceedsStoredContentLimit(finalMarkdown)) {
+    await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+    return stageError(REPLACED_CONTENT_TOO_LARGE_MESSAGE);
+  }
+
+  const existingAttachments = await c.env.DB.prepare(
+    'SELECT id, r2_key, file_size FROM attachments WHERE document_id = ?',
+  )
+    .bind(id)
+    .all<{ id: string; r2_key: string; file_size: number }>();
+
+  /** 新しい本文が参照しない既存の添付。更新で外す。 */
+  const unusedAttachments = (existingAttachments.results ?? []).filter(
+    (att) => !isAssetReferenced(finalMarkdown, att.r2_key),
+  );
+  /** 新しい本文の大きさ (バイト)。 */
+  const contentSize = Buffer.byteLength(finalMarkdown, 'utf8');
+  /** 更新後も残す既存の添付。 */
+  const keptAttachments = (existingAttachments.results ?? []).filter(
+    (att) => !unusedAttachments.includes(att),
+  );
+  const keptBytes = keptAttachments.reduce(
+    (sum, att) => sum + att.file_size,
+    0,
+  );
+
+  // 更新後の添付が、Web の更新と同じ件数と合計サイズの上限を超えないようにする。
+  // 呼び出しを繰り返すと、上限を超える文書ができる。
+  const attachmentCount = keptAttachments.length + newAttachments.length;
+  const attachmentBytes =
+    keptBytes + newAttachments.reduce((sum, att) => sum + att.fileSize, 0);
+  const attachmentLimitError =
+    attachmentCount > MAX_ATTACHMENTS_PER_DOCUMENT
+      ? `添付画像は 1 つの文書に ${MAX_ATTACHMENTS_PER_DOCUMENT} 件までです (更新後: ${attachmentCount} 件)。`
+      : attachmentBytes > MAX_TOTAL_FILE_SIZE
+        ? `添付画像の合計サイズは 1 つの文書に ${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MB までです (更新後: ${(attachmentBytes / (1024 * 1024)).toFixed(1)}MB)。`
+        : null;
+  if (attachmentLimitError) {
+    await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+    return stageError(attachmentLimitError);
+  }
+
+  // 所有者の使用量から、この文書の以前の分を除き、新しい本文と残す添付と新しい画像を足して確かめる。
+  if (doc.owner_user_id && doc.owner_provider) {
+    const quotaError = await findMcpStorageQuotaError(
+      c.env.DB,
+      {
+        ownerProvider: doc.owner_provider,
+        ownerUserId: doc.owner_user_id,
+      },
+      {
+        documents: 0,
+        bytes:
+          contentSize +
+          keptBytes +
+          newAttachments.reduce((sum, att) => sum + att.fileSize, 0) +
+          // 外さない OGP 画像は、この文書の以前の分から引き続き使う。
+          (dropsOgpImage ? 0 : (doc.ogp_image_size ?? 0)) +
+          // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
+          (doc.revisions_enabled === 1 ? (doc.content_size ?? 0) : 0),
+      },
+      id,
+    );
+    if (quotaError) {
+      await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
+      return stageError(quotaError);
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      finalMarkdown,
+      replacement,
+      contentSize,
+      uploadedImageKeys,
+      newAttachments,
+      unusedAttachments,
+    },
+  };
+}
+
 /**
  * `update_document` ツールを MCP サーバーへ登録する。
  *
@@ -330,97 +475,24 @@ export function registerUpdateDocumentTool(
       }
 
       const expectedPrefix = resolveDocumentExpectedPrefix(doc);
-      let pathMappings: AssetPathMapping[] = [];
-      let newAttachments: ProcessedMcpAttachmentRecord[] = [];
-      let uploadedImageKeys: string[] = [];
-
-      if (images.length > 0) {
-        const uploadResult = await processAndUploadMcpImages(
-          c.env.BUCKET,
-          images,
-          expectedPrefix,
-        );
-
-        if (!uploadResult.success) {
-          return toolError(uploadResult.error);
-        }
-
-        pathMappings = uploadResult.data.pathMappings;
-        newAttachments = uploadResult.data.attachmentRecords;
-        uploadedImageKeys = uploadResult.data.uploadedR2Keys;
+      const prepared = await prepareContentAndAttachments(c, doc, {
+        id,
+        content,
+        images,
+        expectedPrefix,
+        dropsOgpImage,
+      });
+      if (!prepared.ok) {
+        return prepared.response;
       }
-
-      const replacement = replaceMarkdownAssetPaths(content, pathMappings);
-      const finalMarkdown = replacement.content;
-
-      if (exceedsStoredContentLimit(finalMarkdown)) {
-        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
-        return toolError(REPLACED_CONTENT_TOO_LARGE_MESSAGE);
-      }
-
-      const existingAttachments = await c.env.DB.prepare(
-        'SELECT id, r2_key, file_size FROM attachments WHERE document_id = ?',
-      )
-        .bind(id)
-        .all<{ id: string; r2_key: string; file_size: number }>();
-
-      /** 新しい本文が参照しない既存の添付。更新で外す。 */
-      const unusedAttachments = (existingAttachments.results ?? []).filter(
-        (att) => !isAssetReferenced(finalMarkdown, att.r2_key),
-      );
-      /** 新しい本文の大きさ (バイト)。 */
-      const contentSize = Buffer.byteLength(finalMarkdown, 'utf8');
-      /** 更新後も残す既存の添付。 */
-      const keptAttachments = (existingAttachments.results ?? []).filter(
-        (att) => !unusedAttachments.includes(att),
-      );
-      const keptBytes = keptAttachments.reduce(
-        (sum, att) => sum + att.file_size,
-        0,
-      );
-
-      // 更新後の添付が、Web の更新と同じ件数と合計サイズの上限を超えないようにする。
-      // 呼び出しを繰り返すと、上限を超える文書ができる。
-      const attachmentCount = keptAttachments.length + newAttachments.length;
-      const attachmentBytes =
-        keptBytes + newAttachments.reduce((sum, att) => sum + att.fileSize, 0);
-      const attachmentLimitError =
-        attachmentCount > MAX_ATTACHMENTS_PER_DOCUMENT
-          ? `添付画像は 1 つの文書に ${MAX_ATTACHMENTS_PER_DOCUMENT} 件までです (更新後: ${attachmentCount} 件)。`
-          : attachmentBytes > MAX_TOTAL_FILE_SIZE
-            ? `添付画像の合計サイズは 1 つの文書に ${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MB までです (更新後: ${(attachmentBytes / (1024 * 1024)).toFixed(1)}MB)。`
-            : null;
-      if (attachmentLimitError) {
-        await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
-        return toolError(attachmentLimitError);
-      }
-
-      // 所有者の使用量から、この文書の以前の分を除き、新しい本文と残す添付と新しい画像を足して確かめる。
-      if (doc.owner_user_id && doc.owner_provider) {
-        const quotaError = await findMcpStorageQuotaError(
-          c.env.DB,
-          {
-            ownerProvider: doc.owner_provider,
-            ownerUserId: doc.owner_user_id,
-          },
-          {
-            documents: 0,
-            bytes:
-              contentSize +
-              keptBytes +
-              newAttachments.reduce((sum, att) => sum + att.fileSize, 0) +
-              // 外さない OGP 画像は、この文書の以前の分から引き続き使う。
-              (dropsOgpImage ? 0 : (doc.ogp_image_size ?? 0)) +
-              // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
-              (doc.revisions_enabled === 1 ? (doc.content_size ?? 0) : 0),
-          },
-          id,
-        );
-        if (quotaError) {
-          await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);
-          return toolError(quotaError);
-        }
-      }
+      const {
+        finalMarkdown,
+        replacement,
+        contentSize,
+        uploadedImageKeys,
+        newAttachments,
+        unusedAttachments,
+      } = prepared.value;
 
       // 公開中の本文は D1 の更新が確定するまで書き換えない。
       // 新しいキーへ保存し、D1 で参照を切り替える。
