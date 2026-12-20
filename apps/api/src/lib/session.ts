@@ -115,38 +115,6 @@ export async function verifySessionToken(
 }
 
 /**
- * リクエスト `Cookie` ヘッダー文字列から指定された名前の `Cookie` 値を抽出する。
- *
- * @param cookieHeader - `Cookie` ヘッダー値。
- * @param name - 取得対象の `Cookie` 名。
- * @returns 抽出された値。未検出時は `null`。
- */
-export function extractCookieValue(
-  cookieHeader: string | undefined | null,
-  name: string,
-): string | null {
-  if (!cookieHeader) {
-    return null;
-  }
-
-  const prefix = `${name}=`;
-  const parts = cookieHeader.split(';');
-  for (const part of parts) {
-    const trimmed = part.trim();
-    if (trimmed.startsWith(prefix)) {
-      const raw = trimmed.slice(prefix.length);
-      try {
-        return decodeURIComponent(raw);
-      } catch {
-        return raw;
-      }
-    }
-  }
-
-  return null;
-}
-
-/**
  * オープンリダイレクト脆弱性を防止するため、復帰先URLが安全か判定する。
  *
  * 先頭が `/` かつ `//` や `/\\` などのスキーム偽装を含まない相対パス形式、

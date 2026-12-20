@@ -12,7 +12,6 @@ import { discordOAuthStrategy } from '../src/lib/oauth/discord.ts';
 import { githubOAuthStrategy } from '../src/lib/oauth/github.ts';
 import {
   createSessionToken,
-  extractCookieValue,
   generateOAuthState,
   isSafeReturnToUrl,
   verifySessionToken,
@@ -62,20 +61,6 @@ describe('OAuth state および リダイレクト安全性検証 (session.ts)',
       isSafeReturnToUrl('https://evil.com/phishing', allowed),
       false,
     );
-  });
-
-  test('extractCookieValue が Cookie ヘッダーから目的の値を抽出できること。', () => {
-    const header = `${AUTH_SESSION_COOKIE_NAME}=token123; other=abc; ${OAUTH_STATE_COOKIE_NAME}=state456`;
-    assert.equal(
-      extractCookieValue(header, AUTH_SESSION_COOKIE_NAME),
-      'token123',
-    );
-    assert.equal(
-      extractCookieValue(header, OAUTH_STATE_COOKIE_NAME),
-      'state456',
-    );
-    assert.equal(extractCookieValue(header, 'not_found'), null);
-    assert.equal(extractCookieValue(undefined, 'key'), null);
   });
 });
 
