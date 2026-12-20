@@ -16,6 +16,7 @@ import { extractBearerToken } from '../../lib/auth/bearer.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { resolveSessionUser } from '../../lib/auth/request-user.ts';
+import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
 export const claimRouter = new Hono<AppEnv>();
 
@@ -48,11 +49,7 @@ claimRouter.post(
     if (!currentUser) {
       c.header('Cache-Control', 'no-store');
       return c.json(
-        {
-          error: {
-            message: 'ドキュメントの所有権を移譲するにはログインが必要です。',
-          },
-        },
+        errorBody('ドキュメントの所有権を移譲するにはログインが必要です。'),
         401,
       );
     }
@@ -60,14 +57,7 @@ claimRouter.post(
     const id = c.req.param('id');
     if (!id || !SLUG_PATTERN.test(id)) {
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: '無効なドキュメント識別子です。',
-          },
-        },
-        400,
-      );
+      return c.json(errorBody('無効なドキュメント識別子です。'), 400);
     }
 
     let editToken: string | null = null;
@@ -97,11 +87,7 @@ claimRouter.post(
     if (!editToken) {
       c.header('Cache-Control', 'no-store');
       return c.json(
-        {
-          error: {
-            message: '有効な特権管理トークン(editToken)が指定されていません。',
-          },
-        },
+        errorBody('有効な特権管理トークン(editToken)が指定されていません。'),
         400,
       );
     }
@@ -134,51 +120,23 @@ claimRouter.post(
     } catch (error) {
       console.error('D1ドキュメントClaim参照エラー:', error);
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'データベースの参照に失敗しました。',
-          },
-        },
-        500,
-      );
+      return respondDatabaseError(c);
     }
 
     if (!doc || doc.status === 'deleted') {
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメントが見つかりません。',
-          },
-        },
-        404,
-      );
+      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
     }
 
     if (doc.status === 'suspended') {
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: '規約違反の通報により凍結されています。',
-          },
-        },
-        403,
-      );
+      return c.json(errorBody('規約違反の通報により凍結されています。'), 403);
     }
 
     const isEditMatched = await verifyTokenHash(editToken, doc.edit_token_hash);
     if (!isEditMatched) {
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: '操作を行う権限がありません。',
-          },
-        },
-        403,
-      );
+      return c.json(errorBody('操作を行う権限がありません。'), 403);
     }
 
     if (
@@ -188,11 +146,7 @@ claimRouter.post(
     ) {
       c.header('Cache-Control', 'no-store');
       return c.json(
-        {
-          error: {
-            message: 'このドキュメントは既に別のアカウントに所有されています。',
-          },
-        },
+        errorBody('このドキュメントは既に別のアカウントに所有されています。'),
         409,
       );
     }
@@ -239,26 +193,14 @@ claimRouter.post(
       if (changes === 0) {
         c.header('Cache-Control', 'no-store');
         return c.json(
-          {
-            error: {
-              message:
-                'このドキュメントは既に別のアカウントに所有されています。',
-            },
-          },
+          errorBody('このドキュメントは既に別のアカウントに所有されています。'),
           409,
         );
       }
     } catch (error) {
       console.error('D1ドキュメントClaim更新エラー:', error);
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: '所有権の移譲処理に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('所有権の移譲処理に失敗しました。'), 500);
     }
 
     c.header('Cache-Control', 'no-store');

@@ -27,6 +27,7 @@ import {
 import { hasCloudflareClientIp } from '../../lib/http/client-ip.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
+import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
 export const detailRouter = new Hono<AppEnv>();
 
@@ -120,14 +121,7 @@ detailRouter.get('/:id', async (c) => {
   // Slug形式の事前検証(不正リクエストによるD1クォータ消費を防止)。
   if (!id || !SLUG_PATTERN.test(id)) {
     c.header('Cache-Control', 'no-store');
-    return c.json(
-      {
-        error: {
-          message: 'ドキュメントが見つかりません。',
-        },
-      },
-      404,
-    );
+    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
   }
 
   const now = new Date();
@@ -171,43 +165,23 @@ detailRouter.get('/:id', async (c) => {
       .first<DocumentRecord & DocumentDetailExtras>();
   } catch (error) {
     console.error('D1ドキュメントメタデータ取得エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'データベースの参照に失敗しました。',
-        },
-      },
-      500,
-    );
+    return respondDatabaseError(c);
   }
 
   // レコードが存在しない、または期限切れの場合は404を返却する。
   if (!doc) {
     c.header('Cache-Control', 'no-store');
-    return c.json(
-      {
-        error: {
-          message: 'ドキュメントが見つかりません。',
-        },
-      },
-      404,
-    );
+    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
   }
 
   // 有効期限、フォルダの保護の継承、文書自身の保護の順に、閲覧できる要求かを確かめる。
   const access = await resolveDocumentViewAccess(c, doc, now);
   if (access.status === 'lookup-error') {
-    return c.json(
-      { error: { message: 'データベースの参照に失敗しました。' } },
-      500,
-    );
+    return respondDatabaseError(c);
   }
   if (access.status === 'not-found') {
     c.header('Cache-Control', 'no-store');
-    return c.json(
-      { error: { message: 'ドキュメントが見つかりません。' } },
-      404,
-    );
+    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
   }
   if (access.status === 'folder-protected') {
     const { folder } = access;
@@ -302,14 +276,7 @@ detailRouter.get('/:id', async (c) => {
       attachments = attachmentResults.results ?? [];
     } catch (error) {
       console.error('D1添付ファイル情報取得エラー:', error);
-      return c.json(
-        {
-          error: {
-            message: '添付ファイルの参照に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('添付ファイルの参照に失敗しました。'), 500);
     }
   }
 
@@ -323,24 +290,13 @@ detailRouter.get('/:id', async (c) => {
       const text = await getR2Text(c.env.BUCKET, doc.content_r2_key, r2Creds);
       if (text === null) {
         console.error(`R2オブジェクト欠落エラー: ${doc.content_r2_key}`);
-        return c.json(
-          {
-            error: {
-              message: 'ドキュメント本文が見つかりません。',
-            },
-          },
-          500,
-        );
+        return c.json(errorBody('ドキュメント本文が見つかりません。'), 500);
       }
       content = text;
     } catch (error) {
       console.error('R2ドキュメント本文読み込みエラー:', error);
       return c.json(
-        {
-          error: {
-            message: 'ドキュメント本文の読み込みに失敗しました。',
-          },
-        },
+        errorBody('ドキュメント本文の読み込みに失敗しました。'),
         500,
       );
     }

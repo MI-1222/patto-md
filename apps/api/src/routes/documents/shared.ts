@@ -9,6 +9,7 @@ import {
   type StorageAddition,
 } from '../../lib/storage/storage-quota.ts';
 import type { AppEnv } from '../../types.ts';
+import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
 /**
  * 所有者の保存容量と文書数の上限を確かめ、超える場合は 403、確かめられない場合は 500 の応答を返す。
@@ -35,10 +36,7 @@ export async function respondIfStorageQuotaExceeded(
     );
   } catch (error) {
     console.error('D1保存容量集計エラー:', error);
-    return c.json(
-      { error: { message: 'データベースの参照に失敗しました。' } },
-      500,
-    );
+    return respondDatabaseError(c);
   }
-  return violation ? c.json({ error: { message: violation } }, 403) : null;
+  return violation ? c.json(errorBody(violation), 403) : null;
 }

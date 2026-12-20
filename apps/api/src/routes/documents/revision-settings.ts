@@ -7,7 +7,6 @@ import {
   RATE_LIMIT_DOCUMENT_REVISION_SETTINGS_WINDOW_SECONDS,
   type DocumentRevisionSettingsResponse,
   documentRevisionSettingsRequestSchema,
-  z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { discardRevisionObjects } from '../../lib/documents/document-revisions.ts';
@@ -16,6 +15,7 @@ import { createDocumentAuthMiddleware } from '../../middlewares/auth.ts';
 import { createEditScopeMiddleware } from '../../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
+import { parseJsonBody, errorBody } from '../../lib/http/responses.ts';
 
 export const revisionSettingsRouter = new Hono<AppEnv>();
 
@@ -47,27 +47,13 @@ revisionSettingsRouter.patch(
     c.header('Cache-Control', 'no-store');
     const id = c.get('authDoc')!.id;
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        { error: { message: '不正なJSON形式のリクエスト。' } },
-        400,
-      );
-    }
-    const parseResult =
-      documentRevisionSettingsRequestSchema.safeParse(rawBody);
-    if (!parseResult.success) {
-      return c.json(
-        {
-          error: {
-            message: '履歴の保存の指定の検証に失敗しました。',
-            details: z.flattenError(parseResult.error),
-          },
-        },
-        400,
-      );
+    const parseResult = await parseJsonBody(
+      c,
+      documentRevisionSettingsRequestSchema,
+      '履歴の保存の指定の検証に失敗しました。',
+    );
+    if (!parseResult.ok) {
+      return parseResult.response;
     }
     const { enabled } = parseResult.data;
 
@@ -83,10 +69,7 @@ revisionSettingsRouter.patch(
         .bind(enabled ? 1 : 0, id)
         .run();
       if (switched.meta.changes === 0) {
-        return c.json(
-          { error: { message: 'ドキュメントが見つかりません。' } },
-          404,
-        );
+        return c.json(errorBody('ドキュメントが見つかりません。'), 404);
       }
 
       if (!enabled) {
@@ -107,10 +90,7 @@ revisionSettingsRouter.patch(
       }
     } catch (error) {
       console.error('D1履歴の保存の設定変更エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの更新に失敗しました。' } },
-        500,
-      );
+      return c.json(errorBody('データベースの更新に失敗しました。'), 500);
     }
 
     // 行を削除した後に、どのリビジョンも参照しない本文だけを削除する。失敗は応答に影響しない。

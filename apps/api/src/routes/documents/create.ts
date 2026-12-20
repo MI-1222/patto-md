@@ -9,7 +9,6 @@ import {
   RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
   type DocumentCommitResponse,
   type OwnerProvider,
-  z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { extractBearerToken } from '../../lib/auth/bearer.ts';
@@ -53,6 +52,11 @@ import {
   resolveSessionUser,
 } from '../../lib/auth/request-user.ts';
 import { respondIfStorageQuotaExceeded } from './shared.ts';
+import {
+  parseJsonBody,
+  respondDatabaseError,
+  errorBody,
+} from '../../lib/http/responses.ts';
 
 export const createRouter = new Hono<AppEnv>();
 
@@ -85,32 +89,13 @@ createRouter.post(
     windowSeconds: RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
   }),
   async (c) => {
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        {
-          error: {
-            message: '不正なJSON形式のリクエスト。',
-          },
-        },
-        400,
-      );
-    }
-
-    // Zodスキーマによるリクエストボディの検証。
-    const parseResult = documentCommitRequestSchema.safeParse(rawBody);
-    if (!parseResult.success) {
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメント情報の検証に失敗しました。',
-            details: z.flattenError(parseResult.error),
-          },
-        },
-        400,
-      );
+    const parseResult = await parseJsonBody(
+      c,
+      documentCommitRequestSchema,
+      'ドキュメント情報の検証に失敗しました。',
+    );
+    if (!parseResult.ok) {
+      return parseResult.response;
     }
 
     const {
@@ -138,23 +123,16 @@ createRouter.post(
 
       if (!patUser) {
         return c.json(
-          {
-            error: {
-              message: '無効または有効期限切れのPATトークンです。',
-            },
-          },
+          errorBody('無効または有効期限切れのPATトークンです。'),
           401,
         );
       }
 
       if (!patUser.scopes.includes('documents:write')) {
         return c.json(
-          {
-            error: {
-              message:
-                '操作に必要な権限(スコープ: documents:write)がありません。',
-            },
-          },
+          errorBody(
+            '操作に必要な権限(スコープ: documents:write)がありません。',
+          ),
           403,
         );
       }
@@ -179,16 +157,10 @@ createRouter.post(
         allowAnonymousUpload = resolveAllowAnonymousUpload(c.env);
       } catch (error) {
         console.error('サイト設定の解決に失敗:', error);
-        return c.json(
-          { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
-          500,
-        );
+        return c.json(errorBody(INVALID_SITE_CONFIG_RESPONSE_MESSAGE), 500);
       }
       if (!allowAnonymousUpload) {
-        return c.json(
-          { error: { message: ANONYMOUS_UPLOAD_DISABLED_MESSAGE } },
-          403,
-        );
+        return c.json(errorBody(ANONYMOUS_UPLOAD_DISABLED_MESSAGE), 403);
       }
     }
 
@@ -209,10 +181,7 @@ createRouter.post(
       try {
         const folder = await findFolderById(c.env.DB, requestedFolderId);
         if (!folder) {
-          return c.json(
-            { error: { message: 'フォルダが見つかりません。' } },
-            404,
-          );
+          return c.json(errorBody('フォルダが見つかりません。'), 404);
         }
         const postCheck = await authorizeFolderPost(c, folder);
         if (!postCheck.ok) {
@@ -222,35 +191,25 @@ createRouter.post(
         isFolderProtected = folder.effective_visibility === 'protected';
       } catch (error) {
         console.error('D1フォルダ参照エラー:', error);
-        return c.json(
-          { error: { message: 'データベースの参照に失敗しました。' } },
-          500,
-        );
+        return respondDatabaseError(c);
       }
     }
 
     // 保護された文書の情報は画像に出せないため、OGP 画像は公開と限定公開の文書に限る。
     if (ogpImage && (visibility === 'protected' || isFolderProtected)) {
-      return c.json({ error: { message: OGP_IMAGE_PROTECTED_MESSAGE } }, 400);
+      return c.json(errorBody(OGP_IMAGE_PROTECTED_MESSAGE), 400);
     }
 
     // 無期限の文書は R2 のライフサイクルで消えないため、所有者を特定できる要求に限る。
     // R2 の確認より前に拒否し、匿名の要求で R2 を読ませない。
     if (expiration === 'never' && !ownerUserId) {
-      return c.json(
-        { error: { message: NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } },
-        403,
-      );
+      return c.json(errorBody(NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE), 403);
     }
 
     // R2オブジェクトキーの形式およびパストラバーサル検証。
     if (!isValidR2Key(contentR2Key)) {
       return c.json(
-        {
-          error: {
-            message: '不正な本文ストレージキーが指定されました。',
-          },
-        },
+        errorBody('不正な本文ストレージキーが指定されました。'),
         400,
       );
     }
@@ -262,12 +221,9 @@ createRouter.post(
       !contentR2Key.startsWith('temp/uploads/')
     ) {
       return c.json(
-        {
-          error: {
-            message:
-              'ドキュメントの有効期限と本文ストレージキーの失効プレフィックスが一致しません。',
-          },
-        },
+        errorBody(
+          'ドキュメントの有効期限と本文ストレージキーの失効プレフィックスが一致しません。',
+        ),
         400,
       );
     }
@@ -275,11 +231,9 @@ createRouter.post(
     for (const attachment of attachments) {
       if (!isValidR2Key(attachment.r2Key)) {
         return c.json(
-          {
-            error: {
-              message: `添付ファイル「${attachment.fileName}」のストレージキーが不正です。`,
-            },
-          },
+          errorBody(
+            `添付ファイル「${attachment.fileName}」のストレージキーが不正です。`,
+          ),
           400,
         );
       }
@@ -288,11 +242,9 @@ createRouter.post(
         !attachment.r2Key.startsWith('temp/uploads/')
       ) {
         return c.json(
-          {
-            error: {
-              message: `添付ファイル「${attachment.fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
-            },
-          },
+          errorBody(
+            `添付ファイル「${attachment.fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
+          ),
           400,
         );
       }
@@ -312,22 +264,14 @@ createRouter.post(
       );
       if (!contentObject) {
         return c.json(
-          {
-            error: {
-              message: '指定された本文ファイルがストレージ上に存在しません。',
-            },
-          },
+          errorBody('指定された本文ファイルがストレージ上に存在しません。'),
           400,
         );
       }
 
       if (!isAcceptableContentObject(contentObject)) {
         return c.json(
-          {
-            error: {
-              message: '本文ファイルの大きさまたは形式が不正です。',
-            },
-          },
+          errorBody('本文ファイルの大きさまたは形式が不正です。'),
           400,
         );
       }
@@ -346,7 +290,7 @@ createRouter.post(
           ],
         });
         if (rejection) {
-          return c.json({ error: { message: rejection } }, 400);
+          return c.json(errorBody(rejection), 400);
         }
       }
 
@@ -366,11 +310,9 @@ createRouter.post(
         const missing = checkResults.find((result) => !result.object);
         if (missing) {
           return c.json(
-            {
-              error: {
-                message: `添付ファイル「${missing.attachment.fileName}」がストレージ上に存在しません。`,
-              },
-            },
+            errorBody(
+              `添付ファイル「${missing.attachment.fileName}」がストレージ上に存在しません。`,
+            ),
             400,
           );
         }
@@ -381,11 +323,9 @@ createRouter.post(
         );
         if (mismatched) {
           return c.json(
-            {
-              error: {
-                message: `添付ファイル「${mismatched.attachment.fileName}」の大きさまたは形式が申告と一致しません。`,
-              },
-            },
+            errorBody(
+              `添付ファイル「${mismatched.attachment.fileName}」の大きさまたは形式が申告と一致しません。`,
+            ),
             400,
           );
         }
@@ -393,11 +333,7 @@ createRouter.post(
     } catch (error) {
       console.error('R2オブジェクト存在確認エラー:', error);
       return c.json(
-        {
-          error: {
-            message: 'ストレージの検証中にエラーが発生しました。',
-          },
-        },
+        errorBody('ストレージの検証中にエラーが発生しました。'),
         500,
       );
     }
@@ -441,48 +377,27 @@ createRouter.post(
       });
     } catch (error) {
       if (isForeignKeyError(error)) {
-        return c.json(
-          { error: { message: 'フォルダが見つかりません。' } },
-          404,
-        );
+        return c.json(errorBody('フォルダが見つかりません。'), 404);
       }
       if (isFolderTagLimitError(error)) {
-        return c.json({ error: { message: FOLDER_TAG_LIMIT_MESSAGE } }, 409);
+        return c.json(errorBody(FOLDER_TAG_LIMIT_MESSAGE), 409);
       }
       if (
         error instanceof DuplicateAttachmentIdError ||
         error instanceof R2KeyInUseError
       ) {
-        return c.json(
-          {
-            error: {
-              message: error.message,
-            },
-          },
-          409,
-        );
+        return c.json(errorBody(error.message), 409);
       }
 
       if (error instanceof SlugCollisionError) {
         return c.json(
-          {
-            error: {
-              message: 'ドキュメント識別子の採番に失敗しました。',
-            },
-          },
+          errorBody('ドキュメント識別子の採番に失敗しました。'),
           500,
         );
       }
 
       console.error('D1データベース書き込みエラー:', error);
-      return c.json(
-        {
-          error: {
-            message: 'データベースの書き込みに失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('データベースの書き込みに失敗しました。'), 500);
     }
 
     const responsePayload: DocumentCommitResponse = {

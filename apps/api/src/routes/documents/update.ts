@@ -11,7 +11,6 @@ import {
   MIN_PASSCODE_LENGTH,
   type DocumentRecord,
   type DocumentUpdateResponse,
-  z,
 } from '@patto-md/shared';
 import { Hono, type Context } from 'hono';
 import { revokeCollabSessions } from '../../collab/collab-revoke.ts';
@@ -52,6 +51,11 @@ import { createEditScopeMiddleware } from '../../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { respondIfStorageQuotaExceeded } from './shared.ts';
+import {
+  parseJsonBody,
+  respondDatabaseError,
+  errorBody,
+} from '../../lib/http/responses.ts';
 
 export const updateRouter = new Hono<AppEnv>();
 
@@ -111,34 +115,16 @@ updateRouter.put(
 
     // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
     if (isCollabLeaseActive(authDoc.collab_until)) {
-      return c.json({ error: { message: COLLAB_ACTIVE_MESSAGE } }, 409);
+      return c.json(errorBody(COLLAB_ACTIVE_MESSAGE), 409);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        {
-          error: {
-            message: '不正なJSON形式のリクエスト。',
-          },
-        },
-        400,
-      );
-    }
-
-    const parsed = documentUpdateRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'リクエストパラメータの検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      documentUpdateRequestSchema,
+      'リクエストパラメータの検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const {
@@ -158,11 +144,7 @@ updateRouter.put(
       (visibility !== undefined || passcode !== undefined)
     ) {
       return c.json(
-        {
-          error: {
-            message: '公開範囲とパスコードを変更する権限がありません。',
-          },
-        },
+        errorBody('公開範囲とパスコードを変更する権限がありません。'),
         403,
       );
     }
@@ -176,14 +158,7 @@ updateRouter.put(
     }
 
     if (!isValidR2Key(contentR2Key)) {
-      return c.json(
-        {
-          error: {
-            message: '無効な本文R2オブジェクトキーです。',
-          },
-        },
-        400,
-      );
+      return c.json(errorBody('無効な本文R2オブジェクトキーです。'), 400);
     }
 
     /** 既存ドキュメントの失効設定から期待されるR2プレフィックス。 */
@@ -194,12 +169,9 @@ updateRouter.put(
       !contentR2Key.startsWith('temp/uploads/')
     ) {
       return c.json(
-        {
-          error: {
-            message:
-              '既存ドキュメントの有効期限プレフィックスと本文ストレージキーが一致しません。',
-          },
-        },
+        errorBody(
+          '既存ドキュメントの有効期限プレフィックスと本文ストレージキーが一致しません。',
+        ),
         400,
       );
     }
@@ -207,11 +179,9 @@ updateRouter.put(
     for (const attachment of attachments) {
       if (!isValidR2Key(attachment.r2Key)) {
         return c.json(
-          {
-            error: {
-              message: `無効な添付ファイルR2オブジェクトキーです: ${attachment.fileName}`,
-            },
-          },
+          errorBody(
+            `無効な添付ファイルR2オブジェクトキーです: ${attachment.fileName}`,
+          ),
           400,
         );
       }
@@ -220,11 +190,9 @@ updateRouter.put(
         !attachment.r2Key.startsWith('temp/uploads/')
       ) {
         return c.json(
-          {
-            error: {
-              message: `添付ファイル「${attachment.fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
-            },
-          },
+          errorBody(
+            `添付ファイル「${attachment.fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
+          ),
           400,
         );
       }
@@ -239,17 +207,14 @@ updateRouter.put(
           isFolderProtected = folder?.effective_visibility === 'protected';
         } catch (error) {
           console.error('D1フォルダ参照エラー:', error);
-          return c.json(
-            { error: { message: 'データベースの参照に失敗しました。' } },
-            500,
-          );
+          return respondDatabaseError(c);
         }
       }
       if (
         (visibility ?? authDoc.visibility) === 'protected' ||
         isFolderProtected
       ) {
-        return c.json({ error: { message: OGP_IMAGE_PROTECTED_MESSAGE } }, 400);
+        return c.json(errorBody(OGP_IMAGE_PROTECTED_MESSAGE), 400);
       }
     }
 
@@ -262,22 +227,14 @@ updateRouter.put(
     );
     if (!contentObject) {
       return c.json(
-        {
-          error: {
-            message: '指定された本文ファイルがストレージに存在しません。',
-          },
-        },
+        errorBody('指定された本文ファイルがストレージに存在しません。'),
         400,
       );
     }
 
     if (!isAcceptableContentObject(contentObject)) {
       return c.json(
-        {
-          error: {
-            message: '本文ファイルの大きさまたは形式が不正です。',
-          },
-        },
+        errorBody('本文ファイルの大きさまたは形式が不正です。'),
         400,
       );
     }
@@ -297,11 +254,9 @@ updateRouter.put(
       const missing = checkResults.find((result) => !result.object);
       if (missing) {
         return c.json(
-          {
-            error: {
-              message: `指定された添付ファイルがストレージに存在しません: ${missing.attachment.fileName}`,
-            },
-          },
+          errorBody(
+            `指定された添付ファイルがストレージに存在しません: ${missing.attachment.fileName}`,
+          ),
           400,
         );
       }
@@ -312,11 +267,9 @@ updateRouter.put(
       );
       if (mismatched) {
         return c.json(
-          {
-            error: {
-              message: `添付ファイルの大きさまたは形式が申告と一致しません: ${mismatched.attachment.fileName}`,
-            },
-          },
+          errorBody(
+            `添付ファイルの大きさまたは形式が申告と一致しません: ${mismatched.attachment.fileName}`,
+          ),
           400,
         );
       }
@@ -334,7 +287,7 @@ updateRouter.put(
         ],
       });
       if (rejection) {
-        return c.json({ error: { message: rejection } }, 400);
+        return c.json(errorBody(rejection), 400);
       }
     }
 
@@ -371,11 +324,9 @@ updateRouter.put(
           finalPasscodeHash = await hashPasscode(passcode);
         } else if (!finalPasscodeHash) {
           return c.json(
-            {
-              error: {
-                message: `パスコード保護設定時は${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードが必須です。`,
-              },
-            },
+            errorBody(
+              `パスコード保護設定時は${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードが必須です。`,
+            ),
             400,
           );
         }
@@ -508,10 +459,7 @@ updateRouter.put(
           revision.contentR2Key,
         ]);
       }
-      return c.json(
-        { error: { message: '更新前の版の退避に失敗しました。' } },
-        500,
-      );
+      return c.json(errorBody('更新前の版の退避に失敗しました。'), 500);
     }
 
     try {
@@ -540,24 +488,17 @@ updateRouter.put(
           }>();
 
         if (!current || current.status === 'deleted') {
-          return c.json(
-            { error: { message: 'ドキュメントが見つかりません。' } },
-            404,
-          );
+          return c.json(errorBody('ドキュメントが見つかりません。'), 404);
         }
         if (current.status === 'suspended') {
           return c.json(
-            {
-              error: {
-                message: '規約違反の通報により凍結されています。',
-              },
-            },
+            errorBody('規約違反の通報により凍結されています。'),
             403,
           );
         }
         // 認可の後に、同時編集が始まった。
         if (isCollabLeaseActive(current.collab_until)) {
-          return c.json({ error: { message: COLLAB_ACTIVE_MESSAGE } }, 409);
+          return c.json(errorBody(COLLAB_ACTIVE_MESSAGE), 409);
         }
         if (
           current.status !== 'published' ||
@@ -568,23 +509,13 @@ updateRouter.put(
             return respondDocumentModified(c);
           }
           return c.json(
-            {
-              error: {
-                message:
-                  '他の操作と競合したため、更新を中止しました。再度お試しください。',
-              },
-            },
+            errorBody(
+              '他の操作と競合したため、更新を中止しました。再度お試しください。',
+            ),
             409,
           );
         }
-        return c.json(
-          {
-            error: {
-              message: new R2KeyInUseError().message,
-            },
-          },
-          409,
-        );
+        return c.json(errorBody(new R2KeyInUseError().message), 409);
       }
     } catch (error) {
       console.error('D1ドキュメント更新エラー:', error);
@@ -594,14 +525,7 @@ updateRouter.put(
           revision.contentR2Key,
         ]);
       }
-      return c.json(
-        {
-          error: {
-            message: 'データベースの更新に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('データベースの更新に失敗しました。'), 500);
     }
 
     // 上限を超えて D1 から外れた古い版の本文と、確定の直前に履歴が無効になって参照されなくなった退避の本文を削除する。

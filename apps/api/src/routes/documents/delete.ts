@@ -13,6 +13,7 @@ import { createDocumentAuthMiddleware } from '../../middlewares/auth.ts';
 import { createEditScopeMiddleware } from '../../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
+import { errorBody } from '../../lib/http/responses.ts';
 
 export const deleteRouter = new Hono<AppEnv>();
 
@@ -56,30 +57,17 @@ deleteRouter.delete(
           .first<{ found: number }>();
         if (current) {
           return c.json(
-            {
-              error: {
-                message:
-                  '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
-              },
-            },
+            errorBody(
+              '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
+            ),
             409,
           );
         }
-        return c.json(
-          { error: { message: 'ドキュメントが見つかりません。' } },
-          404,
-        );
+        return c.json(errorBody('ドキュメントが見つかりません。'), 404);
       }
     } catch (error) {
       console.error('D1ドキュメント削除エラー:', error);
-      return c.json(
-        {
-          error: {
-            message: 'データベースの更新に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('データベースの更新に失敗しました。'), 500);
     }
 
     // 接続中の参加者を切る。削除された文書へは、確定できない。

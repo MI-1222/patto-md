@@ -29,6 +29,7 @@ import {
 } from '../../lib/documents/list-reader.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
+import { errorBody } from '../../lib/http/responses.ts';
 
 export const listRouter = new Hono<AppEnv>();
 
@@ -136,11 +137,7 @@ listRouter.get('/', async (c) => {
   if (filter.q && !isMine && !filter.folder) {
     // 題名の検索は、範囲を絞らないと全件の走査になるため、フォルダか自分の文書の指定を必須にする。
     return c.json(
-      {
-        error: {
-          message: '題名の検索には、folder か mine の指定が必要です。',
-        },
-      },
+      errorBody('題名の検索には、folder か mine の指定が必要です。'),
       400,
     );
   }
@@ -148,11 +145,7 @@ listRouter.get('/', async (c) => {
   if (filter.expiry && !isMine) {
     // 期限の状態での絞り込みは、管理の用途のため、自分の文書の一覧に限る。
     return c.json(
-      {
-        error: {
-          message: '有効期限の絞り込みには、mine の指定が必要です。',
-        },
-      },
+      errorBody('有効期限の絞り込みには、mine の指定が必要です。'),
       400,
     );
   }
@@ -180,11 +173,9 @@ listRouter.get('/', async (c) => {
 
     if (targetIds.length > MAX_DOCUMENT_LIST_IDS) {
       return c.json(
-        {
-          error: {
-            message: `一度に指定できるドキュメントIDは${MAX_DOCUMENT_LIST_IDS}件までです。`,
-          },
-        },
+        errorBody(
+          `一度に指定できるドキュメントIDは${MAX_DOCUMENT_LIST_IDS}件までです。`,
+        ),
         400,
       );
     }
@@ -402,13 +393,6 @@ listRouter.get('/', async (c) => {
     return c.json(responsePayload, 200);
   } catch (error) {
     console.error('D1ドキュメント一覧取得エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'ドキュメント一覧の取得に失敗しました。',
-        },
-      },
-      500,
-    );
+    return c.json(errorBody('ドキュメント一覧の取得に失敗しました。'), 500);
   }
 });

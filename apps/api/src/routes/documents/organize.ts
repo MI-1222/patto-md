@@ -8,7 +8,6 @@ import {
   RATE_LIMIT_DOCUMENT_ORGANIZE_LIMIT,
   RATE_LIMIT_DOCUMENT_ORGANIZE_WINDOW_SECONDS,
   type DocumentOrganizeResponse,
-  z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { revokeCollabSessions } from '../../collab/collab-revoke.ts';
@@ -27,6 +26,11 @@ import {
 } from '../../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
+import {
+  parseJsonBody,
+  respondDatabaseError,
+  errorBody,
+} from '../../lib/http/responses.ts';
 
 export const organizeRouter = new Hono<AppEnv>();
 
@@ -62,26 +66,13 @@ organizeRouter.patch(
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        { error: { message: '不正なJSON形式のリクエスト。' } },
-        400,
-      );
-    }
-    const parseResult = documentOrganizeRequestSchema.safeParse(rawBody);
-    if (!parseResult.success) {
-      return c.json(
-        {
-          error: {
-            message: '整理の指定の検証に失敗しました。',
-            details: z.flattenError(parseResult.error),
-          },
-        },
-        400,
-      );
+    const parseResult = await parseJsonBody(
+      c,
+      documentOrganizeRequestSchema,
+      '整理の指定の検証に失敗しました。',
+    );
+    if (!parseResult.ok) {
+      return parseResult.response;
     }
     const { folderId: requestedFolderId, tags } = parseResult.data;
 
@@ -103,10 +94,7 @@ organizeRouter.patch(
         try {
           const target = await findFolderById(c.env.DB, requestedFolderId);
           if (!target) {
-            return c.json(
-              { error: { message: 'フォルダが見つかりません。' } },
-              404,
-            );
+            return c.json(errorBody('フォルダが見つかりません。'), 404);
           }
           const postCheck = await authorizeFolderPost(c, target);
           if (!postCheck.ok) {
@@ -114,10 +102,7 @@ organizeRouter.patch(
           }
         } catch (error) {
           console.error('D1フォルダ参照エラー:', error);
-          return c.json(
-            { error: { message: 'データベースの参照に失敗しました。' } },
-            500,
-          );
+          return respondDatabaseError(c);
         }
       }
     }
@@ -205,35 +190,23 @@ organizeRouter.patch(
           .first<{ found: number }>();
         if (current) {
           return c.json(
-            {
-              error: {
-                message:
-                  '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
-              },
-            },
+            errorBody(
+              '文書が同時に更新されました。内容を確認して、もう一度お試しください。',
+            ),
             409,
           );
         }
-        return c.json(
-          { error: { message: 'ドキュメントが見つかりません。' } },
-          404,
-        );
+        return c.json(errorBody('ドキュメントが見つかりません。'), 404);
       }
     } catch (error) {
       if (isForeignKeyError(error)) {
-        return c.json(
-          { error: { message: 'フォルダが見つかりません。' } },
-          404,
-        );
+        return c.json(errorBody('フォルダが見つかりません。'), 404);
       }
       if (isFolderTagLimitError(error)) {
-        return c.json({ error: { message: FOLDER_TAG_LIMIT_MESSAGE } }, 409);
+        return c.json(errorBody(FOLDER_TAG_LIMIT_MESSAGE), 409);
       }
       console.error('D1ドキュメント整理エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの更新に失敗しました。' } },
-        500,
-      );
+      return c.json(errorBody('データベースの更新に失敗しました。'), 500);
     }
 
     let currentTags: string[];
@@ -246,10 +219,7 @@ organizeRouter.patch(
       currentTags = (results ?? []).map((row) => row.tag);
     } catch (error) {
       console.error('D1タグ取得エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
+      return respondDatabaseError(c);
     }
 
     // フォルダを移すと、保護の継承が変わり、接続中の参加者の閲覧の条件が変わる。

@@ -13,6 +13,7 @@ import { hasCloudflareClientIp } from '../../lib/http/client-ip.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { resolveSessionUser } from '../../lib/auth/request-user.ts';
+import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
 export const ownershipRouter = new Hono<AppEnv>();
 
@@ -46,10 +47,7 @@ ownershipRouter.get('/:id/ownership', async (c) => {
   c.header('Cache-Control', 'private, no-cache, no-store');
   const id = c.req.param('id');
   if (!id || !SLUG_PATTERN.test(id)) {
-    return c.json(
-      { error: { message: 'ドキュメントが見つかりません。' } },
-      404,
-    );
+    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
   }
 
   const sessionUser = await resolveSessionUser(c);
@@ -71,17 +69,11 @@ ownershipRouter.get('/:id/ownership', async (c) => {
       .first();
   } catch (error) {
     console.error('D1所有者照会クエリエラー:', error);
-    return c.json(
-      { error: { message: 'データベースの参照に失敗しました。' } },
-      500,
-    );
+    return respondDatabaseError(c);
   }
 
   if (!doc || doc.status === 'deleted') {
-    return c.json(
-      { error: { message: 'ドキュメントが見つかりません。' } },
-      404,
-    );
+    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
   }
 
   const body: DocumentOwnershipResponse = {

@@ -8,7 +8,6 @@ import {
   RATE_LIMIT_DOCUMENT_RENEW_LIMIT,
   RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
   type DocumentRenewResponse,
-  z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import {
@@ -22,6 +21,7 @@ import { createEditScopeMiddleware } from '../../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { respondIfStorageQuotaExceeded } from './shared.ts';
+import { parseJsonBody, errorBody } from '../../lib/http/responses.ts';
 
 export const renewRouter = new Hono<AppEnv>();
 
@@ -59,34 +59,16 @@ renewRouter.post(
 
     // 再公開は、有効期限の変更で本文のキーを付け替えるため、同時編集中は断る。
     if (isCollabLeaseActive(authDoc.collab_until)) {
-      return c.json({ error: { message: COLLAB_ACTIVE_MESSAGE } }, 409);
+      return c.json(errorBody(COLLAB_ACTIVE_MESSAGE), 409);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        {
-          error: {
-            message: '不正なJSON形式のリクエスト。',
-          },
-        },
-        400,
-      );
-    }
-
-    const parsed = documentRenewRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'リクエストパラメータの検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      documentRenewRequestSchema,
+      'リクエストパラメータの検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const { expiration } = parsed.data;
@@ -94,10 +76,7 @@ renewRouter.post(
     // 匿名の文書を無期限にすると、R2 のライフサイクルで消えなくなる。
     // 編集用トークンを持っていても、文書をアカウントに保存してからに限る。
     if (expiration === 'never' && !authDoc.owner_user_id) {
-      return c.json(
-        { error: { message: NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE } },
-        403,
-      );
+      return c.json(errorBody(NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE), 403);
     }
 
     const outcome = await renewDocument(
@@ -110,41 +89,28 @@ renewRouter.post(
     switch (outcome.kind) {
       case 'source-missing':
         return c.json(
-          {
-            error: {
-              message: '再公開に必要なファイルがストレージに存在しません。',
-            },
-          },
+          errorBody('再公開に必要なファイルがストレージに存在しません。'),
           410,
         );
       case 'conflict':
         return c.json(
-          {
-            error: {
-              message:
-                '他の操作と競合したため、再公開を中止しました。再度お試しください。',
-            },
-          },
+          errorBody(
+            '他の操作と競合したため、再公開を中止しました。再度お試しください。',
+          ),
           409,
         );
       case 'content-too-large':
         return c.json(
-          {
-            error: {
-              message: `本文が上限 (${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB) を超えるため、再公開できません。`,
-            },
-          },
+          errorBody(
+            `本文が上限 (${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB) を超えるため、再公開できません。`,
+          ),
           413,
         );
       case 'quota-rejected':
         return outcome.response;
       case 'failed':
         return c.json(
-          {
-            error: {
-              message: 'データベースまたはストレージの更新に失敗しました。',
-            },
-          },
+          errorBody('データベースまたはストレージの更新に失敗しました。'),
           500,
         );
       case 'renewed':

@@ -30,6 +30,7 @@ import {
 import { hasCloudflareClientIp } from '../../lib/http/client-ip.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
+import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
 export const revisionsRouter = new Hono<AppEnv>();
 
@@ -82,10 +83,7 @@ async function authorizeRevisionView(c: Context<AppEnv>): Promise<
   const notFound = () => {
     c.header('Cache-Control', 'no-store');
     return {
-      response: c.json(
-        { error: { message: 'ドキュメントが見つかりません。' } },
-        404,
-      ),
+      response: c.json(errorBody('ドキュメントが見つかりません。'), 404),
     };
   };
 
@@ -120,10 +118,7 @@ async function authorizeRevisionView(c: Context<AppEnv>): Promise<
   } catch (error) {
     console.error('D1ドキュメントメタデータ取得エラー:', error);
     return {
-      response: c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      ),
+      response: respondDatabaseError(c),
     };
   }
   if (!doc) {
@@ -138,21 +133,15 @@ async function authorizeRevisionView(c: Context<AppEnv>): Promise<
       return notFound();
     case 'lookup-error':
       return {
-        response: c.json(
-          { error: { message: 'データベースの参照に失敗しました。' } },
-          500,
-        ),
+        response: respondDatabaseError(c),
       };
     case 'folder-protected':
       c.header('Cache-Control', 'private, no-cache, no-store');
       return {
         response: c.json(
-          {
-            error: {
-              message:
-                'このドキュメントはパスコードで保護されたフォルダにあります。',
-            },
-          },
+          errorBody(
+            'このドキュメントはパスコードで保護されたフォルダにあります。',
+          ),
           401,
         ),
       };
@@ -160,11 +149,7 @@ async function authorizeRevisionView(c: Context<AppEnv>): Promise<
       c.header('Cache-Control', 'private, no-cache, no-store');
       return {
         response: c.json(
-          {
-            error: {
-              message: 'このドキュメントはパスコードで保護されています。',
-            },
-          },
+          errorBody('このドキュメントはパスコードで保護されています。'),
           401,
         ),
       };
@@ -239,10 +224,7 @@ revisionsRouter.get('/:id/revisions', async (c) => {
     rows = doc.revisions_enabled === 1 ? (result.results ?? []) : [];
   } catch (error) {
     console.error('D1リビジョン一覧取得エラー:', error);
-    return c.json(
-      { error: { message: 'リビジョンの参照に失敗しました。' } },
-      500,
-    );
+    return c.json(errorBody('リビジョンの参照に失敗しました。'), 500);
   }
 
   setRevisionCacheControl(c, doc, access, now, 'list');
@@ -278,15 +260,12 @@ revisionsRouter.get('/:id/revisions/:rev', async (c) => {
   );
   if (!revisionNumber.success) {
     c.header('Cache-Control', 'no-store');
-    return c.json(
-      { error: { message: 'リビジョン番号の形式が不正です。' } },
-      400,
-    );
+    return c.json(errorBody('リビジョン番号の形式が不正です。'), 400);
   }
 
   const notFound = () => {
     c.header('Cache-Control', 'no-store');
-    return c.json({ error: { message: 'リビジョンが見つかりません。' } }, 404);
+    return c.json(errorBody('リビジョンが見つかりません。'), 404);
   };
   if (doc.revisions_enabled !== 1) {
     return notFound();
@@ -304,10 +283,7 @@ revisionsRouter.get('/:id/revisions/:rev', async (c) => {
       .first<RevisionDetailRow>();
   } catch (error) {
     console.error('D1リビジョン取得エラー:', error);
-    return c.json(
-      { error: { message: 'リビジョンの参照に失敗しました。' } },
-      500,
-    );
+    return c.json(errorBody('リビジョンの参照に失敗しました。'), 500);
   }
   if (!row) {
     return notFound();
@@ -326,10 +302,7 @@ revisionsRouter.get('/:id/revisions/:rev', async (c) => {
         );
   } catch (error) {
     console.error('R2リビジョン本文読み込みエラー:', error);
-    return c.json(
-      { error: { message: 'リビジョンの本文の読み込みに失敗しました。' } },
-      500,
-    );
+    return c.json(errorBody('リビジョンの本文の読み込みに失敗しました。'), 500);
   }
   if (content === null) {
     console.error(`R2オブジェクト欠落エラー: ${row.content_r2_key}`);

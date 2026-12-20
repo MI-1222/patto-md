@@ -16,6 +16,7 @@ import { resolveJwtSecret } from '../../lib/auth/view-token.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import { createTurnstileMiddleware } from '../../middlewares/turnstile.ts';
 import type { AppEnv } from '../../types.ts';
+import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
 export const reportRouter = new Hono<AppEnv>();
 
@@ -49,14 +50,7 @@ reportRouter.post(
     // Slug形式の事前検証。
     if (!id || !SLUG_PATTERN.test(id)) {
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメントが見つかりません。',
-          },
-        },
-        404,
-      );
+      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
     }
 
     // リクエストボディのパース。
@@ -65,14 +59,7 @@ reportRouter.post(
       rawBody = await c.req.json();
     } catch {
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'リクエストボディが不正なJSON形式です。',
-          },
-        },
-        400,
-      );
+      return c.json(errorBody('リクエストボディが不正なJSON形式です。'), 400);
     }
 
     // Zodスキーマによる入力検証。
@@ -103,26 +90,12 @@ reportRouter.post(
     } catch (error) {
       console.error('D1ドキュメント存在確認クエリエラー:', error);
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'データベースの参照に失敗しました。',
-          },
-        },
-        500,
-      );
+      return respondDatabaseError(c);
     }
 
     if (!doc || doc.status === 'deleted') {
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメントが見つかりません。',
-          },
-        },
-        404,
-      );
+      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
     }
 
     // 既に凍結済みの場合は不要な書き込みを避け、200 OKを返却する。
@@ -161,14 +134,7 @@ reportRouter.post(
     } catch (error) {
       console.error('D1通報登録エラー:', error);
       c.header('Cache-Control', 'no-store');
-      return c.json(
-        {
-          error: {
-            message: '通報の処理に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('通報の処理に失敗しました。'), 500);
     }
 
     c.header('Cache-Control', 'no-store');

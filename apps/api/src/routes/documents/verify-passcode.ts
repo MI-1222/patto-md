@@ -10,7 +10,6 @@ import {
   type DocumentRecord,
   type DocumentVerifyPasscodeResponse,
   SLUG_PATTERN,
-  z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { canAccessExpiredDocument } from '../../lib/documents/grace-access.ts';
@@ -23,6 +22,11 @@ import {
 } from '../../lib/auth/view-token.ts';
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
+import {
+  parseJsonBody,
+  respondDatabaseError,
+  errorBody,
+} from '../../lib/http/responses.ts';
 
 export const verifyPasscodeRouter = new Hono<AppEnv>();
 
@@ -49,41 +53,16 @@ verifyPasscodeRouter.post(
   async (c) => {
     const id = c.req.param('id');
     if (!id || !SLUG_PATTERN.test(id)) {
-      return c.json(
-        {
-          error: {
-            message: '無効なドキュメント識別子です。',
-          },
-        },
-        400,
-      );
+      return c.json(errorBody('無効なドキュメント識別子です。'), 400);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        {
-          error: {
-            message: '不正なJSON形式のリクエスト。',
-          },
-        },
-        400,
-      );
-    }
-
-    const parseResult = documentVerifyPasscodeRequestSchema.safeParse(rawBody);
-    if (!parseResult.success) {
-      return c.json(
-        {
-          error: {
-            message: 'パスコードが入力されていません。',
-            details: z.flattenError(parseResult.error),
-          },
-        },
-        400,
-      );
+    const parseResult = await parseJsonBody(
+      c,
+      documentVerifyPasscodeRequestSchema,
+      'パスコードが入力されていません。',
+    );
+    if (!parseResult.ok) {
+      return parseResult.response;
     }
 
     const { passcode } = parseResult.data;
@@ -113,36 +92,15 @@ verifyPasscodeRouter.post(
         .first<VerifyTarget>();
     } catch (error) {
       console.error('D1パスコード照合クエリエラー:', error);
-      return c.json(
-        {
-          error: {
-            message: 'データベースの参照に失敗しました。',
-          },
-        },
-        500,
-      );
+      return respondDatabaseError(c);
     }
 
     if (!doc || doc.status === 'deleted') {
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメントが見つかりません。',
-          },
-        },
-        404,
-      );
+      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
     }
 
     if (doc.status === 'suspended') {
-      return c.json(
-        {
-          error: {
-            message: '規約違反の通報により凍結されています。',
-          },
-        },
-        403,
-      );
+      return c.json(errorBody('規約違反の通報により凍結されています。'), 403);
     }
 
     // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ照合を許す。
@@ -158,45 +116,24 @@ verifyPasscodeRouter.post(
           });
         } catch (error) {
           console.error('D1ドキュメント権限確認エラー:', error);
-          return c.json(
-            { error: { message: 'データベースの参照に失敗しました。' } },
-            500,
-          );
+          return respondDatabaseError(c);
         }
       }
       if (!isPermitted) {
-        return c.json(
-          {
-            error: {
-              message: 'ドキュメントが見つかりません。',
-            },
-          },
-          404,
-        );
+        return c.json(errorBody('ドキュメントが見つかりません。'), 404);
       }
     }
 
     if (doc.visibility !== 'protected' || !doc.passcode_hash) {
       return c.json(
-        {
-          error: {
-            message: 'このドキュメントはパスコードで保護されていません。',
-          },
-        },
+        errorBody('このドキュメントはパスコードで保護されていません。'),
         400,
       );
     }
 
     const isMatched = await verifyPasscode(passcode, doc.passcode_hash);
     if (!isMatched) {
-      return c.json(
-        {
-          error: {
-            message: 'パスコードが一致しません。',
-          },
-        },
-        401,
-      );
+      return c.json(errorBody('パスコードが一致しません。'), 401);
     }
 
     const secret = resolveViewTokenSecret(c.env, doc.passcode_hash);
