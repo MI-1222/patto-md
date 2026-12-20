@@ -188,7 +188,7 @@ export async function renewDocument(
         relocateR2Key(att.r2_key, newPrefix),
       ]),
     );
-    // 添付が移る場合は本文の画像 URL が変わる。公開中の本文を D1 の確定前に
+    // 添付が移る場合は本文の画像 URL が変わる。公開中の本文を D1 の確定前に、
     // 書き換えないように、本文のプレフィックスが同じでも新しいキーへ保存する。
     const attachmentsMove = [...keyMigrations].some(
       ([oldKey, newKey]) => oldKey !== newKey,

@@ -1,7 +1,7 @@
 /**
  * 文書の同時編集の入口。
  *
- * チケットの発行 (`POST /:id/collab/ticket`) で既存の認可を確かめ、WebSocket の昇格 (`GET /:id/collab`) では
+ * チケットの発行 (`POST /:id/collab/ticket`) で既存の認可を確かめ、WebSocket の昇格 (`GET /:id/collab`) では、
  * チケットを検証して、文書ごとの Durable Object (`CollabRoom`) へ要求を渡す。
  */
 
@@ -399,7 +399,7 @@ collabRouter.get('/:id/collab', async (c) => {
   }
 
   // 部屋が信頼する情報は、クライアントの値ではなく、ここで確かめた値で上書きする。
-  // チケットを持つ接続は、`edit` と `modify` のどちらも書き込める。読み取り専用の接続は、人数の上限などの
+  // チケットを持つ接続は、`edit` と `modify` のどちらも書き込める。読み取り専用の接続は、人数の上限などの、
   // 運用の判断で、ここで `1` を付ける。
   const headers = new Headers(c.req.raw.headers);
   headers.set(COLLAB_DOCUMENT_ID_HEADER, doc.id);

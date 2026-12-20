@@ -1,8 +1,8 @@
 /**
  * Model Context Protocol (MCP) Streamable HTTP エンドポイント。
  *
- * 公式 `@modelcontextprotocol/sdk` の `McpServer` および
- * `WebStandardStreamableHTTPServerTransport` を利用し、Cloudflare Workers 上で
+ * 公式 `@modelcontextprotocol/sdk` の `McpServer` および、
+ * `WebStandardStreamableHTTPServerTransport` を利用し、Cloudflare Workers 上で、
  * 完全ステートレスに動作する Remote MCP サーバーを提供する。
  *
  * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
@@ -75,7 +75,7 @@ mcpRouter.get('/', (c) => {
  * リクエストの `Accept` ヘッダーを検証し、SDK 要件を満たすよう補完した `Request` を構築する。
  *
  * `@modelcontextprotocol/sdk` の `WebStandardStreamableHTTPServerTransport` は、
- * POST リクエスト時に `Accept` ヘッダーへ `application/json` と `text/event-stream` の
+ * POST リクエスト時に `Accept` ヘッダーへ `application/json` と `text/event-stream` の、
  * 双方が含まれていることを要求する。各種クライアントの実装差異を吸収するため、
  * 不足している場合はヘッダーを安全に補完する。
  *
