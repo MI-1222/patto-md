@@ -67,6 +67,15 @@ function getVisibleLabel(element: Element | null | undefined): string {
     .join('');
 }
 
+// 遅延読み込みのモーダルを先に読み込み、テストの実行順や単独実行に結果が左右されないようにする。
+beforeAll(async () => {
+  await Promise.all([
+    import('../../documents/DocumentOrganizeModal'),
+    import('../../documents/DocumentRenewModal'),
+    import('../../documents/DocumentDeleteModal'),
+  ]);
+});
+
 describe('DocumentActionBar の描画', () => {
   let container: HTMLDivElement;
   let root: Root;
