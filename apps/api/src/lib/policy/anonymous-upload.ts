@@ -1,7 +1,7 @@
 /**
  * 匿名 (未ログイン) の文書の作成を、運用者の設定で拒否するための判定。
  *
- * 設定は環境変数 `ALLOW_ANONYMOUS_UPLOAD` で、未設定なら従来どおり許す (`lib/site-config.ts`)。
+ * 設定は環境変数 `ALLOW_ANONYMOUS_UPLOAD` で、未設定なら従来どおり許す (`lib/policy/site-config.ts`)。
  * 拒否するのは文書の「作成」だけで、編集用・更新用のトークンによる既存の文書の更新は拒否しない。
  */
 
@@ -11,7 +11,7 @@ import { verifyTokenHash } from '@patto-md/shared';
  * 文書の編集用・更新用のトークンで、既存の文書の更新のための署名を許すかを判定する。
  *
  * 文書が公開中で有効期限内であり、トークンが `edit` か `modify` のトークンに一致する場合に限り `true` を返す。
- * 無期限の文書に限る判定は `canSignNeverWithDocumentToken` (`lib/expiration-policy.ts`) が持つ。
+ * 無期限の文書に限る判定は `canSignNeverWithDocumentToken` (`lib/policy/expiration-policy.ts`) が持つ。
  *
  * @param db - D1 データベース。
  * @param documentId - 更新する文書の ID。
