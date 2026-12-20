@@ -21,7 +21,7 @@ const description =
 ---
 
 <BaseLayout title={pageTitle} description={description}>
-  <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+  <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
     <MyPageContainer client:only="react" apiBaseUrl={getApiBaseUrl()} />
     <noscript>
       <p class="text-sm text-neutral-300">
@@ -32,5 +32,5 @@ const description =
         から開けます。
       </p>
     </noscript>
-  </main>
+  </div>
 </BaseLayout>
