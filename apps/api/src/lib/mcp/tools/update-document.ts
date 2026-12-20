@@ -6,6 +6,7 @@ import type { Context } from 'hono';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Buffer } from 'node:buffer';
 import {
+  type DocumentVisibility,
   type FolderRecord,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_TOTAL_FILE_SIZE,
@@ -371,6 +372,201 @@ async function prepareContentAndAttachments(
   };
 }
 
+/** 更新の文の組み立てに使う、更新後の値と要求の内容。 */
+interface UpdateStatementInput {
+  /** 文書 ID。 */
+  id: string;
+  /** 更新後のタイトル。 */
+  nextTitle: string;
+  /** 更新後の概要。 */
+  nextDescription: string | null;
+  /** 更新後の公開範囲。 */
+  nextVisibility: DocumentVisibility;
+  /** 更新後のパスコードのハッシュ。 */
+  nextPasscodeHash: string | null;
+  /** 更新後のフォルダ ID。 */
+  nextFolderId: string | null;
+  /** 新しい本文の R2 キー。 */
+  newContentKey: string;
+  /** 新しい本文の大きさ (バイト)。 */
+  contentSize: number;
+  /** 更新日時 (ISO 8601)。 */
+  updatedAt: string;
+  /** 更新前の OGP 画像のキー。 */
+  oldOgpKey: string | null;
+  /** OGP 画像を外すかどうか。 */
+  dropsOgpImage: boolean;
+  /** 更新で外す既存の添付。 */
+  unusedAttachments: PreparedContent['unusedAttachments'];
+  /** 更新で追加する添付。 */
+  newAttachments: ProcessedMcpAttachmentRecord[];
+  /** 指定されたタグ。省いた場合は `undefined`。 */
+  tags: string[] | undefined;
+}
+
+/**
+ * 文書の更新で D1 へ流す文を組み立てる。
+ *
+ * どの文も、読み取った後に文書が変更されていれば行を変更しない条件を持つ。
+ *
+ * @param db - D1 のバインディング。
+ * @param doc - 更新前の文書。
+ * @param input - 更新後の値と要求の内容。
+ * @returns 種類ごとの文と、変更の有無の条件 (`unchanged`)。
+ */
+function buildUpdateStatements(
+  db: D1Database,
+  doc: AuthenticatedDocument,
+  input: UpdateStatementInput,
+) {
+  const {
+    id,
+    nextTitle,
+    nextDescription,
+    nextVisibility,
+    nextPasscodeHash,
+    nextFolderId,
+    newContentKey,
+    contentSize,
+    updatedAt,
+    oldOgpKey,
+    dropsOgpImage,
+    unusedAttachments,
+    newAttachments,
+    tags,
+  } = input;
+  // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
+  // 有効期限の延長などが付け替えた本文のキーを、古い読み取りで上書きしないためである。
+  // 文書の更新は `updated_at` を変えるため、この条件を使う文は文書の更新より前に置く。
+  // 文書の更新より後に置く文 (追加するタグの挿入) は、別の条件を使う。
+  const unchanged = {
+    sql: `EXISTS (
+    SELECT 1 FROM documents
+    WHERE id = ? AND updated_at = ? AND status = ?
+      AND ${COLLAB_LEASE_FREE_SQL}
+  )`,
+    params: [id, doc.updated_at, doc.status, new Date().toISOString()],
+  };
+
+  const updateDocStatement = db
+    .prepare(
+      `UPDATE documents SET
+    title = ?,
+    description = ?,
+    content_r2_key = ?,
+    content_size = ?,
+    visibility = ?,
+    passcode_hash = ?,
+    folder_id = ?,
+    updated_at = ?,
+    ogp_image_key = ?,
+    ogp_image_size = ?
+  WHERE id = ? AND ${unchanged.sql}`,
+    )
+    .bind(
+      nextTitle,
+      nextDescription,
+      newContentKey,
+      contentSize,
+      nextVisibility,
+      nextPasscodeHash,
+      nextFolderId,
+      updatedAt,
+      // 読み取り以降に文書が変わった場合は、上の条件で何も書かれないため、読み取った値を書き戻せる。
+      dropsOgpImage ? null : oldOgpKey,
+      dropsOgpImage ? 0 : (doc.ogp_image_size ?? 0),
+      id,
+      ...unchanged.params,
+    );
+
+  const deleteUnusedStatements = unusedAttachments.map(({ id: attId }) =>
+    db
+      .prepare(`DELETE FROM attachments WHERE id = ? AND ${unchanged.sql}`)
+      .bind(attId, ...unchanged.params),
+  );
+
+  const attachmentStatements = newAttachments.map((att) => {
+    return db
+      .prepare(
+        `INSERT INTO attachments (
+      id,
+      document_id,
+      file_name,
+      file_size,
+      mime_type,
+      r2_key,
+      created_at
+    ) SELECT ?, ?, ?, ?, ?, ?, ?
+    WHERE ${unchanged.sql}`,
+      )
+      .bind(
+        att.id,
+        id,
+        att.fileName,
+        att.fileSize,
+        att.mimeType,
+        att.r2Key,
+        updatedAt,
+        ...unchanged.params,
+      );
+  });
+
+  // タグは、指定した内容で全体を置き換える。順序は、外すタグの削除、文書の更新、追加するタグの挿入とする。
+  // 上限の検査は DB のトリガーが行い、文書の所属が変わった後の状態で新しい種類を数える。
+  // 外すタグを先に消すため、移動と同時に付け替える場合に、外すタグが移動先の種類に数えられない。
+  // 指定に残るタグは消さず、すでに付いているタグは追加しない。上限を下げた後も、今のタグを保てるようにするためである。
+  // 追加の条件は、この要求が付け替えた本文のキーが文書に入っていること (この更新が済んでいること) とする。
+  const tagDeleteStatements =
+    tags === undefined
+      ? []
+      : [
+          db
+            .prepare(
+              `DELETE FROM document_tags WHERE document_id = ?${
+                tags.length > 0
+                  ? ` AND tag NOT IN (${tags.map(() => '?').join(', ')})`
+                  : ''
+              } AND ${unchanged.sql}`,
+            )
+            .bind(id, ...tags, ...unchanged.params),
+        ];
+  const tagInsertStatements =
+    tags === undefined
+      ? []
+      : tags.map((tag) =>
+          db
+            .prepare(
+              `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
+          SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
+          WHERE EXISTS (
+            SELECT 1 FROM documents WHERE id = ? AND content_r2_key = ? AND status = ?
+          ) AND NOT EXISTS (
+            SELECT 1 FROM document_tags WHERE document_id = ? AND tag = ?
+          )`,
+            )
+            .bind(
+              id,
+              tag,
+              id,
+              updatedAt,
+              id,
+              newContentKey,
+              doc.status,
+              id,
+              tag,
+            ),
+        );
+
+  return {
+    unchanged,
+    updateDocStatement,
+    deleteUnusedStatements,
+    attachmentStatements,
+    tagDeleteStatements,
+    tagInsertStatements,
+  };
+}
+
 /**
  * `update_document` ツールを MCP サーバーへ登録する。
  *
@@ -528,119 +724,29 @@ export function registerUpdateDocumentTool(
         return toolError('更新前の版の退避に失敗しました。');
       }
 
-      // 読み取った後に文書が変更された場合は、どの文も行を変更しない。
-      // 有効期限の延長などが付け替えた本文のキーを、古い読み取りで上書きしないためである。
-      // 文書の更新は `updated_at` を変えるため、この条件を使う文は文書の更新より前に置く。
-      // 文書の更新より後に置く文 (追加するタグの挿入) は、別の条件を使う。
-      const unchanged = {
-        sql: `EXISTS (
-          SELECT 1 FROM documents
-          WHERE id = ? AND updated_at = ? AND status = ?
-            AND ${COLLAB_LEASE_FREE_SQL}
-        )`,
-        params: [id, doc.updated_at, doc.status, new Date().toISOString()],
-      };
-
-      const updateDocStatement = c.env.DB.prepare(
-        `UPDATE documents SET
-          title = ?,
-          description = ?,
-          content_r2_key = ?,
-          content_size = ?,
-          visibility = ?,
-          passcode_hash = ?,
-          folder_id = ?,
-          updated_at = ?,
-          ogp_image_key = ?,
-          ogp_image_size = ?
-        WHERE id = ? AND ${unchanged.sql}`,
-      ).bind(
+      const {
+        unchanged,
+        updateDocStatement,
+        deleteUnusedStatements,
+        attachmentStatements,
+        tagDeleteStatements,
+        tagInsertStatements,
+      } = buildUpdateStatements(c.env.DB, doc, {
+        id,
         nextTitle,
         nextDescription,
-        newContentKey,
-        contentSize,
         nextVisibility,
         nextPasscodeHash,
         nextFolderId,
+        newContentKey,
+        contentSize,
         updatedAt,
-        // 読み取り以降に文書が変わった場合は、上の条件で何も書かれないため、読み取った値を書き戻せる。
-        dropsOgpImage ? null : oldOgpKey,
-        dropsOgpImage ? 0 : (doc.ogp_image_size ?? 0),
-        id,
-        ...unchanged.params,
-      );
-
-      const deleteUnusedStatements = unusedAttachments.map(({ id: attId }) =>
-        c.env.DB.prepare(
-          `DELETE FROM attachments WHERE id = ? AND ${unchanged.sql}`,
-        ).bind(attId, ...unchanged.params),
-      );
-
-      const attachmentStatements = newAttachments.map((att) => {
-        return c.env.DB.prepare(
-          `INSERT INTO attachments (
-            id,
-            document_id,
-            file_name,
-            file_size,
-            mime_type,
-            r2_key,
-            created_at
-          ) SELECT ?, ?, ?, ?, ?, ?, ?
-          WHERE ${unchanged.sql}`,
-        ).bind(
-          att.id,
-          id,
-          att.fileName,
-          att.fileSize,
-          att.mimeType,
-          att.r2Key,
-          updatedAt,
-          ...unchanged.params,
-        );
+        oldOgpKey,
+        dropsOgpImage,
+        unusedAttachments,
+        newAttachments,
+        tags,
       });
-
-      // タグは、指定した内容で全体を置き換える。順序は、外すタグの削除、文書の更新、追加するタグの挿入とする。
-      // 上限の検査は DB のトリガーが行い、文書の所属が変わった後の状態で新しい種類を数える。
-      // 外すタグを先に消すため、移動と同時に付け替える場合に、外すタグが移動先の種類に数えられない。
-      // 指定に残るタグは消さず、すでに付いているタグは追加しない。上限を下げた後も、今のタグを保てるようにするためである。
-      // 追加の条件は、この要求が付け替えた本文のキーが文書に入っていること (この更新が済んでいること) とする。
-      const tagDeleteStatements =
-        tags === undefined
-          ? []
-          : [
-              c.env.DB.prepare(
-                `DELETE FROM document_tags WHERE document_id = ?${
-                  tags.length > 0
-                    ? ` AND tag NOT IN (${tags.map(() => '?').join(', ')})`
-                    : ''
-                } AND ${unchanged.sql}`,
-              ).bind(id, ...tags, ...unchanged.params),
-            ];
-      const tagInsertStatements =
-        tags === undefined
-          ? []
-          : tags.map((tag) =>
-              c.env.DB.prepare(
-                `INSERT INTO document_tags (document_id, tag, doc_created_at, created_at)
-                SELECT ?, ?, (SELECT created_at FROM documents WHERE id = ?), ?
-                WHERE EXISTS (
-                  SELECT 1 FROM documents WHERE id = ? AND content_r2_key = ? AND status = ?
-                ) AND NOT EXISTS (
-                  SELECT 1 FROM document_tags WHERE document_id = ? AND tag = ?
-                )`,
-              ).bind(
-                id,
-                tag,
-                id,
-                updatedAt,
-                id,
-                newContentKey,
-                doc.status,
-                id,
-                tag,
-              ),
-            );
 
       try {
         const revisionStatements = revision
