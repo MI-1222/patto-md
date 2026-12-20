@@ -15,18 +15,18 @@ import {
   COLLAB_CLOSE_ROOM_NOT_READY,
   COLLAB_COMMIT_INTERVAL_MS,
 } from '@patto-md/shared';
-import { commitCollabContent } from '../lib/collab-commit.ts';
+import { commitCollabContent } from './collab-commit.ts';
 import {
   COLLAB_LEASE_MS,
   readCollabLeaseUntil,
   releaseCollabLease,
   renewCollabLease,
   resolveLeaseRenewedAt,
-} from '../lib/collab-lease.ts';
+} from './collab-lease.ts';
 import {
   addCollabUsageSeconds,
   isCollabDailyLimitReached,
-} from '../lib/collab-usage.ts';
+} from './collab-usage.ts';
 import {
   CLOSE_CODE_ACCESS_CHANGED,
   CLOSE_CODE_DOCUMENT_CHANGED,

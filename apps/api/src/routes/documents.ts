@@ -82,12 +82,12 @@ import {
   type DocumentViewAccess,
   type DocumentViewTarget,
 } from '../lib/document-view-access.ts';
-import { revokeCollabSessions } from '../lib/collab-revoke.ts';
+import { revokeCollabSessions } from '../collab/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
   COLLAB_LEASE_FREE_SQL,
   isCollabLeaseActive,
-} from '../lib/collab-lease.ts';
+} from '../collab/collab-lease.ts';
 import { canAccessExpiredDocument } from '../lib/grace-access.ts';
 import { calculateExpiresAt } from '../lib/date.ts';
 import {

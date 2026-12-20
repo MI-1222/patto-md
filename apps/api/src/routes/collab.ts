@@ -28,16 +28,16 @@ import {
 import {
   canStartCollabRoom,
   countActiveCollabRooms,
-} from '../lib/collab-capacity.ts';
-import { isCollabLeaseActive } from '../lib/collab-lease.ts';
+} from '../collab/collab-capacity.ts';
+import { isCollabLeaseActive } from '../collab/collab-lease.ts';
 import {
   getCollabUsageSeconds,
   isCollabDailyLimitReached,
-} from '../lib/collab-usage.ts';
+} from '../collab/collab-usage.ts';
 import {
   createCollabTicket,
   verifyCollabTicket,
-} from '../lib/collab-ticket.ts';
+} from '../collab/collab-ticket.ts';
 import { resolveAllowedOrigin } from '../lib/cors.ts';
 import {
   buildR2KeysUnusedCondition,

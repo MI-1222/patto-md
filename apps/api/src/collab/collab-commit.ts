@@ -15,11 +15,11 @@ import {
   prepareRevision,
   type PreparedRevision,
   type RevisionActor,
-} from './document-revisions.ts';
-import { findReferencedR2Keys } from './document-store.ts';
-import { discardDetachedOgpImages } from './ogp-image.ts';
-import { createUniqueR2Key, resolveDocumentExpectedPrefix } from './r2.ts';
-import { checkOwnerStorageQuota } from './storage-quota.ts';
+} from '../lib/document-revisions.ts';
+import { findReferencedR2Keys } from '../lib/document-store.ts';
+import { discardDetachedOgpImages } from '../lib/ogp-image.ts';
+import { createUniqueR2Key, resolveDocumentExpectedPrefix } from '../lib/r2.ts';
+import { checkOwnerStorageQuota } from '../lib/storage-quota.ts';
 
 /** 確定保存に使う、環境のバインディング。 */
 export interface CollabCommitEnv {

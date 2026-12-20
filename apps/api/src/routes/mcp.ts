@@ -74,12 +74,12 @@ import {
   type AssetPathMapping,
   type ProcessedMcpAttachmentRecord,
 } from '../lib/mcp.ts';
-import { revokeCollabSessions } from '../lib/collab-revoke.ts';
+import { revokeCollabSessions } from '../collab/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
   COLLAB_LEASE_FREE_SQL,
   isCollabLeaseActive,
-} from '../lib/collab-lease.ts';
+} from '../collab/collab-lease.ts';
 import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
 import {
   checkOwnerStorageQuota,

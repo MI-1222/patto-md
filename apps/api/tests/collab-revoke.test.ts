@@ -10,7 +10,7 @@ import { COLLAB_REVOKE_PATH_PREFIX } from '../src/collab/protocol.ts';
 import {
   revokeCollabSessions,
   revokeFolderCollabSessions,
-} from '../src/lib/collab-revoke.ts';
+} from '../src/collab/collab-revoke.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';

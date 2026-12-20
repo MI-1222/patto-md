@@ -10,7 +10,7 @@ import {
   getCollabUsageSeconds,
   isCollabDailyLimitReached,
   toUsageDay,
-} from '../src/lib/collab-usage.ts';
+} from '../src/collab/collab-usage.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 const NOON = new Date('2026-12-19T12:00:00.000Z');

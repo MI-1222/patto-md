@@ -36,7 +36,7 @@ import {
   hasFolderViewAccess,
   resolveRequester,
 } from '../lib/folder-access.ts';
-import { revokeFolderCollabSessions } from '../lib/collab-revoke.ts';
+import { revokeFolderCollabSessions } from '../collab/collab-revoke.ts';
 import {
   addFolderAlias,
   createFolder,

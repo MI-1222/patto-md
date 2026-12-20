@@ -12,7 +12,7 @@ import {
 } from '@patto-md/shared';
 import { sign, verify } from 'hono/jwt';
 import type { AppBindings } from '../types.ts';
-import { resolveJwtSecret } from './view-token.ts';
+import { resolveJwtSecret } from '../lib/view-token.ts';
 
 /** チケットの有効期間 (秒)。発行から接続までの間だけ有効にする。 */
 export const COLLAB_TICKET_TTL_SECONDS = SHARED_COLLAB_TICKET_TTL_SECONDS;
