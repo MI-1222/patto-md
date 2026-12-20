@@ -6,5 +6,4 @@ export * from './UploadIcon';
 export * from './PublishIcon';
 export * from './FileIcons';
 export * from './BrandLogo';
-export * from './GitHubIcon';
 export * from './ActionIcons';
