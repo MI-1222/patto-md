@@ -7,8 +7,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
@@ -21,6 +19,7 @@ import {
 import { Hono } from 'hono';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** レート制限のキーを要求ごとに分けるための連番。 */
 let clientNumber = 0;
@@ -40,29 +39,13 @@ async function createApi(
   state: Partial<DocumentState> = {},
   options: { failQuery?: boolean; env?: Record<string, string> } = {},
 ) {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        async first() {
-          if (options.failQuery) {
-            throw new Error('D1 の参照に失敗。');
-          }
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-      };
+  const { db, sqlite } = createSqliteD1({
+    onQuery: (_query, _params, method) => {
+      if (options.failQuery && method === 'first') {
+        throw new Error('D1 の参照に失敗。');
+      }
     },
-  } as unknown as D1Database;
+  });
 
   const id = 'AbCdEf123456';
   const editToken = generateCapabilityToken('edit');

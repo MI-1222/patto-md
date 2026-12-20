@@ -6,8 +6,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
@@ -29,6 +28,7 @@ import { calculateAssetCacheControl } from '../src/lib/http/cache.ts';
 import app from '../src/index.ts';
 import type { AppBindings } from '../src/types.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 配信対象の R2 キーの例。 */
 const ASSET_KEY = 'exp-7d/uploads/uuid-1/file';
@@ -84,34 +84,15 @@ function createTestEnv(
   storedType: string | undefined,
   options: { failDb?: boolean } = {},
 ): TestEnv {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
+  const { db, sqlite } = createSqliteD1({
+    onQuery: (_query, _params, method) => {
+      if (options.failDb && method === 'first') {
+        throw new Error('D1 の参照に失敗。');
+      }
+    },
+  });
 
   const bucketReads: string[] = [];
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        async first() {
-          if (options.failDb) {
-            throw new Error('D1 の参照に失敗。');
-          }
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async run() {
-          sqlite.prepare(query).run(...params);
-          return { success: true, meta: { changes: 1 } };
-        },
-      };
-    },
-  } as unknown as D1Database;
 
   const env = {
     DB: db,

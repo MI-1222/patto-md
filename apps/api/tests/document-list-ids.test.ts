@@ -3,13 +3,12 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import type { DocumentListResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** D1 が 1 つのクエリで受け付ける bind 変数の上限。 */
 const D1_MAX_BOUND_PARAMETERS = 100;
@@ -21,35 +20,13 @@ const D1_MAX_BOUND_PARAMETERS = 100;
  * SQLite の既定の上限は D1 よりはるかに大きく、そのままでは境界を再現できないためである。
  */
 function createApi() {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const statement = () => {
-        if (params.length > D1_MAX_BOUND_PARAMETERS) {
-          throw new Error('D1_ERROR: too many SQL variables: SQLITE_ERROR');
-        }
-        return sqlite.prepare(query);
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        async first() {
-          return statement().get(...params) ?? null;
-        },
-        async all() {
-          return { results: statement().all(...params) };
-        },
-      };
+  const { db, sqlite } = createSqliteD1({
+    onQuery: (_query, params) => {
+      if (params.length > D1_MAX_BOUND_PARAMETERS) {
+        throw new Error('D1_ERROR: too many SQL variables: SQLITE_ERROR');
+      }
     },
-  } as unknown as D1Database;
+  });
 
   const app = new Hono<AppEnv>();
   app.route('/api/documents', documentsRouter);
