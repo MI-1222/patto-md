@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -36,19 +36,14 @@ function json(body: unknown, status = 200) {
 }
 
 describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     vi.mocked(requestUploadSign).mockReset();
     vi.mocked(uploadToR2).mockReset();
     vi.mocked(compressImagesConcurrently).mockReset();
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
   });
 
   describe('registerCollabAttachment', () => {

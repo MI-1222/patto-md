@@ -6,7 +6,7 @@ import {
   type UploadSignResponse,
 } from '@patto-md/shared';
 import { parseMarkdown } from '@patto-md/shared/markdown';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedFiles } from '../../../publish/types';
 import { reconcileAssets } from '../../../markdown/reconcile';
 import { generateOgpImage } from '../../../ogp/image';
@@ -60,9 +60,9 @@ function installFakeServer(
     puts: [],
     releaseOgpUpload: () => release(),
   };
-  globalThis.fetch = vi
-    .fn()
-    .mockImplementation(async (url: string, init?: RequestInit) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('/api/upload/sign')) {
         const body = JSON.parse(init?.body as string) as {
           files: Array<{ name: string }>;
@@ -135,7 +135,8 @@ function installFakeServer(
         return new Response(JSON.stringify(response), { status: 201 });
       }
       return new Response('Not Found', { status: 404 });
-    });
+    }),
+  );
   return server;
 }
 
@@ -192,15 +193,9 @@ function update(options: { ogpImageAllowed?: boolean } = {}) {
 }
 
 describe('公開のパイプラインと OGP 画像', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     vi.mocked(generateOgpImage).mockReset();
     vi.mocked(generateOgpImage).mockResolvedValue(OGP_BLOB);
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
   });
 
   it('題名と説明から画像を生成し、署名、送信、登録の順に画像を含めること。', async () => {
@@ -337,15 +332,9 @@ describe('公開のパイプラインと OGP 画像', () => {
 });
 
 describe('更新のパイプラインと OGP 画像', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     vi.mocked(generateOgpImage).mockReset();
     vi.mocked(generateOgpImage).mockResolvedValue(OGP_BLOB);
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
   });
 
   it('更新後の題名と説明から画像を生成し、更新の要求に含めること。', async () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addFolderAlias,
   createFolder,
@@ -40,16 +40,11 @@ function item(id: string) {
 }
 
 describe('フォルダの管理の API クライアント(`folderAdmin`)', () => {
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   /** 直前の要求の URL、メソッド、本文を返す。 */

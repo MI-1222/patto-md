@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import {
   buildCollabWebSocketUrl,
@@ -17,16 +17,11 @@ function json(body: unknown, status = 200) {
 }
 
 describe('同時編集のチケット(`ticket`)', () => {
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   describe('requestCollabTicket', () => {

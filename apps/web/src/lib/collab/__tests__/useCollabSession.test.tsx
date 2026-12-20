@@ -52,7 +52,6 @@ function Probe(props: {
 describe('同時編集の参加のフック(`useCollabSession`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
 
   beforeEach(() => {
@@ -66,20 +65,22 @@ describe('同時編集の参加のフック(`useCollabSession`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     globalThis.WebSocket = originalWebSocket;
     vi.restoreAllMocks();
   });
 
   /** 疑似の部屋へつなぐよう、`fetch` と `WebSocket` を差し替える。 */
   function installRoom(room: FakeRoom) {
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ ticket: 't', expiresAt: 'x', role: 'edit' }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-    ) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ ticket: 't', expiresAt: 'x', role: 'edit' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    );
     globalThis.WebSocket = class {
       constructor(url: string) {
         return room.createSocket(url) as unknown as WebSocket;
@@ -142,9 +143,10 @@ describe('同時編集の参加のフック(`useCollabSession`)', () => {
 
   it('同期の前の自分の編集も、未保存に数える。', async () => {
     // チケットの取得が終わらず、同期の前の状態が続くようにする。
-    globalThis.fetch = vi.fn(
-      () => new Promise<Response>(() => undefined),
-    ) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
     const captured: Captured = {
       session: null,
       synced: false,

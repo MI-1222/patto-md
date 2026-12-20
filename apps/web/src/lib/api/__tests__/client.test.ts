@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   parseRetryAfterSeconds,
   getApiBaseUrl,
@@ -33,14 +33,8 @@ import type {
 } from '@patto-md/shared';
 
 describe('APIクライアント(src/lib/api/client.ts)', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     vi.restoreAllMocks();
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
   });
 
   describe('getApiBaseUrl', () => {
@@ -72,11 +66,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         ],
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => mockResponse,
-      } as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => mockResponse,
+        } as Response),
+      );
 
       const items: UploadSignFileItem[] = [
         { name: 'test.png', size: 1024, type: 'image/png' },
@@ -114,7 +111,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         status: 200,
         json: async () => mockResponse,
       } as Response);
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const items: UploadSignFileItem[] = [
         { name: 'test.png', size: 1024, type: 'image/png' },
@@ -142,15 +139,18 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('APIエラー時に適切なエラーメッセージを持ったApiErrorをthrowする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 400,
-        json: async () => ({
-          error: {
-            message: 'ファイルメタデータの検証に失敗しました。',
-          },
-        }),
-      } as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: {
+              message: 'ファイルメタデータの検証に失敗しました。',
+            },
+          }),
+        } as Response),
+      );
 
       const items: UploadSignFileItem[] = [
         { name: 'test.png', size: 1024, type: 'image/png' },
@@ -178,7 +178,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         status: 200,
         json: async () => mockResponse,
       } as Response);
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const items: UploadSignFileItem[] = [
         { name: 'test.png', size: 1024, type: 'image/png' },
@@ -214,7 +214,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         status: 200,
         json: async () => ({ files: [] }),
       } as unknown as Response);
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const items: UploadSignFileItem[] = [
         { name: 'content.md', size: 1, type: 'text/markdown' },
@@ -253,10 +253,13 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
   describe('uploadToR2', () => {
     it('Presigned PUT URLに対して、署名に含まれる Content-Type と If-None-Match だけを付与してバイナリを送信する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-      } as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+        } as Response),
+      );
 
       const blob = new Blob(['hello world'], { type: 'text/markdown' });
       await uploadToR2('https://r2.example.com/put-url', blob, 'text/markdown');
@@ -275,10 +278,13 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('R2アップロード失敗時にApiErrorをthrowする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 403,
-      } as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 403,
+        } as Response),
+      );
 
       const blob = new Blob(['test'], { type: 'image/png' });
 
@@ -300,11 +306,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         createdAt: '2026-10-29T00:00:00.000Z',
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 201,
-        json: async () => mockResponse,
-      } as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 201,
+          json: async () => mockResponse,
+        } as Response),
+      );
 
       const payload: DocumentCommitRequest = {
         title: 'テスト文書',
@@ -329,15 +338,18 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('コミットAPIがエラーを返却した場合にApiErrorをthrowする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        json: async () => ({
-          error: {
-            message: 'データベースの書き込みに失敗しました。',
-          },
-        }),
-      } as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          json: async () => ({
+            error: {
+              message: 'データベースの書き込みに失敗しました。',
+            },
+          }),
+        } as Response),
+      );
 
       const payload: DocumentCommitRequest = {
         title: 'テスト文書',
@@ -368,12 +380,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       const mockHeaders = new Headers();
       mockHeaders.set('cache-control', 'public, max-age=60, s-maxage=300');
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: mockHeaders,
-        json: async () => mockDocument,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: mockHeaders,
+          json: async () => mockDocument,
+        } as unknown as Response),
+      );
 
       const result = await fetchDocument(
         'AbCdEf123456',
@@ -397,7 +412,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         headers: new Headers(),
         json: async () => ({ id: 'AbCdEf123456' }),
       } as unknown as Response;
-      globalThis.fetch = vi.fn().mockResolvedValue(okResponse);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse));
 
       await fetchDocument('AbCdEf123456', 'http://localhost:8787');
       await fetchDocument('AbCdEf123456', 'http://localhost:8787', fetch, {
@@ -418,7 +433,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         headers: new Headers(),
         json: async () => ({ id: 'AbCdEf123456' }),
       } as unknown as Response;
-      globalThis.fetch = vi.fn().mockResolvedValue(okResponse);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse));
 
       await fetchDocument('AbCdEf123456', 'http://localhost:8787', undefined, {
         token: 'pt_edt_x',
@@ -434,12 +449,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('`includeCredentials` を指定した場合、別のオリジンの API へセッションの Cookie を送る設定でGETリクエストを送信する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ id: 'AbCdEf123456' }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ id: 'AbCdEf123456' }),
+        } as unknown as Response),
+      );
 
       await fetchDocument('AbCdEf123456', 'http://localhost:8787', undefined, {
         includeCredentials: true,
@@ -451,16 +469,19 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('存在しないまたは期限切れドキュメントの場合に404のApiErrorをthrowする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 404,
-        headers: new Headers(),
-        json: async () => ({
-          error: {
-            message: 'ドキュメントが見つかりません。',
-          },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 404,
+          headers: new Headers(),
+          json: async () => ({
+            error: {
+              message: 'ドキュメントが見つかりません。',
+            },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(
         fetchDocument('NotExist1234', 'http://localhost:8787'),
@@ -516,12 +537,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         attachments: [],
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => mockDocument,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => mockDocument,
+        } as unknown as Response),
+      );
 
       await fetchDocument('AbCdEf123456', 'http://localhost:8787', fetch, {
         cookie: 'patto_doc_auth_AbCdEf123456=dummy.jwt.token',
@@ -539,17 +563,20 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('パスコード保護中で本文が伏せられた 401 は、既定では成功にせず、保護情報を持つ ProtectedDocumentError を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-        json: async () => ({
-          error: {
-            message: 'このドキュメントはパスコードで保護されています。',
-          },
-          document: { id: 'ProtDoc12345', content: '', isProtected: true },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({
+            error: {
+              message: 'このドキュメントはパスコードで保護されています。',
+            },
+            document: { id: 'ProtDoc12345', content: '', isProtected: true },
+          }),
+        } as unknown as Response),
+      );
 
       const error = await fetchDocument(
         'ProtDoc12345',
@@ -576,17 +603,20 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         attachments: [],
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-        json: async () => ({
-          error: {
-            message: 'このドキュメントはパスコードで保護されています。',
-          },
-          document: protectedDoc,
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({
+            error: {
+              message: 'このドキュメントはパスコードで保護されています。',
+            },
+            document: protectedDoc,
+          }),
+        } as unknown as Response),
+      );
 
       const result = await fetchDocument(
         'ProtDoc12345',
@@ -629,7 +659,10 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     } as unknown as Response;
 
     it('`allowMasked` を指定すると、原因のフォルダを `protectedFolder` として返却する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(folderProtectedResponse);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(folderProtectedResponse),
+      );
 
       const result = await fetchDocument(
         'FolderDoc123',
@@ -647,17 +680,20 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('文書自身の保護が原因の 401 は、`protectedFolder` を持たない。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-        json: async () => ({
-          error: {
-            message: 'このドキュメントはパスコードで保護されています。',
-          },
-          document: { id: 'ProtDoc12345', content: '', isProtected: true },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({
+            error: {
+              message: 'このドキュメントはパスコードで保護されています。',
+            },
+            document: { id: 'ProtDoc12345', content: '', isProtected: true },
+          }),
+        } as unknown as Response),
+      );
 
       const result = await fetchDocument(
         'ProtDoc12345',
@@ -670,7 +706,10 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('`allowMasked` を指定しない場合の `ProtectedDocumentError` も、原因のフォルダを持つ。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue(folderProtectedResponse);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(folderProtectedResponse),
+      );
 
       const error = await fetchDocument(
         'FolderDoc123',
@@ -690,12 +729,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         expiresAt: '2026-11-01T00:00:00.000Z',
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => mockResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => mockResponse,
+        } as unknown as Response),
+      );
 
       const result = await verifyPasscode(
         'ProtDoc12345',
@@ -716,14 +758,17 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('パスコード不一致時に 401 の `ApiError` を throw する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-        json: async () => ({
-          error: { message: 'パスコードが一致しません。' },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({
+            error: { message: 'パスコードが一致しません。' },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(
         verifyPasscode('ProtDoc12345', 'wrong-pass', 'http://localhost:8787'),
@@ -741,12 +786,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     };
 
     it('slug をエンコードして取得し、認証情報を含めて送る。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers({ 'Cache-Control': 'public, max-age=10' }),
-        json: async () => detail,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'Cache-Control': 'public, max-age=10' }),
+          json: async () => detail,
+        } as unknown as Response),
+      );
 
       const result = await fetchFolder({
         slug: 'a b/c',
@@ -782,20 +830,23 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('保護のフォルダで認証が無いときは、フォルダの情報を持つ ProtectedFolderError を投げる。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-        json: async () => ({
-          error: { message: 'このフォルダはパスコードで保護されています。' },
-          folder: {
-            id: 'f1',
-            slug: 'secret',
-            title: '内輪',
-            isProtected: true,
-          },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({
+            error: { message: 'このフォルダはパスコードで保護されています。' },
+            folder: {
+              id: 'f1',
+              slug: 'secret',
+              title: '内輪',
+              isProtected: true,
+            },
+          }),
+        } as unknown as Response),
+      );
 
       const error = await fetchFolder({
         slug: 'secret',
@@ -808,12 +859,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('フォルダの情報が無い 401 は、通常の ApiError にする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-        json: async () => ({ error: { message: '認証が必要です。' } }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({ error: { message: '認証が必要です。' } }),
+        } as unknown as Response),
+      );
 
       const error = await fetchFolder({
         slug: 'secret',
@@ -826,12 +880,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('404 は、通常の ApiError にする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 404,
-        headers: new Headers(),
-        json: async () => ({ error: { message: '見つかりません。' } }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 404,
+          headers: new Headers(),
+          json: async () => ({ error: { message: '見つかりません。' } }),
+        } as unknown as Response),
+      );
 
       const error = await fetchFolder({
         slug: 'none',
@@ -845,14 +902,17 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('本文が読めない失敗は、既定のメッセージにする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        headers: new Headers(),
-        json: async () => {
-          throw new Error('不正な本文');
-        },
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          headers: new Headers(),
+          json: async () => {
+            throw new Error('不正な本文');
+          },
+        } as unknown as Response),
+      );
 
       await expect(
         fetchFolder({ slug: 'a', baseUrl: 'http://localhost:8787' }),
@@ -863,7 +923,10 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('接続に失敗したときは、ステータス 0 の ApiError にする。', async () => {
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('network down'));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new Error('network down')),
+      );
 
       await expect(
         fetchFolder({ slug: 'a', baseUrl: 'http://localhost:8787' }),
@@ -873,11 +936,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
   describe('verifyFolderPasscode', () => {
     it('パスコードを送り、認証情報を含めて照合する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ success: true, token: 't' }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, token: 't' }),
+        } as unknown as Response),
+      );
 
       const result = await verifyFolderPasscode(
         'secret',
@@ -898,13 +964,16 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('一致しないときは、ステータスとメッセージを持つ ApiError にする。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({
-          error: { message: 'パスコードが一致しません。' },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          json: async () => ({
+            error: { message: 'パスコードが一致しません。' },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(
         verifyFolderPasscode('secret', 'x', 'http://localhost:8787'),
@@ -915,7 +984,10 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('接続に失敗したときは、ステータス 0 の ApiError にする。', async () => {
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('network down'));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new Error('network down')),
+      );
 
       await expect(
         verifyFolderPasscode('secret', 'x', 'http://localhost:8787'),
@@ -933,12 +1005,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     };
 
     it('範囲の指定をクエリへ付け、件数の一覧と Cache-Control を返す。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers({ 'Cache-Control': 'public, max-age=30' }),
-        json: async () => okResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'Cache-Control': 'public, max-age=30' }),
+          json: async () => okResponse,
+        } as unknown as Response),
+      );
 
       const result = await fetchTagCounts({
         folder: 'study-memo',
@@ -961,12 +1036,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('範囲を指定しない公開一覧の件数は、credentials を付けずに取得する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], basis: 'recent' }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], basis: 'recent' }),
+        } as unknown as Response),
+      );
 
       await fetchTagCounts({ baseUrl: 'http://localhost:8787' });
 
@@ -977,12 +1055,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('mine: true の件数は、mine=true と credentials: include を付けて取得する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => okResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => okResponse,
+        } as unknown as Response),
+      );
 
       await fetchTagCounts({ mine: true, baseUrl: 'http://localhost:8787' });
 
@@ -993,12 +1074,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('APIがエラーを返した場合、本文のメッセージを持つ `ApiError` を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        headers: new Headers(),
-        json: async () => ({ error: { message: 'ログインが必要です。' } }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({ error: { message: 'ログインが必要です。' } }),
+        } as unknown as Response),
+      );
 
       await expect(
         fetchTagCounts({ mine: true, baseUrl: 'http://localhost:8787' }),
@@ -1010,14 +1094,17 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('本文が読めないエラー応答では、既定のメッセージを持つ `ApiError` を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        headers: new Headers(),
-        json: async () => {
-          throw new Error('invalid json');
-        },
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          headers: new Headers(),
+          json: async () => {
+            throw new Error('invalid json');
+          },
+        } as unknown as Response),
+      );
 
       await expect(
         fetchTagCounts({ baseUrl: 'http://localhost:8787' }),
@@ -1028,7 +1115,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('ネットワーク障害時は、ステータス 0 の `ApiError` を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('offline'));
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
 
       await expect(
         fetchTagCounts({ baseUrl: 'http://localhost:8787' }),
@@ -1057,12 +1144,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       const mockHeaders = new Headers();
       mockHeaders.set('Cache-Control', 'public, max-age=10');
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: mockHeaders,
-        json: async () => mockListResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: mockHeaders,
+          json: async () => mockListResponse,
+        } as unknown as Response),
+      );
 
       const result = await fetchDocuments({
         page: 2,
@@ -1080,17 +1170,20 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('ids が API の上限を超える場合は先頭から上限件数だけを送る。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({
-          items: [],
-          page: 1,
-          limit: 12,
-          hasNext: false,
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            items: [],
+            page: 1,
+            limit: 12,
+            hasNext: false,
+          }),
+        } as unknown as Response),
+      );
 
       const ids = Array.from(
         { length: 101 },
@@ -1108,17 +1201,20 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('ids の重複は上限の件数に含めずに除いて送る。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({
-          items: [],
-          page: 1,
-          limit: 12,
-          hasNext: false,
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            items: [],
+            page: 1,
+            limit: 12,
+            hasNext: false,
+          }),
+        } as unknown as Response),
+      );
 
       const ids = Array.from(
         { length: 100 },
@@ -1144,12 +1240,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         hasNext: false,
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => mockListResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => mockListResponse,
+        } as unknown as Response),
+      );
 
       await fetchDocuments({
         mine: true,
@@ -1163,12 +1262,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('tag、folder、descendants を指定するとクエリへ付け、フォルダの指定では credentials: include を付与する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+        } as unknown as Response),
+      );
 
       await fetchDocuments({
         folder: 'study-memo',
@@ -1186,12 +1288,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('mine とタグの式を同時に指定すると、AND の絞り込みとしてクエリへ付ける。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+        } as unknown as Response),
+      );
 
       await fetchDocuments({
         mine: true,
@@ -1207,12 +1312,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('mine と expiry を指定すると、expiry をクエリへ付ける。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+        } as unknown as Response),
+      );
 
       await fetchDocuments({
         mine: true,
@@ -1227,12 +1335,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('mine でない expiry は、API が受け付けないため、クエリへ付けない。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+        } as unknown as Response),
+      );
 
       await fetchDocuments({
         expiry: 'grace',
@@ -1246,12 +1357,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('folder を指定しない descendants は、クエリへ付けず、credentials も付与しない。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+        } as unknown as Response),
+      );
 
       await fetchDocuments({
         descendants: true,
@@ -1265,12 +1379,15 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('前後が空白だけのタグの式と、descendants: false は、クエリへ付けない。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ items: [], page: 1, limit: 12, hasNext: false }),
+        } as unknown as Response),
+      );
 
       await fetchDocuments({
         tag: '   ',
@@ -1296,7 +1413,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         } as unknown as Response);
 
       it('folder と一緒なら、前後の空白を除いてクエリへ付ける。', async () => {
-        globalThis.fetch = okResponse();
+        vi.stubGlobal('fetch', okResponse());
         await fetchDocuments({
           folder: 'study-memo',
           q: '  設計 メモ ',
@@ -1309,7 +1426,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       });
 
       it('mine と一緒でも付ける。', async () => {
-        globalThis.fetch = okResponse();
+        vi.stubGlobal('fetch', okResponse());
         await fetchDocuments({
           mine: true,
           q: 'rust',
@@ -1322,7 +1439,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       });
 
       it('folder も mine も無いときと、空白だけのときは、付けない。', async () => {
-        globalThis.fetch = okResponse();
+        vi.stubGlobal('fetch', okResponse());
         await fetchDocuments({ q: 'rust', baseUrl: 'http://localhost:8787' });
         await fetchDocuments({
           folder: 'study-memo',
@@ -1336,14 +1453,17 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('APIエラー時に適切な `ApiError` を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        headers: new Headers(),
-        json: async () => ({
-          error: { message: '一覧取得エラー。' },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          headers: new Headers(),
+          json: async () => ({
+            error: { message: '一覧取得エラー。' },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(fetchDocuments()).rejects.toThrow('一覧取得エラー。');
     });
@@ -1359,11 +1479,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         updatedAt: '2026-10-31T00:00:00.000Z',
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => mockResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => mockResponse,
+        } as unknown as Response),
+      );
 
       const result = await claimDocument(
         'valid-slug-12',
@@ -1384,15 +1507,19 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('所有権移譲APIエラー時に `ApiError` を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 409,
-        json: async () => ({
-          error: {
-            message: 'このドキュメントは既に別のアカウントに所有されています。',
-          },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 409,
+          json: async () => ({
+            error: {
+              message:
+                'このドキュメントは既に別のアカウントに所有されています。',
+            },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(
         claimDocument(
@@ -1408,11 +1535,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
   describe('fetchSiteConfig', () => {
     it('サイト設定を取得し、Cookie を送らずに要求。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ allowAnonymousUpload: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ allowAnonymousUpload: false }),
+        } as unknown as Response),
+      );
 
       const config = await fetchSiteConfig('http://localhost:8787');
 
@@ -1427,10 +1557,13 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('応答の状態が不正な場合、状態を持つ ApiError で失敗。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+        } as unknown as Response),
+      );
 
       await expect(
         fetchSiteConfig('http://localhost:8787'),
@@ -1438,11 +1571,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('応答の形式が不正な場合、ApiError で失敗。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ allowAnonymousUpload: 'false' }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ allowAnonymousUpload: 'false' }),
+        } as unknown as Response),
+      );
 
       await expect(
         fetchSiteConfig('http://localhost:8787'),
@@ -1450,7 +1586,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('接続に失敗した場合、状態 0 の ApiError で失敗。', async () => {
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('network'));
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
 
       await expect(
         fetchSiteConfig('http://localhost:8787'),
@@ -1467,11 +1603,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         avatarUrl: null,
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ user: mockUser }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ user: mockUser }),
+        } as unknown as Response),
+      );
 
       const user = await fetchCurrentUser('http://localhost:8787');
       expect(user).toEqual(mockUser);
@@ -1482,32 +1621,41 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('未認証時は null を返却する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ user: null }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ user: null }),
+        } as unknown as Response),
+      );
 
       const user = await fetchCurrentUser('http://localhost:8787');
       expect(user).toBeNull();
     });
 
     it('401 の応答は、未ログインとして null を返却する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({ error: { message: 'ログインが必要です。' } }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          json: async () => ({ error: { message: 'ログインが必要です。' } }),
+        } as unknown as Response),
+      );
 
       expect(await fetchCurrentUser('http://localhost:8787')).toBeNull();
     });
 
     it('5xx の応答は、未ログインとして扱わず、ステータスを保持した ApiError を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        json: async () => ({}),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 503,
+          json: async () => ({}),
+        } as unknown as Response),
+      );
 
       await expect(
         fetchCurrentUser('http://localhost:8787'),
@@ -1515,9 +1663,10 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('通信に失敗した場合は、未ログインとして扱わず、status が 0 の ApiError を送出する。', async () => {
-      globalThis.fetch = vi
-        .fn()
-        .mockRejectedValue(new TypeError('Failed to fetch'));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+      );
 
       await expect(
         fetchCurrentUser('http://localhost:8787'),
@@ -1525,13 +1674,16 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('応答の本文を解釈できない場合は、未ログインとして扱わず ApiError を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => {
-          throw new SyntaxError('Unexpected token');
-        },
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => {
+            throw new SyntaxError('Unexpected token');
+          },
+        } as unknown as Response),
+      );
 
       await expect(
         fetchCurrentUser('http://localhost:8787'),
@@ -1541,11 +1693,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
   describe('fetchDocumentOwnership', () => {
     it('所有者の照会 API へ Cookie 付きで GET し、結果の真偽値を返す。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ isOwner: true }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ isOwner: true }),
+        } as unknown as Response),
+      );
 
       const isOwner = await fetchDocumentOwnership(
         'AbCdEf123456',
@@ -1560,11 +1715,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('所有者でない場合は false を返す。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ isOwner: false }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ isOwner: false }),
+        } as unknown as Response),
+      );
 
       expect(
         await fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
@@ -1572,11 +1730,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('エラー応答と通信の失敗では、所有者でないとは扱わず ApiError を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        json: async () => ({ error: { message: '障害です。' } }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: { message: '障害です。' } }),
+        } as unknown as Response),
+      );
       await expect(
         fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
       ).rejects.toMatchObject({
@@ -1585,20 +1746,24 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         message: '障害です。',
       });
 
-      globalThis.fetch = vi
-        .fn()
-        .mockRejectedValue(new TypeError('Failed to fetch'));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+      );
       await expect(
         fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
       ).rejects.toMatchObject({ name: 'ApiError', status: 0 });
     });
 
     it('応答が契約の形でない場合は、ApiError を送出する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ isOwner: 'yes' }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ isOwner: 'yes' }),
+        } as unknown as Response),
+      );
 
       await expect(
         fetchDocumentOwnership('AbCdEf123456', 'http://localhost:8787'),
@@ -1614,11 +1779,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     };
 
     it('トークンを指定すると Authorization に付け、セッションの Cookie も送る設定で PUT する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({}),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({}),
+        } as unknown as Response),
+      );
 
       await updateDocument(
         'AbCdEf123456',
@@ -1636,11 +1804,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('トークンが null のときは Authorization を付けず、Cookie のセッションで認可させる。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({}),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({}),
+        } as unknown as Response),
+      );
 
       await updateDocument(
         'AbCdEf123456',
@@ -1657,11 +1828,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
   describe('logout', () => {
     it('正常時にログアウトAPIへPOSTリクエストを送信する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ success: true }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true }),
+        } as unknown as Response),
+      );
 
       const result = await logout('http://localhost:8787');
       expect(result).toEqual({ success: true });
@@ -1679,11 +1853,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         message: '通報を受け付けました。',
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => mockResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => mockResponse,
+        } as unknown as Response),
+      );
 
       const result = await reportDocument(
         'AbCdEf123456',
@@ -1713,13 +1890,16 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('APIエラー時に適切なエラーメッセージを含む ApiError を投げる。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 400,
-        json: async () => ({
-          error: { message: '入力内容に誤りがあります。' },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: { message: '入力内容に誤りがあります。' },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(
         reportDocument(
@@ -1748,11 +1928,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         ],
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => mockResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => mockResponse,
+        } as unknown as Response),
+      );
 
       const result = await fetchUserTokens('http://localhost:8787');
       expect(result).toEqual(mockResponse);
@@ -1766,13 +1949,16 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('APIエラー時に適切なエラーメッセージを含む ApiError を投げる。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({
-          error: { message: '認証が必要です。' },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          json: async () => ({
+            error: { message: '認証が必要です。' },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(fetchUserTokens('http://localhost:8787')).rejects.toThrow(
         '認証が必要です。',
@@ -1797,11 +1983,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
         createdAt: '2026-11-01T00:00:00.000Z',
       };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 201,
-        json: async () => mockResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 201,
+          json: async () => mockResponse,
+        } as unknown as Response),
+      );
 
       const result = await createUserToken(
         mockPayload,
@@ -1822,13 +2011,16 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('APIエラー時に適切なエラーメッセージを含む ApiError を投げる。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 400,
-        json: async () => ({
-          error: { message: 'トークン名を入力してください。' },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: { message: 'トークン名を入力してください。' },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(
         createUserToken(
@@ -1847,11 +2039,14 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     it('正常時にDELETEリクエストを送信し、削除完了結果を取得する。', async () => {
       const mockResponse = { success: true };
 
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => mockResponse,
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => mockResponse,
+        } as unknown as Response),
+      );
 
       const result = await deleteUserToken(
         'token-to-delete',
@@ -1868,13 +2063,16 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
     });
 
     it('APIエラー時に適切なエラーメッセージを含む ApiError を投げる。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 404,
-        json: async () => ({
-          error: { message: '指定されたトークンが見つかりません。' },
-        }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 404,
+          json: async () => ({
+            error: { message: '指定されたトークンが見つかりません。' },
+          }),
+        } as unknown as Response),
+      );
 
       await expect(
         deleteUserToken('missing-token-id', 'http://localhost:8787'),

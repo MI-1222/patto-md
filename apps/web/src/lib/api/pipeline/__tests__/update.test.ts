@@ -27,14 +27,8 @@ import {
 } from '@patto-md/shared';
 
 describe('ドキュメント更新パイプラインの統合テスト', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     vi.restoreAllMocks();
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
   });
 
   it('既存アセットを維持しつつ、新規画像と更新後Markdownがアップロードされて更新コミットが完了すること', async () => {
@@ -67,9 +61,9 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
     let updateRequestBody: unknown = null;
     let authHeader: string | null = null;
 
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const body = JSON.parse(init?.body as string) as {
             files: { name: string; size: number; type: string }[];
@@ -123,7 +117,8 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
         }
 
         return new Response('Not Found', { status: 404 });
-      });
+      }),
+    );
 
     const progressStages: string[] = [];
     const result = await executeUpdatePipeline({
@@ -171,9 +166,9 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
   it('編集の元にした版の更新日時を指定した場合は、更新の要求に含めることに成功。', async () => {
     const documentId = 'test-slug-789';
     let updateRequestBody: Record<string, unknown> | null = null;
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const response: UploadSignResponse = {
             files: [
@@ -202,7 +197,8 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
           updatedAt: '2026-10-31T10:00:00.000Z',
         };
         return new Response(JSON.stringify(response), { status: 200 });
-      });
+      }),
+    );
 
     await executeUpdatePipeline({
       documentId,
@@ -222,9 +218,9 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
   it('編集の元にした版の更新日時を指定しない場合は、更新の要求に含めないことに成功。', async () => {
     const documentId = 'test-slug-790';
     let updateRequestBody: Record<string, unknown> | null = null;
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const response: UploadSignResponse = {
             files: [
@@ -253,7 +249,8 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
           updatedAt: '2026-10-31T10:00:00.000Z',
         };
         return new Response(JSON.stringify(response), { status: 200 });
-      });
+      }),
+    );
 
     await executeUpdatePipeline({
       documentId,
@@ -273,9 +270,9 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
     const updatedTitle = '本文のみ修正';
     const updatedMarkdown = '# 本文のみ修正\nテキストを更新しました。';
 
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, _init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, _init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const response: UploadSignResponse = {
             files: [
@@ -315,7 +312,8 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
         }
 
         return new Response('Not Found', { status: 404 });
-      });
+      }),
+    );
 
     const result = await executeUpdatePipeline({
       documentId,
@@ -373,7 +371,7 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
 
   it('未解決の画像があれば、署名を求めずに、未解決のパスを持つ UnresolvedImagesError で中止。', async () => {
     const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     const error = await executeUpdatePipeline({
       documentId: 'slug-test',
@@ -397,9 +395,9 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
     const documentId = 'slug-allowed';
     /** 署名を求めたファイルの名前。 */
     const signedNames: string[] = [];
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const body = JSON.parse(init?.body as string) as {
             files: { name: string }[];
@@ -423,7 +421,8 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
         return new Response(JSON.stringify({ id: documentId }), {
           status: 200,
         });
-      });
+      }),
+    );
 
     await executeUpdatePipeline({
       documentId,
@@ -491,9 +490,9 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
       let signedCount = 0;
       /** アップロードした本文。 */
       let uploadedMarkdown: string | null = null;
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation(async (url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
           if (url.includes('/api/upload/sign')) {
             const body = JSON.parse(init?.body as string) as {
               files: { name: string }[];
@@ -521,7 +520,8 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
           return new Response(JSON.stringify({ id: documentId }), {
             status: 200,
           });
-        });
+        }),
+      );
 
       await executeUpdatePipeline({
         documentId,
@@ -568,7 +568,7 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
   });
 
   it('原本のメタデータを除去できない画像は、署名の前に ImageMetadataError で中止。', async () => {
-    globalThis.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
 
     await expect(
       executeUpdatePipeline({
@@ -587,7 +587,7 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
 
   it('変換できる環境でも、10MB を超える APNG は再エンコードせず、署名の前にファイル名付きのエラーで中止。', async () => {
     const { createImageBitmapMock, restore } = mockCanvasEncodingEnvironment();
-    globalThis.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
     try {
       await expect(
         executeUpdatePipeline({
@@ -616,26 +616,23 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
 });
 
 describe('updateDocument クライアントAPI関数の検証', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
-  });
-
   it('APIエラー発生時にステータスコードとメッセージを保持したApiErrorをスローすること', async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: { message: '更新権限がありません。' },
-        }),
-        {
-          status: 403,
-          headers: { 'Content-Type': 'application/json' },
-        },
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: { message: '更新権限がありません。' },
+          }),
+          {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
       ),
     );
 
@@ -678,30 +675,28 @@ describe('更新の統合の要否の判定 (`isDocumentModifiedError`)', () => 
   });
 
   it('更新の応答の 409 から、統合が要る断りを読み取ることに成功。', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: {
-            message: '更新されています。',
-            details: { reason: DOCUMENT_MODIFIED_REASON },
-          },
-        }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } },
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              message: '更新されています。',
+              details: { reason: DOCUMENT_MODIFIED_REASON },
+            },
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        ),
       ),
     );
-    try {
-      const error = await updateDocument(
-        'test-id',
-        { title: 'T', contentR2Key: 'k.md', attachments: [] },
-        'token',
-        'https://api.example.com',
-      ).catch((caught: unknown) => caught);
+    const error = await updateDocument(
+      'test-id',
+      { title: 'T', contentR2Key: 'k.md', attachments: [] },
+      'token',
+      'https://api.example.com',
+    ).catch((caught: unknown) => caught);
 
-      expect(isDocumentModifiedError(error)).toBe(true);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    expect(isDocumentModifiedError(error)).toBe(true);
   });
 });
 
@@ -876,9 +871,9 @@ describe('resolveUpdateExpiration 有効期限判定関数の検証', () => {
       let signedFileName = '';
       let updateAttachments: unknown[] = [];
 
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation(async (url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
           if (url.includes('/api/upload/sign')) {
             const body = JSON.parse(init?.body as string);
             signedFileName = body.files[0].name;
@@ -926,7 +921,8 @@ describe('resolveUpdateExpiration 有効期限判定関数の検証', () => {
           }
 
           return new Response('Not Found', { status: 404 });
-        });
+        }),
+      );
 
       await executeUpdatePipeline({
         documentId,
@@ -951,10 +947,7 @@ describe('resolveUpdateExpiration 有効期限判定関数の検証', () => {
 });
 
 describe('更新で本文の署名に申告する大きさ', () => {
-  const originalFetch = globalThis.fetch;
-
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
@@ -970,9 +963,9 @@ describe('更新で本文の署名に申告する大きさ', () => {
     /** PUT した本体。キーは URL。 */
     const uploadedBodies = new Map<string, Blob>();
 
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const body = JSON.parse(init?.body as string) as {
             files: { name: string; size: number; type: string }[];
@@ -1015,7 +1008,8 @@ describe('更新で本文の署名に申告する大きさ', () => {
           return Response.json(response);
         }
         return new Response(null, { status: 404 });
-      });
+      }),
+    );
 
     await executeUpdatePipeline({
       documentId,
@@ -1044,13 +1038,11 @@ describe('更新で本文の署名に申告する大きさ', () => {
 });
 
 describe('無期限の文書の更新の署名', () => {
-  const originalFetch = globalThis.fetch;
   const documentId = 'AbCdEf123456';
   /** 実在する形式 (`pt_mod_` と 43 文字) の更新用のトークン。 */
   const token = `pt_mod_${'a'.repeat(43)}`;
 
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
@@ -1064,9 +1056,9 @@ describe('無期限の文書の更新の署名', () => {
   ) => {
     let signInit: RequestInit | undefined;
     let updateInit: RequestInit | undefined;
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           signInit = init;
           const body = JSON.parse(init?.body as string) as {
@@ -1104,7 +1096,8 @@ describe('無期限の文書の更新の署名', () => {
           return Response.json(response);
         }
         return new Response(null, { status: 404 });
-      });
+      }),
+    );
 
     await executeUpdatePipeline({
       documentId,

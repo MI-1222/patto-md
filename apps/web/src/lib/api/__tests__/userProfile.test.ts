@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../client';
 import { fetchUserProfile, updateUserProfile } from '../userProfile';
 
@@ -13,16 +13,11 @@ function json(body: unknown, status = 200) {
 }
 
 describe('表示名の API クライアント(`userProfile`)', () => {
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   it('取得は Cookie を送り、表示名を返す。', async () => {
