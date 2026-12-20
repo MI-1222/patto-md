@@ -20,7 +20,7 @@ import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../../turnstile';
 import { AnonymousUploadWarning } from '../notices/AnonymousUploadWarning';
 import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
-import { compareRelativePaths } from './useFileDrop';
+import { compareRelativePaths } from '../../../lib/publish/scanFiles';
 import type {
   NonImageNotation,
   NonImageNotationKind,
