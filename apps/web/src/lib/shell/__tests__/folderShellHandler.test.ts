@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SHELL_TOKENS } from '../../viewer/shellTemplate';
-import type { ViewerShellEnv } from '../../viewer/shellHandler';
-import { FOLDER_SHELL_ASSET_PATH, handleFolderShell } from '../shellHandler';
+import { SHELL_TOKENS } from '../shellTemplate';
+import type { ViewerShellEnv } from '../viewerShellHandler';
+import {
+  FOLDER_SHELL_ASSET_PATH,
+  handleFolderShell,
+} from '../folderShellHandler';
 
 /** 目印を持つ、殻の代わりの HTML。 */
 const TEMPLATE = [

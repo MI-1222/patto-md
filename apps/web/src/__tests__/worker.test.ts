@@ -7,12 +7,12 @@ vi.mock('@astrojs/cloudflare/entrypoints/server.js', () => ({
 }));
 
 const handleViewerShellMock = vi.fn();
-vi.mock('../lib/viewer/shellHandler', () => ({
+vi.mock('../lib/shell/viewerShellHandler', () => ({
   handleViewerShell: (...args: unknown[]) => handleViewerShellMock(...args),
 }));
 
 const handleFolderShellMock = vi.fn();
-vi.mock('../lib/folders/shellHandler', () => ({
+vi.mock('../lib/shell/folderShellHandler', () => ({
   handleFolderShell: (...args: unknown[]) => handleFolderShellMock(...args),
 }));
 

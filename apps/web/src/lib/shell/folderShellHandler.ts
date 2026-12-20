@@ -3,7 +3,7 @@
  *
  * Astro の SSR を通さず、API で取ったフォルダの名前と説明、ビルドで作った静的な殻の HTML だけで応答する。
  * Free プランの CPU 時間の上限 (1 リクエスト 10ms) に収めるための経路である。
- * 閲覧ページの殻 (`viewer/shellHandler.ts`) と同じ環境変数 `VIEWER_SHELL` で有効にする。
+ * 閲覧ページの殻 (`viewerShellHandler.ts`) と同じ環境変数 `VIEWER_SHELL` で有効にする。
  * 殻で扱えない場合は `null` を返し、呼び出し側が従来の SSR の処理へ渡す。
  */
 
@@ -18,9 +18,12 @@ import {
   createCanonicalRedirectResponse,
   resolveCanonicalRedirect,
 } from '../site/canonical-redirect';
-import { buildShellHtml } from '../viewer/shellTemplate';
-import type { ViewerShellEnv } from '../viewer/shellHandler';
-import { buildFolderPath, parseFolderSlugFromPath } from './folderView';
+import { buildShellHtml } from './shellTemplate';
+import type { ViewerShellEnv } from './viewerShellHandler';
+import {
+  buildFolderPath,
+  parseFolderSlugFromPath,
+} from '../folders/folderView';
 
 /** 殻の HTML の、資産としてのパス。`src/pages/folder-shell.astro` がビルドで作る。 */
 export const FOLDER_SHELL_ASSET_PATH = '/folder-shell';

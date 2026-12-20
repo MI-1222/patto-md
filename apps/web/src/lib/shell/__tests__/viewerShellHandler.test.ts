@@ -5,7 +5,7 @@ import {
   handleViewerShell,
   VIEWER_SHELL_ASSET_PATH,
   type ViewerShellEnv,
-} from '../shellHandler';
+} from '../viewerShellHandler';
 
 /** 目印を持つ、殻の代わりの HTML。 */
 const TEMPLATE = [

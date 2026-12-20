@@ -11,8 +11,8 @@ import type { SSRManifest } from 'astro';
 import {
   handleViewerShell,
   type ViewerShellEnv,
-} from './lib/viewer/shellHandler';
-import { handleFolderShell } from './lib/folders/shellHandler';
+} from './lib/shell/viewerShellHandler';
+import { handleFolderShell } from './lib/shell/folderShellHandler';
 
 /**
  * Astro の既定の入口を包んだ入口を作る。
