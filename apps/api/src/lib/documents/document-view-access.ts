@@ -31,7 +31,13 @@ import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
 import { isOwnedBy } from '../auth/ownership.ts';
 
 /** 閲覧の判定に使う、文書の列。 */
-export type DocumentViewTarget = Pick<
+export type DocumentViewTarget = {
+  /**
+   * 文書が所属するフォルダの実効の公開範囲。文書の取得と同じ問い合わせで引いた場合に渡す。
+   * フォルダに所属しない文書と、所属するフォルダの行が無い文書は `null`。省略した場合は、フォルダを引いて確かめる。
+   */
+  folder_visibility?: FolderRecord['effective_visibility'] | null;
+} & Pick<
   DocumentRecord,
   | 'id'
   | 'visibility'
@@ -117,6 +123,16 @@ async function findProtectedFolder(
   | { ok: false; access: DocumentViewAccess }
 > {
   if (!doc.folder_id) {
+    return { ok: true, folder: null };
+  }
+  // 公開範囲を文書の取得と同時に引いている場合は、保護のフォルダだけを全列で引き直す。
+  if (doc.folder_visibility === null) {
+    return { ok: false, access: { status: 'not-found' } };
+  }
+  if (
+    doc.folder_visibility !== undefined &&
+    doc.folder_visibility !== 'protected'
+  ) {
     return { ok: true, folder: null };
   }
   try {

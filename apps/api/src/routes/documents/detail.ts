@@ -11,6 +11,7 @@ import {
   RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
   type AttachmentRecord,
   type DocumentFolderSummary,
+  type FolderRecord,
   type DocumentRecord,
   type DocumentResponse,
   SLUG_PATTERN,
@@ -87,6 +88,8 @@ interface DocumentDetailExtras {
   tags_json: string | null;
   /** 公開のフォルダの要約の JSON。所属しない場合と、公開でないフォルダの場合は `null`。 */
   folder_json: string | null;
+  /** 所属するフォルダの実効の公開範囲。所属しない場合と、フォルダの行が無い場合は `null`。 */
+  folder_visibility: FolderRecord['effective_visibility'] | null;
   /** OGP 画像の R2 キー。無い場合は `null`。 */
   ogp_image_key: string | null;
   /** 公開時に保存した説明文。無い場合は `null`。 */
@@ -179,7 +182,7 @@ detailRouter.get('/:id', async (c) => {
   // D1からのメタデータ取得およびオンデマンド有効期限判定(遅延評価)。
   let doc: (DocumentRecord & DocumentDetailExtras) | null = null;
   try {
-    // タグと公開のフォルダの要約は、部分問い合わせで同じ 1 回の問い合わせに含める。
+    // タグ、公開のフォルダの要約、フォルダの実効の公開範囲は、部分問い合わせで同じ 1 回の問い合わせに含める。
     doc = await c.env.DB.prepare(
       `SELECT
         id,
@@ -204,7 +207,8 @@ detailRouter.get('/:id', async (c) => {
         )) AS tags_json,
         (SELECT json_object('id', f.id, 'slug', f.slug, 'title', f.title)
           FROM folders f
-          WHERE f.id = documents.folder_id AND f.effective_visibility = 'public') AS folder_json
+          WHERE f.id = documents.folder_id AND f.effective_visibility = 'public') AS folder_json,
+        (SELECT f.effective_visibility FROM folders f WHERE f.id = documents.folder_id) AS folder_visibility
       FROM documents
       WHERE id = ?
         AND status = 'published'
