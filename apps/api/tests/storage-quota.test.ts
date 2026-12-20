@@ -22,7 +22,7 @@ import {
   MAX_DOCUMENTS_PER_OWNER,
   MAX_STORAGE_BYTES_PER_OWNER,
 } from '../src/lib/storage/storage-quota.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createMemoryR2 } from './helpers/memory-r2.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

@@ -10,7 +10,7 @@ import {
   type DocumentListResponse,
 } from '@patto-md/shared';
 import { createSessionToken } from '../src/lib/auth/session.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 describe('ドキュメント所有権移譲(Claim)およびマイリストAPI', () => {

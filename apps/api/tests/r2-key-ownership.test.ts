@@ -11,7 +11,7 @@ import {
   findReferencedR2Keys,
   R2KeyInUseError,
 } from '../src/lib/documents/document-store.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { nextClientIp } from './helpers/request.ts';

@@ -12,7 +12,7 @@ import {
   RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import { tagsRouter } from '../src/routes/tags.ts';
 import type { AppEnv } from '../src/types.ts';
 

@@ -11,7 +11,7 @@ import {
   revokeCollabSessions,
   revokeFolderCollabSessions,
 } from '../src/collab/collab-revoke.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';

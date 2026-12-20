@@ -18,7 +18,7 @@ import {
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
 import { assetsRouter } from '../src/routes/assets.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';

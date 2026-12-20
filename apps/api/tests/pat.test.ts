@@ -24,7 +24,7 @@ import {
   requirePatScope,
 } from '../src/middlewares/pat-auth.ts';
 import { authRouter } from '../src/routes/auth.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import { userTokensRouter } from '../src/routes/user-tokens.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';

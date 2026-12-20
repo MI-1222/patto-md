@@ -18,7 +18,7 @@ import {
   extractViewTokenFromCookie,
   verifyViewToken,
 } from '../src/lib/auth/view-token.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 describe('パスコードハッシュ化および定数時間検証 (`passcode.ts`)', () => {

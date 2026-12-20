@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { DocumentListResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';

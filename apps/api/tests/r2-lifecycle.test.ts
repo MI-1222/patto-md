@@ -20,7 +20,7 @@ import {
 } from '../src/lib/storage/r2.ts';
 import { createSessionToken } from '../src/lib/auth/session.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 
 describe('R2 オブジェクトキー設計およびライフサイクルプレフィックス', () => {

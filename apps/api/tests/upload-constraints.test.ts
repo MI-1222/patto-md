@@ -18,7 +18,7 @@ import {
 import { AwsV4Signer } from 'aws4fetch';
 import { Hono } from 'hono';
 import { headR2Object } from '../src/lib/storage/r2.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { nextClientIp } from './helpers/request.ts';

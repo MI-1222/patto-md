@@ -24,7 +24,7 @@ import {
   getFolderViewSubject,
   resolveViewTokenSecret,
 } from '../src/lib/auth/view-token.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';

@@ -12,7 +12,7 @@ import {
   type DocumentUpdateRequest,
   type z,
 } from '@patto-md/shared';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 /**

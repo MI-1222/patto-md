@@ -15,7 +15,7 @@ import {
   relocateRevisionR2Key,
   resolveRevisionActor,
 } from '../src/lib/documents/document-revisions.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRacingDb, type RacingDbHooks } from './helpers/racing-db.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

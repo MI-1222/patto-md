@@ -11,7 +11,7 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { MAX_STORAGE_BYTES_PER_OWNER } from '../src/lib/storage/storage-quota.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createMemoryR2, type MemoryR2Hooks } from './helpers/memory-r2.ts';
 import { createSqliteD1, type SqliteD1Hooks } from './helpers/sqlite-d1.ts';
