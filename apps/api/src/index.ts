@@ -60,7 +60,7 @@ app.notFound((c) => {
   return c.json(
     {
       error: {
-        message: 'Not Found',
+        message: 'リソースが見つかりません。',
       },
     },
     404,
@@ -73,7 +73,7 @@ app.onError((error, c) => {
   return c.json(
     {
       error: {
-        message: 'Internal Server Error',
+        message: 'サーバーでエラーが発生しました。',
       },
     },
     500,
