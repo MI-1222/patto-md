@@ -13,26 +13,26 @@ import {
   CheckSvg,
   WarningSvg,
   SpinnerSvg,
-} from '../svg/FileIcons';
-import { EyeIcon, EyeSlashIcon, LockIcon } from '../svg/ActionIcons';
-import { PublishSvg } from '../svg/PublishIcon';
+} from '../../svg/FileIcons';
+import { EyeIcon, EyeSlashIcon, LockIcon } from '../../svg/ActionIcons';
+import { PublishSvg } from '../../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
-import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
-import { AnonymousUploadWarning } from './notices/AnonymousUploadWarning';
-import type { ParsedFiles, VirtualFile } from '../../lib/publish/types';
+import { TurnstileWidget, type TurnstileWidgetHandle } from '../../turnstile';
+import { AnonymousUploadWarning } from '../notices/AnonymousUploadWarning';
+import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
 import { compareRelativePaths } from './useFileDrop';
 import type {
   NonImageNotation,
   NonImageNotationKind,
   ReconciliationResult,
   ResolvedAsset,
-} from '../../lib/markdown';
+} from '../../../lib/markdown';
 import {
   describeDeletionSchedule,
   describeGracePeriodSummary,
-} from '../../lib/documents/gracePeriod';
-import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
-import { assessPublishFiles } from '../../lib/api/publishFiles';
+} from '../../../lib/documents/gracePeriod';
+import { getProgressBarFillStyle } from '../../../lib/ui/progressBar';
+import { assessPublishFiles } from '../../../lib/api/publishFiles';
 
 /**
  * ファイルサイズを人間が読みやすい形式に変換する。

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useMarkdownReconcile } from '../useMarkdownReconcile';
-import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
+import type { ParsedFiles, VirtualFile } from '../../../../lib/publish/types';
 
 // React 19 の act 環境フラグを有効化。
 (

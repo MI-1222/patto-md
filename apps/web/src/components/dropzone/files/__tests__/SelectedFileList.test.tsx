@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SelectedFileList } from '../SelectedFileList';
-import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
-import { parseMarkdown, reconcileAssets } from '../../../lib/markdown';
+import type { ParsedFiles, VirtualFile } from '../../../../lib/publish/types';
+import { parseMarkdown, reconcileAssets } from '../../../../lib/markdown';
 
-vi.mock('../../turnstile', () => ({
+vi.mock('../../../turnstile', () => ({
   TurnstileWidget: () => null,
 }));
 

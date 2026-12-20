@@ -1,13 +1,13 @@
 import React, { useMemo } from 'react';
 import type { Definition, Image, Root, RootContent } from 'mdast';
-import { WarningSvg } from '../svg/FileIcons';
-import { MermaidBlock } from '../mermaid';
+import { WarningSvg } from '../../svg/FileIcons';
+import { MermaidBlock } from '../../mermaid';
 import {
   collectDefinitions,
   isExternalUrl,
   isHostedAssetUrl,
   type ReconciliationResult,
-} from '../../lib/markdown';
+} from '../../../lib/markdown';
 
 /** ローカルプレビューコンポーネントのプロパティ定義。 */
 interface MarkdownPreviewProps {

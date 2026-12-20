@@ -6,9 +6,9 @@ import {
 import {
   shouldSkipCompression,
   MAX_RAW_IMAGE_FILE_SIZE,
-} from '../../lib/storage';
-import type { DropZoneStatus } from './types';
-import type { VirtualFile, ParsedFiles } from '../../lib/publish/types';
+} from '../../../lib/storage';
+import type { DropZoneStatus } from '../types';
+import type { VirtualFile, ParsedFiles } from '../../../lib/publish/types';
 
 /** Markdown とみなす MIME タイプ。 */
 const MARKDOWN_MIME_TYPES = ['text/markdown'];

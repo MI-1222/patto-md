@@ -1,15 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { fetchCurrentUser, getApiBaseUrl } from '../../lib/api/client';
-import { useFileDrop } from './useFileDrop';
-import { useMarkdownReconcile } from './useMarkdownReconcile';
+import { useFileDrop } from './files/useFileDrop';
+import { useMarkdownReconcile } from './files/useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
 import { useSiteConfig } from './useSiteConfig';
 import { LoginRequiredNotice } from './notices/LoginRequiredNotice';
 import { EditRestrictionNotice } from './notices/EditRestrictionNotice';
 import { AnonymousUploadWarning } from './notices/AnonymousUploadWarning';
-import { DropZone } from './DropZone';
-import { SelectedFileList } from './SelectedFileList';
-import { MissingAssetsModal } from './MissingAssetsModal';
+import { DropZone } from './files/DropZone';
+import { SelectedFileList } from './files/SelectedFileList';
+import { MissingAssetsModal } from './files/MissingAssetsModal';
 import { PublishDestinationFields } from '../destination/PublishDestinationFields';
 import { usePublishDestination } from '../destination/usePublishDestination';
 

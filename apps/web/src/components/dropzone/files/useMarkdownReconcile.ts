@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import type { ParsedFiles } from '../../lib/publish/types';
+import type { ParsedFiles } from '../../../lib/publish/types';
 import {
   parseMarkdown,
   replaceMarkdownImageUrls,
@@ -8,8 +8,8 @@ import {
 import {
   reconcileAssets,
   type ReconciliationResult,
-} from '../../lib/markdown/reconcile';
-import { assessPublishFiles } from '../../lib/api/publishFiles';
+} from '../../../lib/markdown/reconcile';
+import { assessPublishFiles } from '../../../lib/api/publishFiles';
 
 /**
  * Markdown解析および仮想ファイルマップ突合の統合フック戻り値の型定義。

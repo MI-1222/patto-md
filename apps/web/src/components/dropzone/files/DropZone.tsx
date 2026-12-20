@@ -1,6 +1,6 @@
 import { useRef } from 'react';
-import { CloudUploadSvg } from '../svg/CloudUploadIcon';
-import type { DropZoneStatus } from './types';
+import { CloudUploadSvg } from '../../svg/CloudUploadIcon';
+import type { DropZoneStatus } from '../types';
 
 /** ドロップゾーンプレゼンテーションコンポーネントのプロパティ定義。 */
 interface DropZoneProps {

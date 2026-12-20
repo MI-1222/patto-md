@@ -1,11 +1,11 @@
 import { useState, useRef } from 'react';
-import { CloseSvg, WarningSvg, ImageSvg } from '../svg/FileIcons';
-import { UploadSvg } from '../svg/UploadIcon';
+import { CloseSvg, WarningSvg, ImageSvg } from '../../svg/FileIcons';
+import { UploadSvg } from '../../svg/UploadIcon';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   EXTENSION_IMAGE_MIME_MAP,
 } from '@patto-md/shared';
-import type { MissingAsset } from '../../lib/markdown';
+import type { MissingAsset } from '../../../lib/markdown';
 
 /** 追加のファイル選択で受け付ける形式。公開できる画像の MIME タイプと拡張子に合わせる。 */
 const ACCEPTED_IMAGE_TYPES = [

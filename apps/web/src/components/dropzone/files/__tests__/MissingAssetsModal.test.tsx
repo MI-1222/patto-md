@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MissingAssetsModal } from '../MissingAssetsModal';
-import type { MissingAsset } from '../../../lib/markdown';
+import type { MissingAsset } from '../../../../lib/markdown';
 
 // React 19 の act 環境フラグを有効化。
 (
