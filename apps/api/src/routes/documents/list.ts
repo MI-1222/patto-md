@@ -30,6 +30,7 @@ import {
 import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { errorBody } from '../../lib/http/responses.ts';
+import { fetchTagsByDocument } from '../../lib/documents/document-tags.ts';
 
 export const listRouter = new Hono<AppEnv>();
 
@@ -324,21 +325,10 @@ listRouter.get('/', async (c) => {
     const rows = hasNext ? fetchedRows.slice(0, limit) : fetchedRows;
 
     // このページの文書のタグを、1 回の問い合わせでまとめて引く。
-    const tagsByDocument = new Map<string, string[]>();
-    if (rows.length > 0) {
-      const tagResult = await c.env.DB.prepare(
-        `SELECT document_id, tag FROM document_tags
-        WHERE document_id IN (SELECT value FROM json_each(?))
-        ORDER BY tag`,
-      )
-        .bind(JSON.stringify(rows.map((row) => row.id)))
-        .all<{ document_id: string; tag: string }>();
-      for (const tagRow of tagResult.results ?? []) {
-        const tags = tagsByDocument.get(tagRow.document_id) ?? [];
-        tags.push(tagRow.tag);
-        tagsByDocument.set(tagRow.document_id, tags);
-      }
-    }
+    const tagsByDocument = await fetchTagsByDocument(
+      c.env.DB,
+      rows.map((row) => row.id),
+    );
 
     // 所有者向けの一覧とフォルダを指定した一覧は、フォルダの URL をすでに知る要求に限られる。
     // それ以外の一覧は、公開のフォルダだけを含める。

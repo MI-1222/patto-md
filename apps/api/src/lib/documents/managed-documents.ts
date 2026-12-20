@@ -17,6 +17,7 @@ import {
 import type { DocumentScope } from './document-scope.ts';
 import type { FolderOwner } from '../folders/read.ts';
 import { buildTagFilterCondition } from './tag-filter-sql.ts';
+import { fetchTagsByDocument } from './document-tags.ts';
 
 /** 管理対象の文書を引く条件。 */
 export interface ManagedDocumentQuery {
@@ -187,22 +188,10 @@ export async function listManagedDocuments(
   const hasNext = fetchedRows.length > query.limit;
   const rows = hasNext ? fetchedRows.slice(0, query.limit) : fetchedRows;
 
-  const tagsByDocument = new Map<string, string[]>();
-  if (rows.length > 0) {
-    const tagResult = await db
-      .prepare(
-        `SELECT document_id, tag FROM document_tags
-        WHERE document_id IN (SELECT value FROM json_each(?))
-        ORDER BY tag`,
-      )
-      .bind(JSON.stringify(rows.map((row) => row.id)))
-      .all<{ document_id: string; tag: string }>();
-    for (const tagRow of tagResult.results ?? []) {
-      const tags = tagsByDocument.get(tagRow.document_id) ?? [];
-      tags.push(tagRow.tag);
-      tagsByDocument.set(tagRow.document_id, tags);
-    }
-  }
+  const tagsByDocument = await fetchTagsByDocument(
+    db,
+    rows.map((row) => row.id),
+  );
 
   return { rows, hasNext, tagsByDocument };
 }
