@@ -507,7 +507,7 @@ describe('POST /api/documents (有効期限プレフィックス整合性バリ�
     const body = (await res.json()) as { error: { message: string } };
     assert.match(
       body.error.message,
-      /ドキュメントの有効期限と本文ストレージキーの失効プレフィックスが一致しません/,
+      /本文ストレージキーが、ドキュメントの有効期限のプレフィックスと一致しません/,
     );
   });
 
@@ -1101,7 +1101,7 @@ describe('PUT /api/documents/:id (移行前旧プレフィックスドキュメ�
     const body = (await res.json()) as { error: { message: string } };
     assert.match(
       body.error.message,
-      /既存ドキュメントの有効期限プレフィックスと本文ストレージキーが一致しません/,
+      /本文ストレージキーが、ドキュメントの有効期限のプレフィックスと一致しません/,
     );
   });
 });

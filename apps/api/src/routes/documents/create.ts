@@ -215,15 +215,6 @@ createRouter.post(
       contentR2Key,
       attachments,
       expectedPrefix,
-      messages: {
-        invalidContentKey: '不正な本文ストレージキーが指定されました。',
-        contentPrefixMismatch:
-          'ドキュメントの有効期限と本文ストレージキーの失効プレフィックスが一致しません。',
-        invalidAttachmentKey: (fileName) =>
-          `添付ファイル「${fileName}」のストレージキーが不正です。`,
-        attachmentPrefixMismatch: (fileName) =>
-          `添付ファイル「${fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
-      },
     });
     if (keyError) {
       return c.json(errorBody(keyError), 400);
@@ -237,10 +228,7 @@ createRouter.post(
     // 不一致でもオブジェクトは削除しない。キーの所有を確認していないため、他の文書の実体を消せてしまう。
     try {
       const storage = { bucket: c.env.BUCKET, credentials: r2Creds };
-      const contentResult = await verifyContentObject(storage, contentR2Key, {
-        contentMissing: '指定された本文ファイルがストレージ上に存在しません。',
-        contentInvalid: '本文ファイルの大きさまたは形式が不正です。',
-      });
+      const contentResult = await verifyContentObject(storage, contentR2Key);
       if (!contentResult.ok) {
         return c.json(errorBody(contentResult.message), 400);
       }
@@ -267,12 +255,6 @@ createRouter.post(
       const attachmentError = await findAttachmentObjectError(
         storage,
         attachments,
-        {
-          attachmentMissing: (fileName) =>
-            `添付ファイル「${fileName}」がストレージ上に存在しません。`,
-          attachmentMismatch: (fileName) =>
-            `添付ファイル「${fileName}」の大きさまたは形式が申告と一致しません。`,
-        },
       );
       if (attachmentError) {
         return c.json(errorBody(attachmentError), 400);

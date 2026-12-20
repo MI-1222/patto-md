@@ -2,8 +2,8 @@
  * 登録と更新の要求が指す、アップロード済みの実体の検証。
  *
  * R2 のキーの形式と有効期限のプレフィックス、本文と添付の実体の存在、大きさ、型を確かめる。
- * 登録と更新は、検査の内容が同じで、拒否の文言と OGP 画像を確かめる順序が異なる。
- * 文言は呼び出し側から受け取り、順序は呼び出し側が各関数を呼ぶ順で決める。
+ * 登録と更新は、検査の内容と拒否の文言が同じで、OGP 画像を確かめる順序が異なる。
+ * 順序は、呼び出し側が各関数を呼ぶ順で決める。
  * 実体が一致しない場合も、オブジェクトは削除しない。キーの所有を確認していないため、他の文書の実体を消せてしまう。
  */
 
@@ -31,28 +31,33 @@ export interface UploadedAttachment {
 }
 
 /** キーの検査の拒否の文言。 */
-export interface UploadKeyMessages {
+export const UPLOAD_KEY_MESSAGES = {
   /** 本文のキーの形式が不正な場合。 */
-  invalidContentKey: string;
+  invalidContentKey: '不正な本文ストレージキーが指定されました。',
   /** 本文のキーが有効期限のプレフィックスと一致しない場合。 */
-  contentPrefixMismatch: string;
+  contentPrefixMismatch:
+    '本文ストレージキーが、ドキュメントの有効期限のプレフィックスと一致しません。',
   /** 添付のキーの形式が不正な場合。 */
-  invalidAttachmentKey: (fileName: string) => string;
+  invalidAttachmentKey: (fileName: string) =>
+    `添付ファイル「${fileName}」のストレージキーが不正です。`,
   /** 添付のキーが有効期限のプレフィックスと一致しない場合。 */
-  attachmentPrefixMismatch: (fileName: string) => string;
-}
+  attachmentPrefixMismatch: (fileName: string) =>
+    `添付ファイル「${fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
+} as const;
 
 /** 実体の検査の拒否の文言。 */
-export interface UploadObjectMessages {
+export const UPLOAD_OBJECT_MESSAGES = {
   /** 本文の実体が無い場合。 */
-  contentMissing: string;
+  contentMissing: '指定された本文ファイルがストレージ上に存在しません。',
   /** 本文の大きさまたは型が不正な場合。 */
-  contentInvalid: string;
+  contentInvalid: '本文ファイルの大きさまたは形式が不正です。',
   /** 添付の実体が無い場合。 */
-  attachmentMissing: (fileName: string) => string;
+  attachmentMissing: (fileName: string) =>
+    `添付ファイル「${fileName}」がストレージ上に存在しません。`,
   /** 添付の大きさまたは型が申告と一致しない場合。 */
-  attachmentMismatch: (fileName: string) => string;
-}
+  attachmentMismatch: (fileName: string) =>
+    `添付ファイル「${fileName}」の大きさまたは形式が申告と一致しません。`,
+} as const;
 
 /** 実体の検査で使う R2 の入力。 */
 export interface UploadStorage {
@@ -70,8 +75,6 @@ export interface FindUploadKeyErrorParams {
   attachments: readonly Pick<UploadedAttachment, 'r2Key' | 'fileName'>[];
   /** 文書の有効期限から期待される R2 のプレフィックス。 */
   expectedPrefix: string;
-  /** 拒否の文言。 */
-  messages: UploadKeyMessages;
 }
 
 /**
@@ -86,22 +89,22 @@ export interface FindUploadKeyErrorParams {
 export function findUploadKeyError(
   params: FindUploadKeyErrorParams,
 ): string | null {
-  const { contentR2Key, attachments, expectedPrefix, messages } = params;
+  const { contentR2Key, attachments, expectedPrefix } = params;
   const matchesPrefix = (key: string) =>
     key.startsWith(expectedPrefix) || key.startsWith(TEMP_UPLOAD_PREFIX);
 
   if (!isValidR2Key(contentR2Key)) {
-    return messages.invalidContentKey;
+    return UPLOAD_KEY_MESSAGES.invalidContentKey;
   }
   if (!matchesPrefix(contentR2Key)) {
-    return messages.contentPrefixMismatch;
+    return UPLOAD_KEY_MESSAGES.contentPrefixMismatch;
   }
   for (const attachment of attachments) {
     if (!isValidR2Key(attachment.r2Key)) {
-      return messages.invalidAttachmentKey(attachment.fileName);
+      return UPLOAD_KEY_MESSAGES.invalidAttachmentKey(attachment.fileName);
     }
     if (!matchesPrefix(attachment.r2Key)) {
-      return messages.attachmentPrefixMismatch(attachment.fileName);
+      return UPLOAD_KEY_MESSAGES.attachmentPrefixMismatch(attachment.fileName);
     }
   }
   return null;
@@ -116,13 +119,11 @@ export type ContentObjectResult =
  *
  * @param storage - R2 のバケットと資格情報。
  * @param contentR2Key - 本文の R2 キー。
- * @param messages - 拒否の文言。
  * @returns 本文の大きさ (バイト)。拒否する場合は、その理由の文言。
  */
 export async function verifyContentObject(
   storage: UploadStorage,
   contentR2Key: string,
-  messages: Pick<UploadObjectMessages, 'contentMissing' | 'contentInvalid'>,
 ): Promise<ContentObjectResult> {
   const contentObject = await headR2Object(
     storage.bucket,
@@ -130,10 +131,10 @@ export async function verifyContentObject(
     storage.credentials,
   );
   if (!contentObject) {
-    return { ok: false, message: messages.contentMissing };
+    return { ok: false, message: UPLOAD_OBJECT_MESSAGES.contentMissing };
   }
   if (!isAcceptableContentObject(contentObject)) {
-    return { ok: false, message: messages.contentInvalid };
+    return { ok: false, message: UPLOAD_OBJECT_MESSAGES.contentInvalid };
   }
   return { ok: true, size: contentObject.size };
 }
@@ -146,16 +147,11 @@ export async function verifyContentObject(
  *
  * @param storage - R2 のバケットと資格情報。
  * @param attachments - 添付。空の場合は問い合わせない。
- * @param messages - 拒否の文言。
  * @returns 拒否する理由の文言。問題が無ければ `null`。
  */
 export async function findAttachmentObjectError(
   storage: UploadStorage,
   attachments: readonly UploadedAttachment[],
-  messages: Pick<
-    UploadObjectMessages,
-    'attachmentMissing' | 'attachmentMismatch'
-  >,
 ): Promise<string | null> {
   if (attachments.length === 0) {
     return null;
@@ -173,14 +169,18 @@ export async function findAttachmentObjectError(
 
   const missing = checkResults.find((result) => !result.object);
   if (missing) {
-    return messages.attachmentMissing(missing.attachment.fileName);
+    return UPLOAD_OBJECT_MESSAGES.attachmentMissing(
+      missing.attachment.fileName,
+    );
   }
   const mismatched = checkResults.find(
     ({ attachment, object }) =>
       object && !matchesDeclaredAttachment(object, attachment),
   );
   if (mismatched) {
-    return messages.attachmentMismatch(mismatched.attachment.fileName);
+    return UPLOAD_OBJECT_MESSAGES.attachmentMismatch(
+      mismatched.attachment.fileName,
+    );
   }
   return null;
 }

@@ -7,25 +7,12 @@ import test, { describe } from 'node:test';
 import {
   findAttachmentObjectError,
   findUploadKeyError,
+  UPLOAD_KEY_MESSAGES,
+  UPLOAD_OBJECT_MESSAGES,
   verifyContentObject,
   type UploadedAttachment,
 } from '../src/lib/documents/upload-verification.ts';
 import { createMemoryR2 } from './helpers/memory-r2.ts';
-
-const keyMessages = {
-  invalidContentKey: '本文のキーが不正。',
-  contentPrefixMismatch: '本文のプレフィックスが不一致。',
-  invalidAttachmentKey: (fileName: string) => `${fileName} のキーが不正。`,
-  attachmentPrefixMismatch: (fileName: string) =>
-    `${fileName} のプレフィックスが不一致。`,
-};
-
-const objectMessages = {
-  contentMissing: '本文が無い。',
-  contentInvalid: '本文が不正。',
-  attachmentMissing: (fileName: string) => `${fileName} が無い。`,
-  attachmentMismatch: (fileName: string) => `${fileName} が申告と不一致。`,
-};
 
 const prefix = 'exp-7d/';
 
@@ -38,7 +25,6 @@ describe('キーの検査 (`findUploadKeyError`)', () => {
       contentR2Key,
       attachments,
       expectedPrefix: prefix,
-      messages: keyMessages,
     });
 
   test('本文と添付が、期待するプレフィックスか一時領域にある場合は、問題なしとすること。', () => {
@@ -53,13 +39,16 @@ describe('キーの検査 (`findUploadKeyError`)', () => {
   });
 
   test('本文のキーの形式が不正な場合は、プレフィックスより先に形式の文言を返すこと。', () => {
-    assert.strictEqual(find('../etc/passwd'), keyMessages.invalidContentKey);
+    assert.strictEqual(
+      find('../etc/passwd'),
+      UPLOAD_KEY_MESSAGES.invalidContentKey,
+    );
   });
 
   test('本文のキーがプレフィックスと一致しない場合は、その文言を返すこと。', () => {
     assert.strictEqual(
       find('exp-30d/uploads/doc/index.md'),
-      keyMessages.contentPrefixMismatch,
+      UPLOAD_KEY_MESSAGES.contentPrefixMismatch,
     );
   });
 
@@ -69,13 +58,13 @@ describe('キーの検査 (`findUploadKeyError`)', () => {
         { r2Key: 'exp-30d/uploads/doc/a.png', fileName: 'a.png' },
         { r2Key: '../b.png', fileName: 'b.png' },
       ]),
-      'a.png のプレフィックスが不一致。',
+      UPLOAD_KEY_MESSAGES.attachmentPrefixMismatch('a.png'),
     );
     assert.strictEqual(
       find('exp-7d/uploads/doc/index.md', [
         { r2Key: '../b.png', fileName: 'b.png' },
       ]),
-      'b.png のキーが不正。',
+      UPLOAD_KEY_MESSAGES.invalidAttachmentKey('b.png'),
     );
   });
 });
@@ -105,7 +94,6 @@ describe('実体の検査', () => {
     const result = await verifyContentObject(
       createStorage(),
       'exp-7d/uploads/doc/index.md',
-      objectMessages,
     );
     assert.deepStrictEqual(result, {
       ok: true,
@@ -117,11 +105,10 @@ describe('実体の検査', () => {
     const result = await verifyContentObject(
       createStorage(),
       'exp-7d/uploads/doc/none.md',
-      objectMessages,
     );
     assert.deepStrictEqual(result, {
       ok: false,
-      message: objectMessages.contentMissing,
+      message: UPLOAD_OBJECT_MESSAGES.contentMissing,
     });
   });
 
@@ -129,11 +116,10 @@ describe('実体の検査', () => {
     const result = await verifyContentObject(
       createStorage(),
       'exp-7d/uploads/doc/a.png',
-      objectMessages,
     );
     assert.deepStrictEqual(result, {
       ok: false,
-      message: objectMessages.contentInvalid,
+      message: UPLOAD_OBJECT_MESSAGES.contentInvalid,
     });
   });
 
@@ -142,51 +128,54 @@ describe('実体の検査', () => {
       bucket: null as unknown as R2Bucket,
       credentials: undefined,
     };
-    assert.strictEqual(
-      await findAttachmentObjectError(storage, [], objectMessages),
-      null,
-    );
+    assert.strictEqual(await findAttachmentObjectError(storage, []), null);
   });
 
   test('添付が申告と一致する場合は、問題なしとすること。', async () => {
     assert.strictEqual(
-      await findAttachmentObjectError(
-        createStorage(),
-        [
-          attachment('exp-7d/uploads/doc/a.png', 'a.png', 4),
-          attachment('exp-7d/uploads/doc/b.png', 'b.png', 2),
-        ],
-        objectMessages,
-      ),
+      await findAttachmentObjectError(createStorage(), [
+        attachment('exp-7d/uploads/doc/a.png', 'a.png', 4),
+        attachment('exp-7d/uploads/doc/b.png', 'b.png', 2),
+      ]),
       null,
     );
   });
 
   test('存在しない添付と申告が違う添付が混在する場合は、存在しない添付の文言を先に返すこと。', async () => {
     assert.strictEqual(
-      await findAttachmentObjectError(
-        createStorage(),
-        [
-          attachment('exp-7d/uploads/doc/a.png', 'a.png', 999),
-          attachment('exp-7d/uploads/doc/none.png', 'none.png', 1),
-        ],
-        objectMessages,
-      ),
-      'none.png が無い。',
+      await findAttachmentObjectError(createStorage(), [
+        attachment('exp-7d/uploads/doc/a.png', 'a.png', 999),
+        attachment('exp-7d/uploads/doc/none.png', 'none.png', 1),
+      ]),
+      UPLOAD_OBJECT_MESSAGES.attachmentMissing('none.png'),
     );
   });
 
   test('大きさが申告と違う添付がある場合は、先頭に近い添付の文言を返すこと。', async () => {
     assert.strictEqual(
-      await findAttachmentObjectError(
-        createStorage(),
-        [
-          attachment('exp-7d/uploads/doc/a.png', 'a.png', 999),
-          attachment('exp-7d/uploads/doc/b.png', 'b.png', 999),
-        ],
-        objectMessages,
-      ),
-      'a.png が申告と不一致。',
+      await findAttachmentObjectError(createStorage(), [
+        attachment('exp-7d/uploads/doc/a.png', 'a.png', 999),
+        attachment('exp-7d/uploads/doc/b.png', 'b.png', 999),
+      ]),
+      UPLOAD_OBJECT_MESSAGES.attachmentMismatch('a.png'),
     );
+  });
+});
+
+describe('拒否の文言', () => {
+  test('分岐ごとに、空でなく、互いに異なる文言であること。', () => {
+    const messages = [
+      UPLOAD_KEY_MESSAGES.invalidContentKey,
+      UPLOAD_KEY_MESSAGES.contentPrefixMismatch,
+      UPLOAD_KEY_MESSAGES.invalidAttachmentKey('x.png'),
+      UPLOAD_KEY_MESSAGES.attachmentPrefixMismatch('x.png'),
+      UPLOAD_OBJECT_MESSAGES.contentMissing,
+      UPLOAD_OBJECT_MESSAGES.contentInvalid,
+      UPLOAD_OBJECT_MESSAGES.attachmentMissing('x.png'),
+      UPLOAD_OBJECT_MESSAGES.attachmentMismatch('x.png'),
+    ];
+
+    assert.ok(messages.every((message) => message.length > 0));
+    assert.equal(new Set(messages).size, messages.length);
   });
 });

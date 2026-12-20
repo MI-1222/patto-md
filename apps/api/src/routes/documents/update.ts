@@ -166,15 +166,6 @@ updateRouter.put(
       contentR2Key,
       attachments,
       expectedPrefix,
-      messages: {
-        invalidContentKey: '無効な本文R2オブジェクトキーです。',
-        contentPrefixMismatch:
-          '既存ドキュメントの有効期限プレフィックスと本文ストレージキーが一致しません。',
-        invalidAttachmentKey: (fileName) =>
-          `無効な添付ファイルR2オブジェクトキーです: ${fileName}`,
-        attachmentPrefixMismatch: (fileName) =>
-          `添付ファイル「${fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
-      },
     });
     if (keyError) {
       return c.json(errorBody(keyError), 400);
@@ -203,10 +194,7 @@ updateRouter.put(
     const r2Creds = resolveR2FallbackCredentials(c.env);
 
     const storage = { bucket: c.env.BUCKET, credentials: r2Creds };
-    const contentResult = await verifyContentObject(storage, contentR2Key, {
-      contentMissing: '指定された本文ファイルがストレージに存在しません。',
-      contentInvalid: '本文ファイルの大きさまたは形式が不正です。',
-    });
+    const contentResult = await verifyContentObject(storage, contentR2Key);
     if (!contentResult.ok) {
       return c.json(errorBody(contentResult.message), 400);
     }
@@ -214,12 +202,6 @@ updateRouter.put(
     const attachmentError = await findAttachmentObjectError(
       storage,
       attachments,
-      {
-        attachmentMissing: (fileName) =>
-          `指定された添付ファイルがストレージに存在しません: ${fileName}`,
-        attachmentMismatch: (fileName) =>
-          `添付ファイルの大きさまたは形式が申告と一致しません: ${fileName}`,
-      },
     );
     if (attachmentError) {
       return c.json(errorBody(attachmentError), 400);
