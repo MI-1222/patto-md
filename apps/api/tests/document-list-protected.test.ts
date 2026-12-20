@@ -6,8 +6,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
@@ -18,35 +16,14 @@ import { Hono } from 'hono';
 import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-document-list-12345';
 const OWNER_ID = '1000';
 
 /** 全マイグレーションを適用した SQLite を D1 の形で包み、一覧の API を呼ぶ手段を返す。 */
 function createApi() {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        async first() {
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-      };
-    },
-  } as unknown as D1Database;
+  const { db, sqlite } = createSqliteD1();
 
   const app = new Hono<AppEnv>();
   app.route('/api/documents', documentsRouter);

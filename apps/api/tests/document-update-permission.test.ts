@@ -3,8 +3,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
@@ -16,6 +14,7 @@ import { hashPat } from '../src/lib/auth/pat.ts';
 import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 文書の所有者の PAT。 */
 const OWNER_PAT = `pmd_pat_${'a'.repeat(43)}`;
@@ -30,40 +29,7 @@ let clientNumber = 0;
  * `hooks.onHead` は、認可の後で D1 を書き換える前の、R2 の確認の時点で呼ぶ。
  */
 function createApi() {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      return statements.map((statement) => statement.runSync());
-    },
-  } as unknown as D1Database;
+  const { db, sqlite } = createSqliteD1();
 
   const hooks = { onHead: () => {} };
   const bucket = {

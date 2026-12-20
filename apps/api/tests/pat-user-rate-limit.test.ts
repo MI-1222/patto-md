@@ -6,8 +6,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   generatePat,
@@ -21,6 +19,7 @@ import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 送信元の IP を要求ごとに変えるための連番。 */
 let clientNumber = 0;
@@ -29,36 +28,7 @@ let clientNumber = 0;
  * 全マイグレーションを適用した SQLite を D1 の形で包み、API を呼ぶ手段を返す。
  */
 function createApi() {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        async first() {
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          return run();
-        },
-      };
-    },
-  } as unknown as D1Database;
+  const { db, sqlite } = createSqliteD1();
 
   const app = new Hono<AppEnv>();
   app.route('/api/upload', uploadRouter);
