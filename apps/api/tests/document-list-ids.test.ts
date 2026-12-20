@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { insertDocumentRow } from './helpers/document-rows.ts';
 
 /** D1 が 1 つのクエリで受け付ける bind 変数の上限。 */
 const D1_MAX_BOUND_PARAMETERS = 100;
@@ -34,17 +35,12 @@ function createApi() {
 
   /** 公開中の文書を 1 件登録する。作成日時は番号の順に新しくする。 */
   const insertDocument = (id: string, index: number) => {
-    sqlite
-      .prepare(
-        `INSERT INTO documents (id, title, content_r2_key, created_at)
-         VALUES (?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        `文書 ${index}`,
-        `permanent/uploads/${id}/content.md`,
-        new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
-      );
+    insertDocumentRow(sqlite, {
+      id,
+      title: `文書 ${index}`,
+      content_r2_key: `permanent/uploads/${id}/content.md`,
+      created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+    });
   };
 
   /** `ids` を指定して一覧を取得する。 */

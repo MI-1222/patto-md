@@ -17,6 +17,7 @@ import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { insertDocumentRow } from './helpers/document-rows.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-document-list-12345';
 const OWNER_ID = '1000';
@@ -31,22 +32,16 @@ function createApi() {
 
   /** 概要を持つ公開中の文書を 1 件登録する。所有者は固定とする。 */
   const insertDocument = (id: string, visibility: DocumentVisibility) => {
-    sqlite
-      .prepare(
-        `INSERT INTO documents
-           (id, title, description, visibility, content_r2_key,
-            owner_user_id, owner_provider, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'github', ?)`,
-      )
-      .run(
-        id,
-        `${visibility} の文書`,
-        `${visibility} の概要`,
-        visibility,
-        `permanent/uploads/${id}/content.md`,
-        OWNER_ID,
-        new Date(Date.UTC(2026, 0, 1)).toISOString(),
-      );
+    insertDocumentRow(sqlite, {
+      id,
+      title: `${visibility} の文書`,
+      description: `${visibility} の概要`,
+      visibility,
+      content_r2_key: `permanent/uploads/${id}/content.md`,
+      owner_user_id: OWNER_ID,
+      owner_provider: 'github',
+      created_at: new Date(Date.UTC(2026, 0, 1)).toISOString(),
+    });
   };
 
   /** 一覧を取得する。 */

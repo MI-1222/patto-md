@@ -21,6 +21,7 @@ import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { nextClientIp } from './helpers/request.ts';
+import { insertDocumentRow } from './helpers/document-rows.ts';
 
 /** 文書の状態。 */
 interface DocumentState {
@@ -49,24 +50,17 @@ async function createApi(
   const editToken = generateCapabilityToken('edit');
   const modifyToken = generateCapabilityToken('modify');
   const now = new Date().toISOString();
-  sqlite
-    .prepare(
-      `INSERT INTO documents
-         (id, title, content_r2_key, status, expires_at,
-          edit_token_hash, modify_token_hash, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      id,
-      '無期限の文書',
-      `permanent/uploads/${crypto.randomUUID()}/content.md`,
-      state.status ?? 'published',
-      state.expiresAt ?? null,
-      await hashToken(editToken),
-      await hashToken(modifyToken),
-      now,
-      now,
-    );
+  insertDocumentRow(sqlite, {
+    id,
+    title: '無期限の文書',
+    content_r2_key: `permanent/uploads/${crypto.randomUUID()}/content.md`,
+    status: state.status ?? 'published',
+    expires_at: state.expiresAt ?? null,
+    edit_token_hash: await hashToken(editToken),
+    modify_token_hash: await hashToken(modifyToken),
+    created_at: now,
+    updated_at: now,
+  });
 
   const app = new Hono<AppEnv>();
   app.route('/api/upload', uploadRouter);

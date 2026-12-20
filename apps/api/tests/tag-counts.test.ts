@@ -22,6 +22,7 @@ import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 import { createSessionCookie } from './helpers/session.ts';
+import { insertDocumentRow } from './helpers/document-rows.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-tag-counts';
 
@@ -86,25 +87,20 @@ function createApi() {
     } = {},
   ) => {
     sequence++;
-    sqlite
-      .prepare(
-        `INSERT INTO documents
-           (id, title, visibility, content_r2_key, owner_user_id, owner_provider,
-            folder_id, status, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, 'github', ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        `題名 ${id}`,
-        options.visibility ?? 'public',
-        `exp-7d/uploads/${id}/content.md`,
-        options.ownerUserId ?? 'doc-owner',
-        options.folderId ?? null,
-        options.status ?? 'published',
-        options.expiresAt ?? null,
+    insertDocumentRow(sqlite, {
+      id,
+      title: `題名 ${id}`,
+      visibility: options.visibility ?? 'public',
+      content_r2_key: `exp-7d/uploads/${id}/content.md`,
+      owner_user_id: options.ownerUserId ?? 'doc-owner',
+      owner_provider: 'github',
+      folder_id: options.folderId ?? null,
+      status: options.status ?? 'published',
+      expires_at: options.expiresAt ?? null,
+      created_at:
         options.createdAt ??
-          new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
-      );
+        new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
+    });
     for (const tag of options.tags ?? []) {
       const result = sqlite
         .prepare(

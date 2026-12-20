@@ -20,6 +20,7 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { nextClientIp } from './helpers/request.ts';
+import { insertDocumentRow } from './helpers/document-rows.ts';
 
 /** 保護フォルダと、その外のフォルダを用意し、登録と移動を要求する手段を返す。 */
 async function createApi(extraEnv: Record<string, string>) {
@@ -85,20 +86,14 @@ async function createApi(extraEnv: Record<string, string>) {
   /** 保護フォルダの中の文書を登録し、特権トークンを返す。 */
   const seedDocument = async (folderId: string) => {
     const editToken = generateCapabilityToken('edit');
-    sqlite
-      .prepare(
-        `INSERT INTO documents
-           (id, title, content_r2_key, edit_token_hash, modify_token_hash, folder_id)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        'MoveDoc00001',
-        '移動の検査',
-        'exp-7d/uploads/MoveDoc00001/content.md',
-        await hashToken(editToken),
-        await hashToken(generateCapabilityToken('modify')),
-        folderId,
-      );
+    insertDocumentRow(sqlite, {
+      id: 'MoveDoc00001',
+      title: '移動の検査',
+      content_r2_key: 'exp-7d/uploads/MoveDoc00001/content.md',
+      edit_token_hash: await hashToken(editToken),
+      modify_token_hash: await hashToken(generateCapabilityToken('modify')),
+      folder_id: folderId,
+    });
     return editToken;
   };
 
