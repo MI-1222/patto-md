@@ -15,7 +15,7 @@ import {
   PUBLIC_TAG_COUNT_RECENT_DOCUMENTS,
   type TagCountResponse,
 } from '@patto-md/shared';
-import { fetchTagCounts } from '../../lib/api';
+import { fetchTagCounts } from '../../lib/api/client';
 import { removeFolderTag } from '../../lib/api/folderAdmin';
 import {
   EMPTY_TAG_FILTER,

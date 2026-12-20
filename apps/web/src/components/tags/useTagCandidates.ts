@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MAX_TAG_COUNT_LIMIT } from '@patto-md/shared';
-import { fetchTagCounts } from '../../lib/api';
+import { fetchTagCounts } from '../../lib/api/client';
 import {
   getTagCandidates,
   tagCandidateScopeKey,
