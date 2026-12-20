@@ -170,6 +170,62 @@ async function loadUpdatableDocument(
   return { ok: true, value: doc };
 }
 
+/** 文書の移動先の確認結果。 */
+interface FolderMove {
+  /** 更新後の文書のフォルダ ID。所属しない場合は `null`。 */
+  nextFolderId: string | null;
+  /** 移動先として読み取ったフォルダ。移動しない場合と、フォルダから外す場合は `null`。 */
+  targetFolder: FolderRecord | null;
+}
+
+/**
+ * 文書の移動先のフォルダを、R2 への保存より前に確かめる。
+ *
+ * 保護フォルダの外へは移せない。現在と同じフォルダへは、投稿の権限を確かめない。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param doc - 更新の対象の文書。
+ * @param requestedFolderId - 要求のフォルダ ID。指定がなければ `undefined`、外す場合は `null`。
+ * @returns 移動先の確認結果。移せない場合は、そのまま返せるエラーの応答。
+ */
+async function resolveFolderMove(
+  c: Context<AppEnv>,
+  doc: AuthenticatedDocument,
+  requestedFolderId: string | null | undefined,
+): Promise<ToolStageResult<FolderMove>> {
+  // 移動先のフォルダは、R2 への保存より前に確かめる。現在と同じフォルダへは、投稿の権限を確かめない。
+  const currentFolderId = doc.folder_id ?? null;
+  let nextFolderId = currentFolderId;
+  let targetFolder: FolderRecord | null = null;
+  if (requestedFolderId !== undefined) {
+    nextFolderId = requestedFolderId;
+    // 保護フォルダの外へは移せない。
+    if (requestedFolderId !== currentFolderId) {
+      const moveScopeError = await findEditScopeError(c, requestedFolderId);
+      if (moveScopeError) {
+        return stageError(moveScopeError);
+      }
+    }
+    if (requestedFolderId !== null && requestedFolderId !== currentFolderId) {
+      try {
+        targetFolder = await findFolderById(c.env.DB, requestedFolderId);
+        if (!targetFolder) {
+          return stageError('フォルダが見つかりません。');
+        }
+        const postError = await findFolderPostError(c, targetFolder);
+        if (postError) {
+          return stageError(postError);
+        }
+      } catch (error) {
+        console.error('MCP フォルダの移動先の確認エラー:', error);
+        return stageError('フォルダの移動先の確認に失敗しました。');
+      }
+    }
+  }
+
+  return { ok: true, value: { nextFolderId, targetFolder } };
+}
+
 /**
  * `update_document` ツールを MCP サーバーへ登録する。
  *
@@ -236,38 +292,12 @@ export function registerUpdateDocumentTool(
       }
       const doc = loaded.value;
 
-      // 移動先のフォルダは、R2 への保存より前に確かめる。現在と同じフォルダへは、投稿の権限を確かめない。
       const currentFolderId = doc.folder_id ?? null;
-      let nextFolderId = currentFolderId;
-      let targetFolder: FolderRecord | null = null;
-      if (requestedFolderId !== undefined) {
-        nextFolderId = requestedFolderId;
-        // 保護フォルダの外へは移せない。
-        if (requestedFolderId !== currentFolderId) {
-          const moveScopeError = await findEditScopeError(c, requestedFolderId);
-          if (moveScopeError) {
-            return toolError(moveScopeError);
-          }
-        }
-        if (
-          requestedFolderId !== null &&
-          requestedFolderId !== currentFolderId
-        ) {
-          try {
-            targetFolder = await findFolderById(c.env.DB, requestedFolderId);
-            if (!targetFolder) {
-              return toolError('フォルダが見つかりません。');
-            }
-            const postError = await findFolderPostError(c, targetFolder);
-            if (postError) {
-              return toolError(postError);
-            }
-          } catch (error) {
-            console.error('MCP フォルダの移動先の確認エラー:', error);
-            return toolError('フォルダの移動先の確認に失敗しました。');
-          }
-        }
+      const move = await resolveFolderMove(c, doc, requestedFolderId);
+      if (!move.ok) {
+        return move.response;
       }
+      const { nextFolderId, targetFolder } = move.value;
 
       const nextTitle = title !== undefined ? title : doc.title;
       const nextDescription =
