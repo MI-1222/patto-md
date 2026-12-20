@@ -11,7 +11,7 @@ import {
   MERMAID_MODAL_CLOSE_BUTTON_ID,
   MERMAID_MODAL_TITLE_ID,
   MERMAID_ZOOM_MODAL_ID,
-} from '../viewer/elementIds';
+} from '../ui/elementIds';
 
 /** メモリ内に保持するSVGキャッシュの最大件数。タイピング時の無制限蓄積を防ぐ。 */
 export const MAX_SVG_CACHE_SIZE = 100;

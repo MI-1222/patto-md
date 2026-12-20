@@ -16,7 +16,7 @@ import {
   HistoryOffIcon,
 } from '../svg/ActionIcons';
 import { refitDisplayMathForPrint } from '../../lib/math/renderer';
-import { subscribePrintEvents } from '../../lib/viewer/printEvents';
+import { subscribePrintEvents } from '../../lib/ui/printEvents';
 
 /**
  * 変更履歴のパネル。

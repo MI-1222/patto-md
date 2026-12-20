@@ -17,7 +17,7 @@ import {
   addMyDocumentId,
   getMyDocumentIds,
 } from '../../../lib/storage/myDocuments';
-import { APP_ELEMENT_ID_PREFIX } from '../../../lib/viewer/elementIds';
+import { APP_ELEMENT_ID_PREFIX } from '../../../lib/ui/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../../lib/ui/liveRegion';
 
 // 自分のフォルダの取得は、実際の API に接続させず、テストごとに決める。

@@ -9,7 +9,7 @@
  * 選択した数式をコピーしたときに、MathML の文字ではなく TeX の原文がクリップボードに入るようにする処理も持つ。
  */
 
-import { subscribePrintEvents } from '../viewer/printEvents';
+import { subscribePrintEvents } from '../ui/printEvents';
 import {
   MATH_DISPLAY_CLASS,
   MATH_ERROR_CLASS,

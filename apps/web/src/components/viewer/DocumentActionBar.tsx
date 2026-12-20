@@ -55,7 +55,7 @@ import {
   formatRemainingTime,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
-import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
+import { LOGIN_MODAL_TITLE_ID } from '../../lib/ui/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';

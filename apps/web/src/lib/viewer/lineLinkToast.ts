@@ -1,4 +1,4 @@
-import { LINE_LINK_TOAST_ID } from './elementIds';
+import { LINE_LINK_TOAST_ID } from '../ui/elementIds';
 
 /** トーストを表示しておく時間 (ミリ秒)。 */
 export const LINE_LINK_TOAST_DISPLAY_MS = 2500;

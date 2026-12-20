@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LINE_LINK_TOAST_ID } from '../elementIds';
+import { LINE_LINK_TOAST_ID } from '../../ui/elementIds';
 import {
   createLineLinkToast,
   LINE_LINK_TOAST_DISPLAY_MS,

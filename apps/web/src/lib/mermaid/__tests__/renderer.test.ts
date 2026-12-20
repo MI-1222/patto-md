@@ -17,7 +17,7 @@ import {
   APP_ELEMENT_ID_PREFIX,
   MERMAID_MODAL_CLOSE_BUTTON_ID,
   MERMAID_ZOOM_MODAL_ID,
-} from '../../viewer/elementIds';
+} from '../../ui/elementIds';
 
 describe('Mermaid描画エンジン (renderMermaidToSvg)', () => {
   it('有効なフローチャート構文からSVGを正常に生成する。', async () => {
