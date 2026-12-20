@@ -56,6 +56,7 @@ import {
   respondDatabaseError,
   errorBody,
 } from '../../lib/http/responses.ts';
+import { sumAttachmentBytes } from '../../lib/storage/storage-quota.ts';
 
 export const updateRouter = new Hono<AppEnv>();
 
@@ -303,7 +304,7 @@ updateRouter.put(
           documents: 0,
           bytes:
             contentObject.size +
-            attachments.reduce((sum, att) => sum + att.fileSize, 0) +
+            sumAttachmentBytes(attachments) +
             (ogpImage?.fileSize ?? 0) +
             // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
             (authDoc.revisions_enabled === 1 ? (authDoc.content_size ?? 0) : 0),

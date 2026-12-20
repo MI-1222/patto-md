@@ -79,6 +79,10 @@ import type {
   PatAuthContext,
 } from '../../../types.ts';
 import type { McpToolContext } from './context.ts';
+import {
+  sumAttachmentBytes,
+  sumAttachmentRowBytes,
+} from '../../storage/storage-quota.ts';
 
 /**
  * D1 の更新が例外を返した後に、文書が指定の本文キーを指しているかを読み直す。
@@ -312,16 +316,12 @@ async function prepareContentAndAttachments(
   const keptAttachments = (existingAttachments.results ?? []).filter(
     (att) => !unusedAttachments.includes(att),
   );
-  const keptBytes = keptAttachments.reduce(
-    (sum, att) => sum + att.file_size,
-    0,
-  );
+  const keptBytes = sumAttachmentRowBytes(keptAttachments);
 
   // 更新後の添付が、Web の更新と同じ件数と合計サイズの上限を超えないようにする。
   // 呼び出しを繰り返すと、上限を超える文書ができる。
   const attachmentCount = keptAttachments.length + newAttachments.length;
-  const attachmentBytes =
-    keptBytes + newAttachments.reduce((sum, att) => sum + att.fileSize, 0);
+  const attachmentBytes = keptBytes + sumAttachmentBytes(newAttachments);
   const attachmentLimitError =
     attachmentCount > MAX_ATTACHMENTS_PER_DOCUMENT
       ? `添付画像は 1 つの文書に ${MAX_ATTACHMENTS_PER_DOCUMENT} 件までです (更新後: ${attachmentCount} 件)。`
@@ -346,7 +346,7 @@ async function prepareContentAndAttachments(
         bytes:
           contentSize +
           keptBytes +
-          newAttachments.reduce((sum, att) => sum + att.fileSize, 0) +
+          sumAttachmentBytes(newAttachments) +
           // 外さない OGP 画像は、この文書の以前の分から引き続き使う。
           (dropsOgpImage ? 0 : (doc.ogp_image_size ?? 0)) +
           // 履歴を保存する文書は、置き換える版がリビジョンとして増える。

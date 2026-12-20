@@ -57,6 +57,7 @@ import {
   respondDatabaseError,
   errorBody,
 } from '../../lib/http/responses.ts';
+import { sumAttachmentBytes } from '../../lib/storage/storage-quota.ts';
 
 export const createRouter = new Hono<AppEnv>();
 
@@ -348,7 +349,7 @@ createRouter.post(
           documents: 1,
           bytes:
             contentSize +
-            attachments.reduce((sum, att) => sum + att.fileSize, 0) +
+            sumAttachmentBytes(attachments) +
             (ogpImage?.fileSize ?? 0),
         },
       );

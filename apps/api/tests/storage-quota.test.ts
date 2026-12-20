@@ -21,6 +21,8 @@ import {
   getOwnerStorageUsage,
   MAX_DOCUMENTS_PER_OWNER,
   MAX_STORAGE_BYTES_PER_OWNER,
+  sumAttachmentBytes,
+  sumAttachmentRowBytes,
 } from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
@@ -650,5 +652,23 @@ describe('再公開の上限', () => {
 
     assert.equal(res.status, 200);
     assert.equal(api.row(id)?.content_size, 100);
+  });
+});
+
+describe('添付の大きさの合計', () => {
+  test('登録する添付の `fileSize` を合計し、空の場合は 0 を返すこと。', () => {
+    assert.equal(
+      sumAttachmentBytes([{ fileSize: 100 }, { fileSize: 2_000 }]),
+      2_100,
+    );
+    assert.equal(sumAttachmentBytes([]), 0);
+  });
+
+  test('D1 の行の `file_size` を合計し、空の場合は 0 を返すこと。', () => {
+    assert.equal(
+      sumAttachmentRowBytes([{ file_size: 300 }, { file_size: 4_000 }]),
+      4_300,
+    );
+    assert.equal(sumAttachmentRowBytes([]), 0);
   });
 });

@@ -25,9 +25,10 @@ import {
   relocateR2Key,
   resolveR2FallbackCredentials,
 } from '../storage/r2.ts';
-import type {
-  DocumentOwner,
-  StorageAddition,
+import {
+  sumAttachmentRowBytes,
+  type DocumentOwner,
+  type StorageAddition,
 } from '../storage/storage-quota.ts';
 import { calculateExpiresAt } from './date.ts';
 
@@ -235,7 +236,7 @@ export async function renewDocument(
           documents: 1,
           bytes:
             newContentSize +
-            attachments.reduce((sum, att) => sum + att.file_size, 0) +
+            sumAttachmentRowBytes(attachments) +
             (authDoc.ogp_image_size ?? 0),
         },
         id,

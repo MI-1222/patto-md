@@ -46,6 +46,7 @@ import {
 } from '../../documents/document-store.ts';
 import { checkRateLimit } from '../../http/rate-limit.ts';
 import type { McpToolContext } from './context.ts';
+import { sumAttachmentBytes } from '../../storage/storage-quota.ts';
 
 /**
  * `publish_document` ツールを MCP サーバーへ登録する。
@@ -183,9 +184,7 @@ export function registerPublishDocumentTool(
           { ownerProvider, ownerUserId },
           {
             documents: 1,
-            bytes:
-              contentSize +
-              attachmentRecords.reduce((sum, att) => sum + att.fileSize, 0),
+            bytes: contentSize + sumAttachmentBytes(attachmentRecords),
           },
         );
         if (quotaError) {
