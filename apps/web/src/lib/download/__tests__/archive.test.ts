@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseMarkdown, reconcileAssets } from '../../markdown';
-import type { VirtualFile } from '../../../components/dropzone/types';
+import type { VirtualFile } from '../../publish/types';
 import {
   collectDocumentEntries,
   createDocumentArchive,

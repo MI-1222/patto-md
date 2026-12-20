@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { reconcileAssets } from '../../../lib/markdown/reconcile';
-import type { VirtualFile } from '../types';
+import type { VirtualFile } from '../../../lib/publish/types';
 
 function createVirtualFile(
   relativePath: string,

@@ -19,7 +19,7 @@ import { PublishSvg } from '../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import { AnonymousUploadWarning } from './AnonymousUploadWarning';
-import type { ParsedFiles, VirtualFile } from './types';
+import type { ParsedFiles, VirtualFile } from '../../lib/publish/types';
 import { compareRelativePaths } from './useFileDrop';
 import type {
   NonImageNotation,

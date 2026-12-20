@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { reconcileAssets, cloneAstWithPreviewUrls } from '../reconcile';
-import type { VirtualFile } from '../../../components/dropzone/types';
+import type { VirtualFile } from '../../publish/types';
 
 /** テスト用ダミー `File` オブジェクト生成ヘルパー。 */
 function createDummyFile(name: string, content = 'dummy'): File {

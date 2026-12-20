@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SelectedFileList } from '../SelectedFileList';
-import type { ParsedFiles } from '../types';
+import type { ParsedFiles } from '../../../lib/publish/types';
 import { parseMarkdown, reconcileAssets } from '../../../lib/markdown';
 
 /** 検証済みのトークンを、描画の直後に渡す Turnstile の代役。 */

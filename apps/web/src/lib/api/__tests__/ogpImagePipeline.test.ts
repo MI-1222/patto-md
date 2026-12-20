@@ -7,7 +7,7 @@ import {
 } from '@patto-md/shared';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ParsedFiles } from '../../../components/dropzone/types';
+import type { ParsedFiles } from '../../publish/types';
 import { reconcileAssets } from '../../markdown/reconcile';
 import { generateOgpImage } from '../../ogp/image';
 import { isOgpImageRejectedError } from '../ogpImage';

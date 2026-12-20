@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { VirtualFile } from '../../../components/dropzone/types';
+import type { VirtualFile } from '../../publish/types';
 import { parseMarkdown, reconcileAssets } from '../../markdown';
 import {
   planArchive,

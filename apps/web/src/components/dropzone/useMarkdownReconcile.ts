@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import type { ParsedFiles } from './types';
+import type { ParsedFiles } from '../../lib/publish/types';
 import {
   parseMarkdown,
   replaceMarkdownImageUrls,

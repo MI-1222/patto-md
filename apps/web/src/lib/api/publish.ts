@@ -19,7 +19,7 @@ import {
   compressImagesConcurrently,
   type CompressedImageResult,
 } from '../storage';
-import type { ParsedFiles } from '../../components/dropzone/types';
+import type { ParsedFiles } from '../publish/types';
 import { assessPublishFiles } from './publishFiles';
 import {
   isOgpImageRejectedError,

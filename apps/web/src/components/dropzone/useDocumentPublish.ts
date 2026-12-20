@@ -14,7 +14,7 @@ import type {
   MarkdownParseResult,
   ReconciliationResult,
 } from '../../lib/markdown';
-import type { ParsedFiles } from './types';
+import type { ParsedFiles } from '../../lib/publish/types';
 
 /** アップロードおよびコミット処理の進行状態。 */
 export type PublishStatus =

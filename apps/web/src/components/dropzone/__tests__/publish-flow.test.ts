@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { reconcileAssets } from '../../../lib/markdown/reconcile';
-import type { ParsedFiles, VirtualFile } from '../types';
+import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
 import {
   buildPng,
   buildWebp,

@@ -3,7 +3,7 @@ import {
   normalizeMatchKey,
   type ExtractedImageRef,
 } from '@patto-md/shared/markdown';
-import type { VirtualFile } from '../../components/dropzone/types';
+import type { VirtualFile } from '../publish/types';
 
 /**
  * 照合に成功した解決済み画像の型定義。
