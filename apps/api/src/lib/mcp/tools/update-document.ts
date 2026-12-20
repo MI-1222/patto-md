@@ -2,6 +2,7 @@
  * `update_document` ツール。既存の文書の本文、タイトル、メタデータを更新する。
  */
 
+import type { Context } from 'hono';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Buffer } from 'node:buffer';
 import {
@@ -31,7 +32,13 @@ import {
   findMcpStorageQuotaError,
   REPLACED_CONTENT_TOO_LARGE_MESSAGE,
 } from '../tool-checks.ts';
-import { requireScope, toolError, toolText } from '../tool-result.ts';
+import {
+  requireScope,
+  stageError,
+  type ToolStageResult,
+  toolError,
+  toolText,
+} from '../tool-result.ts';
 import { revokeCollabSessions } from '../../../collab/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
@@ -62,7 +69,11 @@ import {
 import { findReferencedR2Keys } from '../../documents/document-store.ts';
 import { discardDetachedOgpImages } from '../../documents/ogp-image.ts';
 import { checkRateLimit } from '../../http/rate-limit.ts';
-import type { AuthenticatedDocument } from '../../../types.ts';
+import type {
+  AppEnv,
+  AuthenticatedDocument,
+  PatAuthContext,
+} from '../../../types.ts';
 import type { McpToolContext } from './context.ts';
 
 /**
@@ -90,6 +101,73 @@ async function confirmContentKey(
     console.error('MCP D1 更新後の読み直しエラー:', error);
     return null;
   }
+}
+
+/**
+ * 更新の対象の文書を読み取り、この利用者が今更新できるかを確かめる。
+ *
+ * 存在、削除と凍結、有効期限、所有者、編集の範囲、同時編集の貸出、取得後の更新を、この順に確かめる。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param patUser - 解決済みの PAT 利用者。
+ * @param id - 文書 ID。
+ * @param expectedUpdatedAt - 呼び出し側が取得した時点の更新日時。指定がなければ `undefined`。
+ * @returns 更新できる場合は文書の行。できない場合は、そのまま返せるエラーの応答。
+ */
+async function loadUpdatableDocument(
+  c: Context<AppEnv>,
+  patUser: PatAuthContext,
+  id: string,
+  expectedUpdatedAt: string | undefined,
+): Promise<ToolStageResult<AuthenticatedDocument>> {
+  const doc = await c.env.DB.prepare('SELECT * FROM documents WHERE id = ?')
+    .bind(id)
+    .first<AuthenticatedDocument>();
+
+  if (!doc || doc.status === 'deleted') {
+    return stageError('ドキュメントが見つかりません。');
+  }
+
+  if (doc.status === 'suspended') {
+    return stageError(
+      'このドキュメントは規約違反または通報により凍結されています。',
+    );
+  }
+
+  if (doc.expires_at && new Date(doc.expires_at).getTime() < Date.now()) {
+    return stageError('このドキュメントは有効期限切れです。');
+  }
+
+  const parsedUser = parseUserId(patUser.userId);
+  if (
+    !parsedUser ||
+    doc.owner_user_id !== parsedUser.providerUserId ||
+    doc.owner_provider !== parsedUser.provider
+  ) {
+    return stageError(
+      'このドキュメントの更新権限がありません(所有者が一致しません)。',
+    );
+  }
+
+  // 編集を保護フォルダに限る設定では、保護フォルダの外の文書は更新できない。
+  const updateScopeError = await findEditScopeError(c, doc.folder_id);
+  if (updateScopeError) {
+    return stageError(updateScopeError);
+  }
+
+  // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
+  if (isCollabLeaseActive(doc.collab_until)) {
+    return stageError(COLLAB_ACTIVE_MESSAGE);
+  }
+
+  // 取得の後に他の更新があった場合は、保存より前に断る。現在の更新日時は返さず、取得し直させる。
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== doc.updated_at) {
+    return stageError(
+      'ドキュメントが、取得の後に更新されています。get_document で最新の内容を取得し直し、他の更新を反映してから更新してください。',
+    );
+  }
+
+  return { ok: true, value: doc };
 }
 
 /**
@@ -147,55 +225,16 @@ export function registerUpdateDocumentTool(
         expectedUpdatedAt,
       } = parseResult.data;
 
-      const doc = await c.env.DB.prepare('SELECT * FROM documents WHERE id = ?')
-        .bind(id)
-        .first<AuthenticatedDocument>();
-
-      if (!doc || doc.status === 'deleted') {
-        return toolError('ドキュメントが見つかりません。');
+      const loaded = await loadUpdatableDocument(
+        c,
+        patUser,
+        id,
+        expectedUpdatedAt,
+      );
+      if (!loaded.ok) {
+        return loaded.response;
       }
-
-      if (doc.status === 'suspended') {
-        return toolError(
-          'このドキュメントは規約違反または通報により凍結されています。',
-        );
-      }
-
-      if (doc.expires_at && new Date(doc.expires_at).getTime() < Date.now()) {
-        return toolError('このドキュメントは有効期限切れです。');
-      }
-
-      const parsedUser = parseUserId(patUser.userId);
-      if (
-        !parsedUser ||
-        doc.owner_user_id !== parsedUser.providerUserId ||
-        doc.owner_provider !== parsedUser.provider
-      ) {
-        return toolError(
-          'このドキュメントの更新権限がありません(所有者が一致しません)。',
-        );
-      }
-
-      // 編集を保護フォルダに限る設定では、保護フォルダの外の文書は更新できない。
-      const updateScopeError = await findEditScopeError(c, doc.folder_id);
-      if (updateScopeError) {
-        return toolError(updateScopeError);
-      }
-
-      // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
-      if (isCollabLeaseActive(doc.collab_until)) {
-        return toolError(COLLAB_ACTIVE_MESSAGE);
-      }
-
-      // 取得の後に他の更新があった場合は、保存より前に断る。現在の更新日時は返さず、取得し直させる。
-      if (
-        expectedUpdatedAt !== undefined &&
-        expectedUpdatedAt !== doc.updated_at
-      ) {
-        return toolError(
-          'ドキュメントが、取得の後に更新されています。get_document で最新の内容を取得し直し、他の更新を反映してから更新してください。',
-        );
-      }
+      const doc = loaded.value;
 
       // 移動先のフォルダは、R2 への保存より前に確かめる。現在と同じフォルダへは、投稿の権限を確かめない。
       const currentFolderId = doc.folder_id ?? null;

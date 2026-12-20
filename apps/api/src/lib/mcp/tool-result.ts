@@ -43,3 +43,24 @@ export function requireScope(
     ? null
     : toolError(`操作に必要な権限(スコープ: ${scope})がありません。`);
 }
+
+/**
+ * ツールの処理を段に分けたときの、1 つの段の結果。
+ *
+ * 成功した場合は次の段へ渡す値を、失敗した場合はそのまま返せる応答を持つ。
+ */
+export type ToolStageResult<T> =
+  { ok: true; value: T } | { ok: false; response: CallToolResult };
+
+/**
+ * 段の失敗を、エラーの文言から作る。
+ *
+ * @param text - 利用者に返すエラーの文言。
+ * @returns `toolError` の応答を持つ失敗の結果。
+ */
+export function stageError(text: string): {
+  ok: false;
+  response: CallToolResult;
+} {
+  return { ok: false, response: toolError(text) };
+}
