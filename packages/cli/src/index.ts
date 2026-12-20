@@ -4,7 +4,7 @@ import { runLogin } from './commands/login.ts';
 import { runLogout } from './commands/logout.ts';
 import { runPublish } from './commands/publish.ts';
 import { runWhoami } from './commands/whoami.ts';
-import { collectRawOptionValues } from './lib/raw-options.ts';
+import { restoreRawStringOptions } from './lib/raw-options.ts';
 import type {
   LoginCommandOptions,
   PublishCommandOptions,
@@ -151,29 +151,6 @@ export async function run(argv: string[] = process.argv): Promise<void> {
   cli.parse(argv, { run: false });
   restoreRawStringOptions(cli.options, argv);
   await cli.runMatchedCommand();
-}
-
-/**
- * 引数の解析器が数値に変えた文字列のオプションを、書かれたとおりの文字列に戻す。
- *
- * `--tag 007` や `--folder 1e3` は、解析の結果では `7` や `1000` になる。
- * 投稿先の指定は、別の値になると別のフォルダやタグに化けるため、生の引数から読み直す。
- * 繰り返した指定は配列、1 回だけの指定は文字列にする。
- *
- * @param options - 解析済みのオプション。値を書き換える。
- * @param argv - 解析前の引数。
- */
-export function restoreRawStringOptions(
-  options: Record<string, unknown>,
-  argv: readonly string[],
-): void {
-  const raw = collectRawOptionValues(argv, {
-    folder: ['--folder', '-f'],
-    tag: ['--tag'],
-  });
-  for (const [name, values] of Object.entries(raw)) {
-    options[name] = values.length === 1 ? values[0] : values;
-  }
 }
 
 export * from './types.ts';

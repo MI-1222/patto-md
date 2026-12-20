@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createCli, restoreRawStringOptions } from '../src/index.ts';
-import { collectRawOptionValues } from '../src/lib/raw-options.ts';
+import { createCli } from '../src/index.ts';
+import {
+  collectRawOptionValues,
+  restoreRawStringOptions,
+} from '../src/lib/raw-options.ts';
 
 const FLAGS = { folder: ['--folder', '-f'], tag: ['--tag'] };
 
