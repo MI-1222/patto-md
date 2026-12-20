@@ -3,14 +3,13 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import { DOCUMENT_META_EXCERPT_BYTES } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { getR2TextPrefix } from '../src/lib/storage/r2.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 本文のキー。 */
 const CONTENT_KEY = 'exp-7d/uploads/doc-content/content.md';
@@ -31,51 +30,15 @@ let clientNumber = 0;
 function createApi(
   options: { prefixFailure?: boolean; missingContent?: boolean } = {},
 ) {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
   /** 実行された問い合わせの文字列。 */
   const queries: string[] = [];
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          queries.push(query);
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          queries.push(query);
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      sqlite.exec('BEGIN');
-      try {
-        const results = statements.map((statement) => statement.runSync());
-        sqlite.exec('COMMIT');
-        return results;
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
+  const { db } = createSqliteD1({
+    onQuery: (query, _params, method) => {
+      if (method !== 'run') {
+        queries.push(query);
       }
     },
-  } as unknown as D1Database;
+  });
 
   /** 本文の読み込みの記録。範囲の指定の有無を残す。 */
   const reads: Array<{

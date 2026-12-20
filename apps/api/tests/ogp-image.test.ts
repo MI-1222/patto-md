@@ -3,8 +3,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
@@ -24,6 +22,7 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** ダミーの署名用資格情報。 */
 const signingEnv = {
@@ -59,47 +58,7 @@ interface StoredObject {
  * R2 は、`objects` に置いた実体だけを存在するものとして扱う。
  */
 function createApi() {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      sqlite.exec('BEGIN');
-      try {
-        const results = statements.map((statement) => statement.runSync());
-        sqlite.exec('COMMIT');
-        return results;
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  } as unknown as D1Database;
+  const { db, sqlite } = createSqliteD1();
 
   /** キーごとの実体。 */
   const objects = new Map<string, StoredObject>([
