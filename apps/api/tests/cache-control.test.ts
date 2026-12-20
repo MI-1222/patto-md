@@ -5,7 +5,7 @@ import {
   DEFAULT_MAX_AGE_SECONDS,
   DEFAULT_S_MAXAGE_SECONDS,
   calculateDocumentCacheControl,
-} from '../src/lib/cache.ts';
+} from '../src/lib/http/cache.ts';
 
 /** 算出の起点。 */
 const now = new Date('2026-12-14T00:00:00.000Z');

@@ -16,12 +16,12 @@ import {
   type UserApiTokenRecord,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { hashPasscode } from '../src/lib/passcode.ts';
-import { defaultCacheStore } from '../src/lib/rate-limit.ts';
+import { hashPasscode } from '../src/lib/auth/passcode.ts';
+import { defaultCacheStore } from '../src/lib/http/rate-limit.ts';
 import {
   MAX_DOCUMENTS_PER_OWNER,
   MAX_STORAGE_BYTES_PER_OWNER,
-} from '../src/lib/storage-quota.ts';
+} from '../src/lib/storage/storage-quota.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 /** 固定ウィンドウの境界をまたがないように固定する現在時刻(ミリ秒)。 */

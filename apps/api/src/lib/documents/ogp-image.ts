@@ -13,7 +13,7 @@ import {
   isValidR2Key,
   matchesDeclaredAttachment,
   type R2ClientCredentials,
-} from './r2.ts';
+} from '../storage/r2.ts';
 
 export { OGP_IMAGE_PROTECTED_MESSAGE };
 

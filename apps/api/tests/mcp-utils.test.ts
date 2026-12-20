@@ -10,8 +10,8 @@ import {
   resolvePublicUrl,
   rollbackUploadedR2Objects,
   sanitizeMcpFileName,
-} from '../src/lib/mcp.ts';
-import { isValidR2Key } from '../src/lib/r2.ts';
+} from '../src/lib/mcp/mcp.ts';
+import { isValidR2Key } from '../src/lib/storage/r2.ts';
 import {
   IMAGE_NOTATION_ASSET_URLS,
   IMAGE_NOTATION_CASES,

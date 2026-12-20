@@ -14,7 +14,7 @@ import {
   buildRevisionR2Key,
   relocateRevisionR2Key,
   resolveRevisionActor,
-} from '../src/lib/document-revisions.ts';
+} from '../src/lib/documents/document-revisions.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

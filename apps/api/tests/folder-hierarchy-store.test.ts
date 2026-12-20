@@ -13,11 +13,6 @@ import {
   planSubtreePlacement,
 } from '@patto-md/shared';
 import {
-  addFolderAlias,
-  createFolder,
-  type FolderOwner,
-  deleteFolder,
-  findFolderById,
   FolderConfirmRequiredError,
   FolderCycleError,
   FolderDepthError,
@@ -26,12 +21,21 @@ import {
   FolderNotFoundError,
   FolderParentInvalidError,
   FolderStaleError,
+} from '../src/lib/folders/errors.ts';
+import {
+  type FolderOwner,
+  findFolderById,
   listAncestorFolders,
   listChildFolders,
   listFolderAliases,
+} from '../src/lib/folders/read.ts';
+import {
+  addFolderAlias,
+  createFolder,
+  deleteFolder,
   moveFolder,
   updateFolder,
-} from '../src/lib/folder-store.ts';
+} from '../src/lib/folders/write.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 所有者 A。 */

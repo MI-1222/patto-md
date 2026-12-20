@@ -7,7 +7,7 @@ import {
   InvalidSiteConfigError,
   resolveAllowAnonymousUpload,
   resolveEditProtectedFolders,
-} from '../src/lib/site-config.ts';
+} from '../src/lib/policy/site-config.ts';
 import { configRouter } from '../src/routes/config.ts';
 import type { AppBindings, AppEnv } from '../src/types.ts';
 

@@ -24,34 +24,34 @@ import {
   COLLAB_CONTENT_KEY_HEADER,
   COLLAB_DOCUMENT_ID_HEADER,
   COLLAB_READ_ONLY_HEADER,
-} from '../collab/durable-object.ts';
+} from '../collab/protocol.ts';
 import {
   canStartCollabRoom,
   countActiveCollabRooms,
-} from '../lib/collab-capacity.ts';
-import { isCollabLeaseActive } from '../lib/collab-lease.ts';
+} from '../collab/collab-capacity.ts';
+import { isCollabLeaseActive } from '../collab/collab-lease.ts';
 import {
   getCollabUsageSeconds,
   isCollabDailyLimitReached,
-} from '../lib/collab-usage.ts';
+} from '../collab/collab-usage.ts';
 import {
   createCollabTicket,
   verifyCollabTicket,
-} from '../lib/collab-ticket.ts';
-import { resolveAllowedOrigin } from '../lib/cors.ts';
+} from '../collab/collab-ticket.ts';
+import { resolveAllowedOrigin } from '../lib/http/cors.ts';
 import {
   buildR2KeysUnusedCondition,
   DuplicateAttachmentIdError,
-} from '../lib/document-store.ts';
-import { resolveDocumentViewAccess } from '../lib/document-view-access.ts';
+} from '../lib/documents/document-store.ts';
+import { resolveDocumentViewAccess } from '../lib/documents/document-view-access.ts';
 import {
   headR2Object,
   isValidR2Key,
   matchesDeclaredAttachment,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
-import { checkOwnerStorageQuota } from '../lib/storage-quota.ts';
+} from '../lib/storage/r2.ts';
+import { checkOwnerStorageQuota } from '../lib/storage/storage-quota.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createEditScopeMiddleware } from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';

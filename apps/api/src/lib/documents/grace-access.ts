@@ -8,13 +8,12 @@
  */
 
 import type { Context } from 'hono';
-import { extractBearerToken } from './bearer.ts';
-import { authorizeFolderAdmin } from './folder-access.ts';
-import { findFolderById } from './folder-store.ts';
-import { isPat } from './pat.ts';
-import { resolvePatAuth } from '../middlewares/pat-auth.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
-import type { AppEnv } from '../types.ts';
+import { extractBearerToken } from '../auth/bearer.ts';
+import { authorizeFolderAdmin } from '../folders/folder-access.ts';
+import { findFolderById } from '../folders/read.ts';
+import { isPat } from '../auth/pat.ts';
+import type { AppEnv } from '../../types.ts';
+import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
 
 /** 文書の所有者と所属するフォルダ。 */
 export interface DocumentOwnership {

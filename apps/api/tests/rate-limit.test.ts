@@ -6,14 +6,13 @@ import {
   RATE_LIMIT_UPLOAD_SIGN_LIMIT,
 } from '@patto-md/shared/constants/limits';
 import { Hono } from 'hono';
+import { getClientIp, toRateLimitIpKey } from '../src/lib/http/client-ip.ts';
 import {
   CacheRateLimitStore,
   checkRateLimit,
-  createRateLimitMiddleware,
-  getClientIp,
   InMemoryRateLimitStore,
-  toRateLimitIpKey,
-} from '../src/lib/rate-limit.ts';
+} from '../src/lib/http/rate-limit.ts';
+import { createRateLimitMiddleware } from '../src/middlewares/rate-limit.ts';
 
 describe('IP アドレス抽出処理 (getClientIp)', () => {
   test('cf-connecting-ip ヘッダーを最優先で取得すること。', () => {

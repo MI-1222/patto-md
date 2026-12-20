@@ -9,10 +9,13 @@ import {
   z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { buildDocumentScope } from '../lib/document-scope.ts';
-import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
-import { hasCloudflareClientIp } from '../lib/rate-limit.ts';
-import { countTags } from '../lib/tag-counts.ts';
+import { buildDocumentScope } from '../lib/documents/document-scope.ts';
+import {
+  resolveListFolder,
+  resolveListReader,
+} from '../lib/documents/list-reader.ts';
+import { hasCloudflareClientIp } from '../lib/http/client-ip.ts';
+import { countTags } from '../lib/documents/tag-counts.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';
 

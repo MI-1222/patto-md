@@ -19,7 +19,7 @@ import {
 } from '@patto-md/shared/markdown/path';
 import { replaceMarkdownImageUrls } from '@patto-md/shared/markdown/replace';
 import { scanImageReferences } from '@patto-md/shared/markdown/scan';
-import { resolveFrontendOrigin } from './origin.ts';
+import { resolveFrontendOrigin } from '../http/origin.ts';
 
 /** Markdown 内アセットパス置換マッピング情報。 */
 export interface AssetPathMapping {

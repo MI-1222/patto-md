@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { DocumentCommitResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { COLLAB_REVOKE_PATH_PREFIX } from '../src/collab/durable-object.ts';
+import { COLLAB_REVOKE_PATH_PREFIX } from '../src/collab/protocol.ts';
 import {
   revokeCollabSessions,
   revokeFolderCollabSessions,
-} from '../src/lib/collab-revoke.ts';
+} from '../src/collab/collab-revoke.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';

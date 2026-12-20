@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
-import { resolveFrontendOrigin } from '../src/lib/origin.ts';
+import { resolveFrontendOrigin } from '../src/lib/http/origin.ts';
 
 /** 導出の対象となる API の URL。 */
 const API_URL = 'https://patto-md-api.example-user.workers.dev/api/mcp';

@@ -11,7 +11,7 @@ import { parseTagFilter, type TagFilterNode } from '@patto-md/shared';
 import {
   buildTagFilterCondition,
   splitTagFilterDriver,
-} from '../src/lib/tag-filter-sql.ts';
+} from '../src/lib/documents/tag-filter-sql.ts';
 
 /** 式の評価器。文書が持つタグの集合に対して、式が成り立つかを返す。 */
 function evaluate(node: TagFilterNode, tags: ReadonlySet<string>): boolean {

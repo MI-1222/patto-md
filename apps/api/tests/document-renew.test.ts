@@ -12,7 +12,7 @@ import {
   type ExpirationPreset,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { MAX_STORAGE_BYTES_PER_OWNER } from '../src/lib/storage-quota.ts';
+import { MAX_STORAGE_BYTES_PER_OWNER } from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 

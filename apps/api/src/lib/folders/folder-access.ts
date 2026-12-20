@@ -10,18 +10,17 @@ import {
   verifyTokenHash,
 } from '@patto-md/shared';
 import type { Context } from 'hono';
-import { resolveSessionUser } from '../middlewares/session.ts';
-import { resolvePatAuth } from '../middlewares/pat-auth.ts';
-import type { AppEnv } from '../types.ts';
-import { extractBearerToken } from './bearer.ts';
-import { type FolderOwner, resolveAccessRoot } from './folder-store.ts';
-import { isPat, parseUserId } from './pat.ts';
+import type { AppEnv } from '../../types.ts';
+import { extractBearerToken } from '../auth/bearer.ts';
+import { type FolderOwner, resolveAccessRoot } from './read.ts';
+import { isPat, parseUserId } from '../auth/pat.ts';
 import {
   extractFolderViewTokenFromCookie,
   getFolderViewSubject,
   resolveViewTokenSecret,
   verifyViewToken,
-} from './view-token.ts';
+} from '../auth/view-token.ts';
+import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
 
 /** JSON のエラー応答の本文を組み立てる。 */
 export function errorBody(message: string) {

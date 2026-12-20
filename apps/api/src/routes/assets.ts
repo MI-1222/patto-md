@@ -1,23 +1,23 @@
 import { Hono } from 'hono';
-import { findServableAsset } from '../lib/asset-access.ts';
+import { findServableAsset } from '../lib/documents/asset-access.ts';
 import {
   authorizeFolderAdmin,
   errorBody,
   hasFolderViewAccess,
-} from '../lib/folder-access.ts';
-import { findFolderById } from '../lib/folder-store.ts';
-import { calculateAssetCacheControl } from '../lib/cache.ts';
+} from '../lib/folders/folder-access.ts';
+import { findFolderById } from '../lib/folders/read.ts';
+import { calculateAssetCacheControl } from '../lib/http/cache.ts';
 import {
   getR2AssetResponse,
   isValidR2Key,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
+} from '../lib/storage/r2.ts';
 import {
   canAccessExpiredDocument,
   isDocumentOwnerPat,
-} from '../lib/grace-access.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
+} from '../lib/documents/grace-access.ts';
 import type { AppEnv } from '../types.ts';
+import { resolveSessionUser } from '../lib/auth/request-user.ts';
 
 /** 保護のフォルダの添付をブラウザに保存させる最大の秒数。 */
 const PROTECTED_ASSET_MAX_AGE_SECONDS = 60;

@@ -16,8 +16,8 @@ import {
   isValidR2Key,
   resolveR2FallbackCredentials,
   sanitizeFileName,
-} from '../src/lib/r2.ts';
-import { sanitizeMcpFileName } from '../src/lib/mcp.ts';
+} from '../src/lib/storage/r2.ts';
+import { sanitizeMcpFileName } from '../src/lib/mcp/mcp.ts';
 import { assetsRouter } from '../src/routes/assets.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';

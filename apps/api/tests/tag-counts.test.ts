@@ -17,8 +17,8 @@ import {
   type TagCountResponse,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { hashPasscode } from '../src/lib/passcode.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { hashPasscode } from '../src/lib/auth/passcode.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import { tagsRouter } from '../src/routes/tags.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

@@ -72,39 +72,39 @@ import {
 } from '@patto-md/shared';
 
 import { Hono, type Context } from 'hono';
-import { extractBearerToken } from '../lib/auth.ts';
+import { extractBearerToken } from '../lib/auth/bearer.ts';
 import {
   calculateAssetCacheControl,
   calculateDocumentCacheControl,
-} from '../lib/cache.ts';
+} from '../lib/http/cache.ts';
 import {
   resolveDocumentViewAccess,
   type DocumentViewAccess,
   type DocumentViewTarget,
-} from '../lib/document-view-access.ts';
-import { revokeCollabSessions } from '../lib/collab-revoke.ts';
+} from '../lib/documents/document-view-access.ts';
+import { revokeCollabSessions } from '../collab/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
   COLLAB_LEASE_FREE_SQL,
   isCollabLeaseActive,
-} from '../lib/collab-lease.ts';
-import { canAccessExpiredDocument } from '../lib/grace-access.ts';
-import { calculateExpiresAt } from '../lib/date.ts';
+} from '../collab/collab-lease.ts';
+import { canAccessExpiredDocument } from '../lib/documents/grace-access.ts';
+import { calculateExpiresAt } from '../lib/documents/date.ts';
 import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
-} from '../lib/expiration-policy.ts';
+} from '../lib/policy/expiration-policy.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   resolveAllowAnonymousUpload,
-} from '../lib/site-config.ts';
-import { authorizeFolderPost } from '../lib/folder-access.ts';
+} from '../lib/policy/site-config.ts';
+import { authorizeFolderPost } from '../lib/folders/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
-  findFolderById,
   isFolderTagLimitError,
-  isForeignKeyError,
-} from '../lib/folder-store.ts';
+} from '../lib/folders/errors.ts';
+import { isForeignKeyError } from '../lib/d1-errors.ts';
+import { findFolderById } from '../lib/folders/read.ts';
 import {
   buildRevisionStatements,
   discardRevisionObjects,
@@ -113,13 +113,10 @@ import {
   relocateRevisionR2Key,
   resolveRevisionActor,
   type PreparedRevision,
-} from '../lib/document-revisions.ts';
-import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
-import { isPat, parseUserId } from '../lib/pat.ts';
-import {
-  createPatUserRateLimitMiddleware,
-  resolvePatAuth,
-} from '../middlewares/pat-auth.ts';
+} from '../lib/documents/document-revisions.ts';
+import { hashPasscode, verifyPasscode } from '../lib/auth/passcode.ts';
+import { isPat, parseUserId } from '../lib/auth/pat.ts';
+import { createPatUserRateLimitMiddleware } from '../middlewares/pat-auth.ts';
 import {
   copyR2Object,
   createUniqueR2Key,
@@ -136,18 +133,18 @@ import {
   resolveDocumentExpectedPrefix,
   resolveDocumentExpiration,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
+} from '../lib/storage/r2.ts';
 import {
   getClientIp,
   getRateLimitIpKey,
   hasCloudflareClientIp,
-} from '../lib/rate-limit.ts';
-import { hashClientIp } from '../lib/ip-hash.ts';
+} from '../lib/http/client-ip.ts';
+import { hashClientIp } from '../lib/http/ip-hash.ts';
 import {
   checkOgpImage,
   discardDetachedOgpImages,
   OGP_IMAGE_PROTECTED_MESSAGE,
-} from '../lib/ogp-image.ts';
+} from '../lib/documents/ogp-image.ts';
 import {
   buildR2KeysUnusedCondition,
   createDocument,
@@ -155,33 +152,39 @@ import {
   findReferencedR2Keys,
   R2KeyInUseError,
   SlugCollisionError,
-} from '../lib/document-store.ts';
+} from '../lib/documents/document-store.ts';
 import {
   buildPasscodeSetCookieHeader,
   createViewToken,
   resolveJwtSecret,
   resolveViewTokenSecret,
-} from '../lib/view-token.ts';
+} from '../lib/auth/view-token.ts';
 import {
   checkOwnerStorageQuota,
   type DocumentOwner,
   type StorageAddition,
-} from '../lib/storage-quota.ts';
+} from '../lib/storage/storage-quota.ts';
 import {
   buildTagFilterCondition,
   splitTagFilterDriver,
-} from '../lib/tag-filter-sql.ts';
-import { buildDocumentScope } from '../lib/document-scope.ts';
-import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
+} from '../lib/documents/tag-filter-sql.ts';
+import { buildDocumentScope } from '../lib/documents/document-scope.ts';
+import {
+  resolveListFolder,
+  resolveListReader,
+} from '../lib/documents/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import {
   createEditScopeMiddleware,
   respondIfEditNotAllowedInFolder,
 } from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
 import { createTurnstileMiddleware } from '../middlewares/turnstile.ts';
 import type { AppEnv } from '../types.ts';
+import {
+  resolvePatAuth,
+  resolveSessionUser,
+} from '../lib/auth/request-user.ts';
 
 /** ドキュメント管理関連のサブルーター。 */
 export const documentsRouter = new Hono<AppEnv>();

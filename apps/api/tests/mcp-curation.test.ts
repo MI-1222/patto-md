@@ -23,8 +23,8 @@ import {
   RATE_LIMIT_FOLDER_UPDATE_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { hashPasscode } from '../src/lib/passcode.ts';
-import { defaultCacheStore } from '../src/lib/rate-limit.ts';
+import { hashPasscode } from '../src/lib/auth/passcode.ts';
+import { defaultCacheStore } from '../src/lib/http/rate-limit.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';

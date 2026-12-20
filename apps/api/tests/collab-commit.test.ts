@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { MAX_SINGLE_FILE_SIZE } from '@patto-md/shared';
-import { commitCollabContent } from '../src/lib/collab-commit.ts';
+import { commitCollabContent } from '../src/collab/collab-commit.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 文書の更新の基準にする版。 */

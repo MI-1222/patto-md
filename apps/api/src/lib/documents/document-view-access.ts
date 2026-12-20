@@ -13,19 +13,21 @@ import {
   type FolderRecord,
 } from '@patto-md/shared';
 import type { Context } from 'hono';
-import { resolvePatAuth } from '../middlewares/pat-auth.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
-import type { AppEnv } from '../types.ts';
-import { extractBearerToken } from './bearer.ts';
-import { authorizeFolderAdmin, hasFolderViewAccess } from './folder-access.ts';
-import { findFolderById } from './folder-store.ts';
+import type { AppEnv } from '../../types.ts';
+import { extractBearerToken } from '../auth/bearer.ts';
+import {
+  authorizeFolderAdmin,
+  hasFolderViewAccess,
+} from '../folders/folder-access.ts';
+import { findFolderById } from '../folders/read.ts';
 import { canAccessExpiredDocument } from './grace-access.ts';
-import { isPat } from './pat.ts';
+import { isPat } from '../auth/pat.ts';
 import {
   extractViewTokenFromCookie,
   resolveViewTokenSecret,
   verifyViewToken,
-} from './view-token.ts';
+} from '../auth/view-token.ts';
+import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
 
 /** 閲覧の判定に使う、文書の列。 */
 export type DocumentViewTarget = Pick<

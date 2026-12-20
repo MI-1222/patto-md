@@ -12,7 +12,7 @@ import {
   isCollabLeaseActive,
   releaseCollabLease,
   renewCollabLease,
-} from '../src/lib/collab-lease.ts';
+} from '../src/collab/collab-lease.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

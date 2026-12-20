@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe, mock } from 'node:test';
 import { AUTH_SESSION_COOKIE_NAME } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createSessionToken } from '../src/lib/session.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import type { AppEnv } from '../src/types.ts';
 
 /**

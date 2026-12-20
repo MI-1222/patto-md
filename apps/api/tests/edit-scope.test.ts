@@ -11,13 +11,13 @@ import {
   isEditAllowedInFolder,
   isFolderWithinProtectedFolders,
   isReservedProtectedFolderSlug,
-} from '../src/lib/edit-scope.ts';
-import { InvalidSiteConfigError } from '../src/lib/site-config.ts';
+} from '../src/lib/policy/edit-scope.ts';
+import { InvalidSiteConfigError } from '../src/lib/policy/site-config.ts';
 import {
   addFolderAlias,
   createFolder,
   updateFolder,
-} from '../src/lib/folder-store.ts';
+} from '../src/lib/folders/write.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** フォルダの所有者。 */

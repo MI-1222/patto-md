@@ -14,11 +14,6 @@ import {
   validateFolderSlug,
 } from '@patto-md/shared';
 import {
-  addFolderAlias,
-  createFolder,
-  deleteFolder,
-  findFolderById,
-  findFolderBySlug,
   FolderAliasLimitError,
   FolderLimitError,
   FolderNotEmptyError,
@@ -26,13 +21,22 @@ import {
   FolderPasscodeRequiredError,
   FolderSlugTakenError,
   FolderStaleError,
+} from '../src/lib/folders/errors.ts';
+import {
+  findFolderById,
+  findFolderBySlug,
   listFolderAliases,
   listFolders,
-  removeFolderAlias,
   toFolderResponse,
+} from '../src/lib/folders/read.ts';
+import {
+  addFolderAlias,
+  createFolder,
+  deleteFolder,
+  removeFolderAlias,
   updateFolder,
-} from '../src/lib/folder-store.ts';
-import { verifyPasscode } from '../src/lib/passcode.ts';
+} from '../src/lib/folders/write.ts';
+import { verifyPasscode } from '../src/lib/auth/passcode.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 所有者 A。 */

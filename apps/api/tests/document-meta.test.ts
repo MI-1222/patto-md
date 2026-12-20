@@ -8,7 +8,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import { DOCUMENT_META_EXCERPT_BYTES } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { getR2TextPrefix } from '../src/lib/r2.ts';
+import { getR2TextPrefix } from '../src/lib/storage/r2.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 

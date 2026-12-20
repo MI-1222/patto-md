@@ -35,14 +35,9 @@ import {
   errorBody,
   hasFolderViewAccess,
   resolveRequester,
-} from '../lib/folder-access.ts';
-import { revokeFolderCollabSessions } from '../lib/collab-revoke.ts';
+} from '../lib/folders/folder-access.ts';
+import { revokeFolderCollabSessions } from '../collab/collab-revoke.ts';
 import {
-  addFolderAlias,
-  createFolder,
-  deleteFolder,
-  findFolderById,
-  findFolderBySlug,
   FolderAliasLimitError,
   FolderConfirmRequiredError,
   FolderCycleError,
@@ -56,22 +51,34 @@ import {
   FolderSlugTakenError,
   FolderStaleError,
   FolderTagLimitError,
+} from '../lib/folders/errors.ts';
+import {
+  findFolderById,
+  findFolderBySlug,
   listAncestorFolders,
   listChildFolders,
   countFolderDocuments,
   listFolderAliases,
   listFolders,
   type FolderListRow,
+  toFolderResponse,
+  type FolderOwner,
+  resolveAccessRoot,
+} from '../lib/folders/read.ts';
+import {
+  addFolderAlias,
+  createFolder,
+  deleteFolder,
   moveFolder,
   removeFolderAlias,
   removeTagFromFolderDocuments,
-  toFolderResponse,
   updateFolder,
-  type FolderOwner,
-  resolveAccessRoot,
-} from '../lib/folder-store.ts';
-import { verifyPasscode } from '../lib/passcode.ts';
-import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
+} from '../lib/folders/write.ts';
+import { verifyPasscode } from '../lib/auth/passcode.ts';
+import {
+  getRateLimitIpKey,
+  hasCloudflareClientIp,
+} from '../lib/http/client-ip.ts';
 import { respondIfProtectedFolderSlugReserved } from '../middlewares/edit-scope.ts';
 import { createPatUserRateLimitMiddleware } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
@@ -80,7 +87,7 @@ import {
   createViewToken,
   getFolderViewSubject,
   resolveViewTokenSecret,
-} from '../lib/view-token.ts';
+} from '../lib/auth/view-token.ts';
 import type { AppEnv } from '../types.ts';
 
 /** フォルダ関連のサブルーター。 */

@@ -17,15 +17,15 @@ import {
   MAX_TAGS_PER_DOCUMENT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../src/lib/expiration-policy.ts';
-import { hashPasscode } from '../src/lib/passcode.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../src/lib/policy/expiration-policy.ts';
+import { hashPasscode } from '../src/lib/auth/passcode.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   buildFolderPasscodeSetCookieHeader,
   createViewToken,
   getFolderViewSubject,
   resolveViewTokenSecret,
-} from '../src/lib/view-token.ts';
+} from '../src/lib/auth/view-token.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

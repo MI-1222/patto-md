@@ -73,23 +73,20 @@ import {
   rollbackUploadedR2Objects,
   type AssetPathMapping,
   type ProcessedMcpAttachmentRecord,
-} from '../lib/mcp.ts';
-import { revokeCollabSessions } from '../lib/collab-revoke.ts';
+} from '../lib/mcp/mcp.ts';
+import { revokeCollabSessions } from '../collab/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
   COLLAB_LEASE_FREE_SQL,
   isCollabLeaseActive,
-} from '../lib/collab-lease.ts';
-import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
+} from '../collab/collab-lease.ts';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/policy/expiration-policy.ts';
 import {
   checkOwnerStorageQuota,
   type DocumentOwner,
   type StorageAddition,
-} from '../lib/storage-quota.ts';
+} from '../lib/storage/storage-quota.ts';
 import {
-  createFolder,
-  findFolderById,
-  findFolderBySlug,
   FOLDER_TAG_LIMIT_MESSAGE,
   FolderDepthError,
   FolderLimitError,
@@ -98,64 +95,69 @@ import {
   FolderSlugTakenError,
   FolderStaleError,
   isFolderTagLimitError,
-  isForeignKeyError,
+} from '../lib/folders/errors.ts';
+import { isForeignKeyError } from '../lib/d1-errors.ts';
+import {
+  findFolderById,
+  findFolderBySlug,
   listFolders,
-  removeTagFromFolderDocuments,
   resolveAccessRoot,
+} from '../lib/folders/read.ts';
+import {
+  createFolder,
+  removeTagFromFolderDocuments,
   updateFolder,
-} from '../lib/folder-store.ts';
+} from '../lib/folders/write.ts';
 import {
   buildManagedScope,
   listManagedDocuments,
-} from '../lib/managed-documents.ts';
-import { countTags } from '../lib/tag-counts.ts';
+} from '../lib/documents/managed-documents.ts';
+import { countTags } from '../lib/documents/tag-counts.ts';
 import {
   formatFolder,
   formatManagedDocument,
   formatPageSummary,
   toSingleLine,
-} from '../lib/mcp-format.ts';
-import { isEditAllowedInFolder } from '../lib/edit-scope.ts';
-import { authorizeFolderPost } from '../lib/folder-access.ts';
+} from '../lib/mcp/mcp-format.ts';
+import { isEditAllowedInFolder } from '../lib/policy/edit-scope.ts';
+import { authorizeFolderPost } from '../lib/folders/folder-access.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   InvalidSiteConfigError,
-} from '../lib/site-config.ts';
+} from '../lib/policy/site-config.ts';
 import {
   MANAGE_FOLDER_GUIDANCE,
   REMOVE_FOLDER_TAG_GUIDANCE,
   MCP_SERVER_INSTRUCTIONS,
   PUBLISH_GUIDANCE,
   UPDATE_GUIDANCE,
-} from '../lib/mcp-guidance.ts';
-import { resolveFrontendOrigin } from '../lib/origin.ts';
+} from '../lib/mcp/mcp-guidance.ts';
+import { resolveFrontendOrigin } from '../lib/http/origin.ts';
 import {
   buildRevisionStatements,
   discardRevisionObjects,
   prepareRevision,
   resolveRevisionActor,
   type PreparedRevision,
-} from '../lib/document-revisions.ts';
-import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
-import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
+} from '../lib/documents/document-revisions.ts';
+import { hashPasscode, verifyPasscode } from '../lib/auth/passcode.ts';
+import { parseUserId, safelyGetExecutionCtx } from '../lib/auth/pat.ts';
 import {
   createUniqueR2Key,
   getExpirationPrefix,
   getR2Text,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
+} from '../lib/storage/r2.ts';
 import {
   createDocument,
   findReferencedR2Keys,
   SlugCollisionError,
-} from '../lib/document-store.ts';
-import { discardDetachedOgpImages } from '../lib/ogp-image.ts';
+} from '../lib/documents/document-store.ts';
+import { discardDetachedOgpImages } from '../lib/documents/ogp-image.ts';
+import { checkRateLimit } from '../lib/http/rate-limit.ts';
 import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
-import {
-  checkRateLimit,
-  createRateLimitMiddleware,
-} from '../middlewares/rate-limit.ts';
+import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';
 
 /** MCP 関連エンドポイントのサブルーター。 */

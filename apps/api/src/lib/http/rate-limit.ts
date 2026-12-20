@@ -1,5 +1,9 @@
-import { RATE_LIMIT_EXCEEDED_MESSAGE } from '@patto-md/shared/constants/limits';
-import type { Context, Env, MiddlewareHandler } from 'hono';
+/**
+ * レートリミットの判定の本体。
+ *
+ * 固定ウィンドウの計数を、保持ストア (Cache API、テスト用のメモリ) に対して行う。
+ * Hono のミドルウェアは `middlewares/rate-limit.ts`、IP の集計単位は `client-ip.ts` に置く。
+ */
 
 /** レートリミット判定結果の型定義。 */
 export interface RateLimitResult {
@@ -239,105 +243,6 @@ export class CacheRateLimitStore implements RateLimitStore {
 /** アプリケーション全体で共有する既定のキャッシュストアインスタンス。 */
 export const defaultCacheStore = new CacheRateLimitStore();
 
-/**
- * Hono コンテキストからクライアントの IP アドレスを安全に抽出する。
- *
- * Cloudflare エッジが付与する `cf-connecting-ip` を最優先とし、
- * 存在しない場合は `x-forwarded-for` の先頭 IP、ローカルフォールバックとして `127.0.0.1` を返却する。
- *
- * @param c - Hono コンテキスト。
- * @returns 抽出された IP アドレス文字列。
- */
-export function getClientIp(c: Context): string {
-  const cfConnectingIp = c.req.header('cf-connecting-ip');
-  if (cfConnectingIp && cfConnectingIp.trim().length > 0) {
-    return cfConnectingIp.trim();
-  }
-
-  const forwardedFor = c.req.header('x-forwarded-for');
-  if (forwardedFor && forwardedFor.trim().length > 0) {
-    const firstIp = forwardedFor.split(',')[0]?.trim();
-    if (firstIp && firstIp.length > 0) {
-      return firstIp;
-    }
-  }
-
-  return '127.0.0.1';
-}
-
-/**
- * Cloudflare のエッジを通ってクライアントから直接届いた要求かを判定する。
- *
- * エッジは `cf-connecting-ip` を必ず上書きするため、クライアントは偽れない。
- * Web の Worker から Service Binding で呼ばれた要求には付かず、
- * クライアントの IP を知らない要求を IP 単位で数えると、全員が 1 つの枠を共有してしまう。
- * その判定に使う。
- *
- * @param c - Hono コンテキスト。
- * @returns `cf-connecting-ip` を持つ場合は `true`。
- */
-export function hasCloudflareClientIp(c: Context): boolean {
-  return (c.req.header('cf-connecting-ip')?.trim().length ?? 0) > 0;
-}
-
-/**
- * クライアント IP を、レートリミットの集計単位へ変換する。
- *
- * IPv6 は利用者が /64 の範囲でアドレスを自由に変えられるため、上位 64 ビットに丸める。
- * IPv4 射影アドレス(`::ffff:0:0/96`)は、全体が 1 つの /64 にまとまらないように IPv4 表記へ戻す。
- * IPv4 と、IPv6 として解釈できない文字列は、そのまま返す。
- *
- * @param ip - IP アドレス文字列。
- * @returns IPv6 は `2001:db8:1:2::/64` の形式、IPv4 射影アドレスは IPv4、それ以外は入力値。
- */
-export function toRateLimitIpKey(ip: string): string {
-  const address = ip.split('%')[0] ?? '';
-  // URL の解析へ渡す前に、IPv6 に現れる文字だけかを確かめる。
-  if (!address.includes(':') || !/^[0-9a-f:.]+$/i.test(address)) {
-    return ip;
-  }
-
-  let canonical: string;
-  try {
-    // 小文字、先頭の 0 と末尾の IPv4 表記を除いた形へ正規化される。
-    canonical = new URL(`http://[${address}]`).hostname.slice(1, -1);
-  } catch {
-    return ip;
-  }
-
-  const [head = '', tail] = canonical.split('::');
-  const headGroups = head ? head.split(':') : [];
-  const tailGroups = tail ? tail.split(':') : [];
-  const omitted = 8 - headGroups.length - tailGroups.length;
-  const groups = [
-    ...headGroups,
-    ...Array<string>(omitted).fill('0'),
-    ...tailGroups,
-  ];
-
-  if (groups.slice(0, 6).join(':') === '0:0:0:0:0:ffff') {
-    return groups
-      .slice(6)
-      .map((group) => parseInt(group, 16))
-      .flatMap((value) => [value >> 8, value & 0xff])
-      .join('.');
-  }
-
-  return `${groups.slice(0, 4).join(':')}::/64`;
-}
-
-/**
- * レートリミットの集計に使う、クライアントの識別キーを返す。
- *
- * `getClientIp` で得た IP を `toRateLimitIpKey` で丸める。
- *
- * @param c - Hono コンテキスト。
- * @returns 集計単位の文字列。
- */
-export function getRateLimitIpKey(c: Context): string {
-  return toRateLimitIpKey(getClientIp(c));
-}
-
 /** レートリミット判定パラメータの型定義。 */
 export interface CheckRateLimitParams {
   /** エンドポイントまたはアクションの識別子。 */
@@ -402,94 +307,5 @@ export async function checkRateLimit(
     resetAt,
     resetAfter,
     retryAfter,
-  };
-}
-
-/** レートリミットミドルウェアのオプション設定。 */
-export interface RateLimitMiddlewareOptions {
-  /** 1ウィンドウあたりの最大許容リクエスト数。 */
-  limit: number;
-  /** ウィンドウ時間(秒)。既定値は60秒。 */
-  windowSeconds?: number;
-  /** エンドポイント識別名(キー競合を防ぐためのプレフィックス)。 */
-  action: string;
-  /** レートリミット状態の保持ストア。未指定時はデフォルトの `defaultCacheStore` を使用。 */
-  store?: RateLimitStore;
-  /** 現在時刻(ミリ秒)を返却する関数。テスト時の時刻モック用。 */
-  now?: () => number;
-  /** 制限する単位のキーを返す関数。未指定時は `getRateLimitIpKey` を使用。 */
-  keyGenerator?: (c: Context) => string;
-  /** `true` を返した要求は数えず、そのまま通す。未指定時はすべて数える。 */
-  skip?: (c: Context) => boolean;
-}
-
-/**
- * エッジ環境で高速にリクエスト数を制限する Hono ミドルウェアを生成する。
- *
- * CORS プリフライト(`OPTIONS`)リクエストと、`skip` が `true` を返す要求はカウント対象外とする。
- * 制限上限内であれば残枠数ヘッダー(`X-RateLimit-*`, `RateLimit-*`)を付与して後続処理へ進め、
- * 制限超過時は `429 Too Many Requests` レスポンスおよび `Retry-After` ヘッダーを即時返却する。
- * `RateLimit-Reset` はリセットまでの残り秒数、`X-RateLimit-Reset` はリセット時刻(UNIX エポック秒)。
- *
- * @param options - レートリミット設定オプション。
- * @returns Hono ミドルウェアハンドラー。
- */
-export function createRateLimitMiddleware<E extends Env = Env>(
-  options: RateLimitMiddlewareOptions,
-): MiddlewareHandler<E> {
-  const {
-    limit,
-    windowSeconds = 60,
-    action,
-    store = defaultCacheStore,
-    now = Date.now,
-    keyGenerator = getRateLimitIpKey,
-    skip,
-  } = options;
-
-  return async (c, next) => {
-    if (c.req.method === 'OPTIONS' || skip?.(c as unknown as Context)) {
-      return await next();
-    }
-
-    const key = keyGenerator(c as unknown as Context);
-
-    let executionCtx: ExecutionContext | undefined;
-    try {
-      executionCtx = c.executionCtx as unknown as ExecutionContext;
-    } catch {
-      // テスト環境など実行コンテキストが存在しない環境では undefined として扱う。
-    }
-
-    const result: RateLimitResult = await checkRateLimit({
-      action,
-      key,
-      limit,
-      windowSeconds,
-      store,
-      now,
-      executionCtx,
-    });
-
-    c.header('X-RateLimit-Limit', String(result.limit));
-    c.header('X-RateLimit-Remaining', String(result.remaining));
-    c.header('X-RateLimit-Reset', String(result.resetAt));
-    c.header('RateLimit-Limit', String(result.limit));
-    c.header('RateLimit-Remaining', String(result.remaining));
-    c.header('RateLimit-Reset', String(result.resetAfter));
-
-    if (!result.allowed) {
-      c.header('Retry-After', String(result.retryAfter));
-      return c.json(
-        {
-          error: {
-            message: RATE_LIMIT_EXCEEDED_MESSAGE,
-          },
-        },
-        429,
-      );
-    }
-
-    return await next();
   };
 }

@@ -12,7 +12,7 @@ import { userProfileRouter } from './routes/user-profile.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
 import { mcpRouter } from './routes/mcp.ts';
 import { configRouter } from './routes/config.ts';
-import { resolveAllowedOrigin } from './lib/cors.ts';
+import { resolveAllowedOrigin } from './lib/http/cors.ts';
 import { createRequestLogger } from './middlewares/request-logger.ts';
 import type { AppEnv } from './types.ts';
 

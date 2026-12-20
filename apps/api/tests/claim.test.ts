@@ -9,7 +9,7 @@ import {
   type DocumentClaimResponse,
   type DocumentListResponse,
 } from '@patto-md/shared';
-import { createSessionToken } from '../src/lib/session.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
