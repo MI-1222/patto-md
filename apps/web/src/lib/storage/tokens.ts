@@ -43,11 +43,75 @@ export type DocumentTokenMap = Record<string, StoredDocumentTokens>;
 export type DocumentTokenRole = 'edit' | 'modify' | null;
 
 /**
- * `localStorage` からトークンマップ全体を取得する。
+ * 保存内容の文字列を解析し、形式が正しい記録だけのトークンマップにする。
+ *
+ * `savedAt` が無い記録は、解析した時刻で補う。同じ文字列の間は解析結果を使い回すため、補った時刻も変わらない。
+ *
+ * @param raw - `localStorage` に保存されている JSON 文字列。
+ * @returns 検証を通った記録だけのトークンマップ。形式が不正な場合は空オブジェクト。
+ */
+function parseTokenMap(raw: string): DocumentTokenMap {
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {};
+  }
+
+  const validMap: DocumentTokenMap = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!SLUG_PATTERN.test(key) || !value || typeof value !== 'object') {
+      continue;
+    }
+
+    const record = value as Partial<StoredDocumentTokens>;
+    const editToken =
+      typeof record.editToken === 'string' &&
+      EDIT_TOKEN_PATTERN.test(record.editToken)
+        ? record.editToken
+        : undefined;
+    const modifyToken =
+      typeof record.modifyToken === 'string' &&
+      MODIFY_TOKEN_PATTERN.test(record.modifyToken)
+        ? record.modifyToken
+        : undefined;
+    const viewToken =
+      typeof record.viewToken === 'string' && record.viewToken.length > 0
+        ? record.viewToken
+        : undefined;
+
+    if (!editToken && !modifyToken && !viewToken) {
+      continue;
+    }
+
+    const savedAt =
+      typeof record.savedAt === 'string'
+        ? record.savedAt
+        : new Date().toISOString();
+
+    validMap[key] = {
+      editToken,
+      modifyToken,
+      viewToken,
+      savedAt,
+    };
+  }
+
+  return validMap;
+}
+
+/** 直前に解析した保存内容の文字列と、その結果。同じ文字列の間は、解析し直さずに結果を使い回す。 */
+let parsedTokenMapCache: { raw: string; map: DocumentTokenMap } | null = null;
+
+/**
+ * `localStorage` からトークンマップ全体を、読み取り専用で取得する。
+ *
+ * 保存内容の文字列が直前と同じなら、解析済みの結果をそのまま返す。
+ * 返すオブジェクトは使い回すため、呼び出し側は書き換えてはならない。
  *
  * @returns 保持されているトークンマップ。読み込み失敗時は空オブジェクト。
  */
-function readTokenMap(): DocumentTokenMap {
+function readSharedTokenMap(): Readonly<
+  Record<string, Readonly<StoredDocumentTokens>>
+> {
   if (typeof window === 'undefined') {
     return {};
   }
@@ -58,55 +122,33 @@ function readTokenMap(): DocumentTokenMap {
       return {};
     }
 
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return {};
+    if (parsedTokenMapCache?.raw === raw) {
+      return parsedTokenMapCache.map;
     }
 
-    const validMap: DocumentTokenMap = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (!SLUG_PATTERN.test(key) || !value || typeof value !== 'object') {
-        continue;
-      }
-
-      const record = value as Partial<StoredDocumentTokens>;
-      const editToken =
-        typeof record.editToken === 'string' &&
-        EDIT_TOKEN_PATTERN.test(record.editToken)
-          ? record.editToken
-          : undefined;
-      const modifyToken =
-        typeof record.modifyToken === 'string' &&
-        MODIFY_TOKEN_PATTERN.test(record.modifyToken)
-          ? record.modifyToken
-          : undefined;
-      const viewToken =
-        typeof record.viewToken === 'string' && record.viewToken.length > 0
-          ? record.viewToken
-          : undefined;
-
-      if (!editToken && !modifyToken && !viewToken) {
-        continue;
-      }
-
-      const savedAt =
-        typeof record.savedAt === 'string'
-          ? record.savedAt
-          : new Date().toISOString();
-
-      validMap[key] = {
-        editToken,
-        modifyToken,
-        viewToken,
-        savedAt,
-      };
-    }
-
-    return validMap;
+    const map = parseTokenMap(raw);
+    parsedTokenMapCache = { raw, map };
+    return map;
   } catch (error) {
     console.warn('localStorage からのトークンマップ読み込みに失敗。', error);
     return {};
   }
+}
+
+/**
+ * `localStorage` からトークンマップ全体を取得する。
+ *
+ * 解析結果は使い回すため、記録を複製して返す。呼び出し側が書き換えても、次の読み出しには影響しない。
+ *
+ * @returns 保持されているトークンマップ。読み込み失敗時は空オブジェクト。
+ */
+function readTokenMap(): DocumentTokenMap {
+  const shared = readSharedTokenMap();
+  const copy: DocumentTokenMap = {};
+  for (const [key, record] of Object.entries(shared)) {
+    copy[key] = { ...record };
+  }
+  return copy;
 }
 
 /**
@@ -181,8 +223,8 @@ export function getDocumentTokens(id: string): StoredDocumentTokens | null {
     return null;
   }
 
-  const map = readTokenMap();
-  return map[id] ?? null;
+  const record = readSharedTokenMap()[id];
+  return record ? { ...record } : null;
 }
 
 /**
@@ -601,8 +643,7 @@ export function getPasscodeViewToken(documentId: string): string | null {
     }
   }
 
-  const map = readTokenMap();
-  return map[documentId]?.viewToken ?? null;
+  return readSharedTokenMap()[documentId]?.viewToken ?? null;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   DOCUMENT_TOKENS_STORAGE_KEY,
+  getAllDocumentTokens,
   getDocumentTokens,
   saveDocumentTokens,
   removeDocumentTokens,
@@ -196,6 +197,133 @@ describe('クライアント側トークン管理 (`tokens`)', () => {
 
     expect(getDocumentTokens(slug1)).not.toBeNull();
     expect(getDocumentTokens(slug2)).toBeNull();
+  });
+
+  describe('保存内容の解析結果の再利用', () => {
+    it('保存内容が前回と同じ文字列の間は、JSON の解析を繰り返さないことに成功。', () => {
+      // 他のテストと同じ文字列にならないよう、固有の `savedAt` を使う。
+      const stored = JSON.stringify({
+        [validSlug]: {
+          editToken: validEditToken,
+          savedAt: '2026-12-02T03:04:05.678Z',
+        },
+      });
+      mockStorage.setItem(DOCUMENT_TOKENS_STORAGE_KEY, stored);
+      const parseSpy = vi.spyOn(JSON, 'parse');
+
+      getDocumentTokens(validSlug);
+      getDocumentTokens(validSlug);
+      getDocumentTokenRole(validSlug);
+
+      const parsedStoredCount = parseSpy.mock.calls.filter(
+        ([text]) => text === stored,
+      ).length;
+      parseSpy.mockRestore();
+      expect(parsedStoredCount).toBe(1);
+    });
+
+    it('取得した記録を書き換えても、次の取得の結果に影響しないことに成功。', () => {
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+
+      const first = getDocumentTokens(validSlug);
+      first!.editToken = undefined;
+      first!.savedAt = 'tampered';
+
+      const second = getDocumentTokens(validSlug);
+      expect(second?.editToken).toBe(validEditToken);
+      expect(second?.savedAt).not.toBe('tampered');
+    });
+
+    it('保存内容が外から書き換わったときは、新しい内容を返すことに成功。', () => {
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+
+      mockStorage.setItem(
+        DOCUMENT_TOKENS_STORAGE_KEY,
+        JSON.stringify({
+          [validSlug]: {
+            modifyToken: validModifyToken,
+            savedAt: '2026-12-01T00:00:00.000Z',
+          },
+        }),
+      );
+
+      const tokens = getDocumentTokens(validSlug);
+      expect(tokens?.editToken).toBeUndefined();
+      expect(tokens?.modifyToken).toBe(validModifyToken);
+    });
+
+    it('すべての記録の取得結果を書き換えても、次の取得の結果に影響しないことに成功。', () => {
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+
+      const all = getAllDocumentTokens();
+      delete all[validSlug];
+
+      expect(getAllDocumentTokens()[validSlug]?.editToken).toBe(validEditToken);
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+    });
+
+    it('壊れた保存内容から正しい内容に変わったとき、新しい内容を返すことに成功。', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockStorage.setItem(DOCUMENT_TOKENS_STORAGE_KEY, '{broken');
+      expect(getDocumentTokens(validSlug)).toBeNull();
+
+      mockStorage.setItem(
+        DOCUMENT_TOKENS_STORAGE_KEY,
+        JSON.stringify({
+          [validSlug]: {
+            editToken: validEditToken,
+            savedAt: '2026-12-01T00:00:00.000Z',
+          },
+        }),
+      );
+
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+    });
+
+    it('保存内容が消えたときは、直前の内容を返さず、同じ内容が再び書かれたときは返すことに成功。', () => {
+      const content = JSON.stringify({
+        [validSlug]: {
+          editToken: validEditToken,
+          savedAt: '2026-12-01T00:00:00.000Z',
+        },
+      });
+      mockStorage.setItem(DOCUMENT_TOKENS_STORAGE_KEY, content);
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+
+      mockStorage.removeItem(DOCUMENT_TOKENS_STORAGE_KEY);
+      expect(getDocumentTokens(validSlug)).toBeNull();
+
+      mockStorage.setItem(DOCUMENT_TOKENS_STORAGE_KEY, content);
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+    });
+
+    it('保存に失敗した更新と削除が、解析結果の再利用の内容を書き換えないことに成功。', () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+      expect(getDocumentTokens(validSlug)?.modifyToken).toBeUndefined();
+      vi.spyOn(mockStorage, 'setItem').mockImplementation(() => {
+        throw new Error('容量の上限');
+      });
+
+      saveDocumentTokens(validSlug, { modifyToken: validModifyToken });
+      expect(getDocumentTokens(validSlug)?.modifyToken).toBeUndefined();
+
+      removeDocumentTokens(validSlug);
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+    });
+
+    it('取得に続く更新が、キャッシュの内容を壊さず、保存内容に反映されることに成功。', () => {
+      saveDocumentTokens(validSlug, { editToken: validEditToken });
+      getDocumentTokens(validSlug);
+
+      saveDocumentTokens(validSlug, { modifyToken: validModifyToken });
+      expect(getDocumentTokens(validSlug)?.editToken).toBe(validEditToken);
+      expect(getDocumentTokens(validSlug)?.modifyToken).toBe(validModifyToken);
+
+      removeDocumentTokens(validSlug);
+      expect(getDocumentTokens(validSlug)).toBeNull();
+    });
   });
 
   describe('保存の上限 (閲覧トークンのみの記録を対象とする整理)', () => {
