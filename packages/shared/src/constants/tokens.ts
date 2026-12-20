@@ -12,9 +12,6 @@ export const PATTO_PAT_PREFIX = 'pmd_pat_';
 /** トークン生成に用いるエントロピーのバイト長(256ビット = 32バイト)。 */
 export const TOKEN_ENTROPY_BYTES = 32;
 
-/** 32バイトの乱数をURLセーフなBase64(パディングなし)へ変換した文字列長。 */
-export const TOKEN_RAW_BASE64_LENGTH = 43;
-
 /** Base62形式のPATトークン本体の文字数(43文字で256ビット相当のエントロピーを確保)。 */
 export const PAT_RAW_LENGTH = 43;
 
