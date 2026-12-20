@@ -153,33 +153,66 @@ export async function renewDocument(
     }
   };
 
-  try {
-    // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
+  /**
+   * 元の本文を読む。
+   *
+   * バインディングで読めない場合は、ローカル開発向けのフォールバックの経路で読む。
+   * バインディングの例外は、そのまま送出する。
+   *
+   * @returns 本文のテキスト。どちらの経路でも見つからない場合は `null`。
+   */
+  const readSourceText = async (): Promise<string | null> => {
     const contentObject = await env.BUCKET.get(oldContentKey);
-    /** 置換対象となる Markdown 本文テキスト。 */
-    let updatedContentText = contentObject
+    return contentObject
       ? await readR2ObjectText(oldContentKey, contentObject)
       : await getR2Text(env.BUCKET, oldContentKey, r2Creds);
+  };
+
+  try {
+    // 本文の読み取り、添付の一覧、リビジョンの一覧は、互いに独立しているため、並行して始める。
+    // 失敗は、本文、添付、リビジョンの順に評価する。先に失敗した側ではなく、直列に取得した場合と同じ結果にする。
+    // 同期例外でも、始めた取得の Promise が未処理の拒否にならないように、各取得を async 関数で包む。
+    const [contentSettled, attachmentsSettled, revisionsSettled] =
+      await Promise.allSettled([
+        readSourceText(),
+        (async () =>
+          await env.DB.prepare(
+            'SELECT id, r2_key, file_size FROM attachments WHERE document_id = ?',
+          )
+            .bind(id)
+            .all<{ id: string; r2_key: string; file_size: number }>())(),
+        (async () =>
+          await env.DB.prepare(
+            `SELECT id, revision_number, content_r2_key
+          FROM document_revisions WHERE document_id = ?`,
+          )
+            .bind(id)
+            .all<{
+              id: string;
+              revision_number: number;
+              content_r2_key: string;
+            }>())(),
+      ]);
+
+    // 読み取りの失敗を欠落と扱わないように、バインディングの例外はそのまま送出させる。
+    if (contentSettled.status === 'rejected') {
+      throw contentSettled.reason;
+    }
+    /** 置換対象となる Markdown 本文テキスト。 */
+    let updatedContentText = contentSettled.value;
     if (updatedContentText === null) {
       return await respondMissingSource();
     }
 
-    const { results: attachments } = await env.DB.prepare(
-      'SELECT id, r2_key, file_size FROM attachments WHERE document_id = ?',
-    )
-      .bind(id)
-      .all<{ id: string; r2_key: string; file_size: number }>();
+    if (attachmentsSettled.status === 'rejected') {
+      throw attachmentsSettled.reason;
+    }
+    const { results: attachments } = attachmentsSettled.value;
 
-    const { results: revisions } = await env.DB.prepare(
-      `SELECT id, revision_number, content_r2_key
-      FROM document_revisions WHERE document_id = ?`,
-    )
-      .bind(id)
-      .all<{
-        id: string;
-        revision_number: number;
-        content_r2_key: string;
-      }>();
+    if (revisionsSettled.status === 'rejected') {
+      throw revisionsSettled.reason;
+    }
+    const { results: revisions } = revisionsSettled.value;
 
     /** 旧キーから新キーへの対応。同じキーを複数回持つ文書があるため、重複を除く。 */
     const keyMigrations = new Map(

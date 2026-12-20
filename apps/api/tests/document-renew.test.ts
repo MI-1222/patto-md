@@ -136,7 +136,7 @@ function createApi() {
     }
   };
 
-  return { publish, stored, assertIntact, objects, sqlite, hooks };
+  return { publish, stored, assertIntact, objects, sqlite, hooks, bucket };
 }
 
 afterEach(() => {
@@ -168,6 +168,39 @@ describe('renew のコピー元の欠落', () => {
 });
 
 describe('renew の読み取りの失敗', () => {
+  test(
+    '本文の読み取りと、添付とリビジョンの一覧の取得を、並行して始めること。',
+    { timeout: 5000 },
+    async () => {
+      const api = createApi();
+      const keys = keysOf('concurrent');
+      const { renew } = await api.publish(keys.content, [keys.image]);
+
+      // 添付の一覧の問い合わせが発行されるまで、本文の読み取りを終えない。
+      // 直列に取得すると、本文の読み取りが終わらず、問い合わせも発行されないため、テストが時間切れになる。
+      let notifyAttachmentsQueried!: () => void;
+      const attachmentsQueried = new Promise<void>((resolve) => {
+        notifyAttachmentsQueried = resolve;
+      });
+      api.hooks.onQuery = (query) => {
+        if (query.includes('FROM attachments WHERE document_id')) {
+          notifyAttachmentsQueried();
+        }
+      };
+      const originalGet = api.bucket.get;
+      api.bucket.get = async (key: string) => {
+        if (key === keys.content) {
+          await attachmentsQueried;
+        }
+        return originalGet(key);
+      };
+
+      const res = await renew('30days');
+
+      assert.equal(res.status, 200);
+    },
+  );
+
   test('読み取りの例外は欠落と扱わず 500。', async () => {
     mock.method(console, 'error', () => {});
     mock.method(console, 'warn', () => {});
