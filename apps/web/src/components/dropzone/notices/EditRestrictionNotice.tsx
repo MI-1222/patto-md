@@ -1,4 +1,4 @@
-import { buildPublishHref } from '../../lib/publish/destination';
+import { buildPublishHref } from '../../../lib/publish/destination';
 
 /**
  * 運用者の設定で、公開と編集が指定のフォルダの中に限られることを知らせる案内。

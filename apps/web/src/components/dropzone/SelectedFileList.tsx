@@ -18,7 +18,7 @@ import { EyeIcon, EyeSlashIcon, LockIcon } from '../svg/ActionIcons';
 import { PublishSvg } from '../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
-import { AnonymousUploadWarning } from './AnonymousUploadWarning';
+import { AnonymousUploadWarning } from './notices/AnonymousUploadWarning';
 import type { ParsedFiles, VirtualFile } from '../../lib/publish/types';
 import { compareRelativePaths } from './useFileDrop';
 import type {

@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from '../../lib/api/client';
+import { getApiBaseUrl } from '../../../lib/api/client';
 
 /**
  * 運用者の設定でログインしていない利用者が文書を公開できないことを知らせ、ログインへ誘導する案内。

@@ -7,7 +7,7 @@ import {
   fetchCurrentUser,
   fetchSiteConfig,
 } from '../../../lib/api/client';
-import { ANONYMOUS_UPLOAD_WARNING_TEXT } from '../AnonymousUploadWarning';
+import { ANONYMOUS_UPLOAD_WARNING_TEXT } from '../notices/AnonymousUploadWarning';
 import { DropZoneContainer } from '../DropZoneContainer';
 
 /** 検証済みのトークンを、描画の直後に渡す Turnstile の代役。 */
