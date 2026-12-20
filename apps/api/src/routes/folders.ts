@@ -27,7 +27,6 @@ import {
   folderTagRemoveRequestSchema,
   folderUpdateRequestSchema,
   validateFolderSlug,
-  z,
 } from '@patto-md/shared';
 import { Hono, type Context } from 'hono';
 import {
@@ -35,7 +34,11 @@ import {
   hasFolderViewAccess,
   resolveRequester,
 } from '../lib/folders/folder-access.ts';
-import { errorBody } from '../lib/http/responses.ts';
+import {
+  errorBody,
+  parseJsonBody,
+  respondDatabaseError,
+} from '../lib/http/responses.ts';
 import { revokeFolderCollabSessions } from '../collab/collab-revoke.ts';
 import {
   FolderAliasLimitError,
@@ -206,24 +209,13 @@ foldersRouter.post(
   async (c) => {
     c.header('Cache-Control', 'no-store');
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-
-    const parsed = folderCreateRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'フォルダ情報の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderCreateRequestSchema,
+      'フォルダ情報の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
     const input = parsed.data;
 
@@ -416,7 +408,7 @@ foldersRouter.get('/:slug/resolve', async (c) => {
   } catch (error) {
     console.error('D1フォルダ解決エラー:', error);
     c.header('Cache-Control', 'no-store');
-    return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+    return respondDatabaseError(c);
   }
 });
 
@@ -561,7 +553,7 @@ foldersRouter.post(
       );
     } catch (error) {
       console.error('D1フォルダ照合クエリエラー:', error);
-      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+      return respondDatabaseError(c);
     }
     await next();
   },
@@ -591,23 +583,13 @@ foldersRouter.post(
       return respondFolderNotFound(c);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = documentVerifyPasscodeRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'パスコードが入力されていません。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      documentVerifyPasscodeRequestSchema,
+      'パスコードが入力されていません。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     if (folder.visibility !== 'protected' || !folder.passcode_hash) {
@@ -682,7 +664,7 @@ async function loadFolderForAdmin(
   } catch (error) {
     console.error('D1フォルダ参照エラー:', error);
     return {
-      response: c.json(errorBody('データベースの参照に失敗しました。'), 500),
+      response: respondDatabaseError(c),
     };
   }
   if (!found) {
@@ -736,23 +718,13 @@ foldersRouter.put(
       return loaded.response;
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderUpdateRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'フォルダ情報の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderUpdateRequestSchema,
+      'フォルダ情報の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     if (
@@ -859,23 +831,13 @@ foldersRouter.post(
       return respondFolderNotFound(c);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderMoveRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'フォルダ情報の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderMoveRequestSchema,
+      'フォルダ情報の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     try {
@@ -931,23 +893,13 @@ foldersRouter.post(
       return loaded.response;
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderTagRemoveRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'タグの検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderTagRemoveRequestSchema,
+      'タグの検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const includeDescendants = loaded.via === 'owner';
@@ -986,23 +938,13 @@ foldersRouter.post(
       return loaded.response;
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderAliasCreateRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: '別名の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderAliasCreateRequestSchema,
+      '別名の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const denied = rejectCustomSlugForAnonymousFolder(c, loaded.folder);
