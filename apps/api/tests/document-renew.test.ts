@@ -3,8 +3,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   MAX_SINGLE_FILE_SIZE,
@@ -15,6 +13,7 @@ import { Hono } from 'hono';
 import { MAX_STORAGE_BYTES_PER_OWNER } from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1, type SqliteD1Hooks } from './helpers/sqlite-d1.ts';
 
 /** レート制限を避けるために、要求ごとに変える送信元の番号。 */
 let clientNumber = 0;
@@ -40,68 +39,15 @@ function assertRelocated(key: string, prefix: string, oldKey: string) {
  * `hooks` に関数を設定すると、操作の途中への割り込みや失敗を起こせる。
  */
 function createApi() {
-  const delay = () => new Promise((resolve) => setTimeout(resolve, 5));
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
+  const { db, sqlite, hooks: d1Hooks } = createSqliteD1({ latencyMs: 5 });
 
-  const hooks: {
+  /** D1 のフックに、R2 の操作へ割り込むフックを足した、テストから設定できる割り込みの一覧。 */
+  const hooks: SqliteD1Hooks & {
     beforePut?: (key: string) => void | Promise<void>;
-    beforeBatch?: () => void;
-    /** D1 の batch が確定した直後。例外を投げると、確定したのに失敗を返す状況を作れる。 */
-    afterBatch?: () => void;
-    /** D1 で文を実行する直前。実行した文の記録に使う。 */
-    onQuery?: (query: string) => void;
     beforeGet?: (key: string) => void;
     beforeHead?: (key: string) => void;
     beforeDelete?: (key: string) => void | Promise<void>;
-  } = {};
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        hooks.onQuery?.(query);
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          await delay();
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          await delay();
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          await delay();
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      await delay();
-      hooks.beforeBatch?.();
-      sqlite.exec('BEGIN');
-      try {
-        const results = statements.map((statement) => statement.runSync());
-        sqlite.exec('COMMIT');
-        hooks.afterBatch?.();
-        return results;
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  } as unknown as D1Database;
+  } = d1Hooks;
 
   /** キーごとの実体。 */
   const objects = new Map<string, string>();

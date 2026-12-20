@@ -3,8 +3,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import type { DocumentCommitResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
@@ -15,6 +13,7 @@ import {
 } from '../src/lib/documents/document-store.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 登録と更新のレート制限を避けるために、要求ごとに変える送信元の番号。 */
 let clientNumber = 0;
@@ -46,53 +45,7 @@ function keysOf(name: string) {
  * R2 は、キーの拡張子に応じた本文か画像が、すべてのキーに存在するものとして扱う。
  */
 function createApi() {
-  const delay = () => new Promise((resolve) => setTimeout(resolve, 5));
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          await delay();
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          await delay();
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          await delay();
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      await delay();
-      sqlite.exec('BEGIN');
-      try {
-        const results = statements.map((statement) => statement.runSync());
-        sqlite.exec('COMMIT');
-        return results;
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  } as unknown as D1Database;
+  const { db, sqlite } = createSqliteD1({ latencyMs: 5 });
 
   const bucket = {
     head: async (key: string) =>

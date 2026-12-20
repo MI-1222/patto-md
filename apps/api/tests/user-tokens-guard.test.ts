@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe, mock } from 'node:test';
 import { AUTH_SESSION_COOKIE_NAME } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { createSessionToken } from '../src/lib/auth/session.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /**
  * レート制限のウィンドウをまたがないように固定する現在時刻 (ウィンドウ開始の 1 秒後)。
@@ -27,39 +26,7 @@ const WEB_ORIGIN = 'https://patto-md-web.example-user.workers.dev';
  * 確認と書き込みを分けた実装を検出できない。
  */
 function createDatabase() {
-  const delay = () => new Promise((resolve) => setTimeout(resolve, 20));
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(
-    readFileSync(
-      new URL('../migrations/0005_user_api_tokens.sql', import.meta.url),
-      'utf8',
-    ),
-  );
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        async first() {
-          await delay();
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          await delay();
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          await delay();
-          const result = sqlite.prepare(query).run(...params);
-          return { meta: { changes: Number(result.changes) } };
-        },
-      };
-    },
-  } as unknown as D1Database;
+  const { db, sqlite } = createSqliteD1({ latencyMs: 20 });
 
   /** 指定した利用者のトークン件数。 */
   const countTokens = (userId: string): number =>
