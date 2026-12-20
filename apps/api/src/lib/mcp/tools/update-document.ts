@@ -2,6 +2,7 @@
  * `update_document` ツール。既存の文書の本文、タイトル、メタデータを更新する。
  */
 
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Context } from 'hono';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Buffer } from 'node:buffer';
@@ -567,6 +568,130 @@ function buildUpdateStatements(
   };
 }
 
+/** `buildUpdateStatements` が組み立てた文の一式。 */
+type UpdateStatements = ReturnType<typeof buildUpdateStatements>;
+
+/** 更新の確定で使う、文と、失敗したときに後始末するキー。 */
+interface CommitUpdateInput {
+  /** 文書 ID。 */
+  id: string;
+  /** 更新日時 (ISO 8601)。 */
+  updatedAt: string;
+  /** 置き換える版の退避。履歴を残さない文書では `null`。 */
+  revision: PreparedRevision | null;
+  /** D1 へ流す文の一式。 */
+  updateStatements: UpdateStatements;
+  /** 新しい本文の R2 キー。 */
+  newContentKey: string;
+  /** 失敗した場合に削除する、この要求で保存したキー。 */
+  storedKeys: string[];
+  /** 移動先として読み取ったフォルダ。 */
+  targetFolder: FolderRecord | null;
+}
+
+/**
+ * 組み立てた文を D1 へまとめて流し、更新を確定する。
+ *
+ * 文書の行が変わらなかった場合や、失敗した場合は、保存した R2 のオブジェクトを後始末する。
+ * D1 の失敗は、確定した後に届いた可能性があるため、本文のキーを読み直して扱いを分ける。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param doc - 更新前の文書。
+ * @param input - 文、保存したキー、退避した版。
+ * @returns 更新が確定した場合は `null`。失敗した場合は、そのまま返せるエラーの応答。
+ */
+async function commitUpdate(
+  c: Context<AppEnv>,
+  doc: AuthenticatedDocument,
+  input: CommitUpdateInput,
+): Promise<CallToolResult | null> {
+  const {
+    id,
+    updatedAt,
+    revision,
+    updateStatements,
+    newContentKey,
+    storedKeys,
+    targetFolder,
+  } = input;
+  try {
+    const revisionStatements = revision
+      ? buildRevisionStatements(c.env.DB, revision, {
+          documentId: id,
+          createdAt: updatedAt,
+          actor: await resolveRevisionActor(c, {
+            provider: doc.owner_provider,
+            userId: doc.owner_user_id,
+          }),
+          via: 'mcp',
+          guard: updateStatements.unchanged,
+        })
+      : [];
+    const statements = [
+      ...revisionStatements,
+      ...updateStatements.deleteUnusedStatements,
+      ...updateStatements.attachmentStatements,
+      ...updateStatements.tagDeleteStatements,
+      updateStatements.updateDocStatement,
+      ...updateStatements.tagInsertStatements,
+    ];
+    const updateIndex =
+      revisionStatements.length +
+      updateStatements.deleteUnusedStatements.length +
+      updateStatements.attachmentStatements.length +
+      updateStatements.tagDeleteStatements.length;
+    const batchResults = await c.env.DB.batch(statements);
+    if (batchResults[updateIndex]?.meta.changes === 0) {
+      await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
+      if (revision) {
+        await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+          revision.contentR2Key,
+        ]);
+      }
+      return toolError(
+        '他の操作と競合したため、更新を中止しました。再度お試しください。',
+      );
+    }
+  } catch (error) {
+    console.error('MCP D1 更新エラー:', error);
+    const committed = await confirmContentKey(c.env.DB, id, newContentKey);
+    // 確定した後に届いた失敗の可能性があるため、参照の無い本文だけを削除する。
+    if (revision) {
+      await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+        revision.contentR2Key,
+      ]);
+    }
+    if (committed === false) {
+      // 確定した後に別の操作が本文を差し替えた場合は、その操作が画像を引き継いでいる。
+      // 参照の無いキーだけを削除し、参照を確かめられなければ削除しない。
+      try {
+        const referenced = await findReferencedR2Keys(c.env.DB, storedKeys);
+        await rollbackUploadedR2Objects(
+          c.env.BUCKET,
+          storedKeys.filter((key) => !referenced.has(key)),
+        );
+      } catch (referenceError) {
+        console.warn(
+          '保存したキーの参照の確認に失敗しました。',
+          referenceError,
+        );
+      }
+    }
+    if (committed !== true) {
+      // 確認の後に移動先のフォルダが削除された場合は、外部キーの違反になる。
+      if (targetFolder && isForeignKeyError(error)) {
+        return toolError('フォルダが見つかりません。');
+      }
+      if (isFolderTagLimitError(error)) {
+        return toolError(FOLDER_TAG_LIMIT_MESSAGE);
+      }
+      return toolError('ドキュメント情報の更新に失敗しました。');
+    }
+  }
+
+  return null;
+}
+
 /**
  * `update_document` ツールを MCP サーバーへ登録する。
  *
@@ -724,14 +849,7 @@ export function registerUpdateDocumentTool(
         return toolError('更新前の版の退避に失敗しました。');
       }
 
-      const {
-        unchanged,
-        updateDocStatement,
-        deleteUnusedStatements,
-        attachmentStatements,
-        tagDeleteStatements,
-        tagInsertStatements,
-      } = buildUpdateStatements(c.env.DB, doc, {
+      const updateStatements = buildUpdateStatements(c.env.DB, doc, {
         id,
         nextTitle,
         nextDescription,
@@ -748,79 +866,17 @@ export function registerUpdateDocumentTool(
         tags,
       });
 
-      try {
-        const revisionStatements = revision
-          ? buildRevisionStatements(c.env.DB, revision, {
-              documentId: id,
-              createdAt: updatedAt,
-              actor: await resolveRevisionActor(c, {
-                provider: doc.owner_provider,
-                userId: doc.owner_user_id,
-              }),
-              via: 'mcp',
-              guard: unchanged,
-            })
-          : [];
-        const statements = [
-          ...revisionStatements,
-          ...deleteUnusedStatements,
-          ...attachmentStatements,
-          ...tagDeleteStatements,
-          updateDocStatement,
-          ...tagInsertStatements,
-        ];
-        const updateIndex =
-          revisionStatements.length +
-          deleteUnusedStatements.length +
-          attachmentStatements.length +
-          tagDeleteStatements.length;
-        const batchResults = await c.env.DB.batch(statements);
-        if (batchResults[updateIndex]?.meta.changes === 0) {
-          await rollbackUploadedR2Objects(c.env.BUCKET, storedKeys);
-          if (revision) {
-            await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
-              revision.contentR2Key,
-            ]);
-          }
-          return toolError(
-            '他の操作と競合したため、更新を中止しました。再度お試しください。',
-          );
-        }
-      } catch (error) {
-        console.error('MCP D1 更新エラー:', error);
-        const committed = await confirmContentKey(c.env.DB, id, newContentKey);
-        // 確定した後に届いた失敗の可能性があるため、参照の無い本文だけを削除する。
-        if (revision) {
-          await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
-            revision.contentR2Key,
-          ]);
-        }
-        if (committed === false) {
-          // 確定した後に別の操作が本文を差し替えた場合は、その操作が画像を引き継いでいる。
-          // 参照の無いキーだけを削除し、参照を確かめられなければ削除しない。
-          try {
-            const referenced = await findReferencedR2Keys(c.env.DB, storedKeys);
-            await rollbackUploadedR2Objects(
-              c.env.BUCKET,
-              storedKeys.filter((key) => !referenced.has(key)),
-            );
-          } catch (referenceError) {
-            console.warn(
-              '保存したキーの参照の確認に失敗しました。',
-              referenceError,
-            );
-          }
-        }
-        if (committed !== true) {
-          // 確認の後に移動先のフォルダが削除された場合は、外部キーの違反になる。
-          if (targetFolder && isForeignKeyError(error)) {
-            return toolError('フォルダが見つかりません。');
-          }
-          if (isFolderTagLimitError(error)) {
-            return toolError(FOLDER_TAG_LIMIT_MESSAGE);
-          }
-          return toolError('ドキュメント情報の更新に失敗しました。');
-        }
+      const commitError = await commitUpdate(c, doc, {
+        id,
+        updatedAt,
+        revision,
+        updateStatements,
+        newContentKey,
+        storedKeys,
+        targetFolder,
+      });
+      if (commitError) {
+        return commitError;
       }
 
       // 上限を超えて D1 から外れた古い版の本文と、確定の直前に履歴が無効になって参照されなくなった退避の本文を削除する。
