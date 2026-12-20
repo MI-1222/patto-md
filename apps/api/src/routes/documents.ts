@@ -138,7 +138,7 @@ import {
   getClientIp,
   getRateLimitIpKey,
   hasCloudflareClientIp,
-} from '../lib/http/rate-limit.ts';
+} from '../lib/http/client-ip.ts';
 import { hashClientIp } from '../lib/http/ip-hash.ts';
 import {
   checkOgpImage,

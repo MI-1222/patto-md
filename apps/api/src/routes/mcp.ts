@@ -155,11 +155,9 @@ import {
   SlugCollisionError,
 } from '../lib/documents/document-store.ts';
 import { discardDetachedOgpImages } from '../lib/documents/ogp-image.ts';
+import { checkRateLimit } from '../lib/http/rate-limit.ts';
 import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
-import {
-  checkRateLimit,
-  createRateLimitMiddleware,
-} from '../middlewares/rate-limit.ts';
+import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';
 
 /** MCP 関連エンドポイントのサブルーター。 */
