@@ -5,7 +5,7 @@
  * 先頭画像および本文抜粋テキストの抽出を行う。
  * また、パスコード保護時や限定公開時における検索除外・機密情報マスキングを確実に実施する。
  */
-import { extractDescription } from '../markdown/renderer';
+import { extractDescription } from '../markdown/description';
 import type {
   OgpAttachmentItem,
   OgpDocumentSource,

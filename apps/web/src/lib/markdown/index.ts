@@ -4,5 +4,6 @@
  */
 
 export * from '@patto-md/shared/markdown';
+export * from './description';
 export * from './reconcile';
 export * from './renderer';
