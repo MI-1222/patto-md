@@ -123,7 +123,7 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
         ok: true,
         json: async () => mockResponseData,
       });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const result = await requestUploadSign(
         [{ name: 'readme.md', size: 100, type: 'text/markdown' }],
@@ -148,11 +148,14 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
     });
 
     it('APIエラー時に適切なステータスコードとエラーメッセージで例外をスローすること。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({ error: { message: '認証に失敗しました。' } }),
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          json: async () => ({ error: { message: '認証に失敗しました。' } }),
+        }),
+      );
 
       await expect(
         requestUploadSign([], '7days', mockPat, apiUrl),
@@ -165,7 +168,7 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
       const fetchMock = vi.fn().mockResolvedValue({
         ok: true,
       });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const buffer = Buffer.from('test-image-binary');
       await uploadDirectToR2(
@@ -188,10 +191,13 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
     });
 
     it('R2アップロード失敗時に例外をスローすること。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 403,
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 403,
+        }),
+      );
 
       await expect(
         uploadDirectToR2(
@@ -216,7 +222,7 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
         ok: true,
         json: async () => mockCommitResponse,
       });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const payload = {
         title: 'ドキュメントタイトル',
@@ -258,7 +264,7 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
           tokenName: 'Test PAT',
         }),
       });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const user = await fetchCurrentUser(mockPat, apiUrl);
 
@@ -280,10 +286,13 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
     });
 
     it('未認証または無効なPATの場合に null / false を返却すること。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ user: null }),
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({ user: null }),
+        }),
+      );
 
       const user = await fetchCurrentUser('invalid_pat', apiUrl);
       expect(user).toBeNull();
@@ -293,7 +302,10 @@ describe('CLI API クライアント (lib/api-client.ts)', () => {
     });
 
     it('ネットワークエラー発生時に安全に null / false を返却すること。', async () => {
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new Error('Network error')),
+      );
 
       const user = await fetchCurrentUser(mockPat, apiUrl);
       expect(user).toBeNull();
