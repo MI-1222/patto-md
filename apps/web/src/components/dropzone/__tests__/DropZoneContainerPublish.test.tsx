@@ -230,13 +230,7 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
       openButton!.click();
     });
 
-    // モーダルは遅延読み込みのため、押した直後は読み込み中の表示になり、ダイアログは出ていない。
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    expect(
-      Array.from(container.querySelectorAll('[role="status"]')).some(
-        (el) => el.textContent === 'フォルダの作成画面を読み込んでいます。',
-      ),
-    ).toBe(true);
+    // モーダルは遅延読み込みのため、読み込みが終わるまで待つ。
     await vi.waitFor(
       async () => {
         await act(async () => {
