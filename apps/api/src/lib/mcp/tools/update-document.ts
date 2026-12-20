@@ -692,6 +692,63 @@ async function commitUpdate(
   return null;
 }
 
+/** 更新の確定後の後始末に使う、更新前の状態。 */
+interface CleanupInput {
+  /** 置き換えた版の退避。履歴を残さない文書では `null`。 */
+  revision: PreparedRevision | null;
+  /** 更新前の本文の R2 キー。 */
+  oldContentKey: string;
+  /** 更新前の OGP 画像のキー。 */
+  oldOgpKey: string | null;
+  /** OGP 画像を外したかどうか。 */
+  dropsOgpImage: boolean;
+}
+
+/**
+ * 更新が D1 で確定した後に、不要になった R2 のオブジェクトを削除し、同時編集の部屋を閉じる。
+ *
+ * 更新は確定済みのため、削除の失敗は応答に影響させない。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param doc - 更新前の文書。
+ * @param input - 更新前の状態と、退避した版。
+ */
+async function cleanupAfterUpdate(
+  c: Context<AppEnv>,
+  doc: AuthenticatedDocument,
+  input: CleanupInput,
+): Promise<void> {
+  const { revision, oldContentKey, oldOgpKey, dropsOgpImage } = input;
+
+  // 上限を超えて D1 から外れた古い版の本文と、確定の直前に履歴が無効になって参照されなくなった退避の本文を削除する。
+  // どのリビジョンも参照しないキーだけが削除される。失敗は応答に影響しない。
+  if (revision) {
+    await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
+      revision.contentR2Key,
+      ...revision.purgedR2Keys,
+    ]);
+  }
+
+  // 更新は D1 で確定しているため、旧本文の削除の失敗は記録に留める。
+  // 削除に失敗した旧本文は、有効期限の無い文書では残り続ける。
+  try {
+    const referenced = await findReferencedR2Keys(c.env.DB, [oldContentKey]);
+    if (!referenced.has(oldContentKey)) {
+      await c.env.BUCKET.delete(oldContentKey);
+    }
+  } catch (error) {
+    console.warn('旧本文の削除に失敗しました。', error);
+  }
+
+  // 外した OGP 画像の実体を、どの文書も参照していない場合に限って削除する。
+  if (dropsOgpImage && oldOgpKey) {
+    await discardDetachedOgpImages(c.env.DB, c.env.BUCKET, [oldOgpKey]);
+  }
+
+  // 貸出の期限が切れたまま接続が残る部屋は、基準の本文を失うため、部屋を捨てて接続を切る。
+  await revokeCollabSessions(c.env, doc, 'changed');
+}
+
 /**
  * `update_document` ツールを MCP サーバーへ登録する。
  *
@@ -879,35 +936,12 @@ export function registerUpdateDocumentTool(
         return commitError;
       }
 
-      // 上限を超えて D1 から外れた古い版の本文と、確定の直前に履歴が無効になって参照されなくなった退避の本文を削除する。
-      // どのリビジョンも参照しないキーだけが削除される。失敗は応答に影響しない。
-      if (revision) {
-        await discardRevisionObjects(c.env.DB, c.env.BUCKET, [
-          revision.contentR2Key,
-          ...revision.purgedR2Keys,
-        ]);
-      }
-
-      // 更新は D1 で確定しているため、旧本文の削除の失敗は記録に留める。
-      // 削除に失敗した旧本文は、有効期限の無い文書では残り続ける。
-      try {
-        const referenced = await findReferencedR2Keys(c.env.DB, [
-          oldContentKey,
-        ]);
-        if (!referenced.has(oldContentKey)) {
-          await c.env.BUCKET.delete(oldContentKey);
-        }
-      } catch (error) {
-        console.warn('旧本文の削除に失敗しました。', error);
-      }
-
-      // 外した OGP 画像の実体を、どの文書も参照していない場合に限って削除する。
-      if (dropsOgpImage && oldOgpKey) {
-        await discardDetachedOgpImages(c.env.DB, c.env.BUCKET, [oldOgpKey]);
-      }
-
-      // 貸出の期限が切れたまま接続が残る部屋は、基準の本文を失うため、部屋を捨てて接続を切る。
-      await revokeCollabSessions(c.env, doc, 'changed');
+      await cleanupAfterUpdate(c, doc, {
+        revision,
+        oldContentKey,
+        oldOgpKey,
+        dropsOgpImage,
+      });
 
       const publicUrl = resolvePublicUrl(c.req.url, c.env.FRONTEND_ORIGIN, id);
 
