@@ -21,11 +21,7 @@ import {
   verifyViewToken,
 } from '../auth/view-token.ts';
 import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
-
-/** JSON のエラー応答の本文を組み立てる。 */
-export function errorBody(message: string) {
-  return { error: { message } };
-}
+import { errorBody } from '../http/responses.ts';
 
 /** 要求の送り主を特定した結果。 */
 export type Requester =

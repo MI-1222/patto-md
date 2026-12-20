@@ -32,10 +32,10 @@ import {
 import { Hono, type Context } from 'hono';
 import {
   authorizeFolderAdmin,
-  errorBody,
   hasFolderViewAccess,
   resolveRequester,
 } from '../lib/folders/folder-access.ts';
+import { errorBody } from '../lib/http/responses.ts';
 import { revokeFolderCollabSessions } from '../collab/collab-revoke.ts';
 import {
   FolderAliasLimitError,

@@ -2,11 +2,11 @@ import { Hono } from 'hono';
 import { findServableAsset } from '../lib/documents/asset-access.ts';
 import {
   authorizeFolderAdmin,
-  errorBody,
   hasFolderViewAccess,
 } from '../lib/folders/folder-access.ts';
 import { findFolderById } from '../lib/folders/read.ts';
 import { calculateAssetCacheControl } from '../lib/http/cache.ts';
+import { errorBody } from '../lib/http/responses.ts';
 import {
   getR2AssetResponse,
   isValidR2Key,
