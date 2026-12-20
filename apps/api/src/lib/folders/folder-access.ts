@@ -14,7 +14,7 @@ import { resolveSessionUser } from '../../middlewares/session.ts';
 import { resolvePatAuth } from '../../middlewares/pat-auth.ts';
 import type { AppEnv } from '../../types.ts';
 import { extractBearerToken } from '../bearer.ts';
-import { type FolderOwner, resolveAccessRoot } from './folder-store.ts';
+import { type FolderOwner, resolveAccessRoot } from './read.ts';
 import { isPat, parseUserId } from '../pat.ts';
 import {
   extractFolderViewTokenFromCookie,

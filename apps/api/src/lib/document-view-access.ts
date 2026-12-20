@@ -17,8 +17,11 @@ import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
 import { extractBearerToken } from './bearer.ts';
-import { authorizeFolderAdmin, hasFolderViewAccess } from './folders/folder-access.ts';
-import { findFolderById } from './folders/folder-store.ts';
+import {
+  authorizeFolderAdmin,
+  hasFolderViewAccess,
+} from './folders/folder-access.ts';
+import { findFolderById } from './folders/read.ts';
 import { canAccessExpiredDocument } from './grace-access.ts';
 import { isPat } from './pat.ts';
 import {

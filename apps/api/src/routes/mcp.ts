@@ -87,9 +87,6 @@ import {
   type StorageAddition,
 } from '../lib/storage-quota.ts';
 import {
-  createFolder,
-  findFolderById,
-  findFolderBySlug,
   FOLDER_TAG_LIMIT_MESSAGE,
   FolderDepthError,
   FolderLimitError,
@@ -98,12 +95,19 @@ import {
   FolderSlugTakenError,
   FolderStaleError,
   isFolderTagLimitError,
-  isForeignKeyError,
+} from '../lib/folders/errors.ts';
+import { isForeignKeyError } from '../lib/d1-errors.ts';
+import {
+  findFolderById,
+  findFolderBySlug,
   listFolders,
-  removeTagFromFolderDocuments,
   resolveAccessRoot,
+} from '../lib/folders/read.ts';
+import {
+  createFolder,
+  removeTagFromFolderDocuments,
   updateFolder,
-} from '../lib/folders/folder-store.ts';
+} from '../lib/folders/write.ts';
 import {
   buildManagedScope,
   listManagedDocuments,

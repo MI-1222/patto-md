@@ -1,15 +1,12 @@
 /**
- * フォルダ、別名の D1 への永続化。
+ * フォルダ、別名の D1 への書き込み。
  *
  * slug と別名は 1 つの名前空間を共有する。重複は、D1 の一意制約とトリガーが拒否する。
  * 件数の上限は、確認と書き込みの間に他の要求が割り込まないよう、書き込みの SQL の条件に含める。
  */
 
 import {
-  type FolderAliasRecord,
   type FolderRecord,
-  type FolderResponse,
-  FOLDER_VISIBILITIES,
   type FolderVisibility,
   type OwnerProvider,
   computeFolderPlacement,
@@ -18,7 +15,6 @@ import {
   type FolderPlacement,
   generateCapabilityToken,
   generateRandomFolderSlug,
-  getFolderAncestorIds,
   getSubtreePathRange,
   hashToken,
   MAX_FOLDER_ALIASES,
@@ -27,206 +23,32 @@ import {
   planSubtreePlacement,
 } from '@patto-md/shared';
 import { hashPasscode } from '../passcode.ts';
+import { isForeignKeyError, isSlugConflictError } from '../d1-errors.ts';
+import {
+  FolderAliasLimitError,
+  FolderConfirmRequiredError,
+  FolderCycleError,
+  FolderDepthError,
+  FolderHasChildrenError,
+  FolderLimitError,
+  FolderNotEmptyError,
+  FolderNotFoundError,
+  FolderParentInvalidError,
+  FolderPasscodeRequiredError,
+  FolderSlugTakenError,
+  FolderStaleError,
+  FolderTagLimitError,
+  isFolderTagLimitError,
+} from './errors.ts';
+import { type FolderOwner, findFolderById, toFolderPlacement } from './read.ts';
+import {
+  prepareSubtreeRecompute,
+  stricterVisibilitySql,
+  visibilityLiteral,
+} from './visibility-sql.ts';
 
 /** ランダムな slug が衝突した場合に、引き直す最大回数。 */
 export const MAX_FOLDER_SLUG_RETRIES = 5;
-
-/** 指定した slug が、他のフォルダの slug または別名と重複する場合のエラー。 */
-export class FolderSlugTakenError extends Error {
-  constructor(message = 'この URL はすでに使われています。') {
-    super(message);
-    this.name = 'FolderSlugTakenError';
-  }
-}
-
-/** 所有者のフォルダ数が上限に達している場合のエラー。 */
-export class FolderLimitError extends Error {
-  constructor(
-    message = `作成できるフォルダは ${MAX_FOLDERS_PER_OWNER} 件までです。不要なフォルダを削除してください。`,
-  ) {
-    super(message);
-    this.name = 'FolderLimitError';
-  }
-}
-
-/** フォルダの別名の数が上限に達している場合のエラー。 */
-export class FolderAliasLimitError extends Error {
-  constructor(
-    message = `別名は ${MAX_FOLDER_ALIASES} 件までです。不要な別名を削除してください。`,
-  ) {
-    super(message);
-    this.name = 'FolderAliasLimitError';
-  }
-}
-
-/** 文書が残るフォルダを削除しようとした場合のエラー。 */
-export class FolderNotEmptyError extends Error {
-  constructor(
-    message = 'フォルダ内に文書が残っています。文書を移動または削除してから、フォルダを削除してください。',
-  ) {
-    super(message);
-    this.name = 'FolderNotEmptyError';
-  }
-}
-
-/** 階層の深さの上限を超える操作の場合のエラー。 */
-export class FolderDepthError extends Error {
-  constructor(message = `フォルダの階層は ${MAX_FOLDER_DEPTH} 段までです。`) {
-    super(message);
-    this.name = 'FolderDepthError';
-  }
-}
-
-/** 文書へのタグの付与や文書の移動が、フォルダごとのタグの種類の上限を超える場合に、利用者へ返す文言。 */
-export const FOLDER_TAG_LIMIT_MESSAGE =
-  'フォルダのタグの種類の上限を超えるため、新しい種類のタグを付けられません。付けるタグを減らすか、すでに使われているタグを選んでください。';
-
-/** タグの種類の上限を超える操作の場合のエラー。 */
-export class FolderTagLimitError extends Error {
-  constructor(
-    message = 'フォルダのタグの種類の上限を超えるため、操作できません。',
-  ) {
-    super(message);
-    this.name = 'FolderTagLimitError';
-  }
-}
-
-/**
- * D1 のエラーが、フォルダごとのタグの種類の上限を超える書き込みを拒否したものかを判定する。
- * 上限は DB のトリガーが検査するため、書き込みの失敗のメッセージから見分ける。
- *
- * @param error - 捕捉したエラー。
- * @returns タグの種類の上限による拒否の場合は `true`。
- */
-export function isFolderTagLimitError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.includes('folder tag limit exceeded');
-}
-
-/** 親にできないフォルダ (所有者のいないフォルダ、別の所有者のフォルダ) を指定した場合のエラー。 */
-export class FolderParentInvalidError extends Error {
-  constructor(
-    message = '親にできないフォルダが指定されました。自分が所有するフォルダだけを、親にできます。',
-  ) {
-    super(message);
-    this.name = 'FolderParentInvalidError';
-  }
-}
-
-/** 子フォルダが残るフォルダを削除しようとした場合のエラー。 */
-export class FolderHasChildrenError extends Error {
-  constructor(
-    message = 'フォルダ内に子フォルダが残っています。子フォルダを移動または削除してから、フォルダを削除してください。',
-  ) {
-    super(message);
-    this.name = 'FolderHasChildrenError';
-  }
-}
-
-/** 自分の部分木 (自分、子孫) の下へ移そうとした場合のエラー。 */
-export class FolderCycleError extends Error {
-  constructor(
-    message = 'フォルダを、自分自身や自分の子孫の下へは移動できません。',
-  ) {
-    super(message);
-    this.name = 'FolderCycleError';
-  }
-}
-
-/** 実効の公開範囲が緩む、または閲覧に要るパスコードが変わる移動に、確認が無い場合のエラー。 */
-export class FolderConfirmRequiredError extends Error {
-  /** 公開範囲が緩むか、閲覧に要るパスコードが変わるフォルダの数。 */
-  readonly loosenedCount: number;
-
-  constructor(loosenedCount: number) {
-    super(
-      `この移動で、${loosenedCount} 件のフォルダの公開範囲が緩むか、閲覧に要るパスコードが変わります。確認したうえで、やり直してください。`,
-    );
-    this.name = 'FolderConfirmRequiredError';
-    this.loosenedCount = loosenedCount;
-  }
-}
-
-/** 保護の公開範囲に、パスコードが無い場合のエラー。 */
-export class FolderPasscodeRequiredError extends Error {
-  constructor(
-    message = '公開範囲を保護にするには、パスコードを指定してください。',
-  ) {
-    super(message);
-    this.name = 'FolderPasscodeRequiredError';
-  }
-}
-
-/** フォルダが見つからない場合のエラー (更新や削除の間に、別の要求が削除した場合など)。 */
-export class FolderNotFoundError extends Error {
-  constructor(message = 'フォルダが見つかりません。') {
-    super(message);
-    this.name = 'FolderNotFoundError';
-  }
-}
-
-/** 読み取った後に、別の要求がフォルダの slug を変えていた場合のエラー。 */
-export class FolderStaleError extends Error {
-  constructor(
-    message = 'フォルダが別の操作で変更されました。最新の状態を読み込んでから、やり直してください。',
-  ) {
-    super(message);
-    this.name = 'FolderStaleError';
-  }
-}
-
-/** フォルダの slug と別名の重複を表す、D1 のエラーメッセージの断片。 */
-const SLUG_CONFLICT_MESSAGES = [
-  'UNIQUE constraint failed: folders.slug',
-  'UNIQUE constraint failed: folder_aliases.alias_slug',
-  'conflicts with an existing folder alias',
-  'conflicts with an existing folder slug',
-] as const;
-
-/**
- * D1 のエラーが、slug または別名の重複によるものかを判定する。
- *
- * @param error - 捕捉したエラー。
- * @returns slug または別名の重複の場合は `true`。
- */
-export function isSlugConflictError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return SLUG_CONFLICT_MESSAGES.some((fragment) => message.includes(fragment));
-}
-
-/**
- * 外部キー制約の違反を表すエラーかを判定する。
- *
- * @param error - 捕捉したエラー。
- * @returns 外部キー制約の違反の場合は `true`。
- */
-export function isForeignKeyError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /FOREIGN KEY constraint failed/i.test(message);
-}
-
-/** フォルダの所有者。 */
-export interface FolderOwner {
-  /** プロバイダ側の利用者 ID。 */
-  ownerUserId: string;
-  /** プロバイダ。 */
-  ownerProvider: OwnerProvider;
-}
-
-/**
- * フォルダの行から、階層上の位置と継承の結果を取り出す。
- *
- * @param folder - フォルダの行。
- * @returns 配置。
- */
-export function toFolderPlacement(folder: FolderRecord): FolderPlacement {
-  return {
-    path: folder.path,
-    depth: folder.depth,
-    effectiveVisibility: folder.effective_visibility,
-    accessRootId: folder.access_root_id,
-  };
-}
 
 /**
  * 新しいフォルダの配置 (経路、深さ、継承の結果) を計算する。
@@ -462,103 +284,6 @@ export async function createFolder(
   throw new FolderSlugTakenError('フォルダの URL の発行に失敗しました。');
 }
 
-/** slug から引いたフォルダ。 */
-export interface FolderLookup {
-  /** フォルダ。 */
-  folder: FolderRecord;
-  /** 指定した slug が、別名か。 */
-  isAlias: boolean;
-}
-
-/**
- * slug または別名から、フォルダを 1 回の問い合わせで引く。
- *
- * @param db - D1 データベース。
- * @param slug - 正規化済みの slug または別名。
- * @returns フォルダ。存在しない場合は `null`。
- */
-export async function findFolderBySlug(
-  db: D1Database,
-  slug: string,
-): Promise<FolderLookup | null> {
-  const row = await db
-    .prepare(
-      `SELECT f.*, (f.slug <> ?1) AS is_alias
-      FROM folders f
-      WHERE f.slug = ?1
-        OR f.id = (SELECT folder_id FROM folder_aliases WHERE alias_slug = ?1)
-      LIMIT 1`,
-    )
-    .bind(slug)
-    .first<FolderRecord & { is_alias: number }>();
-
-  if (!row) {
-    return null;
-  }
-  const { is_alias: isAlias, ...folder } = row;
-  return { folder, isAlias: isAlias === 1 };
-}
-
-/**
- * ID からフォルダを引く。
- *
- * @param db - D1 データベース。
- * @param id - フォルダの ID。
- * @returns フォルダ。存在しない場合は `null`。
- */
-export async function findFolderById(
-  db: D1Database,
-  id: string,
-): Promise<FolderRecord | null> {
-  return db
-    .prepare('SELECT * FROM folders WHERE id = ? LIMIT 1')
-    .bind(id)
-    .first<FolderRecord>();
-}
-
-/**
- * フォルダが保護の継承を受ける場合に、パスコードを照合する境界のフォルダを返す。
- *
- * 境界は、自分を含めて最も近い保護のフォルダである。自分が保護なら自分を返す。
- * 保護を継承しないフォルダ (実効の公開範囲が保護でない) では `null`。
- *
- * @param db - D1 データベース。
- * @param folder - 対象のフォルダ。
- * @returns 境界のフォルダ。無ければ `null`。
- */
-export async function resolveAccessRoot(
-  db: D1Database,
-  folder: FolderRecord,
-): Promise<FolderRecord | null> {
-  if (!folder.access_root_id) {
-    return null;
-  }
-  if (folder.access_root_id === folder.id) {
-    return folder;
-  }
-  return findFolderById(db, folder.access_root_id);
-}
-
-/**
- * フォルダの別名の slug を、作成の古い順に返す。
- *
- * @param db - D1 データベース。
- * @param folderId - フォルダの ID。
- * @returns 別名の slug の一覧。
- */
-export async function listFolderAliases(
-  db: D1Database,
-  folderId: string,
-): Promise<string[]> {
-  const { results } = await db
-    .prepare(
-      'SELECT alias_slug FROM folder_aliases WHERE folder_id = ? ORDER BY created_at ASC, alias_slug ASC',
-    )
-    .bind(folderId)
-    .all<Pick<FolderAliasRecord, 'alias_slug'>>();
-  return results.map((row) => row.alias_slug);
-}
-
 /** フォルダ更新の入力。指定した項目だけを更新する。 */
 export interface UpdateFolderInput {
   /** フォルダの名前。 */
@@ -575,90 +300,6 @@ export interface UpdateFolderInput {
   acceptSubmissions?: boolean;
   /** 部分木の文書で使えるタグの種類の上限 (`null` で既定に戻す)。既定の上限を超える値は、DB が拒否する。 */
   tagLimit?: number | null;
-}
-
-/**
- * 公開範囲の厳しさを数値にする SQL の式を返す (`public` が 0、`unlisted` が 1、`protected` が 2)。
- *
- * @param expression - 公開範囲を表す SQL の式。
- * @returns 厳しさの SQL の式。
- */
-export function visibilityRankSql(expression: string): string {
-  return `(CASE ${expression} WHEN 'protected' THEN 2 WHEN 'unlisted' THEN 1 ELSE 0 END)`;
-}
-
-/**
- * 2 つの公開範囲のうち、厳しいほうを選ぶ SQL の式を返す。
- *
- * @param first - 公開範囲を表す SQL の式。
- * @param second - もう 1 つの公開範囲を表す SQL の式。
- * @returns 厳しいほうを選ぶ SQL の式。
- */
-export function stricterVisibilitySql(first: string, second: string): string {
-  return `(CASE WHEN ${visibilityRankSql(first)} >= ${visibilityRankSql(second)} THEN ${first} ELSE ${second} END)`;
-}
-
-/**
- * 公開範囲の値を、SQL の文字列リテラルにする。
- * 列挙された 3 つの値以外は拒否し、SQL に任意の文字列を埋め込まないようにする。
- *
- * @param visibility - 公開範囲。
- * @returns 引用符で囲んだ SQL のリテラル。
- * @throws {Error} 3 つの値以外の場合。
- */
-function visibilityLiteral(visibility: FolderVisibility): string {
-  if (!FOLDER_VISIBILITIES.includes(visibility)) {
-    throw new Error(`不正な公開範囲です: ${String(visibility)}`);
-  }
-  return `'${visibility}'`;
-}
-
-/**
- * 部分木 (自分と子孫) の経路、深さ、実効の公開範囲、パスコードの境界を、現在の行から計算し直す文を返す。
- *
- * 根の親の配置と、各フォルダの `visibility` から、根を起点に子へたどって再帰的に計算する。
- * 計算は SQL の 1 文の中で行い、その時点の行を読むため、別の要求の変更と食い違わない。
- * `rootUpdatedAt` が根の `updated_at` と一致する場合にだけ動く。これにより、根の更新に成功した場合に限り、
- * 同じ `batch` の中で子孫を書き換える。
- *
- * @param db - D1 データベース。
- * @param rootId - 部分木の根のフォルダの ID。
- * @param rootUpdatedAt - 根の更新後の `updated_at`。
- * @param rootPath - 書き換え前の根の経路。更新の対象を、根の部分木の範囲検索に絞る。
- * @returns 準備済みの文。
- */
-export function prepareSubtreeRecompute(
-  db: D1Database,
-  rootId: string,
-  rootUpdatedAt: string,
-  rootPath: string,
-): D1PreparedStatement {
-  const range = getSubtreePathRange(rootPath);
-  const parentEffective = "COALESCE(p.effective_visibility, 'public')";
-  return db
-    .prepare(
-      `UPDATE folders
-      SET path = sub.path, depth = sub.depth,
-          effective_visibility = sub.effective_visibility,
-          access_root_id = sub.access_root_id
-      FROM (
-        WITH RECURSIVE sub(id, path, depth, effective_visibility, access_root_id) AS (
-          SELECT f.id, COALESCE(p.path, '/') || f.id || '/', COALESCE(p.depth + 1, 0),
-            ${stricterVisibilitySql(parentEffective, 'f.visibility')},
-            CASE WHEN f.visibility = 'protected' THEN f.id ELSE p.access_root_id END
-          FROM folders f LEFT JOIN folders p ON p.id = f.parent_id
-          WHERE f.id = ?1 AND f.updated_at = ?2
-          UNION ALL
-          SELECT c.id, sub.path || c.id || '/', sub.depth + 1,
-            ${stricterVisibilitySql('sub.effective_visibility', 'c.visibility')},
-            CASE WHEN c.visibility = 'protected' THEN c.id ELSE sub.access_root_id END
-          FROM folders c JOIN sub ON c.parent_id = sub.id
-        )
-        SELECT * FROM sub
-      ) AS sub
-      WHERE folders.id = sub.id AND folders.path >= ?3 AND folders.path < ?4`,
-    )
-    .bind(rootId, rootUpdatedAt, range.lower, range.upper);
 }
 
 /**
@@ -1291,238 +932,4 @@ async function throwFolderNotDeletableError(
     .bind(folder.id)
     .first();
   throw child ? new FolderHasChildrenError() : new FolderNotEmptyError();
-}
-
-/** フォルダ一覧の条件。 */
-export interface ListFoldersOptions {
-  /** 指定すると、この所有者のフォルダを公開範囲によらず返す。省くと、公開のフォルダだけを返す。 */
-  owner?: FolderOwner;
-  /** ページ番号 (1 始まり)。 */
-  page: number;
-  /** 1 ページあたりの最大件数。 */
-  limit: number;
-}
-
-/** 一覧の 1 行。文書の件数を含む。 */
-export interface FolderListRow extends FolderRecord {
-  /** 公開中で期限内の文書の件数。所有者の一覧以外は、一覧に出る公開範囲が公開の文書だけを数える。 */
-  document_count: number;
-}
-
-/**
- * フォルダの一覧を新着順に返す。
- *
- * @param db - D1 データベース。
- * @param options - 一覧の条件。
- * @param now - 文書の期限を判定する現在日時。
- * @returns 該当ページの行と、次のページの有無。総件数は数えない。
- */
-export async function listFolders(
-  db: D1Database,
-  options: ListFoldersOptions,
-  now: Date,
-): Promise<{ rows: FolderListRow[]; hasNext: boolean }> {
-  const where = options.owner
-    ? 'f.owner_provider = ? AND f.owner_user_id = ?'
-    : "f.effective_visibility = 'public'";
-  const whereParams = options.owner
-    ? [options.owner.ownerProvider, options.owner.ownerUserId]
-    : [];
-
-  const { results } = await db
-    .prepare(
-      `SELECT f.*, (
-        SELECT COUNT(*) FROM documents d
-        WHERE d.folder_id = f.id AND d.status = 'published'
-          AND (d.expires_at IS NULL OR d.expires_at > ?)
-          ${options.owner ? '' : "AND d.visibility = 'public'"}
-      ) AS document_count
-      FROM folders f
-      WHERE ${where}
-      ORDER BY f.created_at DESC, f.id DESC
-      LIMIT ? OFFSET ?`,
-    )
-    .bind(
-      now.toISOString(),
-      ...whereParams,
-      options.limit + 1,
-      (options.page - 1) * options.limit,
-    )
-    .all<FolderListRow>();
-
-  // 次のページの有無は、1 件多く読んで判定する。
-  const hasNext = results.length > options.limit;
-  return { rows: hasNext ? results.slice(0, options.limit) : results, hasNext };
-}
-
-/** 子フォルダの 1 行。文書の件数と、さらに下の子フォルダの数を含む。 */
-export interface FolderChildRow extends FolderListRow {
-  /** 直下の子フォルダの数。 */
-  child_count: number;
-}
-
-/**
- * フォルダの祖先を、最上位から親の順に返す。自分は含めない。
- *
- * 経路に含まれる ID を使って 1 回の問い合わせで引くため、深さによらず読み取りは 1 回である。
- *
- * @param db - D1 データベース。
- * @param folder - 対象のフォルダ。
- * @returns 祖先のフォルダ。最上位のフォルダでは空。
- */
-export async function listAncestorFolders(
-  db: D1Database,
-  folder: FolderRecord,
-): Promise<FolderRecord[]> {
-  const ancestorIds = getFolderAncestorIds(folder.path);
-  if (ancestorIds.length === 0) {
-    return [];
-  }
-  const { results } = await db
-    .prepare(
-      `SELECT * FROM folders
-      WHERE id IN (SELECT value FROM json_each(?))
-      ORDER BY depth ASC`,
-    )
-    .bind(JSON.stringify(ancestorIds))
-    .all<FolderRecord>();
-  return results;
-}
-
-/**
- * 子フォルダを閲覧者へ見せてよいかを判定する SQL の条件を返す。
- *
- * すべてを見せる閲覧者 (フォルダの所有者) には、すべてを見せる。それ以外には、実効の公開範囲が公開のフォルダと、
- * 親と同じパスコードの境界を持つ保護のフォルダ (パスコードを通した閲覧者だけ) を見せる。
- * 実効の公開範囲が限定公開の子と、親とは別のパスコードを持つ子は、存在を知らせない。
- *
- * @param child - 子の行を表す SQL の別名。
- * @param parentAccessRoot - 親の境界を表す SQL の式。
- * @param options - `showAll` はすべてを見せるか、`includeBoundary` は同じ境界の保護の子を見せるか。
- * @returns 条件の SQL。値は束縛しない。
- */
-function visibleChildCondition(
-  child: string,
-  parentAccessRoot: string,
-  options: { showAll: boolean; includeBoundary: boolean },
-): string {
-  if (options.showAll) {
-    return '1 = 1';
-  }
-  if (!options.includeBoundary) {
-    return `${child}.effective_visibility = 'public'`;
-  }
-  return `(${child}.effective_visibility = 'public'
-        OR (${child}.effective_visibility = 'protected'
-          AND ${parentAccessRoot} IS NOT NULL
-          AND ${child}.access_root_id = ${parentAccessRoot}))`;
-}
-
-/**
- * フォルダ自身の文書の件数を返す。子孫のフォルダの文書は含めない。
- *
- * 一覧の各行の `document_count` と同じく、公開中で期限内の文書を数える。
- * 管理者でなければ、文書の一覧に出る公開範囲が公開の文書だけを数える (限定公開と保護の文書は数えない)。
- *
- * @param db - D1 データベース。
- * @param folderId - 対象のフォルダの ID。
- * @param now - 文書の期限を判定する現在日時。
- * @param options - `isAdmin` は、公開範囲によらず数える閲覧者 (所有者) か。
- * @returns 文書の件数。
- */
-export async function countFolderDocuments(
-  db: D1Database,
-  folderId: string,
-  now: Date,
-  options: { isAdmin: boolean },
-): Promise<number> {
-  const row = await db
-    .prepare(
-      `SELECT COUNT(*) AS document_count FROM documents d
-      WHERE d.folder_id = ? AND d.status = 'published'
-        AND (d.expires_at IS NULL OR d.expires_at > ?)
-        ${options.isAdmin ? '' : "AND d.visibility = 'public'"}`,
-    )
-    .bind(folderId, now.toISOString())
-    .first<{ document_count: number }>();
-  return Number(row?.document_count ?? 0);
-}
-
-/**
- * フォルダの直下の子フォルダを、名前の順に返す。
- *
- * 管理者以外には、見せてよい子だけを返し、孫の数も見せてよいものだけを数える。
- * 見せてよい子は、実効の公開範囲が公開のフォルダと、親と同じパスコードの境界を持つ保護のフォルダである。
- *
- * @param db - D1 データベース。
- * @param parent - 親のフォルダ。
- * @param now - 文書の期限を判定する現在日時。
- * @param options - `isAdmin` は、すべてを見せる閲覧者 (所有者) か。`includeBoundary` は、パスコードを通した閲覧者に、
- *   同じ境界の保護の子を見せるか。
- * @returns 子フォルダの行。文書の件数 (管理者以外は公開の文書だけ) と、見せてよい子フォルダの数を含む。
- */
-export async function listChildFolders(
-  db: D1Database,
-  parent: FolderRecord,
-  now: Date,
-  options: { isAdmin: boolean; includeBoundary: boolean },
-): Promise<FolderChildRow[]> {
-  const visibility = {
-    showAll: options.isAdmin,
-    includeBoundary: options.includeBoundary,
-  };
-  const { results } = await db
-    .prepare(
-      `SELECT f.*, (
-        SELECT COUNT(*) FROM documents d
-        WHERE d.folder_id = f.id AND d.status = 'published'
-          AND (d.expires_at IS NULL OR d.expires_at > ?1)
-          ${options.isAdmin ? '' : "AND d.visibility = 'public'"}
-      ) AS document_count,
-      (SELECT COUNT(*) FROM folders g WHERE g.parent_id = f.id
-        AND ${visibleChildCondition('g', 'f.access_root_id', visibility)}) AS child_count
-      FROM folders f
-      WHERE f.parent_id = ?2
-        AND ${visibleChildCondition('f', '?3', visibility)}
-      ORDER BY f.title ASC, f.id ASC`,
-    )
-    // 境界を参照しない条件では、参照しない番号の値は束縛しない。
-    .bind(
-      ...(options.isAdmin || !options.includeBoundary
-        ? [now.toISOString(), parent.id]
-        : [now.toISOString(), parent.id, parent.access_root_id]),
-    )
-    .all<FolderChildRow>();
-  return results;
-}
-
-/**
- * フォルダの行を、API の詳細の応答の形へ変換する。パスコードと管理用トークンのハッシュは含めない。
- *
- * @param folder - フォルダの行。
- * @param aliases - 別名の slug の一覧。
- * @returns 詳細の応答。
- */
-export function toFolderResponse(
-  folder: FolderRecord,
-  aliases: string[],
-): FolderResponse {
-  return {
-    id: folder.id,
-    slug: folder.slug,
-    title: folder.title,
-    description: folder.description,
-    parentId: folder.parent_id,
-    depth: folder.depth,
-    visibility: folder.visibility,
-    effectiveVisibility: folder.effective_visibility,
-    isProtected: folder.effective_visibility === 'protected',
-    acceptSubmissions: folder.accept_submissions === 1,
-    tagLimit: folder.tag_limit,
-    ownerUserId: folder.owner_user_id,
-    ownerProvider: folder.owner_provider,
-    aliases,
-    createdAt: folder.created_at,
-    updatedAt: folder.updated_at,
-  };
 }

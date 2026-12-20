@@ -101,10 +101,10 @@ import {
 import { authorizeFolderPost } from '../lib/folders/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
-  findFolderById,
   isFolderTagLimitError,
-  isForeignKeyError,
-} from '../lib/folders/folder-store.ts';
+} from '../lib/folders/errors.ts';
+import { isForeignKeyError } from '../lib/d1-errors.ts';
+import { findFolderById } from '../lib/folders/read.ts';
 import {
   buildRevisionStatements,
   discardRevisionObjects,

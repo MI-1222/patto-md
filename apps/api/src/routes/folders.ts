@@ -38,11 +38,6 @@ import {
 } from '../lib/folders/folder-access.ts';
 import { revokeFolderCollabSessions } from '../collab/collab-revoke.ts';
 import {
-  addFolderAlias,
-  createFolder,
-  deleteFolder,
-  findFolderById,
-  findFolderBySlug,
   FolderAliasLimitError,
   FolderConfirmRequiredError,
   FolderCycleError,
@@ -56,20 +51,29 @@ import {
   FolderSlugTakenError,
   FolderStaleError,
   FolderTagLimitError,
+} from '../lib/folders/errors.ts';
+import {
+  findFolderById,
+  findFolderBySlug,
   listAncestorFolders,
   listChildFolders,
   countFolderDocuments,
   listFolderAliases,
   listFolders,
   type FolderListRow,
+  toFolderResponse,
+  type FolderOwner,
+  resolveAccessRoot,
+} from '../lib/folders/read.ts';
+import {
+  addFolderAlias,
+  createFolder,
+  deleteFolder,
   moveFolder,
   removeFolderAlias,
   removeTagFromFolderDocuments,
-  toFolderResponse,
   updateFolder,
-  type FolderOwner,
-  resolveAccessRoot,
-} from '../lib/folders/folder-store.ts';
+} from '../lib/folders/write.ts';
 import { verifyPasscode } from '../lib/passcode.ts';
 import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
 import { respondIfProtectedFolderSlugReserved } from '../middlewares/edit-scope.ts';
