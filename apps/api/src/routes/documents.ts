@@ -93,11 +93,11 @@ import { calculateExpiresAt } from '../lib/date.ts';
 import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
-} from '../lib/expiration-policy.ts';
+} from '../lib/policy/expiration-policy.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   resolveAllowAnonymousUpload,
-} from '../lib/site-config.ts';
+} from '../lib/policy/site-config.ts';
 import { authorizeFolderPost } from '../lib/folders/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,

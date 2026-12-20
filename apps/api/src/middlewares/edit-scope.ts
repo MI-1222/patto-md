@@ -8,11 +8,11 @@ import type { Context, MiddlewareHandler } from 'hono';
 import {
   isEditAllowedInFolder,
   isReservedProtectedFolderSlug,
-} from '../lib/edit-scope.ts';
+} from '../lib/policy/edit-scope.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   InvalidSiteConfigError,
-} from '../lib/site-config.ts';
+} from '../lib/policy/site-config.ts';
 import type { AppEnv } from '../types.ts';
 
 /**

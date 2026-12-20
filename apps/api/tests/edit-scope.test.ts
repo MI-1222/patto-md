@@ -11,8 +11,8 @@ import {
   isEditAllowedInFolder,
   isFolderWithinProtectedFolders,
   isReservedProtectedFolderSlug,
-} from '../src/lib/edit-scope.ts';
-import { InvalidSiteConfigError } from '../src/lib/site-config.ts';
+} from '../src/lib/policy/edit-scope.ts';
+import { InvalidSiteConfigError } from '../src/lib/policy/site-config.ts';
 import {
   addFolderAlias,
   createFolder,

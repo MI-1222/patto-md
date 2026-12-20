@@ -9,18 +9,18 @@ import {
   z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { canSignWithDocumentToken } from '../lib/anonymous-upload.ts';
+import { canSignWithDocumentToken } from '../lib/policy/anonymous-upload.ts';
 import { extractBearerToken } from '../lib/auth.ts';
 import {
   canSignNeverWithDocumentToken,
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
-} from '../lib/expiration-policy.ts';
+} from '../lib/policy/expiration-policy.ts';
 import { parseUserId } from '../lib/pat.ts';
 import { createPresignedPutUrl, generateR2Key } from '../lib/r2.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   resolveAllowAnonymousUpload,
-} from '../lib/site-config.ts';
+} from '../lib/policy/site-config.ts';
 import {
   createOptionalPatOrTurnstileMiddleware,
   createPatUserRateLimitMiddleware,

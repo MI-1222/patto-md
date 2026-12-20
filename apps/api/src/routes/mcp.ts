@@ -80,7 +80,7 @@ import {
   COLLAB_LEASE_FREE_SQL,
   isCollabLeaseActive,
 } from '../collab/collab-lease.ts';
-import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/expiration-policy.ts';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../lib/policy/expiration-policy.ts';
 import {
   checkOwnerStorageQuota,
   type DocumentOwner,
@@ -119,12 +119,12 @@ import {
   formatPageSummary,
   toSingleLine,
 } from '../lib/mcp/mcp-format.ts';
-import { isEditAllowedInFolder } from '../lib/edit-scope.ts';
+import { isEditAllowedInFolder } from '../lib/policy/edit-scope.ts';
 import { authorizeFolderPost } from '../lib/folders/folder-access.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   InvalidSiteConfigError,
-} from '../lib/site-config.ts';
+} from '../lib/policy/site-config.ts';
 import {
   MANAGE_FOLDER_GUIDANCE,
   REMOVE_FOLDER_TAG_GUIDANCE,

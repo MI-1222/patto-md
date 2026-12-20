@@ -17,7 +17,7 @@ import {
   MAX_TAGS_PER_DOCUMENT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../src/lib/expiration-policy.ts';
+import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../src/lib/policy/expiration-policy.ts';
 import { hashPasscode } from '../src/lib/passcode.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import {

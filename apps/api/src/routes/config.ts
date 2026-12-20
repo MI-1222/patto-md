@@ -6,7 +6,7 @@ import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   resolveAllowAnonymousUpload,
   resolveEditProtectedFolders,
-} from '../lib/site-config.ts';
+} from '../lib/policy/site-config.ts';
 import type { AppEnv } from '../types.ts';
 
 /** サイト設定のルーター。 */
