@@ -20,7 +20,7 @@ import {
   type UserApiTokenRecord,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createDocumentAuthMiddleware } from '../src/lib/auth.ts';
+import { createDocumentAuthMiddleware } from '../src/middlewares/auth.ts';
 import {
   calculatePatExpiration,
   generatePat,

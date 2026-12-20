@@ -6,7 +6,7 @@ import {
   hashToken,
 } from '@patto-md/shared/utils/token';
 import { extractBearerToken } from '../src/lib/bearer.ts';
-import { createDocumentAuthMiddleware } from '../src/lib/auth.ts';
+import { createDocumentAuthMiddleware } from '../src/middlewares/auth.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 describe('Bearer トークン抽出処理 (`extractBearerToken`)', () => {
