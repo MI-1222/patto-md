@@ -7,15 +7,15 @@ import {
 } from '@patto-md/shared';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ParsedFiles } from '../../publish/types';
-import { reconcileAssets } from '../../markdown/reconcile';
-import { generateOgpImage } from '../../ogp/image';
+import type { ParsedFiles } from '../../../publish/types';
+import { reconcileAssets } from '../../../markdown/reconcile';
+import { generateOgpImage } from '../../../ogp/image';
 import { isOgpImageRejectedError } from '../ogpImage';
-import { ApiError } from '../client';
+import { ApiError } from '../../client';
 import { executePublishPipeline } from '../publish';
 import { executeUpdatePipeline } from '../update';
 
-vi.mock('../../ogp/image', () => ({ generateOgpImage: vi.fn() }));
+vi.mock('../../../ogp/image', () => ({ generateOgpImage: vi.fn() }));
 
 /** 生成した画像の代わりに返す、指定の大きさの PNG。 */
 const OGP_BLOB = new Blob([new Uint8Array(2048)], { type: 'image/png' });

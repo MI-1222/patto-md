@@ -8,7 +8,7 @@ import {
 } from '@patto-md/shared';
 import { DocumentEditContainer } from '../DocumentEditContainer';
 import { saveDocumentTokens } from '../../../lib/storage';
-import { executeUpdatePipeline } from '../../../lib/api/update';
+import { executeUpdatePipeline } from '../../../lib/api/pipeline/update';
 import { ApiError } from '../../../lib/api/client';
 
 // 描画、Mermaid、数式の描画は、本テストの検査対象外のため差し替える。
@@ -16,8 +16,10 @@ vi.mock('../../../lib/markdown', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../lib/markdown')>()),
   renderMarkdown: vi.fn().mockResolvedValue({ html: '' }),
 }));
-vi.mock('../../../lib/api/update', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../lib/api/update')>()),
+vi.mock('../../../lib/api/pipeline/update', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../../lib/api/pipeline/update')
+  >()),
   executeUpdatePipeline: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('../../../lib/mermaid', () => ({

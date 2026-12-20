@@ -6,7 +6,7 @@ import {
   replaceMarkdownImageUrls,
   type ImageDestinationRef,
 } from '@patto-md/shared/markdown';
-import type { ResolvedAsset } from '../markdown/reconcile';
+import type { ResolvedAsset } from '../../markdown/reconcile';
 
 /**
  * 本文の画像の参照を、アップロードする添付の配信 URL (`/api/assets/<key>`) へ置換する。

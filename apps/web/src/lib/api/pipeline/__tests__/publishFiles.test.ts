@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { parseMarkdown } from '@patto-md/shared/markdown';
-import { reconcileAssets } from '../../markdown/reconcile';
+import { reconcileAssets } from '../../../markdown/reconcile';
 import { assessPublishFiles } from '../publishFiles';
-import type { ParsedFiles, VirtualFile } from '../../publish/types';
+import type { ParsedFiles, VirtualFile } from '../../../publish/types';
 
 /** 1 MiB。 */
 const MIB = 1024 * 1024;

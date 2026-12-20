@@ -10,20 +10,20 @@ import {
   type UploadSignFileItem,
   type UploadSignFileResponseItem,
 } from '@patto-md/shared';
-import { requestUploadSign, uploadToR2, updateDocument } from './client';
+import { requestUploadSign, uploadToR2, updateDocument } from '../client';
 import { parseMarkdown } from '@patto-md/shared/markdown';
-import { extractDescription } from '../markdown/description';
+import { extractDescription } from '../../markdown/description';
 import {
   getBasename,
   reconcileAssets,
   type ResolvedAsset,
-} from '../markdown/reconcile';
+} from '../../markdown/reconcile';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
   type CompressedImageResult,
   MAX_RAW_TOTAL_FILE_SIZE,
-} from '../storage';
+} from '../../storage';
 import { resolveFileMimeType } from './publish';
 import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 import {

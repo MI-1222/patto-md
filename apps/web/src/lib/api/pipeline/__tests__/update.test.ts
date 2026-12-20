@@ -4,16 +4,20 @@ import {
   resolveUpdateExpiration,
   UnresolvedImagesError,
 } from '../update';
-import { ApiError, isDocumentModifiedError, updateDocument } from '../client';
+import {
+  ApiError,
+  isDocumentModifiedError,
+  updateDocument,
+} from '../../client';
 import {
   buildPng,
   mockCanvasEncodingEnvironment,
-} from '../../storage/__tests__/imageFixtures';
-import { ImageMetadataError } from '../../storage/imageMetadata';
+} from '../../../storage/__tests__/imageFixtures';
+import { ImageMetadataError } from '../../../storage/imageMetadata';
 import type { Image } from 'mdast';
 import { visit } from 'unist-util-visit';
-import { parseMarkdown } from '../../markdown';
-import { buildImageMarkdown } from '../../editor/imageMarkdown';
+import { parseMarkdown } from '../../../markdown';
+import { buildImageMarkdown } from '../../../editor/imageMarkdown';
 import {
   DOCUMENT_MODIFIED_REASON,
   generateR2Key,

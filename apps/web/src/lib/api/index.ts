@@ -3,6 +3,6 @@
  */
 export * from './client';
 export * from './documentPage';
-export * from './publish';
-export * from './update';
+export * from './pipeline/publish';
+export * from './pipeline/update';
 export * from './userProfile';

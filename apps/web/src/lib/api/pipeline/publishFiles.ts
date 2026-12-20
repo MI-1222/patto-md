@@ -1,6 +1,6 @@
-import type { ReconciliationResult, ResolvedAsset } from '../markdown';
-import { estimateCompressedSize, isTotalFileSizeExceeded } from '../storage';
-import type { ParsedFiles, VirtualFile } from '../publish/types';
+import type { ReconciliationResult, ResolvedAsset } from '../../markdown';
+import { estimateCompressedSize, isTotalFileSizeExceeded } from '../../storage';
+import type { ParsedFiles, VirtualFile } from '../../publish/types';
 
 /**
  * 公開する前の、ファイルごとの扱いと公開を止める問題の判定結果。

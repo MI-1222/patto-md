@@ -9,7 +9,7 @@ import {
   reconcileAssets,
   type ReconciliationResult,
 } from '../../../lib/markdown/reconcile';
-import { assessPublishFiles } from '../../../lib/api/publishFiles';
+import { assessPublishFiles } from '../../../lib/api/pipeline/publishFiles';
 
 /**
  * Markdown解析および仮想ファイルマップ突合の統合フック戻り値の型定義。

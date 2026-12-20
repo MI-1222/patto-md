@@ -10,8 +10,8 @@ import {
   type UploadSignFileResponseItem,
   type UploadSignOgpImage,
 } from '@patto-md/shared';
-import { generateOgpImage, type OgpImageSource } from '../ogp/image';
-import { ApiError, uploadToR2 } from './client';
+import { generateOgpImage, type OgpImageSource } from '../../ogp/image';
+import { ApiError, uploadToR2 } from '../client';
 
 /** 署名の要求に付ける、OGP 画像のファイル名。 */
 const OGP_IMAGE_FILE_NAME = 'og.png';

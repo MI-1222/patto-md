@@ -10,16 +10,19 @@ import {
   type UploadSignFileItem,
   type UploadSignFileResponseItem,
 } from '@patto-md/shared';
-import { requestUploadSign, uploadToR2, commitDocument } from './client';
+import { requestUploadSign, uploadToR2, commitDocument } from '../client';
 import type { MarkdownParseResult } from '@patto-md/shared/markdown';
-import { extractDescription } from '../markdown/description';
-import { getBasename, type ReconciliationResult } from '../markdown/reconcile';
+import { extractDescription } from '../../markdown/description';
+import {
+  getBasename,
+  type ReconciliationResult,
+} from '../../markdown/reconcile';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
   type CompressedImageResult,
-} from '../storage';
-import type { ParsedFiles } from '../publish/types';
+} from '../../storage';
+import type { ParsedFiles } from '../../publish/types';
 import { assessPublishFiles } from './publishFiles';
 import {
   isOgpImageRejectedError,

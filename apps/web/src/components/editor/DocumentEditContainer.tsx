@@ -23,7 +23,7 @@ import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
   UnresolvedImagesError,
-} from '../../lib/api/update';
+} from '../../lib/api/pipeline/update';
 import { renderMarkdown } from '../../lib/markdown';
 import {
   findDanglingAssetReferences,

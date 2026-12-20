@@ -32,7 +32,7 @@ import {
   describeGracePeriodSummary,
 } from '../../../lib/documents/gracePeriod';
 import { getProgressBarFillStyle } from '../../../lib/ui/progressBar';
-import { assessPublishFiles } from '../../../lib/api/publishFiles';
+import { assessPublishFiles } from '../../../lib/api/pipeline/publishFiles';
 
 /**
  * ファイルサイズを人間が読みやすい形式に変換する。

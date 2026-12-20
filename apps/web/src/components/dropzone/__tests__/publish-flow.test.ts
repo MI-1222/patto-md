@@ -12,7 +12,7 @@ import {
   executePublishPipeline,
   resolveFileMimeType,
   type PublishProgressInfo,
-} from '../../../lib/api/publish';
+} from '../../../lib/api/pipeline/publish';
 import {
   generateR2Key,
   type DocumentCommitResponse,
