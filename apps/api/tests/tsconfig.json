@@ -3,6 +3,7 @@
   "compilerOptions": {
     "types": ["node", "@cloudflare/workers-types"],
     "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
     "noEmit": true
   },
   "include": ["./**/*", "../src/**/*", "../worker-configuration.d.ts"]
