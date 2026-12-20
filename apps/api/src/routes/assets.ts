@@ -115,12 +115,17 @@ assetsRouter.get('/:key{.+}', async (c) => {
   /** 保護のフォルダの添付の場合に `true`。キャッシュ指定を `private` にする。 */
   let isFolderProtected = false;
   if (asset.folderId) {
-    try {
-      const folder = await findFolderById(c.env.DB, asset.folderId);
-      if (!folder) {
-        return c.json(errorBody('アセットが見つかりません。'), 404);
-      }
-      if (folder.effective_visibility === 'protected') {
+    // 文書の照会で、フォルダの公開範囲も引いている。フォルダの行が無い場合は存在しない扱いにする。
+    if (asset.folderVisibility === null) {
+      return c.json(errorBody('アセットが見つかりません。'), 404);
+    }
+    // 認可に全列が要るのは、保護のフォルダだけである。
+    if (asset.folderVisibility === 'protected') {
+      try {
+        const folder = await findFolderById(c.env.DB, asset.folderId);
+        if (!folder) {
+          return c.json(errorBody('アセットが見つかりません。'), 404);
+        }
         const sessionUser = await getSessionUser();
         const isDocumentOwner =
           (sessionUser !== null &&
@@ -139,10 +144,10 @@ assetsRouter.get('/:key{.+}', async (c) => {
           );
         }
         isFolderProtected = true;
+      } catch (error) {
+        console.error('D1フォルダ参照エラー:', error);
+        return respondDatabaseError(c);
       }
-    } catch (error) {
-      console.error('D1フォルダ参照エラー:', error);
-      return respondDatabaseError(c);
     }
   }
 
