@@ -6,7 +6,7 @@ import {
   EXPIRATION_R2_PREFIX_MAP,
   EXPIRATION_SECONDS_MAP,
   R2_LIFECYCLE_DELETE_DAYS_MAP,
-} from '../../constants/limits.ts';
+} from '../../constants/expiration.ts';
 import {
   calculateApproachingCutoff,
   calculateGraceCutoff,

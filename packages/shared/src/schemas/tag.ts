@@ -2,12 +2,12 @@
 
 import { z } from 'zod';
 import {
+  MAX_TAGS_PER_DOCUMENT,
   MAX_TAG_FILTER_DEPTH,
   MAX_TAG_FILTER_LENGTH,
   MAX_TAG_FILTER_TERMS,
   MAX_TAG_LENGTH,
-  MAX_TAGS_PER_DOCUMENT,
-} from '../constants/limits.ts';
+} from '../constants/tag.ts';
 import { validateTag } from '../utils/folder.ts';
 import {
   parseTagFilter,

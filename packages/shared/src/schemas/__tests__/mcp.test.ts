@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  MAX_DESCRIPTION_LENGTH,
-  MAX_FOLDER_TITLE_LENGTH,
-  MAX_TAGS_PER_DOCUMENT,
-  MCP_LIST_MAX_LIMIT,
-} from '../../constants/limits.ts';
+import { MAX_DESCRIPTION_LENGTH } from '../../constants/document.ts';
+import { MAX_FOLDER_TITLE_LENGTH } from '../../constants/folder.ts';
+import { MCP_LIST_MAX_LIMIT } from '../../constants/mcp.ts';
+import { MAX_TAGS_PER_DOCUMENT } from '../../constants/tag.ts';
 import {
   mcpDeleteDocumentSchema,
   mcpRemoveFolderTagSchema,

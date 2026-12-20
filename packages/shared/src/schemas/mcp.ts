@@ -1,27 +1,34 @@
 import { z } from 'zod';
+import { MAX_PASSCODE_LENGTH, MIN_PASSCODE_LENGTH } from '../constants/auth.ts';
 import {
-  ALLOWED_IMAGE_MIME_TYPES,
   DOCUMENT_VISIBILITIES,
-  EXPIRATION_APPROACHING_DAYS,
-  EXPIRATION_PRESETS,
   MAX_DESCRIPTION_LENGTH,
-  MAX_FILE_NAME_LENGTH,
-  MAX_MCP_CONTENT_BYTES,
-  MAX_MCP_IMAGES_PER_REQUEST,
-  MAX_PASSCODE_LENGTH,
-  MAX_SINGLE_FILE_SIZE,
-  MAX_TAG_COUNT_LIMIT,
-  MAX_TAG_LENGTH,
-  MAX_TAGS_PER_DOCUMENT,
   MAX_TITLE_LENGTH,
-  MAX_TOTAL_FILE_SIZE,
-  MCP_LIST_DEFAULT_LIMIT,
-  MCP_LIST_MAX_LIMIT,
-  MIN_PASSCODE_LENGTH,
   MIN_TITLE_LENGTH,
   SLUG_PATTERN,
+} from '../constants/document.ts';
+import {
+  EXPIRATION_APPROACHING_DAYS,
+  EXPIRATION_PRESETS,
+} from '../constants/expiration.ts';
+import {
+  MAX_MCP_CONTENT_BYTES,
+  MAX_MCP_IMAGES_PER_REQUEST,
+  MCP_LIST_DEFAULT_LIMIT,
+  MCP_LIST_MAX_LIMIT,
+} from '../constants/mcp.ts';
+import { ALLOWED_IMAGE_MIME_TYPES } from '../constants/mime.ts';
+import {
+  MAX_TAGS_PER_DOCUMENT,
+  MAX_TAG_COUNT_LIMIT,
+  MAX_TAG_LENGTH,
   TAG_COUNT_DEFAULT_LIMIT,
-} from '../constants/limits.ts';
+} from '../constants/tag.ts';
+import {
+  MAX_FILE_NAME_LENGTH,
+  MAX_SINGLE_FILE_SIZE,
+  MAX_TOTAL_FILE_SIZE,
+} from '../constants/upload.ts';
 import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
 import {
   DOCUMENT_EXPIRY_FILTERS,

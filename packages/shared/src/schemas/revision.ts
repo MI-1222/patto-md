@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   DOCUMENT_REVISION_ACTOR_KINDS,
   DOCUMENT_REVISION_SOURCES,
-} from '../constants/limits.ts';
+} from '../constants/document.ts';
 
 /** リビジョン一覧の単一項目スキーマ。本文は含めない。 */
 export const documentRevisionItemSchema = z.object({

@@ -5,7 +5,7 @@
  * D1 の行の書き換えは API が行い、ここでは入力の検証と、書き換え後の値の計算だけを担う。
  */
 
-import { MAX_FOLDER_DEPTH } from '../constants/limits.ts';
+import { MAX_FOLDER_DEPTH } from '../constants/folder.ts';
 import type { FolderVisibility } from '../models/folder.ts';
 
 /** 公開範囲の厳しさ。値が大きいほど厳しい。 */

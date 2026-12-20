@@ -4,7 +4,7 @@ import {
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
   RATE_LIMIT_EXCEEDED_MESSAGE,
   RATE_LIMIT_UPLOAD_SIGN_LIMIT,
-} from '@patto-md/shared/constants/limits';
+} from '@patto-md/shared';
 import { Hono } from 'hono';
 import { getClientIp, toRateLimitIpKey } from '../src/lib/http/client-ip.ts';
 import {

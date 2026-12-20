@@ -8,7 +8,7 @@
 import {
   EXPIRATION_R2_PREFIX_MAP,
   type ExpirationPreset,
-} from '../constants/limits.ts';
+} from '../constants/expiration.ts';
 import { isAllowedMimeType } from './mime.ts';
 
 /**

@@ -1,6 +1,6 @@
 /** フォルダ、別名、タグの D1 エンティティ型定義。 */
 
-import type { DOCUMENT_VISIBILITIES } from '../constants/limits.ts';
+import type { DOCUMENT_VISIBILITIES } from '../constants/document.ts';
 import type { OwnerProvider } from './document.ts';
 
 /** フォルダの公開範囲を表す型。文書の公開範囲と同じ値を使う。 */

@@ -2,21 +2,27 @@
 
 import { z } from 'zod';
 import {
-  FOLDER_VISIBILITIES,
-  MAX_DESCRIPTION_LENGTH,
-  MAX_FOLDER_SLUG_LENGTH,
-  MAX_FOLDER_TITLE_LENGTH,
   MAX_PASSCODE_LENGTH,
-  MAX_DOCUMENT_TITLE_QUERY_LENGTH,
-  MAX_TAG_COUNT_LIMIT,
-  MAX_TAGS_PER_FOLDER,
-  MAX_TAG_LENGTH,
-  MIN_FOLDER_SLUG_LENGTH,
-  MIN_FOLDER_TITLE_LENGTH,
   MIN_PASSCODE_LENGTH,
   OAUTH_PROVIDERS,
+} from '../constants/auth.ts';
+import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_DOCUMENT_TITLE_QUERY_LENGTH,
+} from '../constants/document.ts';
+import {
+  FOLDER_VISIBILITIES,
+  MAX_FOLDER_SLUG_LENGTH,
+  MAX_FOLDER_TITLE_LENGTH,
+  MIN_FOLDER_SLUG_LENGTH,
+  MIN_FOLDER_TITLE_LENGTH,
+} from '../constants/folder.ts';
+import {
+  MAX_TAGS_PER_FOLDER,
+  MAX_TAG_COUNT_LIMIT,
+  MAX_TAG_LENGTH,
   TAG_COUNT_DEFAULT_LIMIT,
-} from '../constants/limits.ts';
+} from '../constants/tag.ts';
 import { EDIT_TOKEN_PATTERN } from '../constants/tokens.ts';
 import {
   type FolderSlugValidation,

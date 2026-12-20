@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   ABUSE_REPORT_REASONS,
   MAX_ABUSE_REPORT_DETAILS_LENGTH,
-} from '../constants/limits.ts';
+} from '../constants/abuse.ts';
 
 /**
  * ドキュメント通報要求(`POST /api/documents/:id/report`)のバリデーションスキーマ。

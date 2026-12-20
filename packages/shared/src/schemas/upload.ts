@@ -1,16 +1,18 @@
 import { z } from 'zod';
+import { SLUG_PATTERN } from '../constants/document.ts';
+import { EXPIRATION_PRESETS } from '../constants/expiration.ts';
 import {
   ALLOWED_MIME_TYPES,
   ALLOWED_TEXT_MIME_TYPES,
-  EXPIRATION_PRESETS,
+} from '../constants/mime.ts';
+import {
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_FILE_NAME_LENGTH,
   MAX_OGP_IMAGE_SIZE,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
   OGP_IMAGE_MIME_TYPE,
-  SLUG_PATTERN,
-} from '../constants/limits.ts';
+} from '../constants/upload.ts';
 
 /** アップロード署名要求における単一ファイルのバリデーションスキーマ。 */
 export const uploadSignFileItemSchema = z.object({

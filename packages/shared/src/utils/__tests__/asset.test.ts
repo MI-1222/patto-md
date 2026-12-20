@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXPIRATION_PRESETS } from '../../constants/limits.ts';
+import { EXPIRATION_PRESETS } from '../../constants/expiration.ts';
 import { serializeMarkdownDestination } from '../../markdown/replace.ts';
 import { generatePlaceholderR2Key, generateR2Key } from '../asset.ts';
 

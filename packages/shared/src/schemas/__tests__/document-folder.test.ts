@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_TAGS_PER_DOCUMENT } from '../../constants/limits.ts';
+import { MAX_TAGS_PER_DOCUMENT } from '../../constants/tag.ts';
 import {
   documentCommitRequestSchema,
   documentFolderSummarySchema,

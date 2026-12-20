@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MAX_DOCUMENT_TITLE_QUERY_LENGTH,
-  MAX_FOLDER_TITLE_LENGTH,
   MAX_PASSCODE_LENGTH,
-  MAX_TAG_COUNT_LIMIT,
-  MAX_TAG_LENGTH,
+  MIN_PASSCODE_LENGTH,
+} from '../../constants/auth.ts';
+import { MAX_DOCUMENT_TITLE_QUERY_LENGTH } from '../../constants/document.ts';
+import { MAX_FOLDER_TITLE_LENGTH } from '../../constants/folder.ts';
+import {
   MAX_TAGS_PER_DOCUMENT,
   MAX_TAGS_PER_FOLDER,
+  MAX_TAG_COUNT_LIMIT,
+  MAX_TAG_LENGTH,
   TAG_COUNT_DEFAULT_LIMIT,
-  MIN_PASSCODE_LENGTH,
-} from '../../constants/limits.ts';
+} from '../../constants/tag.ts';
 import {
   documentListFilterInputSchema,
   documentListFilterSchema,

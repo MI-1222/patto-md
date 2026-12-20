@@ -1,22 +1,26 @@
 import { z } from 'zod';
 import {
-  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_PASSCODE_LENGTH,
+  MIN_PASSCODE_LENGTH,
+  OAUTH_PROVIDERS,
+} from '../constants/auth.ts';
+import {
   DOCUMENT_STATUSES,
   DOCUMENT_VISIBILITIES,
-  EXPIRATION_PRESETS,
-  MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_DESCRIPTION_LENGTH,
+  MAX_TITLE_LENGTH,
+  MIN_TITLE_LENGTH,
+  SLUG_PATTERN,
+} from '../constants/document.ts';
+import { EXPIRATION_PRESETS } from '../constants/expiration.ts';
+import { ALLOWED_IMAGE_MIME_TYPES } from '../constants/mime.ts';
+import {
+  MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_FILE_NAME_LENGTH,
   MAX_OGP_IMAGE_SIZE,
-  MAX_PASSCODE_LENGTH,
   MAX_SINGLE_FILE_SIZE,
-  MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
-  MIN_PASSCODE_LENGTH,
-  MIN_TITLE_LENGTH,
-  OAUTH_PROVIDERS,
-  SLUG_PATTERN,
-} from '../constants/limits.ts';
+} from '../constants/upload.ts';
 import {
   EDIT_TOKEN_PATTERN,
   MODIFY_TOKEN_PATTERN,
