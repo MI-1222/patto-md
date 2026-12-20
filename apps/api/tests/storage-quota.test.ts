@@ -6,7 +6,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
 import { type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import {
@@ -25,6 +24,7 @@ import {
 } from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createMemoryR2 } from './helpers/memory-r2.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** セッションの署名に使う秘密鍵。 */
@@ -54,31 +54,9 @@ function createApi(options: { failUsageQuery?: boolean } = {}) {
     },
   });
 
+  const bucket = createMemoryR2();
   /** キーごとの実体。 */
-  const objects = new Map<string, string>();
-  const bucket = {
-    head: async (key: string) => {
-      const body = objects.get(key);
-      if (body === undefined) return null;
-      return {
-        size: Buffer.byteLength(body),
-        httpMetadata: {
-          contentType: key.endsWith('.png') ? 'image/png' : 'text/markdown',
-        },
-      };
-    },
-    get: async (key: string) => {
-      const body = objects.get(key);
-      if (body === undefined) return null;
-      return { body, size: Buffer.byteLength(body), text: async () => body };
-    },
-    put: async (key: string, body: string) => {
-      objects.set(key, body);
-    },
-    delete: async (key: string) => {
-      objects.delete(key);
-    },
-  };
+  const objects = bucket.store;
 
   const app = new Hono<AppEnv>();
   app.route('/api/documents', documentsRouter);

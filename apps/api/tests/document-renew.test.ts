@@ -13,6 +13,7 @@ import { Hono } from 'hono';
 import { MAX_STORAGE_BYTES_PER_OWNER } from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createMemoryR2, type MemoryR2Hooks } from './helpers/memory-r2.ts';
 import { createSqliteD1, type SqliteD1Hooks } from './helpers/sqlite-d1.ts';
 
 /** レート制限を避けるために、要求ごとに変える送信元の番号。 */
@@ -42,42 +43,17 @@ function createApi() {
   const { db, sqlite, hooks: d1Hooks } = createSqliteD1({ latencyMs: 5 });
 
   /** D1 のフックに、R2 の操作へ割り込むフックを足した、テストから設定できる割り込みの一覧。 */
-  const hooks: SqliteD1Hooks & {
-    beforePut?: (key: string) => void | Promise<void>;
-    beforeGet?: (key: string) => void;
-    beforeHead?: (key: string) => void;
-    beforeDelete?: (key: string) => void | Promise<void>;
-  } = d1Hooks;
+  const hooks: SqliteD1Hooks & MemoryR2Hooks = d1Hooks;
 
+  const bucket = createMemoryR2({
+    hooks,
+    describeObject: (key) =>
+      key.endsWith('.md')
+        ? { size: 100, contentType: 'text/markdown' }
+        : { size: 1024, contentType: 'image/png' },
+  });
   /** キーごとの実体。 */
-  const objects = new Map<string, string>();
-  const bucket = {
-    head: async (key: string) => {
-      hooks.beforeHead?.(key);
-      if (!objects.has(key)) return null;
-      return key.endsWith('.md')
-        ? { size: 100, httpMetadata: { contentType: 'text/markdown' } }
-        : { size: 1024, httpMetadata: { contentType: 'image/png' } };
-    },
-    get: async (key: string) => {
-      hooks.beforeGet?.(key);
-      const body = objects.get(key);
-      if (body === undefined) return null;
-      return {
-        body,
-        size: Buffer.byteLength(body),
-        text: async () => body,
-      };
-    },
-    put: async (key: string, body: string) => {
-      await hooks.beforePut?.(key);
-      objects.set(key, body);
-    },
-    delete: async (key: string) => {
-      await hooks.beforeDelete?.(key);
-      objects.delete(key);
-    },
-  };
+  const objects = bucket.store;
 
   const app = new Hono<AppEnv>();
   app.route('/api/documents', documentsRouter);
