@@ -28,14 +28,13 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
   let replaceSpy: ReturnType<typeof vi.spyOn>;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     replaceSpy = vi
       .spyOn(window.location, 'replace')
       .mockImplementation(() => undefined);
@@ -46,7 +45,6 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     replaceSpy.mockRestore();
   });
 

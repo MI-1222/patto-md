@@ -82,7 +82,6 @@ function documents(ids: string[]) {
 describe('フォルダのページ(`FolderPageContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
   /** URL ごとの応答。`fetchMock` が参照する。 */
   let routes: Record<string, () => Response>;
@@ -102,13 +101,12 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       if (!handler) throw new Error(`想定外の取得: ${key}`);
       return handler();
     });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   /** 描画し、読み込みを流し切る。 */

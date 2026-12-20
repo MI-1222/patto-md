@@ -14,30 +14,31 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
   let container: HTMLDivElement;
   let root: Root;
 
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     vi.restoreAllMocks();
 
-    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-      if (url.includes('/api/auth/me')) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/api/auth/me')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            json: async () => ({ user: null }),
+          } as unknown as Response);
+        }
         return Promise.resolve({
           ok: true,
           status: 200,
           headers: new Headers(),
-          json: async () => ({ user: null }),
+          json: async () => ({ items: [], tokens: [] }),
         } as unknown as Response);
-      }
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ items: [], tokens: [] }),
-      } as unknown as Response);
-    });
+      }),
+    );
   });
 
   afterEach(async () => {
@@ -45,7 +46,6 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   it('トークン管理だけを表示し、タブとドキュメント一覧は出さない。', async () => {
@@ -147,23 +147,26 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     window.history.replaceState(null, '', '/my?tab=tokens');
 
     let authMeCallCount = 0;
-    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-      if (url.includes('/api/auth/me')) {
-        authMeCallCount += 1;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/api/auth/me')) {
+          authMeCallCount += 1;
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            json: async () => ({ user: null }),
+          } as unknown as Response);
+        }
         return Promise.resolve({
           ok: true,
           status: 200,
           headers: new Headers(),
-          json: async () => ({ user: null }),
+          json: async () => ({ tokens: [] }),
         } as unknown as Response);
-      }
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        headers: new Headers(),
-        json: async () => ({ tokens: [] }),
-      } as unknown as Response);
-    });
+      }),
+    );
 
     const mockUser: AuthUser = {
       provider: 'github',

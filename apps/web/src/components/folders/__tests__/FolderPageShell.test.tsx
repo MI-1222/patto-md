@@ -19,7 +19,6 @@ function setUrl(url: string): void {
 describe('フォルダのページの殻の island(`FolderPageShell`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -35,13 +34,12 @@ describe('フォルダのページの殻の island(`FolderPageShell`)', () => {
           },
         ),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   /** 描画し、読み込みを流し切る。 */

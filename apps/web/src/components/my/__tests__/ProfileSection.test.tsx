@@ -23,14 +23,13 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(async () => {
@@ -38,7 +37,6 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   /** 描画し、取得の完了まで待つ。 */

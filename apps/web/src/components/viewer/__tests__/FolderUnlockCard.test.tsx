@@ -32,7 +32,6 @@ function typeInto(input: HTMLInputElement, value: string) {
 describe('保護されたフォルダ内の文書の解錠画面(`FolderUnlockCard`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
   let onUnlocked: Mock<() => void>;
 
@@ -41,14 +40,13 @@ describe('保護されたフォルダ内の文書の解錠画面(`FolderUnlockCa
     window.document.body.appendChild(container);
     root = createRoot(container);
     fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     onUnlocked = vi.fn<() => void>();
   });
 
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   /** 描画する。 */
