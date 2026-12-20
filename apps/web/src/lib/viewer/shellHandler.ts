@@ -7,7 +7,11 @@
  */
 
 import { SLUG_PATTERN } from '@patto-md/shared';
-import { fetchDocument, resolveServerApiBaseUrl, getFetcher } from '../api';
+import {
+  fetchDocument,
+  resolveServerApiBaseUrl,
+  getFetcher,
+} from '../api/client';
 import { resolveDocumentOgp } from '../ogp';
 import {
   createCanonicalRedirectResponse,

@@ -2,11 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import type { ParsedFiles } from './types';
 import {
   parseMarkdown,
-  reconcileAssets,
   replaceMarkdownImageUrls,
   type MarkdownParseResult,
+} from '@patto-md/shared/markdown';
+import {
+  reconcileAssets,
   type ReconciliationResult,
-} from '../../lib/markdown';
+} from '../../lib/markdown/reconcile';
 import { assessPublishFiles } from '../../lib/api/publishFiles';
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { fetchCurrentUser, getApiBaseUrl } from '../../lib/api/client';
 import { useFileDrop } from './useFileDrop';
 import { useMarkdownReconcile } from './useMarkdownReconcile';
@@ -12,7 +12,13 @@ import { SelectedFileList } from './SelectedFileList';
 import { MissingAssetsModal } from './MissingAssetsModal';
 import { PublishDestinationFields } from './PublishDestinationFields';
 import { usePublishDestination } from './usePublishDestination';
-import { FolderCreateModal } from '../folders/FolderCreateModal';
+
+/** フォルダの作成のモーダル。「作る」を押すまで使わないため、開いたときに読み込む。 */
+const FolderCreateModal = lazy(() =>
+  import('../folders/FolderCreateModal').then((module) => ({
+    default: module.FolderCreateModal,
+  })),
+);
 
 /**
  * 作成画面全体のファイル受付と状態管理を担うコンテナコンポーネント。
@@ -294,15 +300,23 @@ export function DropZoneContainer() {
       />
 
       {isCreateFolderOpen && (
-        <FolderCreateModal
-          initialParentId={null}
-          apiBaseUrl={getApiBaseUrl()}
-          onClose={() => setIsCreateFolderOpen(false)}
-          onCreated={(created) => {
-            setIsCreateFolderOpen(false);
-            destination.addCreatedFolder(created);
-          }}
-        />
+        <Suspense
+          fallback={
+            <p role="status" className="sr-only">
+              フォルダの作成画面を読み込んでいます。
+            </p>
+          }
+        >
+          <FolderCreateModal
+            initialParentId={null}
+            apiBaseUrl={getApiBaseUrl()}
+            onClose={() => setIsCreateFolderOpen(false)}
+            onCreated={(created) => {
+              setIsCreateFolderOpen(false);
+              destination.addCreatedFolder(created);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

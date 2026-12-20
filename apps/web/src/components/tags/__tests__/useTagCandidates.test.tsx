@@ -7,7 +7,7 @@ import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
 import { useTagCandidates, type TagCandidatesState } from '../useTagCandidates';
 
 const fetchTagCounts = vi.fn();
-vi.mock('../../../lib/api', () => ({
+vi.mock('../../../lib/api/client', () => ({
   fetchTagCounts: (params: unknown) => fetchTagCounts(params),
 }));
 

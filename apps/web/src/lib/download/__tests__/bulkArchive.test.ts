@@ -31,6 +31,33 @@ async function unzip(blob: Blob): Promise<Record<string, Uint8Array>> {
   return unzipSync(new Uint8Array(await blob.arrayBuffer()));
 }
 
+/**
+ * zip のローカルヘッダーを順に読み、ファイルごとの圧縮方式を取り出す。
+ *
+ * @param bytes - zip のバイト列。
+ * @returns ファイルのパスをキーにした圧縮方式 (0: 無圧縮、8: deflate)。
+ */
+function readCompressionMethods(bytes: Uint8Array): Record<string, number> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const methods: Record<string, number> = {};
+  let offset = 0;
+  while (
+    offset + 30 <= bytes.length &&
+    view.getUint32(offset, true) === 0x04034b50
+  ) {
+    const method = view.getUint16(offset + 8, true);
+    const compressedSize = view.getUint32(offset + 18, true);
+    const nameLength = view.getUint16(offset + 26, true);
+    const extraLength = view.getUint16(offset + 28, true);
+    const name = new TextDecoder().decode(
+      bytes.subarray(offset + 30, offset + 30 + nameLength),
+    );
+    methods[name] = method;
+    offset += 30 + nameLength + extraLength + compressedSize;
+  }
+  return methods;
+}
+
 describe('複数の文書の zip(src/lib/download/bulkArchive.ts)', () => {
   describe('makeUniqueNames', () => {
     it('重複した名前に連番を付け、大文字と小文字は区別しない。', () => {
@@ -60,6 +87,23 @@ describe('複数の文書の zip(src/lib/download/bulkArchive.ts)', () => {
       ]);
       expect(strFromU8(files['ノート/ノート.md'])).toContain('images/a.png');
       expect(strFromU8(files['メモ.md'])).toBe('# メモ\n');
+    });
+
+    it('本文は圧縮し、画像は圧縮せずに入れる。画像のない文書の本文も圧縮する。', async () => {
+      const result = await createBulkArchive(
+        [withImage, plain],
+        API,
+        fetcherFailing(),
+      );
+
+      const methods = readCompressionMethods(
+        new Uint8Array(await result.blob.arrayBuffer()),
+      );
+      expect(methods).toEqual({
+        'ノート/ノート.md': 8,
+        'ノート/images/a.png': 0,
+        'メモ.md': 8,
+      });
     });
 
     it('同じ題名の文書は、連番を付けて上書きを避ける。画像のパスも文書の間で重ならない。', async () => {

@@ -1,5 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { saveDocumentTokens } from '../../../lib/storage';
@@ -42,6 +50,14 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
   let container: HTMLDivElement;
   let body: HTMLDivElement;
   let root: Root;
+
+  beforeAll(async () => {
+    // 遅延読み込みの部品を先に読み込み、テストの実行順や単独実行に結果が左右されないようにする。
+    await Promise.all([
+      import('../RevisionHistoryPanel'),
+      import('../RevisionSettingsModal'),
+    ]);
+  });
 
   beforeEach(() => {
     window.localStorage.clear();
@@ -87,6 +103,16 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     });
   };
 
+  /** 遅延読み込みの部品 (履歴のパネル、設定のモーダル) が描画されるまで待つ。 */
+  const waitForLazyRender = async (isRendered: () => boolean) => {
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(isRendered()).toBe(true);
+    });
+  };
+
   /** ログイン中の所有者として、判定させる。 */
   const loginAsOwner = () => {
     fetchCurrentUser.mockResolvedValue({ id: 'github:owner' });
@@ -115,6 +141,7 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     await act(async () => {
       tabs[1].click();
     });
+    await waitForLazyRender(() => fetchRevisionList.mock.calls.length > 0);
     expect(body.hidden).toBe(true);
     expect(fetchRevisionList).toHaveBeenCalledTimes(1);
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
@@ -236,6 +263,11 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     await act(async () => {
       settings?.click();
     });
+    await waitForLazyRender(() =>
+      [...document.body.querySelectorAll('button')].some(
+        (el) => el.textContent === '有効にする',
+      ),
+    );
     const submit = [...document.body.querySelectorAll('button')].find(
       (el) => el.textContent === '有効にする',
     );

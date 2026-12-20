@@ -1,4 +1,6 @@
 import React, {
+  lazy,
+  Suspense,
   useState,
   useCallback,
   useMemo,
@@ -45,12 +47,7 @@ import {
   addMyDocumentId,
   removeMyDocumentId,
 } from '../../lib/storage/myDocuments';
-import { DocumentDeleteModal } from '../documents/DocumentDeleteModal';
-import { DocumentRenewModal } from '../documents/DocumentRenewModal';
-import {
-  DocumentOrganizeModal,
-  type OrganizeTargetDocument,
-} from '../documents/DocumentOrganizeModal';
+import type { OrganizeTargetDocument } from '../documents/DocumentOrganizeModal';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import { saveBlob } from '../../lib/download/saveBlob';
 import {
@@ -62,6 +59,34 @@ import { LOGIN_MODAL_TITLE_ID } from '../../lib/viewer/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
+
+/** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
+const DocumentDeleteModal = lazy(() =>
+  import('../documents/DocumentDeleteModal').then((module) => ({
+    default: module.DocumentDeleteModal,
+  })),
+);
+
+/** 再公開のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
+const DocumentRenewModal = lazy(() =>
+  import('../documents/DocumentRenewModal').then((module) => ({
+    default: module.DocumentRenewModal,
+  })),
+);
+
+/** 整理のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
+const DocumentOrganizeModal = lazy(() =>
+  import('../documents/DocumentOrganizeModal').then((module) => ({
+    default: module.DocumentOrganizeModal,
+  })),
+);
+
+/** モーダルの読み込み中に、支援技術へ知らせる表示。画面には出さない。 */
+const MODAL_LOADING_FALLBACK = (
+  <p role="status" className="sr-only">
+    操作の画面を読み込んでいます。
+  </p>
+);
 
 /** 通知を表示しておく時間 (ミリ秒)。 */
 const FEEDBACK_DISPLAY_MS = 2000;
@@ -930,43 +955,49 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       {showOrganize &&
         organizeTarget &&
         createPortal(
-          <DocumentOrganizeModal
-            document={organizeTarget}
-            token={getDocumentTokens(documentId)?.editToken ?? null}
-            isSignedIn={isAuthResolved ? currentUser !== null : null}
-            onClose={() => setShowOrganize(false)}
-            onOrganized={() => window.location.reload()}
-          />,
+          <Suspense fallback={MODAL_LOADING_FALLBACK}>
+            <DocumentOrganizeModal
+              document={organizeTarget}
+              token={getDocumentTokens(documentId)?.editToken ?? null}
+              isSignedIn={isAuthResolved ? currentUser !== null : null}
+              onClose={() => setShowOrganize(false)}
+              onOrganized={() => window.location.reload()}
+            />
+          </Suspense>,
           document.body,
         )}
 
       {/* 再公開と削除のモーダルも、整理と同じ理由で `document.body` へ描画する。 */}
       {showRenew &&
         createPortal(
-          <DocumentRenewModal
-            document={{ id: documentId, title, expiresAt }}
-            token={getDocumentTokens(documentId)?.editToken ?? null}
-            // 所有者のいる文書だけ、無期限にできる。
-            allowNever={claimedOwner !== null || isSessionOwner}
-            onClose={() => setShowRenew(false)}
-            onRenewed={() => window.location.reload()}
-          />,
+          <Suspense fallback={MODAL_LOADING_FALLBACK}>
+            <DocumentRenewModal
+              document={{ id: documentId, title, expiresAt }}
+              token={getDocumentTokens(documentId)?.editToken ?? null}
+              // 所有者のいる文書だけ、無期限にできる。
+              allowNever={claimedOwner !== null || isSessionOwner}
+              onClose={() => setShowRenew(false)}
+              onRenewed={() => window.location.reload()}
+            />
+          </Suspense>,
           document.body,
         )}
       {showDelete &&
         createPortal(
-          <DocumentDeleteModal
-            document={{ id: documentId, title }}
-            token={getDocumentTokens(documentId)?.editToken ?? null}
-            onClose={() => setShowDelete(false)}
-            onDeleted={() => {
-              // 削除した文書の、このブラウザの記録を消す。
-              removeDocumentTokens(documentId);
-              removeMyDocumentId(documentId);
-              // 削除した文書のページを、履歴に残さない。
-              window.location.replace('/documents?mine=1');
-            }}
-          />,
+          <Suspense fallback={MODAL_LOADING_FALLBACK}>
+            <DocumentDeleteModal
+              document={{ id: documentId, title }}
+              token={getDocumentTokens(documentId)?.editToken ?? null}
+              onClose={() => setShowDelete(false)}
+              onDeleted={() => {
+                // 削除した文書の、このブラウザの記録を消す。
+                removeDocumentTokens(documentId);
+                removeMyDocumentId(documentId);
+                // 削除した文書のページを、履歴に残さない。
+                window.location.replace('/documents?mine=1');
+              }}
+            />
+          </Suspense>,
           document.body,
         )}
 

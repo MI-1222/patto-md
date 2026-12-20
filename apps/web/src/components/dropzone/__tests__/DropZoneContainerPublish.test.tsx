@@ -230,10 +230,21 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
       openButton!.click();
     });
 
+    // モーダルは遅延読み込みのため、読み込みが終わるまで待つ。
+    await vi.waitFor(
+      async () => {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(
+          container.querySelector('#folder-create-title-input'),
+        ).not.toBeNull();
+      },
+      { timeout: 5000 },
+    );
     const titleInput = container.querySelector<HTMLInputElement>(
       '#folder-create-title-input',
     );
-    expect(titleInput).not.toBeNull();
     const setter = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       'value',

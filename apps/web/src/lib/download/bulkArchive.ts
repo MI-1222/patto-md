@@ -1,7 +1,7 @@
 import {
-  createDocumentArchive,
+  collectDocumentEntries,
   type AssetFetcher,
-  type DocumentDownload,
+  type ZipEntry,
 } from './archive';
 import { toDownloadBaseName, type DownloadAttachment } from './archivePlan';
 
@@ -54,11 +54,12 @@ export function makeUniqueNames(names: readonly string[]): string[] {
  * 画像を同梱する文書は、文書ごとのフォルダ (`<名前>/<名前>.md` と `<名前>/images/...`) に入れる。
  * フォルダを分けるのは、文書の間で画像のパスが重ならないようにするためである。
  * 画像を同梱しない文書は、zip の直下に `<名前>.md` として置く。
+ * 文書ごとの zip は作らず、集めたエントリーを直接 1 つの zip にまとめる。
  * 圧縮のライブラリは、この関数を呼んだときに読み込む。
  *
  * @param sources - まとめる文書。
  * @param apiBaseUrl - API のオリジン。
- * @param fetchAsset - 画像を取得する関数。省略時は `createDocumentArchive` の既定。
+ * @param fetchAsset - 画像を取得する関数。省略時は `collectDocumentEntries` の既定。
  * @returns zip と、同梱できなかった画像の数。
  */
 export async function createBulkArchive(
@@ -66,30 +67,27 @@ export async function createBulkArchive(
   apiBaseUrl: string,
   fetchAsset?: AssetFetcher,
 ): Promise<BulkArchive> {
-  const { unzipSync, zipSync } = await import('fflate');
+  const { zipSync } = await import('fflate');
   const names = makeUniqueNames(
     sources.map((source) => toDownloadBaseName(source.title)),
   );
-  const entries: Record<string, [Uint8Array, { level: 0 | 6 }]> = {};
+  const entries: Record<string, ZipEntry> = {};
   let failedAssetCount = 0;
 
   for (const [index, source] of sources.entries()) {
-    const download: DocumentDownload = await createDocumentArchive({
+    const collected = await collectDocumentEntries({
       ...source,
       apiBaseUrl,
       fetchAsset,
     });
-    failedAssetCount += download.failedAssetCount;
-    const bytes = new Uint8Array(await download.blob.arrayBuffer());
-    if (download.includedAssetCount === 0) {
-      entries[`${names[index]}.md`] = [bytes, { level: 6 }];
+    failedAssetCount += collected.failedAssetCount;
+    if (collected.includedAssetCount === 0) {
+      entries[`${names[index]}.md`] =
+        collected.entries[`${collected.baseName}.md`];
       continue;
     }
-    for (const [path, data] of Object.entries(unzipSync(bytes))) {
-      entries[`${names[index]}/${path}`] = [
-        data,
-        { level: path.endsWith('.md') ? 6 : 0 },
-      ];
+    for (const [path, entry] of Object.entries(collected.entries)) {
+      entries[`${names[index]}/${path}`] = entry;
     }
   }
 

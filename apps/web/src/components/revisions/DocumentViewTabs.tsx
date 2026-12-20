@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useState,
@@ -15,8 +17,23 @@ import {
 } from '../svg/ActionIcons';
 import { refitDisplayMathForPrint } from '../../lib/math/renderer';
 import { subscribePrintEvents } from '../../lib/viewer/printEvents';
-import { RevisionHistoryPanel } from './RevisionHistoryPanel';
-import { RevisionSettingsModal } from './RevisionSettingsModal';
+
+/**
+ * 変更履歴のパネル。
+ * 差分の表示 (`diff`) を含んで大きく、履歴のタブを開くまで使わないため、開いたときに読み込む。
+ */
+const RevisionHistoryPanel = lazy(() =>
+  import('./RevisionHistoryPanel').then((module) => ({
+    default: module.RevisionHistoryPanel,
+  })),
+);
+
+/** 履歴の保存の設定のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
+const RevisionSettingsModal = lazy(() =>
+  import('./RevisionSettingsModal').then((module) => ({
+    default: module.RevisionSettingsModal,
+  })),
+);
 
 /** 文書の本文と変更履歴を切り替えるタブの `props` 定義。 */
 export interface DocumentViewTabsProps {
@@ -206,24 +223,43 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
           aria-labelledby="document-tab-history"
           className="border-t border-neutral-800 bg-neutral-900/40"
         >
-          <RevisionHistoryPanel
-            key={panelKey}
-            documentId={documentId}
-            canEdit={canEdit}
-            onRequestEnable={() => setModalNextEnabled(true)}
-          />
+          <Suspense
+            fallback={
+              <p
+                role="status"
+                className="px-6 py-10 text-center text-sm text-neutral-500"
+              >
+                履歴を読み込み中…
+              </p>
+            }
+          >
+            <RevisionHistoryPanel
+              key={panelKey}
+              documentId={documentId}
+              canEdit={canEdit}
+              onRequestEnable={() => setModalNextEnabled(true)}
+            />
+          </Suspense>
         </div>
       )}
 
       {modalNextEnabled !== null &&
         createPortal(
-          <RevisionSettingsModal
-            documentId={documentId}
-            nextEnabled={modalNextEnabled}
-            token={editToken}
-            onClose={() => setModalNextEnabled(null)}
-            onChanged={handleChanged}
-          />,
+          <Suspense
+            fallback={
+              <p role="status" className="sr-only">
+                履歴の設定を読み込んでいます。
+              </p>
+            }
+          >
+            <RevisionSettingsModal
+              documentId={documentId}
+              nextEnabled={modalNextEnabled}
+              token={editToken}
+              onClose={() => setModalNextEnabled(null)}
+              onChanged={handleChanged}
+            />
+          </Suspense>,
           document.body,
         )}
     </div>
