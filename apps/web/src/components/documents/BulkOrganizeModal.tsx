@@ -8,8 +8,8 @@ import {
 } from '../../lib/publish/destination';
 import { collectRemovableTags } from '../../lib/publish/tagSuggest';
 import { getDocumentTokens } from '../../lib/storage/tokens';
-import { PublishDestinationFields } from '../dropzone/PublishDestinationFields';
-import { usePublishDestination } from '../dropzone/usePublishDestination';
+import { PublishDestinationFields } from '../destination/PublishDestinationFields';
+import { usePublishDestination } from '../destination/usePublishDestination';
 import { TagSuggestInput } from '../tags/TagSuggestInput';
 import { BulkRunStatus } from './BulkRunStatus';
 import { DocumentActionModal } from './DocumentActionModal';

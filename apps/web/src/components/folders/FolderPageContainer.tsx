@@ -40,7 +40,7 @@ import { FolderHeader } from './FolderHeader';
 import { FolderMoveModal } from './FolderMoveModal';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
 import { FolderSettingsPanel } from './FolderSettingsPanel';
-import { FolderSubmissionNotice } from './FolderSubmissionNotice';
+import { FolderSubmissionNotice } from '../destination/FolderSubmissionNotice';
 import { FolderToolbar } from './FolderToolbar';
 import {
   FOLDER_VIEW_PANEL_ID,

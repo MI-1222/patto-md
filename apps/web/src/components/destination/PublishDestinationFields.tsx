@@ -1,6 +1,6 @@
 import type { FC } from 'react';
 import { MAX_TAGS_PER_DOCUMENT } from '@patto-md/shared';
-import { FolderSubmissionNotice } from '../folders/FolderSubmissionNotice';
+import { FolderSubmissionNotice } from './FolderSubmissionNotice';
 import { TagSuggestInput } from '../tags/TagSuggestInput';
 import { useTagCandidates } from '../tags/useTagCandidates';
 import type { PublishDestinationState } from './usePublishDestination';

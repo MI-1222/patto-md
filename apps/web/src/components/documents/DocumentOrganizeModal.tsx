@@ -3,8 +3,8 @@ import type { DocumentOrganizeResponse } from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { organizeDocument } from '../../lib/api/documentAdmin';
 import { KEEP_FOLDER_VALUE, planOrganize } from '../../lib/publish/destination';
-import { PublishDestinationFields } from '../dropzone/PublishDestinationFields';
-import { usePublishDestination } from '../dropzone/usePublishDestination';
+import { PublishDestinationFields } from '../destination/PublishDestinationFields';
+import { usePublishDestination } from '../destination/usePublishDestination';
 import { useModalFocus } from '../../lib/ui/modalFocus';
 
 /** 整理の対象の文書。 */

@@ -10,8 +10,8 @@ import { AnonymousUploadWarning } from './AnonymousUploadWarning';
 import { DropZone } from './DropZone';
 import { SelectedFileList } from './SelectedFileList';
 import { MissingAssetsModal } from './MissingAssetsModal';
-import { PublishDestinationFields } from './PublishDestinationFields';
-import { usePublishDestination } from './usePublishDestination';
+import { PublishDestinationFields } from '../destination/PublishDestinationFields';
+import { usePublishDestination } from '../destination/usePublishDestination';
 
 /** フォルダの作成のモーダル。「作る」を押すまで使わないため、開いたときに読み込む。 */
 const FolderCreateModal = lazy(() =>
