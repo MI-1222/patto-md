@@ -8,7 +8,9 @@ export default [
     ignores: [
       '**/dist/**',
       '**/.astro/**',
-      '**/.agent/**',
+      '**/.agents/**',
+      '**/.claude/**',
+      '**/.playwright-mcp/**',
       '**/.local/**',
       '**/.wrangler/**',
       '**/node_modules/**',

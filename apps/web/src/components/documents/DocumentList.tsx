@@ -59,7 +59,7 @@ export const DocumentListSkeleton: FC<DocumentListSkeletonProps> = ({
     {Array.from({ length: rows }).map((_, index) => (
       <div
         key={index}
-        className="flex items-center gap-4 border-b border-neutral-800/80 px-3 py-3"
+        className="flex items-center gap-4 border-b border-neutral-800/80 p-3"
       >
         <div className="size-4 shrink-0 animate-pulse rounded bg-neutral-800" />
         <div className="h-4 flex-1 animate-pulse rounded bg-neutral-800" />

@@ -16,7 +16,7 @@
     "db:unsuspend:local": "node --experimental-strip-types scripts/unsuspend-document.ts",
     "db:unsuspend:remote": "node --experimental-strip-types scripts/unsuspend-document.ts --remote",
     "cf-typegen": "wrangler types",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests && tsc --noEmit -p scripts",
     "test": "node --test --experimental-strip-types 'tests/**/*.test.ts'"
   },
   "dependencies": {

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   MAX_SINGLE_FILE_SIZE,
+  resolveImageMimeType,
   type AllowedImageMimeType,
 } from '@patto-md/shared';
 import {
@@ -13,7 +14,6 @@ import {
   type NonImageNotation,
 } from '@patto-md/shared/markdown';
 import type { LocalAssetItem } from '../types.ts';
-import { resolveImageMimeType } from './mime.ts';
 
 /** Markdownファイルの拡張子に一致する正規表現。 */
 const MARKDOWN_EXTENSION_REGEX = /\.(md|markdown)$/i;

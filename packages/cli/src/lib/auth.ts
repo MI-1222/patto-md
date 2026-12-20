@@ -1,4 +1,4 @@
-import { isPat, maskPat } from '@patto-md/shared';
+import { isPat } from '@patto-md/shared';
 import { readConfigFile } from './config.ts';
 
 /**
@@ -70,5 +70,3 @@ export async function requirePat(
   }
   return token;
 }
-
-export { maskPat };

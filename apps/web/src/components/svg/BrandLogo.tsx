@@ -78,8 +78,3 @@ export function BrandLogoSvg({
     </svg>
   );
 }
-
-/**
- * BrandLogo のエイリアス。
- */
-export const BrandLogo = BrandLogoSvg;
