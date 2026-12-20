@@ -26,15 +26,13 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createMemoryR2 } from './helpers/memory-r2.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** セッションの署名に使う秘密鍵。 */
 const JWT_SECRET = 'test-jwt-secret';
 
 /** 所有者。 */
 const OWNER = { provider: 'github', providerUserId: 'owner' } as const;
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
 
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、メモリ上の R2 とともに API を呼ぶ手段を返す。
@@ -68,14 +66,13 @@ function createApi(options: { failUsageQuery?: boolean } = {}) {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

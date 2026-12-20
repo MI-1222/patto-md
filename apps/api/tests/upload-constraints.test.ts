@@ -22,6 +22,7 @@ import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** ダミーの署名用資格情報。 */
 const signingEnv = {
@@ -388,9 +389,6 @@ interface StoredObject {
   contentType: string;
 }
 
-/** 登録のレート制限を避けるために、要求ごとに変える送信元の番号。 */
-let clientNumber = 0;
-
 /** 指定のオブジェクトを保存した R2 を前提に、画像 1 件を持つ文書を登録する。 */
 async function commitWith(stored: {
   content?: StoredObject;
@@ -416,7 +414,7 @@ async function commitWith(stored: {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'cf-connecting-ip': `192.0.2.${++clientNumber}`,
+        'cf-connecting-ip': nextClientIp(),
       },
       body: JSON.stringify({
         title: '照合の確認',

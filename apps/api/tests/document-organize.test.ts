@@ -30,11 +30,9 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-organize';
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
 
 type FolderVisibility = 'public' | 'unlisted' | 'protected';
 
@@ -81,14 +79,13 @@ function createApi() {
     body?: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.19.${(clientNumber >> 8) & 255}.${clientNumber & 255}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: body === undefined ? undefined : JSON.stringify(body),

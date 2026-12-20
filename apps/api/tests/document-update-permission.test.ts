@@ -15,12 +15,10 @@ import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** 文書の所有者の PAT。 */
 const OWNER_PAT = `pmd_pat_${'a'.repeat(43)}`;
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
 
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、API を呼ぶ手段を返す。
@@ -56,14 +54,13 @@ function createApi() {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

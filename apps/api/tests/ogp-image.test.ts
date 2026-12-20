@@ -23,6 +23,7 @@ import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** ダミーの署名用資格情報。 */
 const signingEnv = {
@@ -31,9 +32,6 @@ const signingEnv = {
   R2_SECRET_ACCESS_KEY: 'dummy',
   R2_BUCKET_NAME: 'patto-md-r2',
 };
-
-/** レート制限を避けるために、要求ごとに変える送信元の番号。 */
-let clientNumber = 0;
 
 /** 本文のキー。 */
 const CONTENT_KEY = 'exp-7d/uploads/doc-content/content.md';
@@ -103,14 +101,13 @@ function createApi() {
     body: Record<string, unknown>,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       '/api/documents',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify({
@@ -131,14 +128,13 @@ function createApi() {
     body: Record<string, unknown>,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       `/api/documents/${id}`,
       {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.51.100.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify({
@@ -165,12 +161,11 @@ function createApi() {
 
   /** 文書の詳細を取得する。 */
   const read = (id: string, headers: Record<string, string> = {}) => {
-    clientNumber++;
     return app.request(
       `/api/documents/${id}`,
       {
         headers: {
-          'cf-connecting-ip': `203.0.113.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
       },
@@ -1007,7 +1002,7 @@ describe('OGP 画像の署名', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.51.100.${++clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           [TURNSTILE_TOKEN_HEADER]: 'dummy',
         },
         body: JSON.stringify(body),

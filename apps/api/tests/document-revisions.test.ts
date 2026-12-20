@@ -18,9 +18,7 @@ import {
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
-
-/** レート制限を避けるために、要求ごとに変える送信元の番号。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /** リビジョンの行。 */
 interface RevisionRow {
@@ -115,14 +113,13 @@ function createApi() {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.51.100.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

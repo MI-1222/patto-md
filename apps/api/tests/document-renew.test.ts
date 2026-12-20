@@ -15,9 +15,7 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createMemoryR2, type MemoryR2Hooks } from './helpers/memory-r2.ts';
 import { createSqliteD1, type SqliteD1Hooks } from './helpers/sqlite-d1.ts';
-
-/** レート制限を避けるために、要求ごとに変える送信元の番号。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /** 指定の名前を持つ本文と画像のキー。 */
 function keysOf(name: string, prefix = 'exp-7d/') {
@@ -65,14 +63,13 @@ function createApi() {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

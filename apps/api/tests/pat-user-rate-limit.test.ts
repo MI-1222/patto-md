@@ -20,9 +20,7 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
-
-/** 送信元の IP を要求ごとに変えるための連番。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、API を呼ぶ手段を返す。
@@ -71,14 +69,13 @@ function createApi() {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `203.0.113.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           'x-turnstile-token': 'dummy',
           ...headers,
         },

@@ -16,9 +16,7 @@ import {
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /** Bearer トークンの認証ヘッダーを返す。 */
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -50,14 +48,13 @@ async function createApi() {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

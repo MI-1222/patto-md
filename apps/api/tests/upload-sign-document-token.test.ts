@@ -20,9 +20,7 @@ import { Hono } from 'hono';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /** 文書の状態。 */
 interface DocumentState {
@@ -89,14 +87,13 @@ async function createApi(
     documentId: string | undefined,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       '/api/upload/sign',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.51.100.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           [TURNSTILE_TOKEN_HEADER]: 'dummy',
           ...headers,
         },

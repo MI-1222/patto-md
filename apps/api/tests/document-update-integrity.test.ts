@@ -15,9 +15,7 @@ import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
-
-/** 更新のレート制限を避けるために、要求ごとに変える送信元の番号。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /** 指定の名前を持つ本文と画像のキー。 */
 function keysOf(name: string) {
@@ -75,14 +73,13 @@ function createApi() {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `203.0.113.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

@@ -19,9 +19,7 @@ import { createFolder } from '../src/lib/folders/write.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /** 保護フォルダと、その外のフォルダを用意し、登録と移動を要求する手段を返す。 */
 async function createApi(extraEnv: Record<string, string>) {
@@ -60,14 +58,13 @@ async function createApi(extraEnv: Record<string, string>) {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.51.${(clientNumber >> 8) & 255}.${clientNumber & 255}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

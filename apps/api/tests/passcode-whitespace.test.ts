@@ -12,15 +12,13 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** MCP で文書を所有する利用者の PAT。 */
 const OWNER_PAT = `pmd_pat_${'a'.repeat(43)}`;
 
 /** MCP で文書を所有しない利用者の PAT。所有者はパスコードの照合を省くため、分ける。 */
 const VISITOR_PAT = `pmd_pat_${'b'.repeat(43)}`;
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
 
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、API を呼ぶ手段を返す。
@@ -51,14 +49,13 @@ function createApi() {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),
