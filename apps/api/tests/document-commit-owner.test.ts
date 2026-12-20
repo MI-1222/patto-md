@@ -15,11 +15,11 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPat } from '../src/lib/auth/pat.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { nextClientIp } from './helpers/request.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 /** セッションの署名に使う秘密鍵。 */
 const JWT_SECRET = 'test-jwt-secret';
@@ -86,21 +86,8 @@ function createApi(extraEnv: Record<string, string> = {}) {
   return { sqlite, state, commit, ownerOf, documentCount };
 }
 
-/** 指定の利用者のセッションの Cookie を返す。 */
-async function sessionCookie(
-  providerUserId: string,
-): Promise<Record<string, string>> {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId,
-      username: providerUserId,
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+/** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 /** 登録の応答から文書 ID を返す。 */
 async function idOf(res: Response): Promise<string> {

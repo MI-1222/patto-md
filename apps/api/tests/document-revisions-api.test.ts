@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
-  AUTH_SESSION_COOKIE_NAME,
   type DocumentRevisionDetailResponse,
   type DocumentRevisionListResponse,
   generateCapabilityToken,
@@ -19,7 +18,6 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   buildFolderPasscodeSetCookieHeader,
   buildPasscodeSetCookieHeader,
@@ -31,6 +29,7 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 afterEach(() => {
   mock.restoreAll();
@@ -229,18 +228,7 @@ function createApi() {
 }
 
 /** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
-async function sessionCookie(providerUserId: string) {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId,
-      username: providerUserId,
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 describe('リビジョン一覧の取得', () => {
   test('新しい版から順に、本文を含まない一覧の取得に成功。', async () => {

@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
-  AUTH_SESSION_COOKIE_NAME,
   EXPIRATION_GRACE_PERIOD_DAYS,
   type DocumentResponse,
   generateCapabilityToken,
@@ -18,12 +17,12 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import { assetsRouter } from '../src/routes/assets.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-grace';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -156,18 +155,7 @@ function createApi() {
 }
 
 /** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
-async function sessionCookie(providerUserId: string) {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId,
-      username: providerUserId,
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 describe('猶予の期間内の文書の取得 (GET /api/documents/:id)', () => {
   test('一般の閲覧と文書の特権トークンの取得は、有効期限を過ぎた時点で 404 に失敗。', async () => {

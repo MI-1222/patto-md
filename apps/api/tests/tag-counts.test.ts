@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
-  AUTH_SESSION_COOKIE_NAME,
   generateCapabilityToken,
   generatePat,
   hashPat,
@@ -18,11 +17,11 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import { tagsRouter } from '../src/routes/tags.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-tag-counts';
 
@@ -170,18 +169,8 @@ function createApi() {
   };
 }
 
-async function sessionCookie(providerUserId: string) {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId,
-      username: providerUserId,
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+/** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 async function counts(res: Response) {
   assert.equal(res.status, 200);
