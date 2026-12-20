@@ -16,6 +16,7 @@ import {
   RATE_LIMIT_DOCUMENT_UPDATE_LIMIT,
   RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   RATE_LIMIT_EXCEEDED_MESSAGE,
+  resolveExpiryState,
 } from '@patto-md/shared';
 import {
   processAndUploadMcpImages,
@@ -143,7 +144,9 @@ async function loadUpdatableDocument(
     );
   }
 
-  if (doc.expires_at && new Date(doc.expires_at).getTime() < Date.now()) {
+  // 有効期限を過ぎた文書は、猶予の期間内でも更新できない。日時が不正な文書も、安全側で拒否する。
+  const expiryState = resolveExpiryState(doc.expires_at, new Date());
+  if (expiryState !== 'permanent' && expiryState !== 'active') {
     return stageError('このドキュメントは有効期限切れです。');
   }
 
