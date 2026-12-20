@@ -1,10 +1,7 @@
 import { Buffer } from 'node:buffer';
 import {
-  DOCUMENT_META_EXCERPT_BYTES,
   documentClaimRequestSchema,
-  documentFolderSummarySchema,
   calculateGraceCutoff,
-  calculateGraceEndsAt,
   documentOrganizeRequestSchema,
   documentRenewRequestSchema,
   documentReportRequestSchema,
@@ -34,11 +31,9 @@ import {
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
   verifyTokenHash,
-  type AttachmentRecord,
   type DocumentClaimResponse,
   type DocumentOrganizeResponse,
   type DocumentDeleteResponse,
-  type DocumentFolderSummary,
   type DocumentRecord,
   type DocumentRenewResponse,
   type DocumentRevisionDetailResponse,
@@ -46,7 +41,6 @@ import {
   type DocumentRevisionSettingsResponse,
   type DocumentRevisionSource,
   type DocumentReportResponse,
-  type DocumentResponse,
   type DocumentUpdateResponse,
   type DocumentVerifyPasscodeResponse,
   SLUG_PATTERN,
@@ -98,7 +92,6 @@ import {
   createUniqueR2Key,
   getExpirationPrefix,
   getR2Text,
-  getR2TextPrefix,
   headR2Object,
   isAcceptableContentObject,
   isValidR2Key,
@@ -107,7 +100,6 @@ import {
   readR2ObjectText,
   relocateR2Key,
   resolveDocumentExpectedPrefix,
-  resolveDocumentExpiration,
   resolveR2FallbackCredentials,
 } from '../../lib/storage/r2.ts';
 import {
@@ -145,6 +137,7 @@ import { respondIfStorageQuotaExceeded } from './shared.ts';
 import { createRouter } from './create.ts';
 import { listRouter } from './list.ts';
 import { ownershipRouter } from './ownership.ts';
+import { detailRouter } from './detail.ts';
 
 /** ドキュメント管理関連のサブルーター。 */
 export const documentsRouter = new Hono<AppEnv>();
@@ -170,406 +163,11 @@ function respondDocumentModified(c: Context<AppEnv>) {
 
 documentsRouter.route('/', createRouter);
 
-/** 詳細の取得の問い合わせが、文書の列に加えて返す JSON 文字列の列。 */
-interface DocumentDetailExtras {
-  /** タグの JSON 配列 (タグ順)。 */
-  tags_json: string | null;
-  /** 公開のフォルダの要約の JSON。所属しない場合と、公開でないフォルダの場合は `null`。 */
-  folder_json: string | null;
-  /** OGP 画像の R2 キー。無い場合は `null`。 */
-  ogp_image_key: string | null;
-  /** 公開時に保存した説明文。無い場合は `null`。 */
-  description: string | null;
-}
-
-/**
- * タグの JSON 配列を、文字列の配列に直す。
- *
- * @param value - `json_group_array` が返した JSON 文字列。
- * @returns タグの配列。読めない場合は空配列。
- */
-function parseTagsJson(value: string | null | undefined): string[] {
-  if (!value) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed)
-      ? parsed.filter((tag): tag is string => typeof tag === 'string')
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * フォルダの要約の JSON を、オブジェクトに直す。
- *
- * @param value - `json_object` が返した JSON 文字列。
- * @returns フォルダの要約。読めない場合は `null`。
- */
-function parseFolderJson(
-  value: string | null | undefined,
-): DocumentFolderSummary | null {
-  if (!value) {
-    return null;
-  }
-  try {
-    const parsed = documentFolderSummarySchema.safeParse(JSON.parse(value));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
 documentsRouter.route('/', listRouter);
 
 documentsRouter.route('/', ownershipRouter);
 
-/**
- * 閲覧の取得に、IP 単位のレートリミットを適用する。
- *
- * 閲覧は D1 と R2 を読むため、繰り返し呼ばれると無料枠を消費する。
- * Web の SSR は Service Binding で呼び、クライアントの IP を渡さないため、
- * `cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
- * SSR 経由のページの閲覧は、エッジの WAF のレート制限で抑える。
- */
-documentsRouter.get(
-  '/:id',
-  createRateLimitMiddleware({
-    action: 'document-view',
-    limit: RATE_LIMIT_DOCUMENT_VIEW_LIMIT,
-    windowSeconds: RATE_LIMIT_DOCUMENT_VIEW_WINDOW_SECONDS,
-    skip: (c) => !hasCloudflareClientIp(c),
-  }),
-);
-
-/**
- * ドキュメント詳細取得およびコンテンツ配信エンドポイント。
- *
- * 指定された `Slug` に基づき、D1 からメタデータを取得してオンデマンドで有効期限を判定する。
- * 有効期限を過ぎた文書は、猶予の期間内に限り、所有者 (セッション、`documents:read` の PAT) と
- * フォルダ管理者にだけ返し、`graceEndsAt` を含める。それ以外には、存在しない文書と同じ 404 を返す。
- * 猶予の期間内でも、文書自身がパスコード保護の場合は、有効期限内と同じく、文書の認可 (特権トークン、
- * 閲覧認証、所有者) を要し、フォルダ管理者でも文書のパスコードが要る。
- * パスコード保護のフォルダに所属する文書は、フォルダの保護を継承し、フォルダの閲覧認証、フォルダ管理者、
- * 文書の所有者、文書の特権トークンのいずれかを要求する。
- * パスコード保護ドキュメントの場合は特権トークンまたは閲覧認証トークンを検証し、未認可時は
- * 本文実体の取得を遮断して 401 を返却する。認可済みまたは全体公開ドキュメントであれば、
- * R2 から Markdown 本文実体を取得し、残存有効期限に応じた `Cache-Control` ヘッダーを付与して返却する。
- */
-documentsRouter.get('/:id', async (c) => {
-  const id = c.req.param('id');
-
-  // Slug形式の事前検証(不正リクエストによるD1クォータ消費を防止)。
-  if (!id || !SLUG_PATTERN.test(id)) {
-    c.header('Cache-Control', 'no-store');
-    return c.json(
-      {
-        error: {
-          message: 'ドキュメントが見つかりません。',
-        },
-      },
-      404,
-    );
-  }
-
-  const now = new Date();
-
-  // D1からのメタデータ取得およびオンデマンド有効期限判定(遅延評価)。
-  let doc: (DocumentRecord & DocumentDetailExtras) | null = null;
-  try {
-    // タグと公開のフォルダの要約は、部分問い合わせで同じ 1 回の問い合わせに含める。
-    doc = await c.env.DB.prepare(
-      `SELECT
-        id,
-        title,
-        content_r2_key,
-        status,
-        expires_at,
-        edit_token_hash,
-        modify_token_hash,
-        owner_user_id,
-        owner_provider,
-        visibility,
-        passcode_hash,
-        folder_id,
-        revisions_enabled,
-        ogp_image_key,
-        description,
-        created_at,
-        updated_at,
-        (SELECT json_group_array(tag) FROM (
-          SELECT tag FROM document_tags WHERE document_id = documents.id ORDER BY tag
-        )) AS tags_json,
-        (SELECT json_object('id', f.id, 'slug', f.slug, 'title', f.title)
-          FROM folders f
-          WHERE f.id = documents.folder_id AND f.effective_visibility = 'public') AS folder_json
-      FROM documents
-      WHERE id = ?
-        AND status = 'published'
-        AND (expires_at IS NULL OR expires_at > ?)
-      LIMIT 1`,
-    )
-      .bind(id, calculateGraceCutoff(now))
-      .first<DocumentRecord & DocumentDetailExtras>();
-  } catch (error) {
-    console.error('D1ドキュメントメタデータ取得エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'データベースの参照に失敗しました。',
-        },
-      },
-      500,
-    );
-  }
-
-  // レコードが存在しない、または期限切れの場合は404を返却する。
-  if (!doc) {
-    c.header('Cache-Control', 'no-store');
-    return c.json(
-      {
-        error: {
-          message: 'ドキュメントが見つかりません。',
-        },
-      },
-      404,
-    );
-  }
-
-  // 有効期限、フォルダの保護の継承、文書自身の保護の順に、閲覧できる要求かを確かめる。
-  const access = await resolveDocumentViewAccess(c, doc, now);
-  if (access.status === 'lookup-error') {
-    return c.json(
-      { error: { message: 'データベースの参照に失敗しました。' } },
-      500,
-    );
-  }
-  if (access.status === 'not-found') {
-    c.header('Cache-Control', 'no-store');
-    return c.json(
-      { error: { message: 'ドキュメントが見つかりません。' } },
-      404,
-    );
-  }
-  if (access.status === 'folder-protected') {
-    const { folder } = access;
-    c.header('Cache-Control', 'private, no-cache, no-store');
-    return c.json(
-      {
-        error: {
-          message:
-            'このドキュメントはパスコードで保護されたフォルダにあります。',
-        },
-        document: {
-          id: doc.id,
-          title: '',
-          content: '',
-          visibility: doc.visibility,
-          isProtected: true,
-          status: doc.status,
-          ownerUserId: null,
-          ownerProvider: null,
-          expiresAt: null,
-          createdAt: doc.created_at,
-          updatedAt: doc.updated_at,
-          attachments: [],
-        },
-        folder: {
-          id: folder.id,
-          slug: folder.slug,
-          title: folder.title,
-          // 保護を継承するフォルダでは、閲覧トークンを境界のフォルダの ID で保存し、検証する。
-          accessRootId: folder.access_root_id ?? folder.id,
-        },
-      },
-      401,
-    );
-  }
-  if (access.status === 'document-protected') {
-    c.header('Cache-Control', 'private, no-cache, no-store');
-    return c.json(
-      {
-        error: {
-          message: 'このドキュメントはパスコードで保護されています。',
-        },
-        document: {
-          id: doc.id,
-          title: doc.title,
-          content: '',
-          visibility: doc.visibility,
-          isProtected: true,
-          status: doc.status,
-          ownerUserId: doc.owner_user_id,
-          ownerProvider: doc.owner_provider,
-          expiresAt: doc.expires_at,
-          createdAt: doc.created_at,
-          updatedAt: doc.updated_at,
-          attachments: [],
-        },
-      },
-      401,
-    );
-  }
-  const { isExpired, protectedFolder, bearerToken } = access;
-
-  // OGP 画像には題名と説明が描かれているため、パスコード保護の文書と、保護のフォルダの文書には含めない。
-  const ogpImageAllowed = doc.visibility !== 'protected' && !protectedFolder;
-
-  // メタデータだけを求められた場合 (閲覧ページの殻) は、本文の全体と添付を読まない。
-  // 説明文が保存されていない文書と、OGP 画像が無い文書だけ、OGP の説明と先頭画像のために、本文の先頭と添付を読む。
-  const metaOnly = c.req.query('view') === 'meta';
-  const needsExcerpt =
-    metaOnly && (!doc.description || !(doc.ogp_image_key && ogpImageAllowed));
-
-  // 紐づく添付ファイル一覧の取得。
-  let attachments: AttachmentRecord[] = [];
-  if (!metaOnly || needsExcerpt) {
-    try {
-      const attachmentResults = await c.env.DB.prepare(
-        `SELECT
-          id,
-          document_id,
-          file_name,
-          file_size,
-          mime_type,
-          r2_key,
-          created_at
-        FROM attachments
-        WHERE document_id = ?
-        ORDER BY created_at ASC`,
-      )
-        .bind(id)
-        .all<AttachmentRecord>();
-
-      attachments = attachmentResults.results ?? [];
-    } catch (error) {
-      console.error('D1添付ファイル情報取得エラー:', error);
-      return c.json(
-        {
-          error: {
-            message: '添付ファイルの参照に失敗しました。',
-          },
-        },
-        500,
-      );
-    }
-  }
-
-  // R2からのMarkdown本文実体取得(ローカル開発時S3フォールバック対応)。
-  const r2Creds = resolveR2FallbackCredentials(c.env);
-
-  let content = '';
-  let excerpt: string | undefined;
-  if (!metaOnly) {
-    try {
-      const text = await getR2Text(c.env.BUCKET, doc.content_r2_key, r2Creds);
-      if (text === null) {
-        console.error(`R2オブジェクト欠落エラー: ${doc.content_r2_key}`);
-        return c.json(
-          {
-            error: {
-              message: 'ドキュメント本文が見つかりません。',
-            },
-          },
-          500,
-        );
-      }
-      content = text;
-    } catch (error) {
-      console.error('R2ドキュメント本文読み込みエラー:', error);
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメント本文の読み込みに失敗しました。',
-          },
-        },
-        500,
-      );
-    }
-  } else if (needsExcerpt) {
-    // 先頭が読めなくても、OGP が既定の説明と画像になるだけのため、失敗は無視して続ける。
-    try {
-      excerpt =
-        (await getR2TextPrefix(
-          c.env.BUCKET,
-          doc.content_r2_key,
-          DOCUMENT_META_EXCERPT_BYTES,
-        )) ?? undefined;
-    } catch (error) {
-      console.warn('R2ドキュメント本文の先頭の読み込みエラー:', error);
-    }
-  }
-
-  // 残存有効期間に基づくCache-Controlヘッダーの付与。
-  // パスコード保護ドキュメント、または認証ヘッダー(PAT / ケイパビリティトークン)が付与されているリクエストは、
-  // エッジキャッシュの混入・汚染を防止するため、常に private, no-cache, no-store を強制し、Vary ヘッダーを設定する。
-  if (
-    doc.visibility === 'protected' ||
-    protectedFolder ||
-    bearerToken ||
-    isExpired
-  ) {
-    c.header('Cache-Control', 'private, no-cache, no-store');
-    c.header('Vary', 'Accept-Encoding, Authorization');
-  } else {
-    const cacheControl = calculateDocumentCacheControl(doc.expires_at, now);
-    c.header('Cache-Control', cacheControl);
-  }
-
-  // レスポンスの構築(スネークケースからキャメルケースへの変換)。
-  const responsePayload: DocumentResponse = {
-    id: doc.id,
-    title: doc.title,
-    content,
-    visibility: doc.visibility,
-    isProtected: false,
-    status: doc.status,
-    ownerUserId: doc.owner_user_id,
-    ownerProvider: doc.owner_provider,
-    expiresAt: doc.expires_at,
-    expiration: resolveDocumentExpiration(doc),
-    createdAt: doc.created_at,
-    updatedAt: doc.updated_at,
-    attachments: attachments.map((attachment) => ({
-      id: attachment.id,
-      fileName: attachment.file_name,
-      fileSize: attachment.file_size,
-      mimeType: attachment.mime_type,
-      r2Key: attachment.r2_key,
-    })),
-    tags: parseTagsJson(doc.tags_json),
-    revisionsEnabled: doc.revisions_enabled === 1,
-  };
-  if (isExpired && doc.expires_at) {
-    responsePayload.graceEndsAt =
-      calculateGraceEndsAt(doc.expires_at) ?? undefined;
-  }
-  responsePayload.ogpImageAllowed = ogpImageAllowed;
-  if (metaOnly) {
-    if (doc.description) {
-      responsePayload.description = doc.description;
-    }
-    if (excerpt) {
-      responsePayload.excerpt = excerpt;
-    }
-  }
-  if (doc.ogp_image_key && ogpImageAllowed) {
-    responsePayload.ogpImageKey = doc.ogp_image_key;
-  }
-  // 限定公開とパスコード保護のフォルダの slug は、フォルダへ入る手がかりになるため、応答に含めない。
-  if (!doc.folder_id) {
-    responsePayload.folder = null;
-  } else {
-    const folderSummary = parseFolderJson(doc.folder_json);
-    if (folderSummary) {
-      responsePayload.folder = folderSummary;
-    }
-  }
-
-  return c.json(responsePayload, 200);
-});
+documentsRouter.route('/', detailRouter);
 
 /** リビジョン一覧の問い合わせが返す行。 */
 interface RevisionListRow {
