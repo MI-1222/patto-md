@@ -14,6 +14,7 @@ import {
   InvalidSiteConfigError,
 } from '../lib/policy/site-config.ts';
 import type { AppEnv } from '../types.ts';
+import { respondDatabaseError, errorBody } from '../lib/http/responses.ts';
 
 /**
  * 文書の作成と編集が、指定のフォルダで許されない場合の応答を返す。
@@ -36,23 +37,14 @@ export async function respondIfEditNotAllowedInFolder(
   } catch (error) {
     if (error instanceof InvalidSiteConfigError) {
       console.error('サイト設定の解決に失敗:', error);
-      return c.json(
-        { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
-        500,
-      );
+      return c.json(errorBody(INVALID_SITE_CONFIG_RESPONSE_MESSAGE), 500);
     }
     console.error('D1フォルダ参照エラー:', error);
-    return c.json(
-      { error: { message: 'データベースの参照に失敗しました。' } },
-      500,
-    );
+    return respondDatabaseError(c);
   }
   return isAllowed
     ? null
-    : c.json(
-        { error: { message: EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE } },
-        403,
-      );
+    : c.json(errorBody(EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE), 403);
 }
 
 /**
@@ -70,7 +62,7 @@ export function createEditScopeMiddleware(): MiddlewareHandler<AppEnv> {
     }
     const doc = c.get('authDoc');
     if (!doc) {
-      return c.json({ error: { message: '認可の情報がありません。' } }, 500);
+      return c.json(errorBody('認可の情報がありません。'), 500);
     }
     return (await respondIfEditNotAllowedInFolder(c, doc.folder_id)) ?? next();
   };
@@ -94,16 +86,10 @@ export function respondIfProtectedFolderSlugReserved(
 ): Response | null {
   try {
     return isReservedProtectedFolderSlug(c.env, slug)
-      ? c.json(
-          { error: { message: PROTECTED_FOLDER_SLUG_RESERVED_MESSAGE } },
-          403,
-        )
+      ? c.json(errorBody(PROTECTED_FOLDER_SLUG_RESERVED_MESSAGE), 403)
       : null;
   } catch (error) {
     console.error('サイト設定の解決に失敗:', error);
-    return c.json(
-      { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
-      500,
-    );
+    return c.json(errorBody(INVALID_SITE_CONFIG_RESPONSE_MESSAGE), 500);
   }
 }

@@ -16,7 +16,6 @@ import {
   RATE_LIMIT_COLLAB_ATTACHMENT_LIMIT,
   RATE_LIMIT_COLLAB_ATTACHMENT_WINDOW_SECONDS,
   SLUG_PATTERN,
-  z,
   type CollabAttachmentResponse,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
@@ -56,6 +55,11 @@ import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createEditScopeMiddleware } from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';
+import {
+  parseJsonBody,
+  respondDatabaseError,
+  errorBody,
+} from '../lib/http/responses.ts';
 
 /** 同時編集の入口のルーター。 */
 export const collabRouter = new Hono<AppEnv>();
@@ -79,15 +83,12 @@ collabRouter.post(
     const doc = c.get('authDoc');
     const role = c.get('tokenRole');
     if (!doc || !role) {
-      return c.json({ error: { message: '認可の情報がありません。' } }, 500);
+      return c.json(errorBody('認可の情報がありません。'), 500);
     }
     c.header('Cache-Control', 'no-store');
 
     if (!isCollaborative(doc, new Date())) {
-      return c.json(
-        { error: { message: 'この文書は同時編集できません。' } },
-        403,
-      );
+      return c.json(errorBody('この文書は同時編集できません。'), 403);
     }
 
     // 保護された文書やフォルダは、編集の権限に加えて、閲覧の認証も要る。
@@ -97,19 +98,13 @@ collabRouter.post(
       new Date(),
     );
     if (access.status === 'lookup-error') {
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
+      return respondDatabaseError(c);
     }
     if (access.status === 'not-found') {
-      return c.json(
-        { error: { message: 'ドキュメントが見つかりません。' } },
-        404,
-      );
+      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
     }
     if (access.status !== 'granted') {
-      return c.json({ error: { message: '閲覧の認証が必要です。' } }, 403);
+      return c.json(errorBody('閲覧の認証が必要です。'), 403);
     }
 
     // 1 日の稼働時間の上限は、動いている部屋への参加も断る。動いている部屋は、上限に達すると閉じられるため。
@@ -128,10 +123,7 @@ collabRouter.post(
       }
     } catch (error) {
       console.error('同時編集の稼働時間の参照に失敗:', error);
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
+      return respondDatabaseError(c);
     }
     if (!isCollabLeaseActive(doc.collab_until)) {
       try {
@@ -149,10 +141,7 @@ collabRouter.post(
         }
       } catch (error) {
         console.error('同時編集の部屋の数の参照に失敗:', error);
-        return c.json(
-          { error: { message: 'データベースの参照に失敗しました。' } },
-          500,
-        );
+        return respondDatabaseError(c);
       }
     }
 
@@ -166,10 +155,7 @@ collabRouter.post(
       return c.json({ ...issued, role });
     } catch (error) {
       console.error('同時編集のチケットの発行に失敗:', error);
-      return c.json(
-        { error: { message: 'チケットの発行に失敗しました。' } },
-        500,
-      );
+      return c.json(errorBody('チケットの発行に失敗しました。'), 500);
     }
   },
 );
@@ -195,38 +181,22 @@ collabRouter.post(
   async (c) => {
     const doc = c.get('authDoc');
     if (!doc) {
-      return c.json({ error: { message: '認可の情報がありません。' } }, 500);
+      return c.json(errorBody('認可の情報がありません。'), 500);
     }
     c.header('Cache-Control', 'no-store');
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        { error: { message: '不正なJSON形式のリクエスト。' } },
-        400,
-      );
-    }
-    const parsed = collabAttachmentRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'リクエストパラメータの検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      collabAttachmentRequestSchema,
+      'リクエストパラメータの検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
     const { attachment } = parsed.data;
 
     if (!isCollaborative(doc, new Date())) {
-      return c.json(
-        { error: { message: 'この文書は同時編集できません。' } },
-        403,
-      );
+      return c.json(errorBody('この文書は同時編集できません。'), 403);
     }
 
     // 署名で発行された形式で、文書の有効期限に合うキーに限る。
@@ -236,11 +206,9 @@ collabRouter.post(
       !attachment.r2Key.startsWith(resolveDocumentExpectedPrefix(doc))
     ) {
       return c.json(
-        {
-          error: {
-            message: `添付ファイル「${attachment.fileName}」のストレージキーが無効です。`,
-          },
-        },
+        errorBody(
+          `添付ファイル「${attachment.fileName}」のストレージキーが無効です。`,
+        ),
         400,
       );
     }
@@ -256,18 +224,11 @@ collabRouter.post(
         .first<{ count: number; total: number }>();
     } catch (error) {
       console.error('D1添付参照エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの参照に失敗しました。' } },
-        500,
-      );
+      return respondDatabaseError(c);
     }
     if (Number(existing?.count ?? 0) >= MAX_ATTACHMENTS_PER_DOCUMENT) {
       return c.json(
-        {
-          error: {
-            message: `添付ファイルは${MAX_ATTACHMENTS_PER_DOCUMENT}件までです。`,
-          },
-        },
+        errorBody(`添付ファイルは${MAX_ATTACHMENTS_PER_DOCUMENT}件までです。`),
         400,
       );
     }
@@ -276,11 +237,7 @@ collabRouter.post(
       MAX_TOTAL_FILE_SIZE
     ) {
       return c.json(
-        {
-          error: {
-            message: '添付ファイルの合計サイズが上限を超過しています。',
-          },
-        },
+        errorBody('添付ファイルの合計サイズが上限を超過しています。'),
         400,
       );
     }
@@ -293,21 +250,17 @@ collabRouter.post(
     );
     if (!object) {
       return c.json(
-        {
-          error: {
-            message: `指定された添付ファイルがストレージに存在しません: ${attachment.fileName}`,
-          },
-        },
+        errorBody(
+          `指定された添付ファイルがストレージに存在しません: ${attachment.fileName}`,
+        ),
         400,
       );
     }
     if (!matchesDeclaredAttachment(object, attachment)) {
       return c.json(
-        {
-          error: {
-            message: `添付ファイルの大きさまたは形式が申告と一致しません: ${attachment.fileName}`,
-          },
-        },
+        errorBody(
+          `添付ファイルの大きさまたは形式が申告と一致しません: ${attachment.fileName}`,
+        ),
         400,
       );
     }
@@ -321,14 +274,11 @@ collabRouter.post(
           { documents: 0, bytes: attachment.fileSize },
         );
         if (violation) {
-          return c.json({ error: { message: violation } }, 403);
+          return c.json(errorBody(violation), 403);
         }
       } catch (error) {
         console.error('D1保存容量集計エラー:', error);
-        return c.json(
-          { error: { message: 'データベースの参照に失敗しました。' } },
-          500,
-        );
+        return respondDatabaseError(c);
       }
     }
 
@@ -371,12 +321,9 @@ collabRouter.post(
         .run();
       if (result.meta.changes === 0) {
         return c.json(
-          {
-            error: {
-              message:
-                '他の操作と競合したため、添付の登録を中止しました。再度お試しください。',
-            },
-          },
+          errorBody(
+            '他の操作と競合したため、添付の登録を中止しました。再度お試しください。',
+          ),
           409,
         );
       }
@@ -385,16 +332,10 @@ collabRouter.post(
         error instanceof Error &&
         error.message.includes('UNIQUE constraint failed: attachments.id')
       ) {
-        return c.json(
-          { error: { message: new DuplicateAttachmentIdError().message } },
-          409,
-        );
+        return c.json(errorBody(new DuplicateAttachmentIdError().message), 409);
       }
       console.error('D1添付登録エラー:', error);
-      return c.json(
-        { error: { message: 'データベースの更新に失敗しました。' } },
-        500,
-      );
+      return c.json(errorBody('データベースの更新に失敗しました。'), 500);
     }
 
     const payload: CollabAttachmentResponse = { attachment };
@@ -404,7 +345,7 @@ collabRouter.post(
 
 collabRouter.get('/:id/collab', async (c) => {
   if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') {
-    return c.json({ error: { message: 'WebSocket の接続が必要です。' } }, 426);
+    return c.json(errorBody('WebSocket の接続が必要です。'), 426);
   }
 
   // 他のサイトのページからの接続を拒む。オリジンの無い要求 (CLI など) は、チケットで認可する。
@@ -413,20 +354,14 @@ collabRouter.get('/:id/collab', async (c) => {
     origin &&
     !resolveAllowedOrigin(origin, c.req.url, c.env.FRONTEND_ORIGIN)
   ) {
-    return c.json(
-      { error: { message: '許可されていないオリジンです。' } },
-      403,
-    );
+    return c.json(errorBody('許可されていないオリジンです。'), 403);
   }
 
   const id = c.req.param('id');
   const ticket = c.req.query('ticket');
   // D1 を引く前に、JWT の形でないチケットを弾く。
   if (!SLUG_PATTERN.test(id) || !ticket || ticket.split('.').length !== 3) {
-    return c.json(
-      { error: { message: 'チケットが指定されていません。' } },
-      401,
-    );
+    return c.json(errorBody('チケットが指定されていません。'), 401);
   }
 
   let doc: Pick<
@@ -442,16 +377,10 @@ collabRouter.get('/:id/collab', async (c) => {
       .first();
   } catch (error) {
     console.error('D1ドキュメント参照エラー:', error);
-    return c.json(
-      { error: { message: 'データベースの参照に失敗しました。' } },
-      500,
-    );
+    return respondDatabaseError(c);
   }
   if (!doc || !isCollaborative(doc, new Date())) {
-    return c.json(
-      { error: { message: 'ドキュメントが見つかりません。' } },
-      404,
-    );
+    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
   }
 
   try {
@@ -462,14 +391,11 @@ collabRouter.get('/:id/collab', async (c) => {
       doc.passcode_hash,
     );
     if (!role) {
-      return c.json({ error: { message: '無効なチケットです。' } }, 401);
+      return c.json(errorBody('無効なチケットです。'), 401);
     }
   } catch (error) {
     console.error('同時編集のチケットの検証に失敗:', error);
-    return c.json(
-      { error: { message: 'チケットの検証に失敗しました。' } },
-      500,
-    );
+    return c.json(errorBody('チケットの検証に失敗しました。'), 500);
   }
 
   // 部屋が信頼する情報は、クライアントの値ではなく、ここで確かめた値で上書きする。

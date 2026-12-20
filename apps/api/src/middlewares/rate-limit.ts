@@ -13,6 +13,7 @@ import {
   type RateLimitResult,
   type RateLimitStore,
 } from '../lib/http/rate-limit.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /** レートリミットミドルウェアのオプション設定。 */
 export interface RateLimitMiddlewareOptions {
@@ -89,14 +90,7 @@ export function createRateLimitMiddleware<E extends Env = Env>(
 
     if (!result.allowed) {
       c.header('Retry-After', String(result.retryAfter));
-      return c.json(
-        {
-          error: {
-            message: RATE_LIMIT_EXCEEDED_MESSAGE,
-          },
-        },
-        429,
-      );
+      return c.json(errorBody(RATE_LIMIT_EXCEEDED_MESSAGE), 429);
     }
 
     return await next();

@@ -7,6 +7,7 @@ import {
   type TurnstileMiddlewareOptions,
   verifyTurnstileToken,
 } from '../lib/http/turnstile.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /**
  * Cloudflare Turnstile によるボット防御を行う Hono ミドルウェアを生成する。
@@ -30,11 +31,7 @@ export function createTurnstileMiddleware<
     if (!token || token.trim().length === 0) {
       if (required) {
         return c.json(
-          {
-            error: {
-              message: 'ボット検証トークンが指定されていません。',
-            },
-          },
+          errorBody('ボット検証トークンが指定されていません。'),
           400,
         );
       }
@@ -47,11 +44,7 @@ export function createTurnstileMiddleware<
         'Turnstile シークレットキー未設定エラー: c.env.TURNSTILE_SECRET_KEY が存在しません。',
       );
       return c.json(
-        {
-          error: {
-            message: 'ボット検証用シークレットキーが設定されていません。',
-          },
-        },
+        errorBody('ボット検証用シークレットキーが設定されていません。'),
         500,
       );
     }

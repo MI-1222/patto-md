@@ -4,7 +4,6 @@ import {
   RATE_LIMIT_PROFILE_UPDATE_LIMIT,
   RATE_LIMIT_PROFILE_UPDATE_WINDOW_SECONDS,
   updateUserProfileRequestSchema,
-  z,
   type UserProfileResponse,
 } from '@patto-md/shared';
 import { Hono, type Context } from 'hono';
@@ -16,6 +15,7 @@ import {
   requireAuthMiddleware,
 } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
+import { parseJsonBody, errorBody } from '../lib/http/responses.ts';
 
 /**
  * プロフィール関連のサブルーター。
@@ -56,10 +56,7 @@ userProfileRouter.get('/', async (c) => {
       .first<{ display_name: string }>();
   } catch (error) {
     console.error('D1 からのプロフィール取得に失敗しました。', error);
-    return c.json(
-      { error: { message: 'プロフィールの取得に失敗しました。' } },
-      500,
-    );
+    return c.json(errorBody('プロフィールの取得に失敗しました。'), 500);
   }
 
   const payload: UserProfileResponse = {
@@ -87,27 +84,13 @@ userProfileRouter.put(
       currentUser.providerUserId,
     );
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        { error: { message: '不正なJSON形式のリクエスト。' } },
-        400,
-      );
-    }
-
-    const parseResult = updateUserProfileRequestSchema.safeParse(rawBody);
-    if (!parseResult.success) {
-      return c.json(
-        {
-          error: {
-            message: 'リクエストパラメータの検証に失敗しました。',
-            details: z.flattenError(parseResult.error),
-          },
-        },
-        400,
-      );
+    const parseResult = await parseJsonBody(
+      c,
+      updateUserProfileRequestSchema,
+      'リクエストパラメータの検証に失敗しました。',
+    );
+    if (!parseResult.ok) {
+      return parseResult.response;
     }
 
     const { displayName } = parseResult.data;
@@ -129,10 +112,7 @@ userProfileRouter.put(
       }
     } catch (error) {
       console.error('D1 へのプロフィール保存に失敗しました。', error);
-      return c.json(
-        { error: { message: 'プロフィールの保存に失敗しました。' } },
-        500,
-      );
+      return c.json(errorBody('プロフィールの保存に失敗しました。'), 500);
     }
 
     const payload: UserProfileResponse = { displayName };

@@ -11,6 +11,7 @@ import {
 } from './rate-limit.ts';
 import { createTurnstileMiddleware } from './turnstile.ts';
 import type { AppEnv } from '../types.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /** PAT認可ミドルウェアのオプション設定。 */
 export interface PatAuthMiddlewareOptions {
@@ -48,48 +49,26 @@ export function createPatAuthMiddleware(
 
     if (!token) {
       if (required) {
-        return c.json(
-          {
-            error: {
-              message: 'PATトークンが指定されていません。',
-            },
-          },
-          401,
-        );
+        return c.json(errorBody('PATトークンが指定されていません。'), 401);
       }
       return next();
     }
 
     if (!isPat(token)) {
-      return c.json(
-        {
-          error: {
-            message: '無効な認証トークン形式です。',
-          },
-        },
-        401,
-      );
+      return c.json(errorBody('無効な認証トークン形式です。'), 401);
     }
 
     const patUser = await resolvePatAuth(c);
     if (!patUser) {
       return c.json(
-        {
-          error: {
-            message: '無効または有効期限切れのPATトークンです。',
-          },
-        },
+        errorBody('無効または有効期限切れのPATトークンです。'),
         401,
       );
     }
 
     if (scope && !patUser.scopes.includes(scope)) {
       return c.json(
-        {
-          error: {
-            message: `操作に必要な権限(スコープ: ${scope})がありません。`,
-          },
-        },
+        errorBody(`操作に必要な権限(スコープ: ${scope})がありません。`),
         403,
       );
     }
@@ -133,35 +112,22 @@ export function createOptionalPatOrTurnstileMiddleware(
 
     if (token && !CAPABILITY_TOKEN_PATTERN.test(token)) {
       if (!isPat(token)) {
-        return c.json(
-          {
-            error: {
-              message: '無効な認証トークン形式です。',
-            },
-          },
-          401,
-        );
+        return c.json(errorBody('無効な認証トークン形式です。'), 401);
       }
 
       const patUser = await resolvePatAuth(c);
       if (!patUser) {
         return c.json(
-          {
-            error: {
-              message: '無効または有効期限切れのPATトークンです。',
-            },
-          },
+          errorBody('無効または有効期限切れのPATトークンです。'),
           401,
         );
       }
 
       if (!patUser.scopes.includes(requiredScope)) {
         return c.json(
-          {
-            error: {
-              message: `操作に必要な権限(スコープ: ${requiredScope})がありません。`,
-            },
-          },
+          errorBody(
+            `操作に必要な権限(スコープ: ${requiredScope})がありません。`,
+          ),
           403,
         );
       }

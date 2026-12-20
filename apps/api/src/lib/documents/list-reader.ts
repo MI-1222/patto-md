@@ -15,6 +15,7 @@ import {
 import { findFolderBySlug } from '../folders/read.ts';
 import { isPat, parseUserId } from '../auth/pat.ts';
 import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
+import { errorBody } from '../http/responses.ts';
 
 /** 利用者の確認の結果。失敗したときは、そのまま返す応答を持つ。 */
 export type ListReaderResult =
@@ -44,7 +45,7 @@ export async function resolveListReader(
         return {
           ok: false,
           response: c.json(
-            { error: { message: '無効または有効期限切れのPATトークンです。' } },
+            errorBody('無効または有効期限切れのPATトークンです。'),
             401,
           ),
         };
@@ -55,12 +56,9 @@ export async function resolveListReader(
         return {
           ok: false,
           response: c.json(
-            {
-              error: {
-                message:
-                  '操作に必要な権限(スコープ: documents:read)がありません。',
-              },
-            },
+            errorBody(
+              '操作に必要な権限(スコープ: documents:read)がありません。',
+            ),
             403,
           ),
         };
@@ -82,7 +80,7 @@ export async function resolveListReader(
     c.header('Cache-Control', 'no-store');
     return {
       ok: false,
-      response: c.json({ error: { message: 'ログインが必要です。' } }, 401),
+      response: c.json(errorBody('ログインが必要です。'), 401),
     };
   }
   return { ok: true, user };

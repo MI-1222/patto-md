@@ -6,7 +6,7 @@ import {
 } from '../lib/folders/folder-access.ts';
 import { findFolderById } from '../lib/folders/read.ts';
 import { calculateAssetCacheControl } from '../lib/http/cache.ts';
-import { errorBody } from '../lib/http/responses.ts';
+import { errorBody, respondDatabaseError } from '../lib/http/responses.ts';
 import {
   getR2AssetResponse,
   isValidR2Key,
@@ -74,14 +74,7 @@ assetsRouter.get('/:key{.+}', async (c) => {
   const key = c.req.param('key');
 
   if (!isValidR2Key(key)) {
-    return c.json(
-      {
-        error: {
-          message: '無効なオブジェクトキー形式。',
-        },
-      },
-      400,
-    );
+    return c.json(errorBody('無効なオブジェクトキー形式。'), 400);
   }
 
   /** 配信の可否と、キャッシュ指定の算出の起点にする現在日時。 */
@@ -93,25 +86,11 @@ assetsRouter.get('/:key{.+}', async (c) => {
     asset = await findServableAsset(c.env.DB, key, now);
   } catch (error) {
     console.error('D1アセット参照エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'データベースの参照に失敗しました。',
-        },
-      },
-      500,
-    );
+    return respondDatabaseError(c);
   }
 
   if (!asset) {
-    return c.json(
-      {
-        error: {
-          message: 'アセットが見つかりません。',
-        },
-      },
-      404,
-    );
+    return c.json(errorBody('アセットが見つかりません。'), 404);
   }
 
   // セッションの利用者は、PAT の解決より前に 1 回だけ引く (PAT の解決が同じ場所に結果を保存するため)。
@@ -129,7 +108,7 @@ assetsRouter.get('/:key{.+}', async (c) => {
       }
     } catch (error) {
       console.error('D1アセット参照エラー:', error);
-      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+      return respondDatabaseError(c);
     }
   }
 
@@ -163,7 +142,7 @@ assetsRouter.get('/:key{.+}', async (c) => {
       }
     } catch (error) {
       console.error('D1フォルダ参照エラー:', error);
-      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+      return respondDatabaseError(c);
     }
   }
 
@@ -182,26 +161,12 @@ assetsRouter.get('/:key{.+}', async (c) => {
     );
 
     if (!response) {
-      return c.json(
-        {
-          error: {
-            message: 'アセットが見つかりません。',
-          },
-        },
-        404,
-      );
+      return c.json(errorBody('アセットが見つかりません。'), 404);
     }
 
     return response;
   } catch (error) {
     console.error('R2アセット取得エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'アセットの読み込みに失敗しました。',
-        },
-      },
-      500,
-    );
+    return c.json(errorBody('アセットの読み込みに失敗しました。'), 500);
   }
 });

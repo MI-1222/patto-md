@@ -18,6 +18,7 @@ import { hasCloudflareClientIp } from '../lib/http/client-ip.ts';
 import { countTags } from '../lib/documents/tag-counts.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /** タグの件数の一覧のルーター。 */
 export const tagsRouter = new Hono<AppEnv>();
@@ -137,9 +138,6 @@ tagsRouter.get('/', async (c) => {
     return c.json(response, 200);
   } catch (error) {
     console.error('D1タグ件数取得エラー:', error);
-    return c.json(
-      { error: { message: 'タグの件数の取得に失敗しました。' } },
-      500,
-    );
+    return c.json(errorBody('タグの件数の取得に失敗しました。'), 500);
   }
 });

@@ -2,6 +2,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { resolveSessionUser } from '../lib/auth/request-user.ts';
 import type { AppEnv } from '../types.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /**
  * リクエストの Cookie からセッション JWT を検証し、ログインユーザー情報をコンテキストへ設定するミドルウェア。
@@ -22,14 +23,7 @@ export function requireAuthMiddleware(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const user = c.get('user');
     if (!user) {
-      return c.json(
-        {
-          error: {
-            message: 'ログインが必要です。',
-          },
-        },
-        401,
-      );
+      return c.json(errorBody('ログインが必要です。'), 401);
     }
 
     return next();

@@ -6,7 +6,6 @@ import {
   uploadSignRequestSchema,
   type UploadSignFileResponseItem,
   type UploadSignResponse,
-  z,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { canSignWithDocumentToken } from '../lib/policy/anonymous-upload.ts';
@@ -28,6 +27,11 @@ import {
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';
 import { resolveSessionUser } from '../lib/auth/request-user.ts';
+import {
+  parseJsonBody,
+  respondDatabaseError,
+  errorBody,
+} from '../lib/http/responses.ts';
 
 /** ファイルアップロード関連のサブルーター。 */
 export const uploadRouter = new Hono<AppEnv>();
@@ -62,32 +66,13 @@ uploadRouter.post(
   }),
   createOptionalPatOrTurnstileMiddleware('documents:write'),
   async (c) => {
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        {
-          error: {
-            message: '不正なJSON形式のリクエスト。',
-          },
-        },
-        400,
-      );
-    }
-
-    // Zodスキーマによるバリデーション(サイズ制限・MIMEタイプ・合計サイズ判定)。
-    const parseResult = uploadSignRequestSchema.safeParse(rawBody);
-    if (!parseResult.success) {
-      return c.json(
-        {
-          error: {
-            message: 'ファイルメタデータの検証に失敗しました。',
-            details: z.flattenError(parseResult.error),
-          },
-        },
-        400,
-      );
+    const parseResult = await parseJsonBody(
+      c,
+      uploadSignRequestSchema,
+      'ファイルメタデータの検証に失敗しました。',
+    );
+    if (!parseResult.ok) {
+      return parseResult.response;
     }
 
     const {
@@ -102,10 +87,7 @@ uploadRouter.post(
       allowAnonymousUpload = resolveAllowAnonymousUpload(c.env);
     } catch (error) {
       console.error('サイト設定の解決に失敗:', error);
-      return c.json(
-        { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
-        500,
-      );
+      return c.json(errorBody(INVALID_SITE_CONFIG_RESPONSE_MESSAGE), 500);
     }
 
     // 無期限のキーは R2 のライフサイクルで消えないため、利用者を特定できる要求に限る。
@@ -127,21 +109,16 @@ uploadRouter.post(
           );
         } catch (error) {
           console.error('D1ドキュメント認証クエリエラー:', error);
-          return c.json(
-            { error: { message: 'データベースの参照に失敗しました。' } },
-            500,
-          );
+          return respondDatabaseError(c);
         }
       }
       if (!isUserIdentified && !isDocumentUpdate) {
         return c.json(
-          {
-            error: {
-              message: allowAnonymousUpload
-                ? NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE
-                : ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
-            },
-          },
+          errorBody(
+            allowAnonymousUpload
+              ? NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE
+              : ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
+          ),
           403,
         );
       }
@@ -158,11 +135,7 @@ uploadRouter.post(
         'R2クレデンシャルの取得に失敗しました。CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY を設定してください。',
       );
       return c.json(
-        {
-          error: {
-            message: 'ストレージ連携用環境変数が設定されていません。',
-          },
-        },
+        errorBody('ストレージ連携用環境変数が設定されていません。'),
         500,
       );
     }
@@ -208,14 +181,7 @@ uploadRouter.post(
       return c.json(responsePayload, 200);
     } catch (error) {
       console.error('Presigned URLの生成に失敗しました:', error);
-      return c.json(
-        {
-          error: {
-            message: '署名付きURLの発行に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('署名付きURLの発行に失敗しました。'), 500);
     }
   },
 );
