@@ -7,6 +7,8 @@ export * from './abuse.ts';
 export * from './pat.ts';
 export * from './mcp.ts';
 export * from './folder.ts';
+export * from './document-list-filter.ts';
+export * from './tag-count.ts';
 export * from './tag.ts';
 export * from './revision.ts';
 export * from './profile.ts';

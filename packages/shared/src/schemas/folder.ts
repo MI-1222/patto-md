@@ -1,4 +1,4 @@
-/** フォルダ、別名、タグ、文書一覧の絞り込みのバリデーションスキーマおよび型定義。 */
+/** フォルダと別名のバリデーションスキーマおよび型定義。 */
 
 import { z } from 'zod';
 import {
@@ -6,10 +6,7 @@ import {
   MIN_PASSCODE_LENGTH,
   OAUTH_PROVIDERS,
 } from '../constants/auth.ts';
-import {
-  MAX_DESCRIPTION_LENGTH,
-  MAX_DOCUMENT_TITLE_QUERY_LENGTH,
-} from '../constants/document.ts';
+import { MAX_DESCRIPTION_LENGTH } from '../constants/document.ts';
 import {
   FOLDER_VISIBILITIES,
   MAX_FOLDER_SLUG_LENGTH,
@@ -17,16 +14,10 @@ import {
   MIN_FOLDER_SLUG_LENGTH,
   MIN_FOLDER_TITLE_LENGTH,
 } from '../constants/folder.ts';
-import {
-  MAX_TAGS_PER_FOLDER,
-  MAX_TAG_COUNT_LIMIT,
-  MAX_TAG_LENGTH,
-  TAG_COUNT_DEFAULT_LIMIT,
-} from '../constants/tag.ts';
+import { MAX_TAGS_PER_FOLDER } from '../constants/tag.ts';
 import { EDIT_TOKEN_PATTERN } from '../constants/tokens.ts';
 import {
   type FolderSlugValidation,
-  normalizeTag,
   validateFolderSlug,
 } from '../utils/folder.ts';
 import {
@@ -34,7 +25,7 @@ import {
   documentVerifyPasscodeResponseSchema,
   passcodeInputSchema,
 } from './document.ts';
-import { tagFilterSchema, tagSchema } from './tag.ts';
+import { tagSchema } from './tag.ts';
 
 /** slug の検証で拒否された理由ごとの文言。 */
 const FOLDER_SLUG_MESSAGES = {
@@ -492,231 +483,6 @@ export const folderResolveResponseSchema = z.object({
 
 /** 別名の解決の応答の型。 */
 export type FolderResolveResponse = z.infer<typeof folderResolveResponseSchema>;
-
-/**
- * クエリ文字列の項目を、空文字列を未指定として扱いながら読むための前処理。
- * 他の絞り込みの値と同じく、指定のない項目は結果に含めない。
- */
-function emptyToUndefined(value: unknown): unknown {
-  return value === '' ? undefined : value;
-}
-
-/** クエリ文字列の真偽値 (`1`、`true`、`0`、`false`。大文字小文字は区別しない) と、真偽値そのものを受け付ける。 */
-const booleanQuerySchema = z.preprocess((value) => {
-  if (typeof value === 'string') {
-    const lowered = value.toLowerCase();
-    if (lowered === '1' || lowered === 'true') return true;
-    if (lowered === '0' || lowered === 'false') return false;
-  }
-  return value;
-}, z.boolean());
-
-/** タグの絞り込みの式を受け取る項目の説明。API の説明文と、MCP のツールの入力の説明に使う。 */
-export const TAG_FILTER_DESCRIPTION =
-  'タグで絞る式。空白区切りは AND、縦棒は OR、括弧はグループ、タグの直前のハイフンは除外。例: (設計 | 運用) mcp -古い';
-
-/** 一覧の絞り込みで指定できる、有効期限の状態。 */
-export const DOCUMENT_EXPIRY_FILTERS = [
-  'approaching',
-  'grace',
-  'never',
-] as const;
-
-/** 一覧の絞り込みの有効期限の状態の型。 */
-export type DocumentExpiryFilter = (typeof DOCUMENT_EXPIRY_FILTERS)[number];
-
-/**
- * 文書一覧の絞り込みの入力のスキーマ (整形前)。
- *
- * 指定した項目は AND で組み合わせる。たとえば `mine` と `tag` の両方を指定すると、
- * 「自分の文書で、そのタグを持つもの」に絞る。
- * ページ番号など、絞り込み以外の項目は読み飛ばす。MCP の入力には、この `shape` を使う。
- */
-export const documentListFilterInputSchema = z.object({
-  /** ログイン中の利用者の文書だけに絞る。 */
-  mine: z.preprocess(
-    emptyToUndefined,
-    booleanQuerySchema
-      .optional()
-      .describe('ログイン中の利用者の文書だけに絞る。'),
-  ),
-
-  /**
-   * タグで絞る式。タグ 1 件の指定も、そのまま使える。
-   * 空白区切りは AND、縦棒は OR、括弧はグループ、タグの直前のハイフンは除外である。
-   */
-  tag: z.preprocess(
-    emptyToUndefined,
-    tagFilterSchema.optional().describe(TAG_FILTER_DESCRIPTION),
-  ),
-
-  /** このフォルダ (正規の slug または別名) の文書だけに絞る。 */
-  folder: z.preprocess(
-    emptyToUndefined,
-    folderSlugReferenceSchema
-      .optional()
-      .describe('このフォルダ (slug または別名) の文書だけに絞る。'),
-  ),
-
-  /**
-   * 題名に含まれる文字列で絞る (部分一致。ASCII の英字の大文字と小文字は区別しない)。前後の空白は除き、空白だけなら指定が無いものとする。
-   * 全件の走査を避けるため、`folder` か `mine` と一緒に指定する (API が検査する)。
-   */
-  q: z.preprocess(
-    emptyToUndefined,
-    z
-      .string()
-      .transform((value) => value.trim())
-      .pipe(
-        z
-          .string()
-          .max(
-            MAX_DOCUMENT_TITLE_QUERY_LENGTH,
-            `題名の検索語は ${MAX_DOCUMENT_TITLE_QUERY_LENGTH} 文字までです。`,
-          ),
-      )
-      .transform((value) => (value === '' ? undefined : value))
-      .optional()
-      .describe('題名に含まれる文字列で絞る (部分一致)。'),
-  ),
-
-  /**
-   * 有効期限の状態で絞る (`mine` と一緒に指定する。API が検査する)。
-   * `approaching` は期限内で残りが近いもの、`grace` は期限を過ぎて猶予の期間内にあるもの、`never` は無期限のもの。
-   */
-  expiry: z.preprocess(
-    emptyToUndefined,
-    z
-      .enum(DOCUMENT_EXPIRY_FILTERS, {
-        error: '無効な有効期限の状態の指定です。',
-      })
-      .optional()
-      .describe('有効期限の状態で絞る (自分の文書のみ)。'),
-  ),
-
-  /**
-   * `folder` の子孫のフォルダの文書も含める。`folder` を指定しない場合は無視する。
-   * 見せてよい子孫のフォルダだけを対象にする。フォルダの所有者と `mine` には、すべての子孫を対象にする。
-   * それ以外には、公開のフォルダと、パスコードを通した同じ境界の保護のフォルダを対象にする。
-   */
-  descendants: z.preprocess(
-    emptyToUndefined,
-    booleanQuerySchema
-      .optional()
-      .describe('`folder` の子孫のフォルダの文書も含める。'),
-  ),
-});
-
-/** 文書一覧の絞り込みの型 (検証と正規化の後)。指定のない項目は、キーを持たない。 */
-export type DocumentListFilter = {
-  [Key in keyof z.output<typeof documentListFilterInputSchema>]?: Exclude<
-    z.output<typeof documentListFilterInputSchema>[Key],
-    undefined
-  >;
-};
-
-/**
- * 文書一覧の絞り込みのスキーマ。
- *
- * `documentListFilterInputSchema` の結果から、指定のない項目のキーを除く。
- * `GET /api/documents` が使い、MCP は `documentListFilterInputSchema` の `shape` を共有する。
- */
-export const documentListFilterSchema = documentListFilterInputSchema.transform(
-  (filter) =>
-    Object.fromEntries(
-      Object.entries(filter).filter(([, value]) => value !== undefined),
-    ) as DocumentListFilter,
-);
-
-/**
- * タグの件数の `q` の、正規化の前の最大文字数。
- * 正規化で長さが変わる入力 (前後の空白、互換文字) を受け付けつつ、巨大な文字列の処理を避ける上限である。
- */
-const MAX_TAG_COUNT_QUERY_INPUT_LENGTH = MAX_TAG_LENGTH * 8;
-
-/** タグの件数の `q` が長すぎるときの文言。 */
-const Q_TOO_LONG_MESSAGE = `タグの先頭の文字列は ${MAX_TAG_LENGTH} 文字までです。`;
-
-/**
- * タグの件数の一覧の入力のスキーマ (整形前)。MCP の入力には、この `shape` を使う。
- *
- * `mine`、`folder`、`descendants` は、文書一覧の絞り込みと同じ形で、同じ意味である (指定した項目は AND)。
- * 件数は、この範囲の文書全体で数える。タグの絞り込みの式では絞らない。
- */
-export const tagCountQueryInputSchema = documentListFilterInputSchema
-  .pick({ mine: true, folder: true, descendants: true })
-  .extend({
-    /** 前方一致で絞るタグの先頭の文字列。タグと同じ表記に正規化する。 */
-    q: z.preprocess(
-      emptyToUndefined,
-      z
-        .string()
-        .max(MAX_TAG_COUNT_QUERY_INPUT_LENGTH, Q_TOO_LONG_MESSAGE)
-        .transform(normalizeTag)
-        .pipe(z.string().max(MAX_TAG_LENGTH, Q_TOO_LONG_MESSAGE))
-        .transform((value) => (value === '' ? undefined : value))
-        .optional()
-        .describe('このタグの先頭の文字列で絞る (前方一致)。'),
-    ),
-
-    /** 返すタグの最大件数。件数の多い順に数える。 */
-    limit: z.preprocess(
-      (value) =>
-        value === ''
-          ? undefined
-          : typeof value === 'string' && /^\d+$/.test(value)
-            ? Number(value)
-            : value,
-      z
-        .number()
-        .int()
-        .min(1)
-        .max(MAX_TAG_COUNT_LIMIT)
-        .default(TAG_COUNT_DEFAULT_LIMIT)
-        .describe('返すタグの最大件数。'),
-    ),
-  });
-
-/** タグの件数の一覧の入力の型 (検証と正規化の後)。指定のない項目は、キーを持たない。`limit` は必ず持つ。 */
-export type TagCountQuery = {
-  [Key in keyof z.output<typeof tagCountQueryInputSchema>]?: Exclude<
-    z.output<typeof tagCountQueryInputSchema>[Key],
-    undefined
-  >;
-} & { limit: number };
-
-/** タグの件数の一覧の入力のスキーマ。`tagCountQueryInputSchema` の結果から、指定のない項目のキーを除く。 */
-export const tagCountQuerySchema = tagCountQueryInputSchema.transform(
-  (query) =>
-    Object.fromEntries(
-      Object.entries(query).filter(([, value]) => value !== undefined),
-    ) as TagCountQuery,
-);
-
-/**
- * タグの件数の範囲の種類。
- *
- * - `recent`: 全体の公開一覧。最近の公開文書 (`PUBLIC_TAG_COUNT_RECENT_DOCUMENTS` 件) だけで数えた
- * - `all`: 範囲の文書の全体で数えた
- */
-export const TAG_COUNT_BASES = ['recent', 'all'] as const;
-
-/** タグの件数の一覧の応答 (`GET /api/tags`) のスキーマ。件数の多い順、同数ならタグの順に並ぶ。 */
-export const tagCountResponseSchema = z.object({
-  /** タグと、そのタグを持つ文書の件数。 */
-  items: z.array(
-    z.object({
-      tag: z.string(),
-      count: z.number().int().nonnegative(),
-    }),
-  ),
-
-  /** 件数を数えた範囲の種類。 */
-  basis: z.enum(TAG_COUNT_BASES),
-});
-
-/** タグの件数の一覧の応答の型。 */
-export type TagCountResponse = z.infer<typeof tagCountResponseSchema>;
 
 /**
  * フォルダのパスコード照合レスポンス(`POST /api/folders/:slug/verify-passcode`)のスキーマ。

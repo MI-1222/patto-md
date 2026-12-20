@@ -34,9 +34,9 @@ import {
   DOCUMENT_EXPIRY_FILTERS,
   documentListFilterInputSchema,
   type DocumentExpiryFilter,
-  folderTitleSchema,
   TAG_FILTER_DESCRIPTION,
-} from './folder.ts';
+} from './document-list-filter.ts';
+import { folderTitleSchema } from './folder.ts';
 import { documentTagsSchema, tagSchema } from './tag.ts';
 
 /** タグの指定の説明に共通する、件数と長さの制限。 */
