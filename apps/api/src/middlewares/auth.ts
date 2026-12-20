@@ -131,6 +131,146 @@ async function loadAuthDocument(
 }
 
 /**
+ * PAT で認可できるかを確かめる。
+ *
+ * 操作に応じたスコープを要求する。文書の所有者の PAT なら `edit` として認可し、`patUser` を保存する。
+ * 所有者ではない PAT は、フォルダの管理者を認める場合に限り、`patUser` だけ保存して `null` を返す。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param doc - 認可の対象の文書。
+ * @param requiredRole - 必要な最小権限ロール。
+ * @param options - フォルダの管理者を認めるかどうか。
+ * @returns 認可したロール。後続の確認へ回す場合は `null`。拒否する場合は、そのまま返せる応答。
+ */
+async function matchPatToken(
+  c: Context<AppEnv>,
+  doc: AuthenticatedDocument,
+  requiredRole: CapabilityTokenType,
+  options: { allowFolderAdmin?: boolean },
+): Promise<AuthStage<CapabilityTokenType | null>> {
+  const patUser = await resolvePatAuth(c);
+
+  if (!patUser) {
+    return authFailure(c, '無効または有効期限切れのPATトークンです。', 401);
+  }
+
+  const isDelete = c.req.method === 'DELETE';
+  if (requiredRole === 'modify') {
+    if (!patUser.scopes.includes('documents:write')) {
+      return authFailure(
+        c,
+        '操作に必要な権限(スコープ: documents:write)がありません。',
+        403,
+      );
+    }
+  } else if (requiredRole === 'edit') {
+    const neededScope = isDelete ? 'documents:delete' : 'documents:write';
+    if (!patUser.scopes.includes(neededScope)) {
+      return authFailure(
+        c,
+        `操作に必要な権限(スコープ: ${neededScope})がありません。`,
+        403,
+      );
+    }
+  }
+
+  const docOwnerId =
+    doc.owner_provider && doc.owner_user_id
+      ? `${doc.owner_provider}:${doc.owner_user_id}`
+      : null;
+
+  if (docOwnerId && docOwnerId === patUser.userId) {
+    c.set('patUser', patUser);
+    return { ok: true, value: 'edit' };
+  }
+  if (options.allowFolderAdmin && doc.folder_id) {
+    // 文書の所有者ではない PAT は、フォルダの管理者かどうかを後で確かめる。
+    c.set('patUser', patUser);
+    return { ok: true, value: null };
+  }
+  return authFailure(c, '操作を行う権限がありません。', 403);
+}
+
+/**
+ * ケイパビリティトークンで認可できるかを確かめる。
+ *
+ * 特権トークン (`edit`) は常に認可する。更新トークン (`modify`) は、必要なロールが `modify` の場合に限る。
+ *
+ * @param token - `Authorization` から取り出したトークン。
+ * @param doc - 認可の対象の文書。
+ * @param requiredRole - 必要な最小権限ロール。
+ * @returns 一致したロール。一致しない場合は `null`。
+ */
+async function matchCapabilityToken(
+  token: string,
+  doc: AuthenticatedDocument,
+  requiredRole: CapabilityTokenType,
+): Promise<CapabilityTokenType | null> {
+  const isEditMatched = await verifyTokenHash(token, doc.edit_token_hash);
+  if (isEditMatched) {
+    return 'edit';
+  }
+  if (requiredRole === 'modify') {
+    const isModifyMatched = await verifyTokenHash(token, doc.modify_token_hash);
+    if (isModifyMatched) {
+      return 'modify';
+    }
+  }
+  return null;
+}
+
+/**
+ * ログイン中のセッションが、文書の所有者のものかを確かめる。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param doc - 認可の対象の文書。
+ * @param currentUser - すでに解決したセッションの利用者。未解決なら `null`。
+ * @returns 文書に所有者がいて、プロバイダと利用者 ID の両方が一致する場合は `true`。
+ */
+async function isDocumentOwnerSession(
+  c: Context<AppEnv>,
+  doc: AuthenticatedDocument,
+  currentUser: DocumentAuthRequest['currentUser'],
+): Promise<boolean> {
+  if (!doc.owner_user_id || !doc.owner_provider) {
+    return false;
+  }
+  const sessionUser = currentUser ?? (await resolveSessionUser(c));
+  return Boolean(
+    sessionUser &&
+    sessionUser.providerUserId === doc.owner_user_id &&
+    sessionUser.provider === doc.owner_provider,
+  );
+}
+
+/**
+ * 要求が、文書が所属するフォルダの管理者かを確かめる。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param folderId - 文書が所属するフォルダの ID。
+ * @returns 管理者かどうか。参照に失敗した場合は、500 の応答。
+ */
+async function isFolderAdmin(
+  c: Context<AppEnv>,
+  folderId: string,
+): Promise<AuthStage<boolean>> {
+  try {
+    const folder = await findFolderById(c.env.DB, folderId);
+    if (folder) {
+      const scope =
+        c.req.method === 'DELETE' ? 'documents:delete' : 'documents:write';
+      if ((await authorizeFolderAdmin(c, folder, scope)).ok) {
+        return { ok: true, value: true };
+      }
+    }
+  } catch (error) {
+    console.error('D1フォルダ認証クエリエラー:', error);
+    return authFailure(c, 'データベースの参照に失敗しました。', 500);
+  }
+  return { ok: true, value: false };
+}
+
+/**
  * ドキュメント操作に必要な権限を検証する Hono ミドルウェアを生成する。
  *
  * `Authorization: Bearer <token>` ヘッダー(ケイパビリティトークンまたは PAT)、
@@ -179,132 +319,36 @@ export function createDocumentAuthMiddleware(
 
     if (token) {
       if (isPatToken) {
-        const patUser = await resolvePatAuth(c);
-
-        if (!patUser) {
-          return c.json(
-            {
-              error: {
-                message: '無効または有効期限切れのPATトークンです。',
-              },
-            },
-            401,
-          );
+        const pat = await matchPatToken(c, doc, requiredRole, options);
+        if (!pat.ok) {
+          return pat.response;
         }
-
-        const isDelete = c.req.method === 'DELETE';
-        if (requiredRole === 'modify') {
-          if (!patUser.scopes.includes('documents:write')) {
-            return c.json(
-              {
-                error: {
-                  message:
-                    '操作に必要な権限(スコープ: documents:write)がありません。',
-                },
-              },
-              403,
-            );
-          }
-        } else if (requiredRole === 'edit') {
-          const neededScope = isDelete ? 'documents:delete' : 'documents:write';
-          if (!patUser.scopes.includes(neededScope)) {
-            return c.json(
-              {
-                error: {
-                  message: `操作に必要な権限(スコープ: ${neededScope})がありません。`,
-                },
-              },
-              403,
-            );
-          }
-        }
-
-        const docOwnerId =
-          doc.owner_provider && doc.owner_user_id
-            ? `${doc.owner_provider}:${doc.owner_user_id}`
-            : null;
-
-        if (docOwnerId && docOwnerId === patUser.userId) {
-          matchedRole = 'edit';
-          c.set('patUser', patUser);
-        } else if (options.allowFolderAdmin && doc.folder_id) {
-          // 文書の所有者ではない PAT は、フォルダの管理者かどうかを後で確かめる。
-          c.set('patUser', patUser);
-        } else {
-          return c.json(
-            {
-              error: {
-                message: '操作を行う権限がありません。',
-              },
-            },
-            403,
-          );
-        }
+        matchedRole = pat.value;
       } else {
-        const isEditMatched = await verifyTokenHash(token, doc.edit_token_hash);
-        if (isEditMatched) {
-          matchedRole = 'edit';
-        } else if (requiredRole === 'modify') {
-          const isModifyMatched = await verifyTokenHash(
-            token,
-            doc.modify_token_hash,
-          );
-          if (isModifyMatched) {
-            matchedRole = 'modify';
-          }
-        }
+        matchedRole = await matchCapabilityToken(token, doc, requiredRole);
       }
     }
 
-    if (!matchedRole && doc.owner_user_id && doc.owner_provider) {
-      const sessionUser = currentUser ?? (await resolveSessionUser(c));
-      if (
-        sessionUser &&
-        sessionUser.providerUserId === doc.owner_user_id &&
-        sessionUser.provider === doc.owner_provider
-      ) {
-        matchedRole = 'edit';
-      }
+    if (!matchedRole && (await isDocumentOwnerSession(c, doc, currentUser))) {
+      matchedRole = 'edit';
     }
 
     if (!matchedRole && options.allowFolderAdmin && doc.folder_id) {
-      try {
-        const folder = await findFolderById(c.env.DB, doc.folder_id);
-        if (folder) {
-          const scope =
-            c.req.method === 'DELETE' ? 'documents:delete' : 'documents:write';
-          if ((await authorizeFolderAdmin(c, folder, scope)).ok) {
-            matchedRole = 'edit';
-          }
-        }
-      } catch (error) {
-        console.error('D1フォルダ認証クエリエラー:', error);
-        return c.json(
-          { error: { message: 'データベースの参照に失敗しました。' } },
-          500,
-        );
+      const admin = await isFolderAdmin(c, doc.folder_id);
+      if (!admin.ok) {
+        return admin.response;
+      }
+      if (admin.value) {
+        matchedRole = 'edit';
       }
     }
 
     if (!matchedRole) {
       if (!token) {
-        return c.json(
-          {
-            error: {
-              message: '認証トークンが指定されていません。',
-            },
-          },
-          401,
-        );
+        return authFailure(c, '認証トークンが指定されていません。', 401)
+          .response;
       }
-      return c.json(
-        {
-          error: {
-            message: '操作を行う権限がありません。',
-          },
-        },
-        403,
-      );
+      return authFailure(c, '操作を行う権限がありません。', 403).response;
     }
 
     // 凍結ドキュメントに対するアクセス制御。
@@ -312,14 +356,8 @@ export function createDocumentAuthMiddleware(
     if (doc.status === 'suspended') {
       const isDelete = c.req.method === 'DELETE';
       if (!isDelete || matchedRole !== 'edit') {
-        return c.json(
-          {
-            error: {
-              message: '規約違反の通報により凍結されています。',
-            },
-          },
-          403,
-        );
+        return authFailure(c, '規約違反の通報により凍結されています。', 403)
+          .response;
       }
     }
 
