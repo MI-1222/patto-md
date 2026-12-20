@@ -14,6 +14,7 @@ import {
 } from '@patto-md/shared';
 import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /**
  * 応答の本文を、共有の応答スキーマで検証して返す。
@@ -254,6 +255,18 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
   });
 
   describe('PUT /api/documents/:id (本文・メタデータ更新)', () => {
+    // 固定データの有効期限 (2026-11-05) の手前に時刻を固定し、期限切れの判定が実行日に依存しないようにする。
+    beforeEach(() => {
+      mock.timers.enable({
+        apis: ['Date'],
+        now: new Date('2026-11-01T00:00:00.000Z'),
+      });
+    });
+
+    afterEach(() => {
+      mock.timers.reset();
+    });
+
     test('modifyToken で本文・タイトル・添付ファイルを正常に更新できること。', async () => {
       const { doc, modifyToken } = await createFixtureDoc();
       const { app, getBatchStatements } = buildTestApp(doc);
@@ -454,6 +467,72 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
         body.error.message,
         '規約違反の通報により凍結されています。',
       );
+    });
+
+    describe('有効期限を過ぎた文書の更新', () => {
+      const DAY_MS = 24 * 60 * 60 * 1000;
+
+      /** 現在から指定の日数だけずらした日時 (ISO 8601) を返す。 */
+      const daysFromNow = (days: number) =>
+        new Date(Date.now() + days * DAY_MS).toISOString();
+
+      /** 有効期限を指定した文書を、modify トークンで更新する。日数は、時刻の固定の後の現在から数える。 */
+      async function updateWithExpiry(expiresAt: string | number | null) {
+        const { doc, modifyToken } = await createFixtureDoc({
+          expires_at:
+            typeof expiresAt === 'number' ? daysFromNow(expiresAt) : expiresAt,
+        });
+        const { app, getBatchStatements } = buildTestApp(doc);
+        const res = await app.request(
+          `http://localhost/api/documents/${dummySlug}`,
+          {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${modifyToken}`,
+              // 更新の回数制限に、他のテストの要求を数えさせない。
+              'cf-connecting-ip': nextClientIp(),
+            },
+            body: JSON.stringify({
+              title: '期限の検査',
+              contentR2Key: validContentKey,
+              attachments: [],
+            }),
+          },
+        );
+        return { res, getBatchStatements };
+      }
+
+      for (const [name, expiresAt] of [
+        ['猶予の期間内', -1],
+        ['猶予も過ぎた', -30],
+        ['日時が不正な', 'invalid-date'],
+        ['日時が空文字の', ''],
+      ] as const) {
+        test(`${name}文書の更新は、403 で失敗し、何も保存しない。`, async () => {
+          const { res, getBatchStatements } = await updateWithExpiry(expiresAt);
+
+          assert.strictEqual(res.status, 403);
+          const body = (await res.json()) as { error: { message: string } };
+          assert.strictEqual(
+            body.error.message,
+            'このドキュメントは有効期限切れです。',
+          );
+          assert.strictEqual(getBatchStatements().length, 0);
+        });
+      }
+
+      for (const [name, expiresAt] of [
+        ['無期限', null],
+        ['有効期限内', 1],
+      ] as const) {
+        test(`${name}の文書の更新に成功。`, async () => {
+          const { res, getBatchStatements } = await updateWithExpiry(expiresAt);
+
+          assert.strictEqual(res.status, 200);
+          assert.strictEqual(getBatchStatements().length, 1);
+        });
+      }
     });
   });
 

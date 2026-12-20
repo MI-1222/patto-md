@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test, { describe } from 'node:test';
+import test, { afterEach, beforeEach, describe, mock } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
   generateCapabilityToken,
@@ -955,6 +955,18 @@ describe('resolveDocumentExpectedPrefix (失効プレフィックス解決処理
 });
 
 describe('PUT /api/documents/:id (移行前旧プレフィックスドキュメントの更新フォールバック検証)', () => {
+  // 固定データの有効期限 (2026-10-08) の手前に時刻を固定し、期限切れの判定が実行日に依存しないようにする。
+  beforeEach(() => {
+    mock.timers.enable({
+      apis: ['Date'],
+      now: new Date('2026-10-05T00:00:00.000Z'),
+    });
+  });
+
+  afterEach(() => {
+    mock.timers.reset();
+  });
+
   let ipCounter = 100;
   const nextIp = () => `198.51.100.${ipCounter++}`;
 
