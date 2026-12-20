@@ -6,7 +6,10 @@
  * 既存の無期限の文書は、ログインしていなくても、編集用・更新用のトークンで更新できる。
  */
 
-import { verifyTokenHash } from '@patto-md/shared';
+import {
+  findDocumentTokenTarget,
+  matchesEditOrModifyToken,
+} from './document-token.ts';
 
 /** 匿名の要求で、無期限の署名、登録、MCP の公開を拒否するときの文言。 */
 export const NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE =
@@ -33,25 +36,9 @@ export async function canSignNeverWithDocumentToken(
   documentId: string,
   token: string,
 ): Promise<boolean> {
-  const doc = await db
-    .prepare(
-      `SELECT status, expires_at, edit_token_hash, modify_token_hash
-       FROM documents
-       WHERE id = ?
-       LIMIT 1`,
-    )
-    .bind(documentId)
-    .first<{
-      status: string;
-      expires_at: string | null;
-      edit_token_hash: string | null;
-      modify_token_hash: string | null;
-    }>();
+  const doc = await findDocumentTokenTarget(db, documentId);
   if (!doc || doc.status !== 'published' || doc.expires_at !== null) {
     return false;
   }
-  return (
-    (await verifyTokenHash(token, doc.edit_token_hash)) ||
-    (await verifyTokenHash(token, doc.modify_token_hash))
-  );
+  return await matchesEditOrModifyToken(token, doc);
 }

@@ -12,17 +12,18 @@ export const PASSCODE_SALT_BYTES = 16;
 export const PASSCODE_KEY_BITS = 256;
 
 /**
- * 平文パスコードから暗号論的乱数ソルトを用いた `PBKDF2` ハッシュ文字列を生成する。
+ * 平文パスコードとソルトから、`PBKDF2` (SHA-256) の派生キーを 16 進数文字列で求める。
  *
- * 返却形式は `${saltHex}:${hashHex}` となる。
+ * ハッシュの生成と照合が、同じ鍵導出を使うための共通処理。
  *
  * @param passcode - 平文パスコード文字列。
- * @returns ソルトとハッシュがコロンで連結された16進数文字列。
+ * @param salt - ソルトのバイト列。
+ * @returns 派生キーの 16 進数文字列。
  */
-export async function hashPasscode(passcode: string): Promise<string> {
-  const salt = new Uint8Array(PASSCODE_SALT_BYTES);
-  globalThis.crypto.getRandomValues(salt);
-
+async function derivePasscodeHashHex(
+  passcode: string,
+  salt: Uint8Array,
+): Promise<string> {
   const encoder = new TextEncoder();
   const passwordKey = await globalThis.crypto.subtle.importKey(
     'raw',
@@ -43,8 +44,23 @@ export async function hashPasscode(passcode: string): Promise<string> {
     PASSCODE_KEY_BITS,
   );
 
+  return bytesToHex(new Uint8Array(derivedBits));
+}
+
+/**
+ * 平文パスコードから暗号論的乱数ソルトを用いた `PBKDF2` ハッシュ文字列を生成する。
+ *
+ * 返却形式は `${saltHex}:${hashHex}` となる。
+ *
+ * @param passcode - 平文パスコード文字列。
+ * @returns ソルトとハッシュがコロンで連結された16進数文字列。
+ */
+export async function hashPasscode(passcode: string): Promise<string> {
+  const salt = new Uint8Array(PASSCODE_SALT_BYTES);
+  globalThis.crypto.getRandomValues(salt);
+
   const saltHex = bytesToHex(salt);
-  const hashHex = bytesToHex(new Uint8Array(derivedBits));
+  const hashHex = await derivePasscodeHashHex(passcode, salt);
 
   return `${saltHex}:${hashHex}`;
 }
@@ -79,26 +95,6 @@ export async function verifyPasscode(
     return false;
   }
 
-  const encoder = new TextEncoder();
-  const passwordKey = await globalThis.crypto.subtle.importKey(
-    'raw',
-    encoder.encode(passcode),
-    'PBKDF2',
-    false,
-    ['deriveBits'],
-  );
-
-  const derivedBits = await globalThis.crypto.subtle.deriveBits(
-    {
-      name: 'PBKDF2',
-      salt: salt as unknown as BufferSource,
-      iterations: PASSCODE_PBKDF2_ITERATIONS,
-      hash: 'SHA-256',
-    },
-    passwordKey,
-    PASSCODE_KEY_BITS,
-  );
-
-  const computedHashHex = bytesToHex(new Uint8Array(derivedBits));
+  const computedHashHex = await derivePasscodeHashHex(passcode, salt);
   return timingSafeEqualHex(computedHashHex, expectedHashHex);
 }
