@@ -30,11 +30,11 @@ import {
 import { Hono } from 'hono';
 import { findFolderBySlug } from '../src/lib/folders/read.ts';
 import { createFolder } from '../src/lib/folders/write.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   createViewToken,
   resolveViewTokenSecret,
-} from '../src/lib/view-token.ts';
+} from '../src/lib/auth/view-token.ts';
 import { foldersRouter } from '../src/routes/folders.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';

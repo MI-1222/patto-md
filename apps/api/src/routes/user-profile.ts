@@ -8,7 +8,7 @@ import {
   type UserProfileResponse,
 } from '@patto-md/shared';
 import { Hono, type Context } from 'hono';
-import { buildUserId } from '../lib/pat.ts';
+import { buildUserId } from '../lib/auth/pat.ts';
 import { requireFrontendOrigin } from '../middlewares/origin.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import {

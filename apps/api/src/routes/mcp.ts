@@ -140,8 +140,8 @@ import {
   resolveRevisionActor,
   type PreparedRevision,
 } from '../lib/documents/document-revisions.ts';
-import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
-import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
+import { hashPasscode, verifyPasscode } from '../lib/auth/passcode.ts';
+import { parseUserId, safelyGetExecutionCtx } from '../lib/auth/pat.ts';
 import {
   createUniqueR2Key,
   getExpirationPrefix,

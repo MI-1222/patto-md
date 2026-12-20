@@ -8,10 +8,10 @@
  */
 
 import type { Context } from 'hono';
-import { extractBearerToken } from '../bearer.ts';
+import { extractBearerToken } from '../auth/bearer.ts';
 import { authorizeFolderAdmin } from '../folders/folder-access.ts';
 import { findFolderById } from '../folders/read.ts';
-import { isPat } from '../pat.ts';
+import { isPat } from '../auth/pat.ts';
 import { resolvePatAuth } from '../../middlewares/pat-auth.ts';
 import { resolveSessionUser } from '../../middlewares/session.ts';
 import type { AppEnv } from '../../types.ts';

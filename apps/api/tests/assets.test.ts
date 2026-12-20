@@ -16,14 +16,14 @@ import {
   hashPat,
   hashToken,
 } from '@patto-md/shared';
-import { hashPasscode } from '../src/lib/passcode.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { hashPasscode } from '../src/lib/auth/passcode.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   buildFolderPasscodeSetCookieHeader,
   createViewToken,
   getFolderViewSubject,
   resolveViewTokenSecret,
-} from '../src/lib/view-token.ts';
+} from '../src/lib/auth/view-token.ts';
 import { SERVABLE_ASSET_SQL } from '../src/lib/documents/asset-access.ts';
 import { calculateAssetCacheControl } from '../src/lib/cache.ts';
 import app from '../src/index.ts';

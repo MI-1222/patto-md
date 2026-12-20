@@ -2,8 +2,8 @@
 import { AUTH_SESSION_COOKIE_NAME, type AuthUser } from '@patto-md/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { verifySessionToken } from '../lib/session.ts';
-import { resolveJwtSecret } from '../lib/view-token.ts';
+import { verifySessionToken } from '../lib/auth/session.ts';
+import { resolveJwtSecret } from '../lib/auth/view-token.ts';
 import type { AppEnv } from '../types.ts';
 
 /**

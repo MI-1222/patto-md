@@ -20,15 +20,15 @@ import {
 import { Hono } from 'hono';
 import { findFolderById } from '../src/lib/folders/read.ts';
 import { createFolder } from '../src/lib/folders/write.ts';
-import { hashPasscode } from '../src/lib/passcode.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { hashPasscode } from '../src/lib/auth/passcode.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   buildFolderPasscodeSetCookieHeader,
   buildPasscodeSetCookieHeader,
   createViewToken,
   getFolderViewSubject,
   resolveViewTokenSecret,
-} from '../src/lib/view-token.ts';
+} from '../src/lib/auth/view-token.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

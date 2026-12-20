@@ -19,7 +19,7 @@ import {
   calculatePatExpiration,
   generatePat,
   hashPat,
-} from '../lib/pat.ts';
+} from '../lib/auth/pat.ts';
 import { requireFrontendOrigin } from '../middlewares/origin.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import {

@@ -38,8 +38,8 @@ import {
   createSessionToken,
   generateOAuthState,
   isSafeReturnToUrl,
-} from '../lib/session.ts';
-import { resolveJwtSecret } from '../lib/view-token.ts';
+} from '../lib/auth/session.ts';
+import { resolveJwtSecret } from '../lib/auth/view-token.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { authSessionMiddleware } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';

@@ -74,7 +74,7 @@ import {
   removeTagFromFolderDocuments,
   updateFolder,
 } from '../lib/folders/write.ts';
-import { verifyPasscode } from '../lib/passcode.ts';
+import { verifyPasscode } from '../lib/auth/passcode.ts';
 import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
 import { respondIfProtectedFolderSlugReserved } from '../middlewares/edit-scope.ts';
 import { createPatUserRateLimitMiddleware } from '../middlewares/pat-auth.ts';
@@ -84,7 +84,7 @@ import {
   createViewToken,
   getFolderViewSubject,
   resolveViewTokenSecret,
-} from '../lib/view-token.ts';
+} from '../lib/auth/view-token.ts';
 import type { AppEnv } from '../types.ts';
 
 /** フォルダ関連のサブルーター。 */

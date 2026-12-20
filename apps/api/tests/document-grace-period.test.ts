@@ -17,8 +17,8 @@ import {
   hashToken,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { hashPasscode } from '../src/lib/passcode.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { hashPasscode } from '../src/lib/auth/passcode.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import { assetsRouter } from '../src/routes/assets.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';

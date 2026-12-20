@@ -18,7 +18,7 @@ import {
 import { AwsV4Signer } from 'aws4fetch';
 import { Hono } from 'hono';
 import { headR2Object } from '../src/lib/storage/r2.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';

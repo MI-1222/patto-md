@@ -7,10 +7,10 @@ import {
   verifyTokenHash,
   type CapabilityTokenType,
 } from '@patto-md/shared';
-import { extractBearerToken } from '../lib/bearer.ts';
+import { extractBearerToken } from '../lib/auth/bearer.ts';
 import { authorizeFolderAdmin } from '../lib/folders/folder-access.ts';
 import { findFolderById } from '../lib/folders/read.ts';
-import { isPat } from '../lib/pat.ts';
+import { isPat } from '../lib/auth/pat.ts';
 import { resolvePatAuth } from './pat-auth.ts';
 import { resolveSessionUser } from './session.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';

@@ -28,8 +28,8 @@ import {
   isPat,
   maskPat,
   verifyPat,
-} from '../src/lib/pat.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+} from '../src/lib/auth/pat.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   createOptionalPatOrTurnstileMiddleware,
   requirePatScope,

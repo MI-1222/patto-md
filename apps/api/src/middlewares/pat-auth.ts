@@ -2,13 +2,13 @@
 
 import { CAPABILITY_TOKEN_PATTERN, type TokenScope } from '@patto-md/shared';
 import type { Context, MiddlewareHandler } from 'hono';
-import { extractBearerToken } from '../lib/bearer.ts';
+import { extractBearerToken } from '../lib/auth/bearer.ts';
 import {
   isPat,
   parseUserId,
   safelyGetExecutionCtx,
   verifyAndResolvePat,
-} from '../lib/pat.ts';
+} from '../lib/auth/pat.ts';
 import {
   createRateLimitMiddleware,
   type RateLimitMiddlewareOptions,

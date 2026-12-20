@@ -18,7 +18,7 @@ import {
   getExpirationPrefix,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createSessionToken } from '../src/lib/session.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   getOwnerStorageUsage,
   MAX_DOCUMENTS_PER_OWNER,

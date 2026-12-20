@@ -16,7 +16,7 @@ import {
 import type { Context } from 'hono';
 import { resolveSessionUser } from '../../middlewares/session.ts';
 import type { AppEnv } from '../../types.ts';
-import { parseUserId } from '../pat.ts';
+import { parseUserId } from '../auth/pat.ts';
 import { copyR2Object } from '../storage/r2.ts';
 
 /** リビジョンを作った更新の実行者。トークンだけで更新した場合は `null`。 */

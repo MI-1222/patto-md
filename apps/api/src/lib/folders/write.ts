@@ -22,7 +22,7 @@ import {
   MAX_FOLDERS_PER_OWNER,
   planSubtreePlacement,
 } from '@patto-md/shared';
-import { hashPasscode } from '../passcode.ts';
+import { hashPasscode } from '../auth/passcode.ts';
 import { isForeignKeyError, isSlugConflictError } from '../d1-errors.ts';
 import {
   FolderAliasLimitError,

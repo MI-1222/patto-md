@@ -5,7 +5,7 @@ import {
   VIEW_TOKEN_EXPIRATION_SECONDS,
 } from '@patto-md/shared';
 import { sign, verify } from 'hono/jwt';
-import type { AppBindings } from '../types.ts';
+import type { AppBindings } from '../../types.ts';
 
 /** 閲覧認証 `JWT` のペイロードインターフェース。 */
 export interface ViewTokenPayload {

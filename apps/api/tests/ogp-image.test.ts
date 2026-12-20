@@ -18,7 +18,7 @@ import {
   type UploadSignResponse,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createSessionToken } from '../src/lib/session.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import { MAX_STORAGE_BYTES_PER_OWNER } from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';

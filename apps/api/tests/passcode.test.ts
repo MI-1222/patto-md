@@ -11,13 +11,13 @@ import {
   type DocumentResponse,
   type DocumentVerifyPasscodeResponse,
 } from '@patto-md/shared';
-import { hashPasscode, verifyPasscode } from '../src/lib/passcode.ts';
+import { hashPasscode, verifyPasscode } from '../src/lib/auth/passcode.ts';
 import {
   buildPasscodeSetCookieHeader,
   createViewToken,
   extractViewTokenFromCookie,
   verifyViewToken,
-} from '../src/lib/view-token.ts';
+} from '../src/lib/auth/view-token.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 

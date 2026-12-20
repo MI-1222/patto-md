@@ -8,7 +8,7 @@ import {
   MIN_PASSCODE_LENGTH,
 } from '@patto-md/shared';
 import { calculateExpiresAt } from './date.ts';
-import { hashPasscode } from '../passcode.ts';
+import { hashPasscode } from '../auth/passcode.ts';
 import { generateSlug } from './slug.ts';
 
 /** ドキュメント登録時の添付ファイル情報。 */

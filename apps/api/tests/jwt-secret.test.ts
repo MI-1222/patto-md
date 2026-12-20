@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { AUTH_SESSION_COOKIE_NAME } from '@patto-md/shared';
 import app from '../src/index.ts';
-import { createSessionToken } from '../src/lib/session.ts';
-import { resolveJwtSecret } from '../src/lib/view-token.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
+import { resolveJwtSecret } from '../src/lib/auth/view-token.ts';
 import type { AppBindings } from '../src/types.ts';
 
 /** `wrangler types` が本番の値に固定する型を外して、任意の `ENVIRONMENT` を持つ環境を作る。 */

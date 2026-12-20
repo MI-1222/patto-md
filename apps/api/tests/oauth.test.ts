@@ -15,7 +15,7 @@ import {
   generateOAuthState,
   isSafeReturnToUrl,
   verifySessionToken,
-} from '../src/lib/session.ts';
+} from '../src/lib/auth/session.ts';
 import {
   authSessionMiddleware,
   requireAuthMiddleware,

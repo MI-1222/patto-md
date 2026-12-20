@@ -1,4 +1,8 @@
-/** パーソナルアクセストークン(PAT)ユーティリティのエクスポート集約。 */
+/**
+ * パーソナルアクセストークン(PAT)の、D1 との照合と、利用者 ID の組み立て。
+ *
+ * 共有パッケージの PAT の生成、ハッシュ、形式検査は、利用側の import 先をそろえるため再エクスポートする。
+ */
 
 import {
   hashPat,
@@ -8,7 +12,7 @@ import {
   type TokenScope,
   type UserApiTokenRecord,
 } from '@patto-md/shared';
-import type { PatAuthContext } from '../types.ts';
+import type { PatAuthContext } from '../../types.ts';
 
 export {
   calculatePatExpiration,

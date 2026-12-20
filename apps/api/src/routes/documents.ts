@@ -72,7 +72,7 @@ import {
 } from '@patto-md/shared';
 
 import { Hono, type Context } from 'hono';
-import { extractBearerToken } from '../lib/bearer.ts';
+import { extractBearerToken } from '../lib/auth/bearer.ts';
 import {
   calculateAssetCacheControl,
   calculateDocumentCacheControl,
@@ -114,8 +114,8 @@ import {
   resolveRevisionActor,
   type PreparedRevision,
 } from '../lib/documents/document-revisions.ts';
-import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
-import { isPat, parseUserId } from '../lib/pat.ts';
+import { hashPasscode, verifyPasscode } from '../lib/auth/passcode.ts';
+import { isPat, parseUserId } from '../lib/auth/pat.ts';
 import {
   createPatUserRateLimitMiddleware,
   resolvePatAuth,
@@ -161,7 +161,7 @@ import {
   createViewToken,
   resolveJwtSecret,
   resolveViewTokenSecret,
-} from '../lib/view-token.ts';
+} from '../lib/auth/view-token.ts';
 import {
   checkOwnerStorageQuota,
   type DocumentOwner,

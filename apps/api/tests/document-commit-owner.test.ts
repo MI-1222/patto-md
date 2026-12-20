@@ -16,8 +16,8 @@ import {
   getExpirationPrefix,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { hashPat } from '../src/lib/pat.ts';
-import { createSessionToken } from '../src/lib/session.ts';
+import { hashPat } from '../src/lib/auth/pat.ts';
+import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 

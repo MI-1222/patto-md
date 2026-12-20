@@ -36,7 +36,7 @@ import {
   removeFolderAlias,
   updateFolder,
 } from '../src/lib/folders/write.ts';
-import { verifyPasscode } from '../src/lib/passcode.ts';
+import { verifyPasscode } from '../src/lib/auth/passcode.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 所有者 A。 */
