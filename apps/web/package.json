@@ -8,7 +8,7 @@
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "deploy": "wrangler deploy",
     "preview": "wrangler dev",
-    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro sync && tsc --noEmit && astro-check --minimumSeverity warning",
+    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro sync && astro-check --minimumSeverity warning",
     "test": "vitest run"
   },
   "dependencies": {
