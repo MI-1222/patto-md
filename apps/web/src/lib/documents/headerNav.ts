@@ -1,4 +1,4 @@
-import { parseDocumentListUrl } from '../documents/listUrl';
+import { parseDocumentListUrl } from './listUrl';
 
 /**
  * 文書一覧の URL (`mine`、`tag` など) を、`pushState` と `replaceState` で書き換えた直後に `window` へ送るイベントの名前。

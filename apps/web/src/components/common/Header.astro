@@ -90,7 +90,7 @@ const isMineActive =
 
 <script>
   // 文書一覧は、自分の文書のみの切り替えで `pushState` するため、ヘッダーの強調を URL の変化に追従させる。
-  import { watchHeaderDocumentsNav } from '../../lib/ui/headerNav';
+  import { watchHeaderDocumentsNav } from '../../lib/documents/headerNav';
 
   watchHeaderDocumentsNav(document, window, () => window.location);
 </script>

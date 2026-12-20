@@ -27,7 +27,7 @@ import {
   getDocumentTokens,
   removeDocumentTokens,
 } from '../../lib/storage/tokens';
-import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../lib/ui/headerNav';
+import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../lib/documents/headerNav';
 import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
 import { clearTagCandidates } from '../../lib/documents/tagCandidateCache';
 import {
