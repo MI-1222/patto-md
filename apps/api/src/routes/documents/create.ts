@@ -28,10 +28,6 @@ import { isPat, parseUserId } from '../../lib/auth/pat.ts';
 import { createPatUserRateLimitMiddleware } from '../../middlewares/pat-auth.ts';
 import {
   getExpirationPrefix,
-  headR2Object,
-  isAcceptableContentObject,
-  isValidR2Key,
-  matchesDeclaredAttachment,
   resolveR2FallbackCredentials,
 } from '../../lib/storage/r2.ts';
 import {
@@ -58,6 +54,11 @@ import {
   errorBody,
 } from '../../lib/http/responses.ts';
 import { sumAttachmentBytes } from '../../lib/storage/storage-quota.ts';
+import {
+  findAttachmentObjectError,
+  findUploadKeyError,
+  verifyContentObject,
+} from '../../lib/documents/upload-verification.ts';
 
 export const createRouter = new Hono<AppEnv>();
 
@@ -208,47 +209,24 @@ createRouter.post(
     }
 
     // R2オブジェクトキーの形式およびパストラバーサル検証。
-    if (!isValidR2Key(contentR2Key)) {
-      return c.json(
-        errorBody('不正な本文ストレージキーが指定されました。'),
-        400,
-      );
-    }
-
     /** 指定された有効期限プリセットに対応する期待プレフィックス。 */
     const expectedPrefix = getExpirationPrefix(expiration);
-    if (
-      !contentR2Key.startsWith(expectedPrefix) &&
-      !contentR2Key.startsWith('temp/uploads/')
-    ) {
-      return c.json(
-        errorBody(
+    const keyError = findUploadKeyError({
+      contentR2Key,
+      attachments,
+      expectedPrefix,
+      messages: {
+        invalidContentKey: '不正な本文ストレージキーが指定されました。',
+        contentPrefixMismatch:
           'ドキュメントの有効期限と本文ストレージキーの失効プレフィックスが一致しません。',
-        ),
-        400,
-      );
-    }
-
-    for (const attachment of attachments) {
-      if (!isValidR2Key(attachment.r2Key)) {
-        return c.json(
-          errorBody(
-            `添付ファイル「${attachment.fileName}」のストレージキーが不正です。`,
-          ),
-          400,
-        );
-      }
-      if (
-        !attachment.r2Key.startsWith(expectedPrefix) &&
-        !attachment.r2Key.startsWith('temp/uploads/')
-      ) {
-        return c.json(
-          errorBody(
-            `添付ファイル「${attachment.fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
-          ),
-          400,
-        );
-      }
+        invalidAttachmentKey: (fileName) =>
+          `添付ファイル「${fileName}」のストレージキーが不正です。`,
+        attachmentPrefixMismatch: (fileName) =>
+          `添付ファイル「${fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
+      },
+    });
+    if (keyError) {
+      return c.json(errorBody(keyError), 400);
     }
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
@@ -258,25 +236,15 @@ createRouter.post(
     // R2上のMarkdown本文実体の確認と照合(ローカル開発時S3フォールバック対応)。
     // 不一致でもオブジェクトは削除しない。キーの所有を確認していないため、他の文書の実体を消せてしまう。
     try {
-      const contentObject = await headR2Object(
-        c.env.BUCKET,
-        contentR2Key,
-        r2Creds,
-      );
-      if (!contentObject) {
-        return c.json(
-          errorBody('指定された本文ファイルがストレージ上に存在しません。'),
-          400,
-        );
+      const storage = { bucket: c.env.BUCKET, credentials: r2Creds };
+      const contentResult = await verifyContentObject(storage, contentR2Key, {
+        contentMissing: '指定された本文ファイルがストレージ上に存在しません。',
+        contentInvalid: '本文ファイルの大きさまたは形式が不正です。',
+      });
+      if (!contentResult.ok) {
+        return c.json(errorBody(contentResult.message), 400);
       }
-
-      if (!isAcceptableContentObject(contentObject)) {
-        return c.json(
-          errorBody('本文ファイルの大きさまたは形式が不正です。'),
-          400,
-        );
-      }
-      contentSize = contentObject.size;
+      contentSize = contentResult.size;
 
       // OGP 画像のキーと実体の検査。
       if (ogpImage) {
@@ -296,40 +264,18 @@ createRouter.post(
       }
 
       // 添付ファイル群の実体確認と照合。
-      if (attachments.length > 0) {
-        const checkResults = await Promise.all(
-          attachments.map(async (attachment) => {
-            const object = await headR2Object(
-              c.env.BUCKET,
-              attachment.r2Key,
-              r2Creds,
-            );
-            return { attachment, object };
-          }),
-        );
-
-        const missing = checkResults.find((result) => !result.object);
-        if (missing) {
-          return c.json(
-            errorBody(
-              `添付ファイル「${missing.attachment.fileName}」がストレージ上に存在しません。`,
-            ),
-            400,
-          );
-        }
-
-        const mismatched = checkResults.find(
-          ({ attachment, object }) =>
-            object && !matchesDeclaredAttachment(object, attachment),
-        );
-        if (mismatched) {
-          return c.json(
-            errorBody(
-              `添付ファイル「${mismatched.attachment.fileName}」の大きさまたは形式が申告と一致しません。`,
-            ),
-            400,
-          );
-        }
+      const attachmentError = await findAttachmentObjectError(
+        storage,
+        attachments,
+        {
+          attachmentMissing: (fileName) =>
+            `添付ファイル「${fileName}」がストレージ上に存在しません。`,
+          attachmentMismatch: (fileName) =>
+            `添付ファイル「${fileName}」の大きさまたは形式が申告と一致しません。`,
+        },
+      );
+      if (attachmentError) {
+        return c.json(errorBody(attachmentError), 400);
       }
     } catch (error) {
       console.error('R2オブジェクト存在確認エラー:', error);

@@ -30,10 +30,6 @@ import {
 import { hashPasscode } from '../../lib/auth/passcode.ts';
 import { createPatUserRateLimitMiddleware } from '../../middlewares/pat-auth.ts';
 import {
-  headR2Object,
-  isAcceptableContentObject,
-  isValidR2Key,
-  matchesDeclaredAttachment,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
 } from '../../lib/storage/r2.ts';
@@ -57,6 +53,11 @@ import {
   errorBody,
 } from '../../lib/http/responses.ts';
 import { sumAttachmentBytes } from '../../lib/storage/storage-quota.ts';
+import {
+  findAttachmentObjectError,
+  findUploadKeyError,
+  verifyContentObject,
+} from '../../lib/documents/upload-verification.ts';
 
 export const updateRouter = new Hono<AppEnv>();
 
@@ -158,45 +159,25 @@ updateRouter.put(
       return respondDocumentModified(c);
     }
 
-    if (!isValidR2Key(contentR2Key)) {
-      return c.json(errorBody('無効な本文R2オブジェクトキーです。'), 400);
-    }
-
     /** 既存ドキュメントの失効設定から期待されるR2プレフィックス。 */
     const expectedPrefix = resolveDocumentExpectedPrefix(authDoc);
 
-    if (
-      !contentR2Key.startsWith(expectedPrefix) &&
-      !contentR2Key.startsWith('temp/uploads/')
-    ) {
-      return c.json(
-        errorBody(
+    const keyError = findUploadKeyError({
+      contentR2Key,
+      attachments,
+      expectedPrefix,
+      messages: {
+        invalidContentKey: '無効な本文R2オブジェクトキーです。',
+        contentPrefixMismatch:
           '既存ドキュメントの有効期限プレフィックスと本文ストレージキーが一致しません。',
-        ),
-        400,
-      );
-    }
-
-    for (const attachment of attachments) {
-      if (!isValidR2Key(attachment.r2Key)) {
-        return c.json(
-          errorBody(
-            `無効な添付ファイルR2オブジェクトキーです: ${attachment.fileName}`,
-          ),
-          400,
-        );
-      }
-      if (
-        !attachment.r2Key.startsWith(expectedPrefix) &&
-        !attachment.r2Key.startsWith('temp/uploads/')
-      ) {
-        return c.json(
-          errorBody(
-            `添付ファイル「${attachment.fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
-          ),
-          400,
-        );
-      }
+        invalidAttachmentKey: (fileName) =>
+          `無効な添付ファイルR2オブジェクトキーです: ${fileName}`,
+        attachmentPrefixMismatch: (fileName) =>
+          `添付ファイル「${fileName}」のストレージキーが有効期限プレフィックスと一致しません。`,
+      },
+    });
+    if (keyError) {
+      return c.json(errorBody(keyError), 400);
     }
 
     // 保護された文書の情報は画像に出せないため、OGP 画像は公開と限定公開の文書に限る。
@@ -221,59 +202,27 @@ updateRouter.put(
 
     const r2Creds = resolveR2FallbackCredentials(c.env);
 
-    const contentObject = await headR2Object(
-      c.env.BUCKET,
-      contentR2Key,
-      r2Creds,
+    const storage = { bucket: c.env.BUCKET, credentials: r2Creds };
+    const contentResult = await verifyContentObject(storage, contentR2Key, {
+      contentMissing: '指定された本文ファイルがストレージに存在しません。',
+      contentInvalid: '本文ファイルの大きさまたは形式が不正です。',
+    });
+    if (!contentResult.ok) {
+      return c.json(errorBody(contentResult.message), 400);
+    }
+
+    const attachmentError = await findAttachmentObjectError(
+      storage,
+      attachments,
+      {
+        attachmentMissing: (fileName) =>
+          `指定された添付ファイルがストレージに存在しません: ${fileName}`,
+        attachmentMismatch: (fileName) =>
+          `添付ファイルの大きさまたは形式が申告と一致しません: ${fileName}`,
+      },
     );
-    if (!contentObject) {
-      return c.json(
-        errorBody('指定された本文ファイルがストレージに存在しません。'),
-        400,
-      );
-    }
-
-    if (!isAcceptableContentObject(contentObject)) {
-      return c.json(
-        errorBody('本文ファイルの大きさまたは形式が不正です。'),
-        400,
-      );
-    }
-
-    if (attachments.length > 0) {
-      const checkResults = await Promise.all(
-        attachments.map(async (attachment) => {
-          const object = await headR2Object(
-            c.env.BUCKET,
-            attachment.r2Key,
-            r2Creds,
-          );
-          return { attachment, object };
-        }),
-      );
-
-      const missing = checkResults.find((result) => !result.object);
-      if (missing) {
-        return c.json(
-          errorBody(
-            `指定された添付ファイルがストレージに存在しません: ${missing.attachment.fileName}`,
-          ),
-          400,
-        );
-      }
-
-      const mismatched = checkResults.find(
-        ({ attachment, object }) =>
-          object && !matchesDeclaredAttachment(object, attachment),
-      );
-      if (mismatched) {
-        return c.json(
-          errorBody(
-            `添付ファイルの大きさまたは形式が申告と一致しません: ${mismatched.attachment.fileName}`,
-          ),
-          400,
-        );
-      }
+    if (attachmentError) {
+      return c.json(errorBody(attachmentError), 400);
     }
 
     if (ogpImage) {
@@ -303,7 +252,7 @@ updateRouter.put(
         {
           documents: 0,
           bytes:
-            contentObject.size +
+            contentResult.size +
             sumAttachmentBytes(attachments) +
             (ogpImage?.fileSize ?? 0) +
             // 履歴を保存する文書は、置き換える版がリビジョンとして増える。
@@ -384,7 +333,7 @@ updateRouter.put(
       contentR2Key,
       ...(changesProtection ? [finalVisibility, finalPasscodeHash] : []),
       updatedAt,
-      contentObject.size,
+      contentResult.size,
       // 省略された更新は、題名や説明と食い違う古い画像を外す。
       ogpImage?.r2Key ?? null,
       ogpImage?.fileSize ?? 0,
