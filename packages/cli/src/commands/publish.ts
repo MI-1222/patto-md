@@ -24,6 +24,7 @@ import {
 import { requirePat } from '../lib/auth.ts';
 import { copyToClipboard } from '../lib/clipboard.ts';
 import { parseFolderOption, parseTagOption } from '../lib/destination.ts';
+import { CliUserError, toCliUserError } from '../lib/errors.ts';
 import {
   extractAndResolveAssets,
   extractTitle,
@@ -69,78 +70,149 @@ const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
   'broken-image': '画像の記法になっていません',
 };
 
-/**
- * publish コマンドを実行する。
- *
- * ローカルのMarkdownファイルと相対参照された画像を解析し、Presigned PUT URL を経由して
- * 直接R2ストレージへアップロードした上で、本文内の画像パスを永続URLに置換してコミットし、
- * 発行された閲覧用パーマリンクを表示する。
- *
- * @param filePath - 対象Markdownファイルのパス。
- * @param options - 実行オプション。
- */
-export async function runPublish(
-  filePath: string,
-  options: PublishCommandOptions = {},
-): Promise<void> {
-  let pat: string;
-  try {
-    pat = await requirePat(options.token);
-  } catch (error) {
-    console.error((error as Error).message);
-    process.exitCode = 1;
-    return;
-  }
+/** 公開の前に、オプションと本文から決める設定。 */
+interface PublishSettings {
+  /** 文書のタイトル。 */
+  title: string;
 
-  const absoluteMarkdownPath = path.resolve(filePath);
-  let rawMarkdownContent: string;
+  /** 有効期限のプリセット。 */
+  expiration: ExpirationPreset;
+
+  /** 公開範囲。 */
+  visibility: DocumentVisibility;
+
+  /** パスコード。指定が無い場合は `undefined`。 */
+  passcode: string | undefined;
+
+  /** 投稿先のフォルダの指定 (slug、別名、または URL から取り出した値)。 */
+  folderSlug: string | undefined;
+
+  /** 文書に付けるタグ。 */
+  tags: string[] | undefined;
+}
+
+/** 接続先の API とフロントエンド、投稿先のフォルダ。 */
+interface PublishDestination {
+  /** API のベース URL。 */
+  apiUrl: string;
+
+  /** 閲覧用のフロントエンドのベース URL。 */
+  frontendUrl: string;
+
+  /** 投稿先のフォルダの ID。指定が無い場合は `undefined`。 */
+  folderId: string | undefined;
+
+  /** 投稿先のフォルダの正規の slug。指定が無い場合は `undefined`。 */
+  canonicalFolderSlug: string | undefined;
+}
+
+/** ストレージへ送り終えたファイルの情報。 */
+interface UploadedFiles {
+  /** 本文の保存先の R2 キー。 */
+  markdownKey: string;
+
+  /** 画像の添付。 */
+  attachments: DocumentAttachmentCommit[];
+}
+
+/**
+ * PAT を取得する。
+ *
+ * @param options - 実行オプション。
+ * @returns PAT。
+ * @throws {CliUserError} PAT が見つからない場合。
+ */
+async function loadPat(options: PublishCommandOptions): Promise<string> {
   try {
-    const stats = await fs.stat(absoluteMarkdownPath);
+    return await requirePat(options.token);
+  } catch (error) {
+    throw toCliUserError(error);
+  }
+}
+
+/**
+ * 公開する Markdown ファイルを読む。
+ *
+ * シンボリックリンクは、参照先が Markdown ファイルの場合に限って、参照先を読む。
+ *
+ * @param filePath - 指定されたファイルのパス。
+ * @returns 絶対パスと、本文。
+ * @throws {CliUserError} ファイルでない場合、参照先が Markdown でない場合、読み込みに失敗した場合。
+ */
+async function readMarkdownSource(
+  filePath: string,
+): Promise<{ absolutePath: string; content: string }> {
+  const absolutePath = path.resolve(filePath);
+  try {
+    const stats = await fs.stat(absolutePath);
     if (!stats.isFile()) {
-      console.error(`指定されたパスはファイルではありません: ${filePath}`);
-      process.exitCode = 1;
-      return;
+      throw new CliUserError(
+        `指定されたパスはファイルではありません: ${filePath}`,
+      );
     }
-    const sourcePath = await resolveMarkdownSourcePath(absoluteMarkdownPath);
+    const sourcePath = await resolveMarkdownSourcePath(absolutePath);
     if (sourcePath === null) {
-      console.error(
+      throw new CliUserError(
         `シンボリックリンクの参照先が Markdown ファイル(.md, .markdown)ではありません: ${filePath}`,
       );
-      process.exitCode = 1;
-      return;
     }
-    rawMarkdownContent = await fs.readFile(sourcePath, 'utf-8');
+    return {
+      absolutePath,
+      content: await fs.readFile(sourcePath, 'utf-8'),
+    };
   } catch (error) {
-    console.error(
-      `Markdownファイルの読み込みに失敗しました: ${(error as Error).message}`,
-    );
-    process.exitCode = 1;
-    return;
+    if (error instanceof CliUserError) {
+      throw error;
+    }
+    throw toCliUserError(error, 'Markdownファイルの読み込みに失敗しました: ');
   }
+}
 
-  let title =
+/**
+ * タイトルを決める。指定が無い場合は、本文の見出しとファイル名から求める。
+ *
+ * @param options - 実行オプション。
+ * @param content - 本文。
+ * @param absolutePath - Markdown ファイルの絶対パス。
+ * @returns 上限以内のタイトル。
+ * @throws {CliUserError} 指定したタイトルが上限を超えている場合。
+ */
+function resolveTitle(
+  options: PublishCommandOptions,
+  content: string,
+  absolutePath: string,
+): string {
+  const title =
     options.title && options.title.trim().length > 0
       ? options.title.trim()
-      : extractTitle(rawMarkdownContent, absoluteMarkdownPath);
+      : extractTitle(content, absolutePath);
 
-  if (title.length > MAX_TITLE_LENGTH) {
-    if (options.title) {
-      console.error(
-        `タイトルは${MAX_TITLE_LENGTH}文字以内で指定してください。(指定文字数: ${title.length})`,
-      );
-      process.exitCode = 1;
-      return;
-    }
-    console.warn(
-      `警告: 本文見出しから抽出したタイトルが${MAX_TITLE_LENGTH}文字を超えているため切り詰めます。`,
-    );
-    title = title.slice(0, MAX_TITLE_LENGTH);
+  if (title.length <= MAX_TITLE_LENGTH) {
+    return title;
   }
+  if (options.title) {
+    throw new CliUserError(
+      `タイトルは${MAX_TITLE_LENGTH}文字以内で指定してください。(指定文字数: ${title.length})`,
+    );
+  }
+  console.warn(
+    `警告: 本文見出しから抽出したタイトルが${MAX_TITLE_LENGTH}文字を超えているため切り詰めます。`,
+  );
+  return title.slice(0, MAX_TITLE_LENGTH);
+}
 
-  const expiration: ExpirationPreset = options.expiration || '7days';
-
+/**
+ * 公開範囲とパスコードを、オプションの組み合わせから決める。
+ *
+ * @param options - 実行オプション。
+ * @returns 公開範囲と、パスコード。
+ * @throws {CliUserError} パスコードの長さや、公開範囲との組み合わせが不正な場合。
+ */
+function resolveVisibility(options: PublishCommandOptions): {
+  visibility: DocumentVisibility;
+  passcode: string | undefined;
+} {
   const passcode = options.passcode?.trim();
-  let visibility: DocumentVisibility;
 
   if (options.passcode !== undefined) {
     if (
@@ -148,38 +220,50 @@ export async function runPublish(
       passcode.length < MIN_PASSCODE_LENGTH ||
       passcode.length > MAX_PASSCODE_LENGTH
     ) {
-      console.error(
+      throw new CliUserError(
         `パスコードは${MIN_PASSCODE_LENGTH}文字以上${MAX_PASSCODE_LENGTH}文字以下で指定してください。(指定文字数: ${passcode ? passcode.length : 0})`,
       );
-      process.exitCode = 1;
-      return;
     }
     if (options.visibility && options.visibility !== 'protected') {
-      console.error(
+      throw new CliUserError(
         `--passcode 指定時は公開範囲(--visibility)を 'protected' に設定する必要があります。(指定値: ${options.visibility})`,
       );
-      process.exitCode = 1;
-      return;
     }
-    visibility = 'protected';
-  } else {
-    visibility = options.visibility || 'unlisted';
-    if (visibility === 'protected') {
-      console.error(
-        `公開範囲(--visibility)に 'protected' を指定する場合は、--passcode で暗証番号(${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字)を指定する必要があります。`,
-      );
-      process.exitCode = 1;
-      return;
-    }
+    return { visibility: 'protected', passcode };
   }
+
+  const visibility = options.visibility || 'unlisted';
+  if (visibility === 'protected') {
+    throw new CliUserError(
+      `公開範囲(--visibility)に 'protected' を指定する場合は、--passcode で暗証番号(${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字)を指定する必要があります。`,
+    );
+  }
+  return { visibility, passcode };
+}
+
+/**
+ * オプションと本文から、公開の設定を決める。
+ *
+ * @param options - 実行オプション。
+ * @param content - 本文。
+ * @param absolutePath - Markdown ファイルの絶対パス。
+ * @returns 公開の設定。
+ * @throws {CliUserError} いずれかの指定が不正な場合。
+ */
+function resolveSettings(
+  options: PublishCommandOptions,
+  content: string,
+  absolutePath: string,
+): PublishSettings {
+  const title = resolveTitle(options, content, absolutePath);
+  const expiration: ExpirationPreset = options.expiration || '7days';
+  const { visibility, passcode } = resolveVisibility(options);
 
   let folderSlug: string | undefined;
   if (options.folder !== undefined) {
     const parsedFolder = parseFolderOption(options.folder);
     if (!parsedFolder.ok) {
-      console.error(parsedFolder.message);
-      process.exitCode = 1;
-      return;
+      throw new CliUserError(parsedFolder.message);
     }
     folderSlug = parsedFolder.value;
   }
@@ -188,51 +272,64 @@ export async function runPublish(
   if (options.tag !== undefined) {
     const parsedTags = parseTagOption(options.tag);
     if (!parsedTags.ok) {
-      console.error(parsedTags.message);
-      process.exitCode = 1;
-      return;
+      throw new CliUserError(parsedTags.message);
     }
     tags = parsedTags.value;
   }
 
-  if (options.root !== undefined) {
-    // 空文字列や数字だけの指定は引数解析で数値になるため、文字列以外は受け付けない。
-    const isDirectory =
-      typeof options.root === 'string' &&
-      (await fs.stat(options.root).then(
-        (stats) => stats.isDirectory(),
-        () => false,
-      ));
-    if (!isDirectory) {
-      console.error(
-        '--root には存在するディレクトリを 1 つ指定してください。(数字だけの名前は ./2026 の形式で指定)',
-      );
-      process.exitCode = 1;
-      return;
-    }
+  return { title, expiration, visibility, passcode, folderSlug, tags };
+}
+
+/**
+ * `--root` に、存在するディレクトリが指定されているかを確かめる。
+ *
+ * @param root - `--root` の値。指定が無い場合は `undefined`。
+ * @throws {CliUserError} ディレクトリでない場合。
+ */
+async function validateRootOption(root: unknown): Promise<void> {
+  if (root === undefined) {
+    return;
   }
+  // 空文字列や数字だけの指定は引数解析で数値になるため、文字列以外は受け付けない。
+  const isDirectory =
+    typeof root === 'string' &&
+    (await fs.stat(root).then(
+      (stats) => stats.isDirectory(),
+      () => false,
+    ));
+  if (!isDirectory) {
+    throw new CliUserError(
+      '--root には存在するディレクトリを 1 つ指定してください。(数字だけの名前は ./2026 の形式で指定)',
+    );
+  }
+}
 
-  console.log(`Markdown本文を解析中: ${path.basename(absoluteMarkdownPath)}`);
-  const resolved = await extractAndResolveAssets(
-    rawMarkdownContent,
-    absoluteMarkdownPath,
-    { root: options.root },
-  );
-
+/**
+ * 画像の解決結果の問題を表示する。公開を続けられない問題は、例外にする。
+ *
+ * @param resolved - 解決した画像。
+ * @param options - 実行オプション。
+ * @throws {CliUserError} 不正な画像がある場合、または画像が無く、スキップも許可されていない場合。
+ */
+function reportAssetProblems(
+  resolved: ResolvedAssetsResult,
+  options: PublishCommandOptions,
+): void {
   if (resolved.invalidPaths.length > 0) {
-    console.error('参照画像に不正なファイルが含まれています:');
-    for (const item of resolved.invalidPaths) {
-      console.error(`  - ${item.path}: ${item.reason}`);
-    }
+    const details = resolved.invalidPaths.map(
+      (item) => `  - ${item.path}: ${item.reason}`,
+    );
     if (
       resolved.invalidPaths.some((item) => item.reason === OUTSIDE_ROOT_REASON)
     ) {
-      console.error(
+      details.push(
         '読み込みを許可するディレクトリは --root <dir> で指定できます。(未指定時は Markdown ファイルのあるディレクトリ)',
       );
     }
-    process.exitCode = 1;
-    return;
+    throw new CliUserError(
+      '参照画像に不正なファイルが含まれています:',
+      ...details,
+    );
   }
 
   if (resolved.nonImageNotations.length > 0) {
@@ -257,28 +354,39 @@ export async function runPublish(
 
   if (resolved.missingPaths.length > 0) {
     const allowMissing = options.allowMissing || options.allowIncomplete;
-    if (allowMissing) {
-      console.warn('警告: 以下の参照画像が存在しないためスキップします:');
-      for (const missing of resolved.missingPaths) {
-        console.warn(`  - ${missing}`);
-      }
-    } else {
-      console.error(
+    if (!allowMissing) {
+      throw new CliUserError(
         '以下の参照画像がローカルに見つかりません(--allow-missing オプションでリンク切れ公開を許可可能):',
+        ...resolved.missingPaths.map((missing) => `  - ${missing}`),
       );
-      for (const missing of resolved.missingPaths) {
-        console.error(`  - ${missing}`);
-      }
-      process.exitCode = 1;
-      return;
+    }
+    console.warn('警告: 以下の参照画像が存在しないためスキップします:');
+    for (const missing of resolved.missingPaths) {
+      console.warn(`  - ${missing}`);
     }
   }
+}
 
-  // 署名にはアップロードする本体の大きさを申告する。キーは署名の発行で決まるため、
-  // 同じ長さの仮のキーで画像の URL を置換して数える。
+/**
+ * アップロードする本文と画像の大きさを求め、合計の上限を確かめる。
+ *
+ * 署名にはアップロードする本体の大きさを申告する。キーは署名の発行で決まるため、
+ * 同じ長さの仮のキーで画像の URL を置換して数える。
+ *
+ * @param content - 原本の Markdown。
+ * @param resolved - 解決した画像。
+ * @param expiration - 有効期限のプリセット。
+ * @returns 置換後の本文のバイト数と、合計のバイト数。
+ * @throws {CliUserError} 合計が上限を超える場合。
+ */
+function measureUpload(
+  content: string,
+  resolved: ResolvedAssetsResult,
+  expiration: ExpirationPreset,
+): { markdownByteLength: number; totalUploadSize: number } {
   const markdownByteLength = Buffer.byteLength(
     replaceAssetUrls(
-      rawMarkdownContent,
+      content,
       resolved,
       resolved.assets.map((asset) =>
         generatePlaceholderR2Key(asset.fileName, expiration),
@@ -293,46 +401,85 @@ export async function runPublish(
   const totalUploadSize = markdownByteLength + totalAssetsSize;
 
   if (totalUploadSize > MAX_TOTAL_FILE_SIZE) {
-    console.error(
+    throw new CliUserError(
       `全体の合計ファイルサイズ制限(30MB)を超過しています: ${(totalUploadSize / 1024 / 1024).toFixed(2)}MB`,
     );
-    process.exitCode = 1;
-    return;
   }
+  return { markdownByteLength, totalUploadSize };
+}
 
+/**
+ * 接続先を解決し、投稿先のフォルダがあれば存在を確かめる。
+ *
+ * 投稿先は、ファイルの送信より前に確かめる。存在しないフォルダへ、本文を送らないためである。
+ *
+ * @param options - 実行オプション。
+ * @param folderSlug - 投稿先のフォルダの指定。
+ * @returns 接続先と、投稿先のフォルダ。
+ * @throws {CliUserError} 接続先が未設定の場合、フォルダを解決できない場合。
+ */
+async function resolveDestination(
+  options: PublishCommandOptions,
+  folderSlug: string | undefined,
+): Promise<PublishDestination> {
   let apiUrl: string;
   try {
     apiUrl = await requireApiUrl(options.apiUrl);
   } catch (error) {
-    console.error((error as Error).message);
-    process.exitCode = 1;
-    return;
+    throw toCliUserError(error);
   }
   const frontendUrl = await resolveFrontendUrl(options.frontendUrl, apiUrl);
 
-  // 投稿先は、ファイルの送信より前に確かめる。存在しないフォルダへ、本文を送らないためである。
-  let folderId: string | undefined;
-  let canonicalFolderSlug: string | undefined;
-  if (folderSlug !== undefined) {
-    try {
-      const folder = await resolveFolder(folderSlug, apiUrl);
-      folderId = folder.id;
-      canonicalFolderSlug = folder.slug;
-    } catch (error) {
-      console.error((error as Error).message);
-      process.exitCode = 1;
-      return;
-    }
+  if (folderSlug === undefined) {
+    return {
+      apiUrl,
+      frontendUrl,
+      folderId: undefined,
+      canonicalFolderSlug: undefined,
+    };
   }
+  try {
+    const folder = await resolveFolder(folderSlug, apiUrl);
+    return {
+      apiUrl,
+      frontendUrl,
+      folderId: folder.id,
+      canonicalFolderSlug: folder.slug,
+    };
+  } catch (error) {
+    throw toCliUserError(error);
+  }
+}
 
-  console.log(
-    `アップロード準備中(画像 ${resolved.assets.length} 件, 合計 ${(totalUploadSize / 1024).toFixed(1)} KB)...`,
-  );
+/**
+ * 署名を発行し、画像と本文を R2 へ直接アップロードする。
+ *
+ * @param params - アップロードに必要な情報。
+ * @returns 本文の R2 キーと、画像の添付。
+ * @throws {CliUserError} 署名の発行か、アップロードに失敗した場合。
+ */
+async function uploadFiles(params: {
+  absoluteMarkdownPath: string;
+  content: string;
+  resolved: ResolvedAssetsResult;
+  expiration: ExpirationPreset;
+  markdownByteLength: number;
+  pat: string;
+  apiUrl: string;
+}): Promise<UploadedFiles> {
+  const {
+    absoluteMarkdownPath,
+    content,
+    resolved,
+    expiration,
+    markdownByteLength,
+    pat,
+    apiUrl,
+  } = params;
 
-  const markdownFileName = path.basename(absoluteMarkdownPath);
   const signFilesPayload: UploadSignFileItem[] = [
     {
-      name: markdownFileName,
+      name: path.basename(absoluteMarkdownPath),
       size: markdownByteLength,
       type: 'text/markdown',
     },
@@ -352,18 +499,14 @@ export async function runPublish(
       apiUrl,
     );
   } catch (error) {
-    console.error((error as Error).message);
-    process.exitCode = 1;
-    return;
+    throw toCliUserError(error);
   }
 
   const markdownSignItem = signResponse.files[0];
   const imageSignItems = signResponse.files.slice(1);
 
   if (!markdownSignItem || imageSignItems.length !== resolved.assets.length) {
-    console.error('署名レスポンスのファイル件数が一致しません。');
-    process.exitCode = 1;
-    return;
+    throw new CliUserError('署名レスポンスのファイル件数が一致しません。');
   }
 
   console.log('アセットをストレージへ直接アップロード中...');
@@ -389,57 +532,44 @@ export async function runPublish(
   try {
     await Promise.all(uploadPromises);
   } catch (error) {
-    console.error((error as Error).message);
-    process.exitCode = 1;
-    return;
+    throw toCliUserError(error);
   }
 
   const replacedMarkdownContent = replaceAssetUrls(
-    rawMarkdownContent,
+    content,
     resolved,
     imageSignItems.map((item) => item.r2Key),
   );
-  const replacedBuffer = Buffer.from(replacedMarkdownContent, 'utf-8');
 
   try {
     await uploadDirectToR2(
       markdownSignItem.uploadUrl,
-      replacedBuffer,
+      Buffer.from(replacedMarkdownContent, 'utf-8'),
       'text/markdown',
     );
   } catch (error) {
-    console.error(
-      `Markdown本文のストレージ送信に失敗しました: ${(error as Error).message}`,
-    );
-    process.exitCode = 1;
-    return;
+    throw toCliUserError(error, 'Markdown本文のストレージ送信に失敗しました: ');
   }
 
-  console.log('ドキュメントをコミット中...');
-  const commitPayload: DocumentCommitRequest = {
-    title,
-    contentR2Key: markdownSignItem.r2Key,
-    attachments,
-    expiration,
-    visibility,
-    ...(visibility === 'protected' && passcode ? { passcode } : {}),
-    ...(folderId ? { folderId } : {}),
-    ...(tags ? { tags } : {}),
-  };
+  return { markdownKey: markdownSignItem.r2Key, attachments };
+}
 
-  let commitResult;
-  try {
-    commitResult = await commitDocument(commitPayload, pat, apiUrl);
-  } catch (error) {
-    console.error((error as Error).message);
-    process.exitCode = 1;
-    return;
-  }
-
-  const publicUrl = `${frontendUrl}/p/${commitResult.id}`;
+/**
+ * 公開の結果を表示し、必要ならクリップボードへ URL をコピーする。
+ *
+ * @param params - 表示する内容。
+ */
+async function reportPublished(params: {
+  settings: PublishSettings;
+  destination: PublishDestination;
+  publicUrl: string;
+  copy: boolean;
+}): Promise<void> {
+  const { settings, destination, publicUrl, copy } = params;
+  const { title, expiration, visibility, tags } = settings;
 
   let copied = false;
-  if (options.copy !== false) {
+  if (copy) {
     copied = await copyToClipboard(publicUrl);
   }
 
@@ -448,8 +578,8 @@ export async function runPublish(
   console.log(`URL: ${publicUrl}`);
   console.log(`有効期限: ${expiration}`);
   console.log(`公開範囲: ${visibility}`);
-  if (canonicalFolderSlug !== undefined) {
-    console.log(`フォルダ: ${canonicalFolderSlug}`);
+  if (destination.canonicalFolderSlug !== undefined) {
+    console.log(`フォルダ: ${destination.canonicalFolderSlug}`);
     if (visibility !== 'public') {
       const hint =
         visibility === 'protected'
@@ -463,11 +593,115 @@ export async function runPublish(
   if (tags) {
     console.log(`タグ: ${tags.join(', ')}`);
   }
-  if (options.copy !== false) {
+  if (copy) {
     console.log(
       copied
         ? 'クリップボードにURLをコピーしました。'
         : 'クリップボードへの自動コピーはスキップされました。',
     );
+  }
+}
+
+/**
+ * 公開の各段階を順に実行する。想定内の失敗は `CliUserError` を投げる。
+ *
+ * @param filePath - 対象Markdownファイルのパス。
+ * @param options - 実行オプション。
+ */
+async function publishDocument(
+  filePath: string,
+  options: PublishCommandOptions,
+): Promise<void> {
+  const pat = await loadPat(options);
+  const source = await readMarkdownSource(filePath);
+  const settings = resolveSettings(
+    options,
+    source.content,
+    source.absolutePath,
+  );
+  await validateRootOption(options.root);
+
+  console.log(`Markdown本文を解析中: ${path.basename(source.absolutePath)}`);
+  const resolved = await extractAndResolveAssets(
+    source.content,
+    source.absolutePath,
+    { root: options.root },
+  );
+  reportAssetProblems(resolved, options);
+
+  const { markdownByteLength, totalUploadSize } = measureUpload(
+    source.content,
+    resolved,
+    settings.expiration,
+  );
+  const destination = await resolveDestination(options, settings.folderSlug);
+
+  console.log(
+    `アップロード準備中(画像 ${resolved.assets.length} 件, 合計 ${(totalUploadSize / 1024).toFixed(1)} KB)...`,
+  );
+  const uploaded = await uploadFiles({
+    absoluteMarkdownPath: source.absolutePath,
+    content: source.content,
+    resolved,
+    expiration: settings.expiration,
+    markdownByteLength,
+    pat,
+    apiUrl: destination.apiUrl,
+  });
+
+  console.log('ドキュメントをコミット中...');
+  const { title, expiration, visibility, passcode, tags } = settings;
+  const commitPayload: DocumentCommitRequest = {
+    title,
+    contentR2Key: uploaded.markdownKey,
+    attachments: uploaded.attachments,
+    expiration,
+    visibility,
+    ...(visibility === 'protected' && passcode ? { passcode } : {}),
+    ...(destination.folderId ? { folderId: destination.folderId } : {}),
+    ...(tags ? { tags } : {}),
+  };
+
+  let commitResult;
+  try {
+    commitResult = await commitDocument(commitPayload, pat, destination.apiUrl);
+  } catch (error) {
+    throw toCliUserError(error);
+  }
+
+  await reportPublished({
+    settings,
+    destination,
+    publicUrl: `${destination.frontendUrl}/p/${commitResult.id}`,
+    copy: options.copy !== false,
+  });
+}
+
+/**
+ * publish コマンドを実行する。
+ *
+ * ローカルのMarkdownファイルと相対参照された画像を解析し、Presigned PUT URL を経由して
+ * 直接R2ストレージへアップロードした上で、本文内の画像パスを永続URLに置換してコミットし、
+ * 発行された閲覧用パーマリンクを表示する。
+ * 想定内の失敗は、文言を標準エラー出力へ書き、終了コードを 1 にする。
+ *
+ * @param filePath - 対象Markdownファイルのパス。
+ * @param options - 実行オプション。
+ */
+export async function runPublish(
+  filePath: string,
+  options: PublishCommandOptions = {},
+): Promise<void> {
+  try {
+    await publishDocument(filePath, options);
+  } catch (error) {
+    if (error instanceof CliUserError) {
+      for (const line of error.lines) {
+        console.error(line);
+      }
+      process.exitCode = 1;
+      return;
+    }
+    throw error;
   }
 }
