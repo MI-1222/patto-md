@@ -3,11 +3,11 @@ import type { DocumentListItem } from '@patto-md/shared';
 import {
   formatRemainingTime,
   isExpiringSoon,
-} from '../../lib/documents/expiry';
-import { foldTags } from '../../lib/documents/tagFold';
-import type { TreeFolder } from '../../lib/folders/folderTree';
-import { DocumentIcon, FolderIcon } from '../svg/ActionIcons';
-import { describeFolderHover } from './tree/FolderTree';
+} from '../../../lib/documents/expiry';
+import { foldTags } from '../../../lib/documents/tagFold';
+import type { TreeFolder } from '../../../lib/folders/folderTree';
+import { DocumentIcon, FolderIcon } from '../../svg/ActionIcons';
+import { describeFolderHover } from '../tree/FolderTree';
 
 /** フォルダの中身の表の `props` 定義。 */
 export interface FolderContentsTableProps {

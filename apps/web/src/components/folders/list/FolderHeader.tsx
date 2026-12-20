@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FC } from 'react';
 import type { FolderSummary } from '@patto-md/shared';
-import type { TreeFolder } from '../../lib/folders/folderTree';
+import type { TreeFolder } from '../../../lib/folders/folderTree';
 import {
   buildFolderPath,
   describeFolderCounts,
   FOLDER_VISIBILITY_LABELS,
-} from '../../lib/folders/folderView';
-import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
+} from '../../../lib/folders/folderView';
+import { CheckIcon, CopyIcon } from '../../svg/ActionIcons';
 
 /** フォルダの見出しの `props` 定義。 */
 export interface FolderHeaderProps {

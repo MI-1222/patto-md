@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FolderToolbar, type FolderToolbarProps } from '../FolderToolbar';
-import { EMPTY_TAG_FILTER } from '../../../lib/documents/tagFilter';
+import { EMPTY_TAG_FILTER } from '../../../../lib/documents/tagFilter';
 
 // React 19 の act 環境フラグを有効化。
 (

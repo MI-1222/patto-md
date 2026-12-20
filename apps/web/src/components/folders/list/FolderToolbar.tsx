@@ -3,9 +3,9 @@ import { MAX_DOCUMENT_TITLE_QUERY_LENGTH } from '@patto-md/shared';
 import {
   isTagFilterActive,
   type TagFilterState,
-} from '../../lib/documents/tagFilter';
-import { TagFilterChips } from '../tags/TagFilterChips';
-import { FilterIcon, SearchIcon } from '../svg/ActionIcons';
+} from '../../../lib/documents/tagFilter';
+import { TagFilterChips } from '../../tags/TagFilterChips';
+import { FilterIcon, SearchIcon } from '../../svg/ActionIcons';
 
 /** フォルダの表のツールバーの `props` 定義。 */
 export interface FolderToolbarProps {

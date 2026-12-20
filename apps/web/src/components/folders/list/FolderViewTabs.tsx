@@ -1,7 +1,7 @@
 import type { FC, KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
-import type { FolderPageView } from '../../lib/folders/folderView';
-import { getTabKeyTarget } from '../../lib/ui/tabKeys';
+import type { FolderPageView } from '../../../lib/folders/folderView';
+import { getTabKeyTarget } from '../../../lib/ui/tabKeys';
 
 /** フォルダのページの表示の切り替えの `props` 定義。 */
 export interface FolderViewTabsProps {

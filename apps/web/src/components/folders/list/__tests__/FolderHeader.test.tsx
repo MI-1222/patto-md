@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FolderHeader, type FolderHeaderProps } from '../FolderHeader';
-import type { TreeFolder } from '../../../lib/folders/folderTree';
+import type { TreeFolder } from '../../../../lib/folders/folderTree';
 
 // React 19 の act 環境フラグを有効化。
 (

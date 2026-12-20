@@ -8,7 +8,7 @@ import {
   FolderContentsTable,
   type FolderContentsTableProps,
 } from '../FolderContentsTable';
-import type { TreeFolder } from '../../../lib/folders/folderTree';
+import type { TreeFolder } from '../../../../lib/folders/folderTree';
 
 // React 19 の act 環境フラグを有効化。
 (

@@ -34,24 +34,24 @@ import { TagFilterModal } from '../tags/TagFilterModal';
 import {
   FolderContentsTable,
   type FolderContentsTableProps,
-} from './FolderContentsTable';
+} from './list/FolderContentsTable';
 import { FolderCreateModal } from './FolderCreateModal';
-import { FolderHeader } from './FolderHeader';
+import { FolderHeader } from './list/FolderHeader';
 import { FolderMoveModal } from './FolderMoveModal';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
 import { FolderSettingsPanel } from './FolderSettingsPanel';
 import { FolderSubmissionNotice } from '../destination/FolderSubmissionNotice';
-import { FolderToolbar } from './FolderToolbar';
+import { FolderToolbar } from './list/FolderToolbar';
 import {
   FOLDER_VIEW_PANEL_ID,
   FolderViewTabs,
   folderViewTabId,
-} from './FolderViewTabs';
+} from './list/FolderViewTabs';
 import { FolderTree } from './tree/FolderTree';
 import {
   useFolderDocuments,
   type FolderDocumentsLoader,
-} from './useFolderDocuments';
+} from './list/useFolderDocuments';
 import { useFolderOwnership } from './useFolderOwnership';
 import { useFolderTree, type FolderTreeLoaders } from './tree/useFolderTree';
 
