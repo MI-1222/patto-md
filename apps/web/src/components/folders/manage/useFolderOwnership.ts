@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { fetchCurrentUser } from '../../lib/api/client';
-import { isFolderOwner } from '../../lib/folders/folderManage';
+import { fetchCurrentUser } from '../../../lib/api/client';
+import { isFolderOwner } from '../../../lib/folders/folderManage';
 
 /** フォルダの所有者の識別子。匿名で作られたフォルダでは、両方とも `null`。 */
 export interface FolderOwnerRef {

@@ -15,7 +15,7 @@ import { usePublishDestination } from '../destination/usePublishDestination';
 
 /** フォルダの作成のモーダル。「作る」を押すまで使わないため、開いたときに読み込む。 */
 const FolderCreateModal = lazy(() =>
-  import('../folders/FolderCreateModal').then((module) => ({
+  import('../folders/manage/FolderCreateModal').then((module) => ({
     default: module.FolderCreateModal,
   })),
 );

@@ -11,26 +11,26 @@ import {
   type FolderResponse,
   type FolderVisibility,
 } from '@patto-md/shared';
-import { fetchFolder } from '../../lib/api/client';
+import { fetchFolder } from '../../../lib/api/client';
 import {
   addFolderAlias,
   deleteFolder,
   fetchOwnedFolders,
   removeFolderAlias,
   updateFolder,
-} from '../../lib/api/folderAdmin';
-import { describeEffectiveVisibility } from '../../lib/folders/folderManage';
+} from '../../../lib/api/folderAdmin';
+import { describeEffectiveVisibility } from '../../../lib/folders/folderManage';
 import {
   buildFolderUpdate,
   toSettingsValues,
   type FolderSettingsErrors,
   type FolderSettingsOriginal,
   type FolderSettingsValues,
-} from '../../lib/folders/folderSettingsForm';
+} from '../../../lib/folders/folderSettingsForm';
 import {
   buildFolderPath,
   FOLDER_VISIBILITY_LABELS,
-} from '../../lib/folders/folderView';
+} from '../../../lib/folders/folderView';
 import { FolderTagManager } from './FolderTagManager';
 
 /** フォルダの設定の画面の `props` 定義。 */

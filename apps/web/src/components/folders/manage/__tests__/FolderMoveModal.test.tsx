@@ -3,16 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { FolderListItem } from '@patto-md/shared';
-import { ApiError } from '../../../lib/api/client';
+import { ApiError } from '../../../../lib/api/client';
 import {
   FolderConfirmRequiredError,
   fetchOwnedFolders,
   moveFolder,
-} from '../../../lib/api/folderAdmin';
+} from '../../../../lib/api/folderAdmin';
 import { FolderMoveModal, type FolderMoveModalProps } from '../FolderMoveModal';
 
-vi.mock('../../../lib/api/folderAdmin', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../lib/api/folderAdmin')>()),
+vi.mock('../../../../lib/api/folderAdmin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../lib/api/folderAdmin')>()),
   fetchOwnedFolders: vi.fn(),
   moveFolder: vi.fn(),
 }));

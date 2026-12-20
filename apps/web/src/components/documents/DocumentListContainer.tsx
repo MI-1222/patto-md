@@ -58,7 +58,7 @@ import {
   SearchIcon,
   UserCheckIcon,
 } from '../svg/ActionIcons';
-import { FolderCreateModal } from '../folders/FolderCreateModal';
+import { FolderCreateModal } from '../folders/manage/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { BulkActionBar } from './bulk/BulkActionBar';
 import { BulkDeleteModal } from './bulk/BulkDeleteModal';

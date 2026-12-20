@@ -35,11 +35,11 @@ import {
   FolderContentsTable,
   type FolderContentsTableProps,
 } from './list/FolderContentsTable';
-import { FolderCreateModal } from './FolderCreateModal';
+import { FolderCreateModal } from './manage/FolderCreateModal';
 import { FolderHeader } from './list/FolderHeader';
-import { FolderMoveModal } from './FolderMoveModal';
+import { FolderMoveModal } from './manage/FolderMoveModal';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
-import { FolderSettingsPanel } from './FolderSettingsPanel';
+import { FolderSettingsPanel } from './manage/FolderSettingsPanel';
 import { FolderSubmissionNotice } from '../destination/FolderSubmissionNotice';
 import { FolderToolbar } from './list/FolderToolbar';
 import {
@@ -52,7 +52,7 @@ import {
   useFolderDocuments,
   type FolderDocumentsLoader,
 } from './list/useFolderDocuments';
-import { useFolderOwnership } from './useFolderOwnership';
+import { useFolderOwnership } from './manage/useFolderOwnership';
 import { useFolderTree, type FolderTreeLoaders } from './tree/useFolderTree';
 
 /** フォルダのページの `props` 定義。 */

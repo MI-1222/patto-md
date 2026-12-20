@@ -14,17 +14,17 @@ import {
   type FolderListItem,
   type FolderVisibility,
 } from '@patto-md/shared';
-import { createFolder, fetchOwnedFolders } from '../../lib/api/folderAdmin';
+import { createFolder, fetchOwnedFolders } from '../../../lib/api/folderAdmin';
 import {
   validateFolderCreateForm,
   type FolderFormErrors,
-} from '../../lib/folders/folderForm';
+} from '../../../lib/folders/folderForm';
 import {
   buildParentOptions,
   describeEffectiveVisibility,
   describeParentOptionReason,
-} from '../../lib/folders/folderManage';
-import { FOLDER_VISIBILITY_LABELS } from '../../lib/folders/folderView';
+} from '../../../lib/folders/folderManage';
+import { FOLDER_VISIBILITY_LABELS } from '../../../lib/folders/folderView';
 
 /** フォルダの作成モーダルの `props` 定義。 */
 export interface FolderCreateModalProps {

@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { AuthUser } from '@patto-md/shared';
-import { ApiError } from '../../../lib/api/client';
+import { ApiError } from '../../../../lib/api/client';
 import { useFolderOwnership } from '../useFolderOwnership';
 
-vi.mock('../../../lib/api/client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../lib/api/client')>()),
+vi.mock('../../../../lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../lib/api/client')>()),
   fetchCurrentUser: vi.fn(),
 }));
-import { fetchCurrentUser } from '../../../lib/api/client';
+import { fetchCurrentUser } from '../../../../lib/api/client';
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }

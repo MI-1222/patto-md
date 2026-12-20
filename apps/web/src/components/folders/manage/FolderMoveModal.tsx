@@ -4,14 +4,14 @@ import {
   FolderConfirmRequiredError,
   fetchOwnedFolders,
   moveFolder,
-} from '../../lib/api/folderAdmin';
+} from '../../../lib/api/folderAdmin';
 import {
   buildParentOptions,
   describeMovePlan,
   describeParentOptionReason,
   planMove,
   type MovePlanDescription,
-} from '../../lib/folders/folderManage';
+} from '../../../lib/folders/folderManage';
 
 /** フォルダの移動モーダルの `props` 定義。 */
 export interface FolderMoveModalProps {

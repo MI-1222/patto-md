@@ -10,12 +10,12 @@ import {
 import { FolderTagManager } from '../FolderTagManager';
 
 const clearTagCandidates = vi.fn();
-vi.mock('../../../lib/documents/tagCandidateCache', () => ({
+vi.mock('../../../../lib/documents/tagCandidateCache', () => ({
   clearTagCandidates: () => clearTagCandidates(),
 }));
 
 const removeFolderTag = vi.fn();
-vi.mock('../../../lib/api/folderAdmin', () => ({
+vi.mock('../../../../lib/api/folderAdmin', () => ({
   removeFolderTag: (...args: unknown[]) => removeFolderTag(...args),
 }));
 

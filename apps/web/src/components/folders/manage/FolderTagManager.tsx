@@ -11,9 +11,9 @@ import {
   MAX_TAGS_PER_FOLDER,
   type TagCountResponse,
 } from '@patto-md/shared';
-import { fetchTagCounts } from '../../lib/api';
-import { removeFolderTag } from '../../lib/api/folderAdmin';
-import { clearTagCandidates } from '../../lib/documents/tagCandidateCache';
+import { fetchTagCounts } from '../../../lib/api';
+import { removeFolderTag } from '../../../lib/api/folderAdmin';
+import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
 
 /** フォルダのタグの管理の `props` 定義。 */
 export interface FolderTagManagerProps {

@@ -8,14 +8,17 @@ import {
   type FolderCreateResponse,
   type FolderListItem,
 } from '@patto-md/shared';
-import { ApiError } from '../../../lib/api/client';
-import { createFolder, fetchOwnedFolders } from '../../../lib/api/folderAdmin';
+import { ApiError } from '../../../../lib/api/client';
+import {
+  createFolder,
+  fetchOwnedFolders,
+} from '../../../../lib/api/folderAdmin';
 import {
   FolderCreateModal,
   type FolderCreateModalProps,
 } from '../FolderCreateModal';
 
-vi.mock('../../../lib/api/folderAdmin', () => ({
+vi.mock('../../../../lib/api/folderAdmin', () => ({
   fetchOwnedFolders: vi.fn(),
   createFolder: vi.fn(),
 }));

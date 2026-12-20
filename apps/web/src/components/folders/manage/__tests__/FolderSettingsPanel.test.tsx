@@ -3,24 +3,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { FolderListItem, FolderResponse } from '@patto-md/shared';
-import { ApiError, fetchFolder } from '../../../lib/api/client';
+import { ApiError, fetchFolder } from '../../../../lib/api/client';
 import {
   addFolderAlias,
   deleteFolder,
   fetchOwnedFolders,
   removeFolderAlias,
   updateFolder,
-} from '../../../lib/api/folderAdmin';
+} from '../../../../lib/api/folderAdmin';
 import {
   FolderSettingsPanel,
   type FolderSettingsPanelProps,
 } from '../FolderSettingsPanel';
 
-vi.mock('../../../lib/api/client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../lib/api/client')>()),
+vi.mock('../../../../lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../lib/api/client')>()),
   fetchFolder: vi.fn(),
 }));
-vi.mock('../../../lib/api/folderAdmin', () => ({
+vi.mock('../../../../lib/api/folderAdmin', () => ({
   addFolderAlias: vi.fn(),
   deleteFolder: vi.fn(),
   fetchOwnedFolders: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock('../../../lib/api/folderAdmin', () => ({
   updateFolder: vi.fn(),
 }));
 // タグの管理の件数は、実際の API に接続させず、タグを 1 件 (rust) だけ含む一覧を返す。
-vi.mock('../../../lib/api', () => ({
+vi.mock('../../../../lib/api', () => ({
   fetchTagCounts: vi.fn(async () => ({
     data: { items: [{ tag: 'rust', count: 3 }], basis: 'all' },
     cacheControl: null,
