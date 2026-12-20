@@ -4,9 +4,11 @@
  * REST と同じ判定を呼び、拒否や失敗の理由をツールのエラーの文言として返す。
  */
 
+import { Buffer } from 'node:buffer';
 import {
   EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE,
   type FolderRecord,
+  MAX_MCP_CONTENT_BYTES,
 } from '@patto-md/shared';
 import type { Context } from 'hono';
 import { authorizeFolderPost } from '../folders/folder-access.ts';
@@ -103,4 +105,19 @@ export async function findMcpStorageQuotaError(
     console.error('MCP 保存容量集計エラー:', error);
     return '保存容量の確認に失敗しました。';
   }
+}
+
+/** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
+export const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / (1024 * 1024)}MiBまでです。`;
+
+/**
+ * 画像パスを置換した後の本文が、MCP の本文の上限を超えるかを判定する。
+ *
+ * 置換で本文は大きくなるため、入力の検査とは別に、保存する直前の本文を検査する。
+ *
+ * @param markdown - 置換後の Markdown 本文。
+ * @returns UTF-8 のバイト数が上限を超える場合は true。
+ */
+export function exceedsStoredContentLimit(markdown: string): boolean {
+  return Buffer.byteLength(markdown, 'utf8') > MAX_MCP_CONTENT_BYTES;
 }

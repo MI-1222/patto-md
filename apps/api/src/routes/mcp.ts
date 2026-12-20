@@ -18,7 +18,6 @@ import { Buffer } from 'node:buffer';
 import {
   type FolderRecord,
   MAX_ATTACHMENTS_PER_DOCUMENT,
-  MAX_MCP_CONTENT_BYTES,
   MAX_TOTAL_FILE_SIZE,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
@@ -51,9 +50,11 @@ import {
   type ProcessedMcpAttachmentRecord,
 } from '../lib/mcp/mcp.ts';
 import {
+  exceedsStoredContentLimit,
   findEditScopeError,
   findFolderPostError,
   findMcpStorageQuotaError,
+  REPLACED_CONTENT_TOO_LARGE_MESSAGE,
 } from '../lib/mcp/tool-checks.ts';
 import type { McpToolContext } from '../lib/mcp/tools/context.ts';
 import { registerManageFolderTool } from '../lib/mcp/tools/manage-folder.ts';
@@ -113,18 +114,6 @@ import type { AppEnv, AuthenticatedDocument } from '../types.ts';
 export const mcpRouter = new Hono<AppEnv>();
 
 /**
- * 画像パスを置換した後の本文が、MCP の本文の上限を超えるかを判定する。
- *
- * 置換で本文は大きくなるため、入力の検査とは別に、保存する直前の本文を検査する。
- *
- * @param markdown - 置換後の Markdown 本文。
- * @returns UTF-8 のバイト数が上限を超える場合は true。
- */
-function exceedsStoredContentLimit(markdown: string): boolean {
-  return Buffer.byteLength(markdown, 'utf8') > MAX_MCP_CONTENT_BYTES;
-}
-
-/**
  * D1 の更新が例外を返した後に、文書が指定の本文キーを指しているかを読み直す。
  *
  * 例外は、更新が確定した後に届くこともある。確定していれば、そのキーの本文は公開中であり削除できない。
@@ -150,9 +139,6 @@ async function confirmContentKey(
     return null;
   }
 }
-
-/** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
-const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / (1024 * 1024)}MiBまでです。`;
 
 mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
 
