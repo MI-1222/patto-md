@@ -28,7 +28,7 @@ import {
   RATE_LIMIT_VERIFY_PASSCODE_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createFolder, findFolderBySlug } from '../src/lib/folder-store.ts';
+import { createFolder, findFolderBySlug } from '../src/lib/folders/folder-store.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import {
   createViewToken,

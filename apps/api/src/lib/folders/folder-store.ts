@@ -26,7 +26,7 @@ import {
   MAX_FOLDERS_PER_OWNER,
   planSubtreePlacement,
 } from '@patto-md/shared';
-import { hashPasscode } from './passcode.ts';
+import { hashPasscode } from '../passcode.ts';
 
 /** ランダムな slug が衝突した場合に、引き直す最大回数。 */
 export const MAX_FOLDER_SLUG_RETRIES = 5;

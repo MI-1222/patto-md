@@ -31,7 +31,7 @@ import {
   removeFolderAlias,
   toFolderResponse,
   updateFolder,
-} from '../src/lib/folder-store.ts';
+} from '../src/lib/folders/folder-store.ts';
 import { verifyPasscode } from '../src/lib/passcode.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 

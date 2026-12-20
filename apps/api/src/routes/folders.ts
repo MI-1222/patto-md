@@ -35,7 +35,7 @@ import {
   errorBody,
   hasFolderViewAccess,
   resolveRequester,
-} from '../lib/folder-access.ts';
+} from '../lib/folders/folder-access.ts';
 import { revokeFolderCollabSessions } from '../collab/collab-revoke.ts';
 import {
   addFolderAlias,
@@ -69,7 +69,7 @@ import {
   updateFolder,
   type FolderOwner,
   resolveAccessRoot,
-} from '../lib/folder-store.ts';
+} from '../lib/folders/folder-store.ts';
 import { verifyPasscode } from '../lib/passcode.ts';
 import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
 import { respondIfProtectedFolderSlugReserved } from '../middlewares/edit-scope.ts';

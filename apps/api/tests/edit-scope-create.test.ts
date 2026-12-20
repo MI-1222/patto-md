@@ -15,7 +15,7 @@ import {
   hashToken,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createFolder } from '../src/lib/folder-store.ts';
+import { createFolder } from '../src/lib/folders/folder-store.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

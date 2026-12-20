@@ -103,7 +103,7 @@ import {
   removeTagFromFolderDocuments,
   resolveAccessRoot,
   updateFolder,
-} from '../lib/folder-store.ts';
+} from '../lib/folders/folder-store.ts';
 import {
   buildManagedScope,
   listManagedDocuments,
@@ -116,7 +116,7 @@ import {
   toSingleLine,
 } from '../lib/mcp/mcp-format.ts';
 import { isEditAllowedInFolder } from '../lib/edit-scope.ts';
-import { authorizeFolderPost } from '../lib/folder-access.ts';
+import { authorizeFolderPost } from '../lib/folders/folder-access.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   InvalidSiteConfigError,

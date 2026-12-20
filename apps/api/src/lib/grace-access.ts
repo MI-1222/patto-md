@@ -9,8 +9,8 @@
 
 import type { Context } from 'hono';
 import { extractBearerToken } from './bearer.ts';
-import { authorizeFolderAdmin } from './folder-access.ts';
-import { findFolderById } from './folder-store.ts';
+import { authorizeFolderAdmin } from './folders/folder-access.ts';
+import { findFolderById } from './folders/folder-store.ts';
 import { isPat } from './pat.ts';
 import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';

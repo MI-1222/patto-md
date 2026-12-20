@@ -10,8 +10,8 @@ import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
 import { extractBearerToken } from './auth.ts';
-import { authorizeFolderAdmin, hasFolderViewAccess } from './folder-access.ts';
-import { findFolderBySlug } from './folder-store.ts';
+import { authorizeFolderAdmin, hasFolderViewAccess } from './folders/folder-access.ts';
+import { findFolderBySlug } from './folders/folder-store.ts';
 import { isPat, parseUserId } from './pat.ts';
 
 /** 利用者の確認の結果。失敗したときは、そのまま返す応答を持つ。 */

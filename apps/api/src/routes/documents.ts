@@ -98,13 +98,13 @@ import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   resolveAllowAnonymousUpload,
 } from '../lib/site-config.ts';
-import { authorizeFolderPost } from '../lib/folder-access.ts';
+import { authorizeFolderPost } from '../lib/folders/folder-access.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
   findFolderById,
   isFolderTagLimitError,
   isForeignKeyError,
-} from '../lib/folder-store.ts';
+} from '../lib/folders/folder-store.ts';
 import {
   buildRevisionStatements,
   discardRevisionObjects,

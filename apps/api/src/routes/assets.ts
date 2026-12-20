@@ -4,8 +4,8 @@ import {
   authorizeFolderAdmin,
   errorBody,
   hasFolderViewAccess,
-} from '../lib/folder-access.ts';
-import { findFolderById } from '../lib/folder-store.ts';
+} from '../lib/folders/folder-access.ts';
+import { findFolderById } from '../lib/folders/folder-store.ts';
 import { calculateAssetCacheControl } from '../lib/cache.ts';
 import {
   getR2AssetResponse,

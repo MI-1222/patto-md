@@ -31,7 +31,7 @@ import {
   listFolderAliases,
   moveFolder,
   updateFolder,
-} from '../src/lib/folder-store.ts';
+} from '../src/lib/folders/folder-store.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 所有者 A。 */

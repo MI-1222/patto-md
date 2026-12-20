@@ -18,7 +18,7 @@ import {
   hashToken,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { createFolder, findFolderById } from '../src/lib/folder-store.ts';
+import { createFolder, findFolderById } from '../src/lib/folders/folder-store.ts';
 import { hashPasscode } from '../src/lib/passcode.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import {
