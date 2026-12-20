@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { Hono } from 'hono';
 import {
-  createTurnstileMiddleware,
   isLocalOrPrivateIp,
   TURNSTILE_TEST_SECRET_KEY_BLOCK,
   TURNSTILE_TEST_SECRET_KEY_PASS,
@@ -12,6 +11,7 @@ import {
   type TurnstileBindings,
   verifyTurnstileToken,
 } from '../src/lib/http/turnstile.ts';
+import { createTurnstileMiddleware } from '../src/middlewares/turnstile.ts';
 
 describe('Turnstile IP 判定処理 (isLocalOrPrivateIp)', () => {
   test('ローカルホストおよびループバックアドレスを正しく検出すること。', () => {
