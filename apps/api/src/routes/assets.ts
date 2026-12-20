@@ -16,8 +16,8 @@ import {
   canAccessExpiredDocument,
   isDocumentOwnerPat,
 } from '../lib/documents/grace-access.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
+import { resolveSessionUser } from '../lib/auth/request-user.ts';
 
 /** 保護のフォルダの添付をブラウザに保存させる最大の秒数。 */
 const PROTECTED_ASSET_MAX_AGE_SECONDS = 60;

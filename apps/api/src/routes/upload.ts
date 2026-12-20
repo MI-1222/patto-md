@@ -26,8 +26,8 @@ import {
   createPatUserRateLimitMiddleware,
 } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
+import { resolveSessionUser } from '../lib/auth/request-user.ts';
 
 /** ファイルアップロード関連のサブルーター。 */
 export const uploadRouter = new Hono<AppEnv>();

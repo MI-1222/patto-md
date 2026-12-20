@@ -6,8 +6,6 @@
 
 import type { AuthUser, FolderRecord } from '@patto-md/shared';
 import type { Context } from 'hono';
-import { resolvePatAuth } from '../../middlewares/pat-auth.ts';
-import { resolveSessionUser } from '../../middlewares/session.ts';
 import type { AppEnv } from '../../types.ts';
 import { extractBearerToken } from '../auth/bearer.ts';
 import {
@@ -16,6 +14,7 @@ import {
 } from '../folders/folder-access.ts';
 import { findFolderBySlug } from '../folders/read.ts';
 import { isPat, parseUserId } from '../auth/pat.ts';
+import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
 
 /** 利用者の確認の結果。失敗したときは、そのまま返す応答を持つ。 */
 export type ListReaderResult =

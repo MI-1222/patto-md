@@ -116,10 +116,7 @@ import {
 } from '../lib/documents/document-revisions.ts';
 import { hashPasscode, verifyPasscode } from '../lib/auth/passcode.ts';
 import { isPat, parseUserId } from '../lib/auth/pat.ts';
-import {
-  createPatUserRateLimitMiddleware,
-  resolvePatAuth,
-} from '../middlewares/pat-auth.ts';
+import { createPatUserRateLimitMiddleware } from '../middlewares/pat-auth.ts';
 import {
   copyR2Object,
   createUniqueR2Key,
@@ -182,9 +179,12 @@ import {
   respondIfEditNotAllowedInFolder,
 } from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
-import { resolveSessionUser } from '../middlewares/session.ts';
 import { createTurnstileMiddleware } from '../middlewares/turnstile.ts';
 import type { AppEnv } from '../types.ts';
+import {
+  resolvePatAuth,
+  resolveSessionUser,
+} from '../lib/auth/request-user.ts';
 
 /** ドキュメント管理関連のサブルーター。 */
 export const documentsRouter = new Hono<AppEnv>();

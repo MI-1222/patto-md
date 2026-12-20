@@ -28,7 +28,6 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { resolvePatAuth } from '../middlewares/pat-auth.ts';
 import {
   getOAuthStrategy,
   resolveOAuthCredentials,
@@ -43,6 +42,7 @@ import { resolveJwtSecret } from '../lib/auth/view-token.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { authSessionMiddleware } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
+import { resolvePatAuth } from '../lib/auth/request-user.ts';
 
 /** OAuth認証ルーター。 */
 export const authRouter = new Hono<AppEnv>();

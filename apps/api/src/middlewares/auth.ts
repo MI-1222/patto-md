@@ -11,9 +11,11 @@ import { extractBearerToken } from '../lib/auth/bearer.ts';
 import { authorizeFolderAdmin } from '../lib/folders/folder-access.ts';
 import { findFolderById } from '../lib/folders/read.ts';
 import { isPat } from '../lib/auth/pat.ts';
-import { resolvePatAuth } from './pat-auth.ts';
-import { resolveSessionUser } from './session.ts';
 import type { AppEnv, AuthenticatedDocument } from '../types.ts';
+import {
+  resolvePatAuth,
+  resolveSessionUser,
+} from '../lib/auth/request-user.ts';
 
 /**
  * ドキュメント操作に必要な権限を検証する Hono ミドルウェアを生成する。
