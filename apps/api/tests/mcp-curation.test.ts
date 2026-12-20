@@ -29,6 +29,7 @@ import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';
 import { createMemoryR2 } from './helpers/memory-r2.ts';
+import { createRacingDb, type RacingDbHooks } from './helpers/racing-db.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
@@ -58,36 +59,9 @@ function createMcpApi(envOverrides: Record<string, unknown> = {}) {
   const bucket = createMemoryR2();
   const app = new Hono<AppEnv>();
   app.route('/api/mcp', mcpRouter);
-  /** `batch` の直前に 1 度だけ実行する処理。確認の後に起きる別の操作を再現する。 */
-  const hooks: {
-    beforeBatch: (() => void) | null;
-    /** 真を返す SQL の `prepare` を、送出させる。 */
-    failPrepare: ((query: string) => boolean) | null;
-    /** `prepare` の直前に呼ぶ。認可の後に起きる別の操作を再現する。 */
-    onPrepare: ((query: string) => void) | null;
-  } = { beforeBatch: null, failPrepare: null, onPrepare: null };
-  const racingDb = new Proxy(db, {
-    get(target, property, receiver) {
-      if (property === 'prepare') {
-        return (query: string) => {
-          if (hooks.failPrepare?.(query)) {
-            throw new Error('D1 の準備に失敗: テストで注入');
-          }
-          hooks.onPrepare?.(query);
-          return target.prepare(query);
-        };
-      }
-      if (property === 'batch') {
-        return (...args: Parameters<typeof db.batch>) => {
-          const hook = hooks.beforeBatch;
-          hooks.beforeBatch = null;
-          hook?.();
-          return target.batch(...args);
-        };
-      }
-      return Reflect.get(target, property, receiver);
-    },
-  });
+  /** `batch` の直前などに実行する処理。確認の後に起きる別の操作を再現する。 */
+  const hooks: RacingDbHooks = {};
+  const racingDb = createRacingDb(db, hooks);
   const env = {
     DB: racingDb,
     BUCKET: bucket,

@@ -17,6 +17,7 @@ import {
 } from '../src/lib/documents/document-revisions.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createRacingDb, type RacingDbHooks } from './helpers/racing-db.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { nextClientIp } from './helpers/request.ts';
 
@@ -42,34 +43,14 @@ function createApi() {
   const objects = new Map<string, string>();
   /** `put` を受けたキーの記録。 */
   const putKeys: string[] = [];
-  const hooks: {
+  const hooks: RacingDbHooks & {
     beforeHead?: () => void;
     /** 次の `get` の直前に 1 度だけ呼ぶ。 */
     beforeGet?: () => void;
     /** 真を返すキーの `get` を、例外にする。 */
     failGet?: (key: string) => boolean;
-    /** `true` の間、D1 の batch を、何も書き込まずに失敗させる。 */
-    failBatch?: boolean;
-    /** `true` の間、D1 の batch が確定した後に、失敗を返す。 */
-    failAfterBatch?: boolean;
   } = {};
-  const db = new Proxy(baseDb, {
-    get(target, property, receiver) {
-      if (property === 'batch') {
-        return async (...args: Parameters<typeof baseDb.batch>) => {
-          if (hooks.failBatch) {
-            throw new Error('D1 の batch の失敗: テストで注入');
-          }
-          const results = await target.batch(...args);
-          if (hooks.failAfterBatch) {
-            throw new Error('確定後の切断: テストで注入');
-          }
-          return results;
-        };
-      }
-      return Reflect.get(target, property, receiver);
-    },
-  });
+  const db = createRacingDb(baseDb, hooks);
   const bucket = {
     head: async (key: string) => {
       const hook = hooks.beforeHead;
