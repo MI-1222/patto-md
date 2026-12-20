@@ -60,7 +60,6 @@ function item(id: string, overrides: Partial<DocumentListItem> = {}) {
 describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   /** 整理、再公開、削除の要求。 */
   let requests: { url: string; init?: RequestInit }[];
   /** 文書の ID ごとに、要求を失敗させる状態コード。 */
@@ -88,7 +87,6 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
@@ -105,21 +103,24 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       limit: 12,
       hasNext: false,
     };
-    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      const method = init?.method;
-      if (method === 'PATCH' || method === 'POST' || method === 'DELETE') {
-        requests.push({ url: String(url), init });
-        const id = /\/api\/documents\/([^/]+)/.exec(String(url))?.[1] ?? '';
-        const status = failingIds[id];
-        return status
-          ? Response.json(
-              { error: { message: '操作を受け付けられませんでした。' } },
-              { status },
-            )
-          : new Response(JSON.stringify({ ok: true }), { status: 200 });
-      }
-      return new Response(JSON.stringify(data), { status: 200 });
-    }) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const method = init?.method;
+        if (method === 'PATCH' || method === 'POST' || method === 'DELETE') {
+          requests.push({ url: String(url), init });
+          const id = /\/api\/documents\/([^/]+)/.exec(String(url))?.[1] ?? '';
+          const status = failingIds[id];
+          return status
+            ? Response.json(
+                { error: { message: '操作を受け付けられませんでした。' } },
+                { status },
+              )
+            : new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify(data), { status: 200 });
+      }),
+    );
     await act(async () => {
       root.render(
         <DocumentListContainer

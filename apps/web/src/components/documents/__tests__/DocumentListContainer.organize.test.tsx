@@ -48,7 +48,6 @@ function item(id: string, overrides: Partial<DocumentListItem> = {}) {
 describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     clearTagCandidates();
@@ -66,7 +65,6 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
@@ -82,9 +80,10 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
       limit: 12,
       hasNext: false,
     };
-    globalThis.fetch = vi.fn(
-      async () => new Response(JSON.stringify(data), { status: 200 }),
-    ) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(data), { status: 200 })),
+    );
     await act(async () => {
       root.render(
         <DocumentListContainer
@@ -217,18 +216,21 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
     await renderList([item('mine12345678', { tags: ['設計'] })]);
     await clickRowItem('整理', 0);
     const requests: { url: string; init?: RequestInit }[] = [];
-    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      requests.push({ url: String(url), init });
-      return new Response(
-        JSON.stringify({
-          id: 'mine12345678',
-          folderId: null,
-          tags: ['設計', '運用'],
-          updatedAt: '2026-12-02T00:00:00.000Z',
-        }),
-        { status: 200 },
-      );
-    }) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        requests.push({ url: String(url), init });
+        return new Response(
+          JSON.stringify({
+            id: 'mine12345678',
+            folderId: null,
+            tags: ['設計', '運用'],
+            updatedAt: '2026-12-02T00:00:00.000Z',
+          }),
+          { status: 200 },
+        );
+      }),
+    );
     const reload = vi.fn();
     vi.stubGlobal('location', { ...window.location, reload });
 

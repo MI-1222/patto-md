@@ -28,7 +28,6 @@ describe('同時編集の入口(`CollabContainer`)', () => {
   let root: Root;
   let room: FakeRoom;
   let routes: Record<string, () => Response>;
-  const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
 
   beforeEach(() => {
@@ -44,11 +43,14 @@ describe('同時編集の入口(`CollabContainer`)', () => {
       [`/api/documents/${DOC_ID}/collab/ticket`]: () =>
         json({ ticket: 't', expiresAt: 'x', role: 'modify' }),
     };
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(String(input)).pathname;
-      const route = routes[path];
-      return route ? route() : json({}, 404);
-    }) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        const route = routes[path];
+        return route ? route() : json({}, 404);
+      }),
+    );
     globalThis.WebSocket = class {
       constructor(url: string) {
         return room.createSocket(url) as unknown as WebSocket;
@@ -61,7 +63,6 @@ describe('同時編集の入口(`CollabContainer`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     globalThis.WebSocket = originalWebSocket;
     window.localStorage.clear();
     vi.restoreAllMocks();

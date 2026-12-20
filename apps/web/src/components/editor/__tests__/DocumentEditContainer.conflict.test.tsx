@@ -116,7 +116,6 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
   let container: HTMLDivElement;
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     container = document.createElement('div');
@@ -137,7 +136,6 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.localStorage.clear();
   });
 
@@ -154,7 +152,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
       headers: new Headers(),
       json: async () => document,
     } as unknown as Response);
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   }
 
   /** 編集コンテナを描画する。 */

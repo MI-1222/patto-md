@@ -43,14 +43,8 @@ function createVirtualFile(
 }
 
 describe('Direct Uploadとコミットパイプラインの統合フロー検証', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     vi.restoreAllMocks();
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
   });
 
   it('解決済み画像とMarkdownがR2へ並列アップロードされ、コミットまで完了すること', async () => {
@@ -101,9 +95,9 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     /** 署名を求めたファイルの名前。 */
     const signedNames: string[] = [];
 
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const body = JSON.parse(init?.body as string) as {
             files: { name: string; size: number; type: string }[];
@@ -161,7 +155,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           ok: false,
           status: 404,
         } as Response;
-      });
+      }),
+    );
 
     const progressLogs: PublishProgressInfo[] = [];
 
@@ -288,7 +283,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const assetFiles = new Map([[heic.relativePath, heic]]);
     const parseResult = await parseMarkdown(mdContent);
     const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     await expect(
       executePublishPipeline({
@@ -318,7 +313,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parseResult = await parseMarkdown(mdContent);
     const reconciliation = reconcileAssets(parseResult.imageRefs, [asset]);
     const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     await expect(
       executePublishPipeline({
@@ -391,7 +386,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     async ({ fileName, content }) => {
       const { createImageBitmapMock, restore } =
         mockCanvasEncodingEnvironment();
-      globalThis.fetch = vi.fn();
+      vi.stubGlobal('fetch', vi.fn());
       try {
         const params = await preparePublishWithImage(fileName, content);
 
@@ -407,7 +402,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
   );
 
   it('原本のメタデータを除去できない画像は、署名の前に ImageMetadataError で中止。', async () => {
-    globalThis.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
     const params = await preparePublishWithImage('broken.png', 'not-an-image');
 
     await expect(executePublishPipeline(params)).rejects.toThrow(
@@ -449,47 +444,50 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     expect(reconciliation.resolved.size).toBe(1);
     expect(reconciliation.missing.length).toBe(1);
 
-    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
-      if (url.includes('/api/upload/sign')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            files: [
-              {
-                fileId: 'uuid-img-1',
-                fileName: 'exists.png',
-                r2Key: 'temp/uploads/uuid-img-1/exists.png',
-                uploadUrl: 'https://r2.example.com/put-1',
-              },
-              {
-                fileId: 'uuid-md',
-                fileName: 'doc.md',
-                r2Key: 'temp/uploads/uuid-md/doc.md',
-                uploadUrl: 'https://r2.example.com/put-2',
-              },
-            ],
-          }),
-        } as Response;
-      }
-      if (url.startsWith('https://r2.example.com/put-')) {
-        return { ok: true, status: 200 } as Response;
-      }
-      if (url.includes('/api/documents')) {
-        return {
-          ok: true,
-          status: 201,
-          json: async () => ({
-            id: 'partialSlug',
-            url: '/p/partialSlug',
-            title: '容認テスト',
-            expiresAt: null,
-            createdAt: '2026-10-29T00:00:00.000Z',
-          }),
-        } as Response;
-      }
-      return { ok: false, status: 404 } as Response;
-    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/api/upload/sign')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              files: [
+                {
+                  fileId: 'uuid-img-1',
+                  fileName: 'exists.png',
+                  r2Key: 'temp/uploads/uuid-img-1/exists.png',
+                  uploadUrl: 'https://r2.example.com/put-1',
+                },
+                {
+                  fileId: 'uuid-md',
+                  fileName: 'doc.md',
+                  r2Key: 'temp/uploads/uuid-md/doc.md',
+                  uploadUrl: 'https://r2.example.com/put-2',
+                },
+              ],
+            }),
+          } as Response;
+        }
+        if (url.startsWith('https://r2.example.com/put-')) {
+          return { ok: true, status: 200 } as Response;
+        }
+        if (url.includes('/api/documents')) {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              id: 'partialSlug',
+              url: '/p/partialSlug',
+              title: '容認テスト',
+              expiresAt: null,
+              createdAt: '2026-10-29T00:00:00.000Z',
+            }),
+          } as Response;
+        }
+        return { ok: false, status: 404 } as Response;
+      }),
+    );
 
     const result = await executePublishPipeline({
       parsedFiles,
@@ -526,9 +524,9 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const signedNames: string[] = [];
     /** アップロードした本文。 */
     let uploadedMarkdown: string | null = null;
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const body = JSON.parse(init?.body as string) as {
             files: { name: string }[];
@@ -562,7 +560,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           }),
           { status: 201 },
         );
-      });
+      }),
+    );
 
     await executePublishPipeline({
       parsedFiles,
@@ -596,28 +595,31 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const parseResult = await parseMarkdown(mdContent);
     const reconciliation = reconcileAssets(parseResult.imageRefs, new Map());
 
-    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
-      if (url.includes('/api/upload/sign')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            files: [
-              {
-                fileId: 'uuid-md',
-                fileName: 'test.md',
-                r2Key: 'temp/uploads/uuid-md/test.md',
-                uploadUrl: 'https://r2.example.com/put-fail',
-              },
-            ],
-          }),
-        } as Response;
-      }
-      if (url.startsWith('https://r2.example.com/put-fail')) {
-        return { ok: false, status: 500 } as Response;
-      }
-      return { ok: false, status: 404 } as Response;
-    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/api/upload/sign')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              files: [
+                {
+                  fileId: 'uuid-md',
+                  fileName: 'test.md',
+                  r2Key: 'temp/uploads/uuid-md/test.md',
+                  uploadUrl: 'https://r2.example.com/put-fail',
+                },
+              ],
+            }),
+          } as Response;
+        }
+        if (url.startsWith('https://r2.example.com/put-fail')) {
+          return { ok: false, status: 500 } as Response;
+        }
+        return { ok: false, status: 404 } as Response;
+      }),
+    );
 
     await expect(
       executePublishPipeline({
@@ -705,9 +707,9 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
       const parseResult = await parseMarkdown(mdContent);
       const reconciliation = reconcileAssets(parseResult.imageRefs, assetFiles);
 
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation(async (url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
           if (url.includes('/api/upload/sign')) {
             const body = JSON.parse(init?.body as string);
             expect(body.files[0].type).toBe('image/svg+xml');
@@ -757,7 +759,8 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
           }
 
           return { ok: false, status: 404 } as Response;
-        });
+        }),
+      );
 
       const result = await executePublishPipeline({
         parsedFiles,
@@ -799,51 +802,54 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
 
       let capturedSignHeaders: HeadersInit | undefined;
 
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation(
-          async (input: RequestInfo | URL, init?: RequestInit) => {
-            const url = String(input);
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockImplementation(
+            async (input: RequestInfo | URL, init?: RequestInit) => {
+              const url = String(input);
 
-            if (url.includes('/api/upload/sign')) {
-              capturedSignHeaders = init?.headers;
-              return {
-                ok: true,
-                status: 200,
-                json: async () => ({
-                  files: [
-                    {
-                      fileId: 'mock-file-1',
-                      fileName: 'doc.md',
-                      r2Key: 'temp/uploads/mock-file-1/doc.md',
-                      uploadUrl: 'https://r2.example.com/put-doc',
-                    },
-                  ],
-                }),
-              } as Response;
-            }
+              if (url.includes('/api/upload/sign')) {
+                capturedSignHeaders = init?.headers;
+                return {
+                  ok: true,
+                  status: 200,
+                  json: async () => ({
+                    files: [
+                      {
+                        fileId: 'mock-file-1',
+                        fileName: 'doc.md',
+                        r2Key: 'temp/uploads/mock-file-1/doc.md',
+                        uploadUrl: 'https://r2.example.com/put-doc',
+                      },
+                    ],
+                  }),
+                } as Response;
+              }
 
-            if (url.startsWith('https://r2.example.com/put-')) {
-              return { ok: true, status: 200 } as Response;
-            }
+              if (url.startsWith('https://r2.example.com/put-')) {
+                return { ok: true, status: 200 } as Response;
+              }
 
-            if (url.includes('/api/documents')) {
-              return {
-                ok: true,
-                status: 201,
-                json: async () => ({
-                  id: 'tokenDocSlug',
-                  url: '/p/tokenDocSlug',
-                  title: 'トークン検証ドキュメント',
-                  expiresAt: null,
-                  createdAt: '2026-10-30T00:00:00.000Z',
-                }),
-              } as Response;
-            }
+              if (url.includes('/api/documents')) {
+                return {
+                  ok: true,
+                  status: 201,
+                  json: async () => ({
+                    id: 'tokenDocSlug',
+                    url: '/p/tokenDocSlug',
+                    title: 'トークン検証ドキュメント',
+                    expiresAt: null,
+                    createdAt: '2026-10-30T00:00:00.000Z',
+                  }),
+                } as Response;
+              }
 
-            return { ok: false, status: 404 } as Response;
-          },
-        );
+              return { ok: false, status: 404 } as Response;
+            },
+          ),
+      );
 
       const result = await executePublishPipeline({
         parsedFiles,
@@ -934,65 +940,68 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
         let putBodyMime = '';
         let replacedMarkdownText = '';
 
-        globalThis.fetch = vi
-          .fn()
-          .mockImplementation(async (url: string, init?: RequestInit) => {
-            if (url.includes('/api/upload/sign')) {
-              const body = JSON.parse(init?.body as string);
-              signedFileName = body.files[0].name;
-              return {
-                ok: true,
-                status: 200,
-                json: async () => ({
-                  files: [
-                    {
-                      fileId: 'photo-uuid',
-                      fileName: body.files[0].name,
-                      r2Key: `exp-7d/uploads/uuid/${body.files[0].name}`,
-                      uploadUrl: 'https://r2.example.com/put-photo',
-                    },
-                    {
-                      fileId: 'md-uuid',
-                      fileName: 'test.md',
-                      r2Key: 'exp-7d/uploads/uuid/test.md',
-                      uploadUrl: 'https://r2.example.com/put-md',
-                    },
-                  ],
-                }),
-              } as Response;
-            }
+        vi.stubGlobal(
+          'fetch',
+          vi
+            .fn()
+            .mockImplementation(async (url: string, init?: RequestInit) => {
+              if (url.includes('/api/upload/sign')) {
+                const body = JSON.parse(init?.body as string);
+                signedFileName = body.files[0].name;
+                return {
+                  ok: true,
+                  status: 200,
+                  json: async () => ({
+                    files: [
+                      {
+                        fileId: 'photo-uuid',
+                        fileName: body.files[0].name,
+                        r2Key: `exp-7d/uploads/uuid/${body.files[0].name}`,
+                        uploadUrl: 'https://r2.example.com/put-photo',
+                      },
+                      {
+                        fileId: 'md-uuid',
+                        fileName: 'test.md',
+                        r2Key: 'exp-7d/uploads/uuid/test.md',
+                        uploadUrl: 'https://r2.example.com/put-md',
+                      },
+                    ],
+                  }),
+                } as Response;
+              }
 
-            if (url === 'https://r2.example.com/put-photo') {
-              putBodyMime = (init?.headers as Record<string, string>)[
-                'Content-Type'
-              ];
-              return { ok: true, status: 200 } as Response;
-            }
+              if (url === 'https://r2.example.com/put-photo') {
+                putBodyMime = (init?.headers as Record<string, string>)[
+                  'Content-Type'
+                ];
+                return { ok: true, status: 200 } as Response;
+              }
 
-            if (url === 'https://r2.example.com/put-md') {
-              const bodyBlob = init?.body as Blob;
-              replacedMarkdownText = await bodyBlob.text();
-              return { ok: true, status: 200 } as Response;
-            }
+              if (url === 'https://r2.example.com/put-md') {
+                const bodyBlob = init?.body as Blob;
+                replacedMarkdownText = await bodyBlob.text();
+                return { ok: true, status: 200 } as Response;
+              }
 
-            if (url.includes('/api/documents')) {
-              return {
-                ok: true,
-                status: 201,
-                json: async () => ({
-                  id: 'webpDoc',
-                  url: '/p/webpDoc',
-                  title: '最適化検証',
-                  editToken: 'token',
-                  modifyToken: 'modToken',
-                  expiresAt: '2026-11-07T00:00:00.000Z',
-                  createdAt: '2026-10-31T00:00:00.000Z',
-                }),
-              } as Response;
-            }
+              if (url.includes('/api/documents')) {
+                return {
+                  ok: true,
+                  status: 201,
+                  json: async () => ({
+                    id: 'webpDoc',
+                    url: '/p/webpDoc',
+                    title: '最適化検証',
+                    editToken: 'token',
+                    modifyToken: 'modToken',
+                    expiresAt: '2026-11-07T00:00:00.000Z',
+                    createdAt: '2026-10-31T00:00:00.000Z',
+                  }),
+                } as Response;
+              }
 
-            return { ok: false, status: 404 } as Response;
-          });
+              return { ok: false, status: 404 } as Response;
+            }),
+        );
 
         const progressHistory: string[] = [];
         await executePublishPipeline({
@@ -1026,10 +1035,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
 });
 
 describe('本文の署名で申告する大きさ', () => {
-  const originalFetch = globalThis.fetch;
-
   afterEach(() => {
-    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 
@@ -1060,9 +1066,9 @@ describe('本文の署名で申告する大きさ', () => {
     /** PUT した本体。キーは URL。 */
     const uploadedBodies = new Map<string, Blob>();
 
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           const body = JSON.parse(init?.body as string) as {
             files: { name: string; size: number; type: string }[];
@@ -1104,7 +1110,8 @@ describe('本文の署名で申告する大きさ', () => {
           return Response.json(response, { status: 201 });
         }
         return new Response(null, { status: 404 });
-      });
+      }),
+    );
 
     await executePublishPipeline({
       parsedFiles: {

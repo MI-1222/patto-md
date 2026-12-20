@@ -31,7 +31,6 @@ const USER: AuthUser = {
 describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -44,7 +43,7 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     fetchMock = vi.fn(
       async () => new Response(JSON.stringify(EMPTY_LIST), { status: 200 }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(async () => {
@@ -52,7 +51,6 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });

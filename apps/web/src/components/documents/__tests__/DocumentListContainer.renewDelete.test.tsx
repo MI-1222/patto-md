@@ -51,7 +51,6 @@ function item(id: string, overrides: Partial<DocumentListItem> = {}) {
 describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   /** 再公開と削除の要求。 */
   let requests: { url: string; init?: RequestInit }[];
   /** 再公開と削除の要求の応答の状態コード。 */
@@ -73,7 +72,6 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
@@ -91,18 +89,21 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       limit: 12,
       hasNext,
     };
-    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).endsWith('/renew') || init?.method === 'DELETE') {
-        requests.push({ url: String(url), init });
-        return adminStatus === 200
-          ? new Response(JSON.stringify({ ok: true }), { status: 200 })
-          : Response.json(
-              { error: { message: '操作を受け付けられませんでした。' } },
-              { status: adminStatus },
-            );
-      }
-      return new Response(JSON.stringify(data), { status: 200 });
-    }) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).endsWith('/renew') || init?.method === 'DELETE') {
+          requests.push({ url: String(url), init });
+          return adminStatus === 200
+            ? new Response(JSON.stringify({ ok: true }), { status: 200 })
+            : Response.json(
+                { error: { message: '操作を受け付けられませんでした。' } },
+                { status: adminStatus },
+              );
+        }
+        return new Response(JSON.stringify(data), { status: 200 });
+      }),
+    );
     await act(async () => {
       root.render(
         <DocumentListContainer

@@ -72,7 +72,6 @@ const OWNED_FOLDERS: FolderListItem[] = [
 describe('自分の文書の有効期限での絞り込み(`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -101,7 +100,7 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
                 : EMPTY_LIST;
       return new Response(JSON.stringify(body), { status: 200 });
     });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(async () => {
@@ -109,7 +108,6 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });

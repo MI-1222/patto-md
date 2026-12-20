@@ -13,7 +13,6 @@ import { DocumentListContainer } from '../DocumentListContainer';
 describe('ドキュメント一覧のページ送り (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   /** 2 ページ分の文書がある一覧の初期データ。ページ送りの操作部を描画させる。 */
   const twoPageData: DocumentListResponse = {
@@ -73,12 +72,15 @@ describe('ドキュメント一覧のページ送り (`DocumentListContainer`)',
     document.body.appendChild(container);
     root = createRoot(container);
 
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      json: async () => ({ ...twoPageData, page: 2 }),
-    } as unknown as Response);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ ...twoPageData, page: 2 }),
+      } as unknown as Response),
+    );
   });
 
   afterEach(async () => {
@@ -86,7 +88,6 @@ describe('ドキュメント一覧のページ送り (`DocumentListContainer`)',
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
@@ -148,12 +149,15 @@ describe('ドキュメント一覧のページ送り (`DocumentListContainer`)',
 
   it('最後のページでは、「次へ」を押せず、現在のページ番号を表示する。', async () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      json: async () => ({ ...twoPageData, page: 2, hasNext: false }),
-    } as unknown as Response);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ ...twoPageData, page: 2, hasNext: false }),
+      } as unknown as Response),
+    );
     await act(async () => {
       root.render(
         <DocumentListContainer
@@ -176,7 +180,6 @@ describe('ドキュメント一覧のページ送り (`DocumentListContainer`)',
 describe('初期ユーザーを渡さない場合の初回の読み込み (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   /** `/api/auth/me` が返すログイン中のユーザー。 */
   const loggedInUser: AuthUser = {
@@ -238,7 +241,7 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
     document.body.appendChild(container);
     root = createRoot(container);
     fetchMock.mockClear();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(async () => {
@@ -246,7 +249,6 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
@@ -273,7 +275,6 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
 describe('自分の文書のみの切り替えを往復したときのページ送り (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   const loggedInUser: AuthUser = {
     provider: 'github',
@@ -350,7 +351,7 @@ describe('自分の文書のみの切り替えを往復したときのページ�
     document.body.appendChild(container);
     root = createRoot(container);
     fetchMock.mockClear();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   });
 
@@ -359,7 +360,6 @@ describe('自分の文書のみの切り替えを往復したときのページ�
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });
