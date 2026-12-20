@@ -5,23 +5,15 @@ import {
   organizeDocument,
   renewDocument,
 } from '../documentAdmin';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 const BASE = 'https://api.example.test';
-
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('文書の管理の API クライアント(`documentAdmin`)', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    fetchMock = installFetchMock();
   });
 
   /** 直前の要求の URL、メソッド、ヘッダー、本文を返す。 */
@@ -43,7 +35,7 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
         tags: ['設計'],
         updatedAt: '2026-12-15T00:00:00.000Z',
       };
-      fetchMock.mockResolvedValue(json(response));
+      fetchMock.mockResolvedValue(jsonResponse(response));
 
       const result = await organizeDocument(
         'doc123456789',
@@ -63,7 +55,7 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
     });
 
     it('トークンが無いときは Authorization を付けず、Cookie の認可に任せる。', async () => {
-      fetchMock.mockResolvedValue(json({}));
+      fetchMock.mockResolvedValue(jsonResponse({}));
 
       await organizeDocument('doc123456789', { folderId: null }, null, BASE);
 
@@ -74,7 +66,10 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
 
     it('失敗したら、API の理由を持つ ApiError にする。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: 'タグの種類の上限を超えます。' } }, 409),
+        jsonResponse(
+          { error: { message: 'タグの種類の上限を超えます。' } },
+          409,
+        ),
       );
 
       await expect(
@@ -121,7 +116,7 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
         expiresAt: '2026-12-22T00:00:00.000Z',
         updatedAt: '2026-12-15T00:00:00.000Z',
       };
-      fetchMock.mockResolvedValue(json(response));
+      fetchMock.mockResolvedValue(jsonResponse(response));
 
       const result = await renewDocument(
         'doc123456789',
@@ -140,7 +135,7 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
 
     it('失敗したら、API の理由を持つ ApiError にする。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: '実体が見つかりません。' } }, 410),
+        jsonResponse({ error: { message: '実体が見つかりません。' } }, 410),
       );
 
       await expect(
@@ -154,7 +149,9 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
 
   describe('削除(`deleteDocument`)', () => {
     it('DELETE で、本文を送らずに削除する。', async () => {
-      fetchMock.mockResolvedValue(json({ success: true, id: 'doc123456789' }));
+      fetchMock.mockResolvedValue(
+        jsonResponse({ success: true, id: 'doc123456789' }),
+      );
 
       const result = await deleteDocument('doc123456789', 'pt_edt_x', BASE);
 
@@ -168,7 +165,7 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
     });
 
     it('失敗したら、既定の文言か API の理由で ApiError にする。', async () => {
-      fetchMock.mockResolvedValue(json({}, 403));
+      fetchMock.mockResolvedValue(jsonResponse({}, 403));
 
       await expect(
         deleteDocument('doc123456789', null, BASE),
@@ -204,7 +201,7 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
     });
 
     it('`Retry-After` が無いか、秒数でないときは、`retryAfterSeconds` を持たない。', async () => {
-      fetchMock.mockResolvedValueOnce(json({}, 429));
+      fetchMock.mockResolvedValueOnce(jsonResponse({}, 429));
       const without = await deleteDocument('doc123456789', null, BASE).catch(
         (caught: unknown) => caught,
       );

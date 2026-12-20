@@ -25,6 +25,7 @@ import {
   type ExpirationPreset,
   type UploadSignResponse,
 } from '@patto-md/shared';
+import { installFetchMock } from '../../../../test-utils/fetch';
 
 describe('ドキュメント更新パイプラインの統合テスト', () => {
   beforeEach(() => {
@@ -370,8 +371,7 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
   });
 
   it('未解決の画像があれば、署名を求めずに、未解決のパスを持つ UnresolvedImagesError で中止。', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = installFetchMock();
 
     const error = await executeUpdatePipeline({
       documentId: 'slug-test',

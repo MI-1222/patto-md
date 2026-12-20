@@ -11,6 +11,7 @@ import {
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FolderPasscodeForm } from '../FolderPasscodeForm';
+import { installFetchMock } from '../../../test-utils/fetch';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -39,8 +40,7 @@ describe('フォルダのパスコードの入力欄(`FolderPasscodeForm`)', () 
     container = window.document.createElement('div');
     window.document.body.appendChild(container);
     root = createRoot(container);
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    fetchMock = installFetchMock();
     onUnlocked = vi.fn<() => void>();
     // 前のテストが保存した閲覧トークンの Cookie を、残さない。
     window.document.cookie =

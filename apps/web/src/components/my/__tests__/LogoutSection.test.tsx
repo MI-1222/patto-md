@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { AuthUser } from '@patto-md/shared';
 import { LogoutSection } from '../LogoutSection';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -15,14 +16,6 @@ const BASE = 'http://localhost:8787';
 /** テスト用のログインユーザー。 */
 const USER = { id: 'u1', username: 'tester' } as unknown as AuthUser;
 
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 describe('ログアウトの欄(`LogoutSection`)', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -33,8 +26,7 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    fetchMock = installFetchMock();
     replaceSpy = vi
       .spyOn(window.location, 'replace')
       .mockImplementation(() => undefined);
@@ -74,7 +66,7 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
   });
 
   it('初期値が無い場合は、ログイン状態を取得して表示する。', async () => {
-    fetchMock.mockResolvedValue(json({ user: USER }));
+    fetchMock.mockResolvedValue(jsonResponse({ user: USER }));
 
     await act(async () => {
       root.render(<LogoutSection apiBaseUrl={BASE} />);
@@ -85,7 +77,7 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
   });
 
   it('初期値が無く、未ログインなら、何も表示しない。', async () => {
-    fetchMock.mockResolvedValue(json({ user: null }));
+    fetchMock.mockResolvedValue(jsonResponse({ user: null }));
 
     await act(async () => {
       root.render(<LogoutSection apiBaseUrl={BASE} />);
@@ -95,7 +87,7 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
   });
 
   it('ログイン状態を取得できなかった場合は、何も表示しない。', async () => {
-    fetchMock.mockResolvedValue(json({ error: 'x' }, 500));
+    fetchMock.mockResolvedValue(jsonResponse({ error: 'x' }, 500));
 
     await act(async () => {
       root.render(<LogoutSection apiBaseUrl={BASE} />);
@@ -105,7 +97,7 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
   });
 
   it('押すとログアウトのAPIを呼び、成功したらトップへ移る。', async () => {
-    fetchMock.mockResolvedValue(json({ success: true }));
+    fetchMock.mockResolvedValue(jsonResponse({ success: true }));
 
     await act(async () => {
       root.render(<LogoutSection apiBaseUrl={BASE} initialUser={USER} />);
@@ -124,8 +116,8 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
 
   it('失敗した場合は、移らずにエラーを示し、もう一度押せる。', async () => {
     fetchMock
-      .mockResolvedValueOnce(json({ error: 'x' }, 500))
-      .mockResolvedValueOnce(json({ success: true }));
+      .mockResolvedValueOnce(jsonResponse({ error: 'x' }, 500))
+      .mockResolvedValueOnce(jsonResponse({ success: true }));
 
     await act(async () => {
       root.render(<LogoutSection apiBaseUrl={BASE} initialUser={USER} />);
@@ -170,7 +162,7 @@ describe('ログアウトの欄(`LogoutSection`)', () => {
     expect(findButton()?.textContent).toBe('ログアウト中...');
 
     await act(async () => {
-      resolveFetch(json({ success: true }));
+      resolveFetch(jsonResponse({ success: true }));
     });
     expect(replaceSpy).toHaveBeenCalledTimes(1);
   });

@@ -4,6 +4,7 @@ import { loadRenderers } from 'astro:container';
 import { getContainerRenderer } from '@astrojs/react';
 import ViewerPage from '../index.astro';
 import { renderMarkdown } from '../../../../lib/markdown';
+import { jsonResponse } from '../../../../test-utils/fetch';
 
 // 描画の例外をテストで差し込むため、本物の描画を呼ぶ関数に差し替える。
 vi.mock('../../../../lib/markdown', async (importOriginal) => {
@@ -36,14 +37,6 @@ function createApiBinding(response: () => Response) {
       response(),
     ),
   };
-}
-
-/** JSON の応答を作る。 */
-function json(body: unknown, status: number) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
 }
 
 /** HTML の属性値のエスケープを戻す。 */
@@ -108,7 +101,7 @@ async function renderViewerPage(
 describe('文書の閲覧ページ (/p/:id) の保護された文書の解錠画面', () => {
   it('パスコード保護のフォルダが原因の 401 は、フォルダのパスコードを求める画面を出す。', async () => {
     const api = createApiBinding(() =>
-      json(
+      jsonResponse(
         {
           error: {
             message:
@@ -134,7 +127,7 @@ describe('文書の閲覧ページ (/p/:id) の保護された文書の解錠画
 
   it('文書自身の保護が原因の 401 は、文書のパスコードを求める画面を出す。', async () => {
     const api = createApiBinding(() =>
-      json(
+      jsonResponse(
         {
           error: {
             message: 'このドキュメントはパスコードで保護されています。',
@@ -194,7 +187,7 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
 
   it('上限以内の本文は、サーバーで描画し、ブラウザでの描画の印を付けない。', async () => {
     const api = createApiBinding(() =>
-      json(publicDocument('# 題\n\n## 見出し\n\n本文。'), 200),
+      jsonResponse(publicDocument('# 題\n\n## 見出し\n\n本文。'), 200),
     );
 
     const { response, html } = await renderViewerPage(api);
@@ -208,7 +201,9 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
 
   it('大きい本文は、サーバーで描画せず、原文を返してブラウザでの描画の印を付ける。', async () => {
     const content = `\n# 題\n\n${'段落の本文。\n\n'.repeat(1000)}`;
-    const api = createApiBinding(() => json(publicDocument(content), 200));
+    const api = createApiBinding(() =>
+      jsonResponse(publicDocument(content), 200),
+    );
 
     const { response, html } = await renderViewerPage(api);
 
@@ -220,7 +215,9 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
 
   it('ブラウザで描画する本文の原文が、先頭の改行を含めて本文と一致する。', async () => {
     const content = `\n\n# 題 <b>&</b>\n\n${'段落の本文。\n\n'.repeat(1000)}`;
-    const api = createApiBinding(() => json(publicDocument(content), 200));
+    const api = createApiBinding(() =>
+      jsonResponse(publicDocument(content), 200),
+    );
 
     const { html } = await renderViewerPage(api);
 
@@ -230,7 +227,9 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
 
   it('ブラウザで描画する本文の原文は、タグを含んでいても、エスケープして返す。', async () => {
     const content = `</pre><script>alert(1)</script>\n\n${'段落の本文。\n\n'.repeat(1000)}`;
-    const api = createApiBinding(() => json(publicDocument(content), 200));
+    const api = createApiBinding(() =>
+      jsonResponse(publicDocument(content), 200),
+    );
 
     const { html } = await renderViewerPage(api);
 
@@ -240,7 +239,9 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
 
   it('ブラウザで描画する場合も、画像の基準の URL とメタタグを出す。', async () => {
     const content = `# 題\n\n${'段落の本文。\n\n'.repeat(1000)}`;
-    const api = createApiBinding(() => json(publicDocument(content), 200));
+    const api = createApiBinding(() =>
+      jsonResponse(publicDocument(content), 200),
+    );
 
     const { html } = await renderViewerPage(api);
 
@@ -251,7 +252,7 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
 
   it('入れ子が深い本文は、小さくてもサーバーで描画せず、ブラウザでの描画の印を付ける。', async () => {
     const api = createApiBinding(() =>
-      json(publicDocument('> '.repeat(200) + '最深部'), 200),
+      jsonResponse(publicDocument('> '.repeat(200) + '最深部'), 200),
     );
 
     const { response, html } = await renderViewerPage(api);
@@ -267,7 +268,7 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
       new RangeError('Maximum call stack size exceeded'),
     );
     const api = createApiBinding(() =>
-      json(publicDocument('# 題\n\n本文。'), 200),
+      jsonResponse(publicDocument('# 題\n\n本文。'), 200),
     );
 
     const { response, html } = await renderViewerPage(api);
@@ -281,7 +282,7 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
   it('保護された文書は、本文が含まれて返っても、描画せず、原文も返さない。', async () => {
     const secret = '# 秘密\n\n秘密の本文。';
     const api = createApiBinding(() =>
-      json(
+      jsonResponse(
         {
           error: {
             message: 'このドキュメントはパスコードで保護されています。',

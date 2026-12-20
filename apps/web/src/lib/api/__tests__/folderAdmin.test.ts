@@ -11,16 +11,9 @@ import {
   updateFolder,
 } from '../folderAdmin';
 import { ApiError } from '../client';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 const BASE = 'https://api.example.test';
-
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 /** 一覧の 1 件。 */
 function item(id: string) {
@@ -43,8 +36,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    fetchMock = installFetchMock();
   });
 
   /** 直前の要求の URL、メソッド、本文を返す。 */
@@ -61,7 +53,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
     it('全ページを順に取得して、1 本につなぐ。認証情報を含める。', async () => {
       fetchMock
         .mockResolvedValueOnce(
-          json({
+          jsonResponse({
             items: [item('a')],
             page: 1,
             limit: 50,
@@ -69,7 +61,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
           }),
         )
         .mockResolvedValueOnce(
-          json({
+          jsonResponse({
             items: [item('b')],
             page: 2,
             limit: 50,
@@ -89,7 +81,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
     it('未ログインなどの失敗は、ApiError にする。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: 'ログインが必要です。' } }, 401),
+        jsonResponse({ error: { message: 'ログインが必要です。' } }, 401),
       );
       await expect(fetchOwnedFolders(BASE)).rejects.toMatchObject({
         status: 401,
@@ -101,7 +93,10 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
   describe('フォルダの作成(`createFolder`)', () => {
     it('POST で要求を送り、応答を返す。', async () => {
       fetchMock.mockResolvedValue(
-        json({ ...item('n'), editToken: 'pt_edt_x', url: '/f/slug-n' }, 201),
+        jsonResponse(
+          { ...item('n'), editToken: 'pt_edt_x', url: '/f/slug-n' },
+          201,
+        ),
       );
       const result = await createFolder(
         { title: '新規', parentId: 'p', visibility: 'unlisted' },
@@ -121,7 +116,10 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
     it('slug が使われているときの 409 は、API の理由を持つ ApiError にする。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: 'この URL はすでに使われています。' } }, 409),
+        jsonResponse(
+          { error: { message: 'この URL はすでに使われています。' } },
+          409,
+        ),
       );
       await expect(createFolder({ title: 'x' }, BASE)).rejects.toMatchObject({
         status: 409,
@@ -132,7 +130,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
   describe('フォルダの更新(`updateFolder`)', () => {
     it('PUT で、slug を符号化して要求を送る。', async () => {
-      fetchMock.mockResolvedValue(json(item('a')));
+      fetchMock.mockResolvedValue(jsonResponse(item('a')));
       await updateFolder('team-notes', { title: '新名' }, BASE);
       const call = lastCall();
       expect(call.url).toBe(`${BASE}/api/folders/team-notes`);
@@ -143,7 +141,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
   describe('フォルダの移動(`moveFolder`)', () => {
     it('既定では confirm を false で送る。', async () => {
-      fetchMock.mockResolvedValue(json(item('a')));
+      fetchMock.mockResolvedValue(jsonResponse(item('a')));
       await moveFolder('team-notes', { parentId: null }, BASE);
       const call = lastCall();
       expect(call.url).toBe(`${BASE}/api/folders/team-notes/move`);
@@ -152,14 +150,14 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
     });
 
     it('confirm を指定したら、そのまま送る。', async () => {
-      fetchMock.mockResolvedValue(json(item('a')));
+      fetchMock.mockResolvedValue(jsonResponse(item('a')));
       await moveFolder('team-notes', { parentId: 'p', confirm: true }, BASE);
       expect(lastCall().body).toEqual({ parentId: 'p', confirm: true });
     });
 
     it('公開範囲が緩むための確認が要るときは、緩む件数を持つ専用のエラーにする。', async () => {
       fetchMock.mockResolvedValue(
-        json(
+        jsonResponse(
           {
             error: { message: '公開範囲が緩みます。' },
             requiresConfirm: true,
@@ -180,7 +178,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
     it('確認が要る以外の 409 は、ふつうの ApiError にする。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: '更新が競合しました。' } }, 409),
+        jsonResponse({ error: { message: '更新が競合しました。' } }, 409),
       );
       const error = await moveFolder(
         'team-notes',
@@ -194,7 +192,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
   describe('フォルダの削除(`deleteFolder`)', () => {
     it('DELETE で要求を送り、応答を返す。', async () => {
-      fetchMock.mockResolvedValue(json({ success: true, id: 'a' }));
+      fetchMock.mockResolvedValue(jsonResponse({ success: true, id: 'a' }));
       const result = await deleteFolder('team-notes', BASE);
       const call = lastCall();
       expect(call.url).toBe(`${BASE}/api/folders/team-notes`);
@@ -204,7 +202,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
     it('文書や子が残る 409 は、API の理由を持つ ApiError にする。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: '文書が残っています。' } }, 409),
+        jsonResponse({ error: { message: '文書が残っています。' } }, 409),
       );
       await expect(deleteFolder('team-notes', BASE)).rejects.toMatchObject({
         status: 409,
@@ -215,13 +213,13 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
   describe('別名(`addFolderAlias`、`removeFolderAlias`)', () => {
     it('追加は POST、削除は DELETE で、別名を符号化して送る。', async () => {
-      fetchMock.mockResolvedValue(json(item('a'), 201));
+      fetchMock.mockResolvedValue(jsonResponse(item('a'), 201));
       await addFolderAlias('team-notes', 'old-name', BASE);
       expect(lastCall().url).toBe(`${BASE}/api/folders/team-notes/aliases`);
       expect(lastCall().init.method).toBe('POST');
       expect(lastCall().body).toEqual({ alias: 'old-name' });
 
-      fetchMock.mockResolvedValue(json(item('a')));
+      fetchMock.mockResolvedValue(jsonResponse(item('a')));
       await removeFolderAlias('team-notes', 'old-name', BASE);
       expect(lastCall().url).toBe(
         `${BASE}/api/folders/team-notes/aliases/old-name`,
@@ -233,7 +231,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
   describe('タグの削除(`removeFolderTag`)', () => {
     it('POST でタグを送り、外した件数と範囲を返す。', async () => {
       fetchMock.mockResolvedValue(
-        json({ tag: 'draft', removedCount: 4, scope: 'subtree' }),
+        jsonResponse({ tag: 'draft', removedCount: 4, scope: 'subtree' }),
       );
       const result = await removeFolderTag('team-notes', 'draft', BASE);
       expect(lastCall().url).toBe(`${BASE}/api/folders/team-notes/tags/remove`);
@@ -247,7 +245,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
   });
 
   it('パスの slug と別名は、符号化して送る。', async () => {
-    fetchMock.mockImplementation(async () => json(item('a')));
+    fetchMock.mockImplementation(async () => jsonResponse(item('a')));
     await updateFolder('a b', { title: 'x' }, BASE);
     expect(lastCall().url).toBe(`${BASE}/api/folders/a%20b`);
     await removeFolderAlias('a b', 'c/d', BASE);
@@ -256,7 +254,7 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
 
   it('一覧は、ページ数の上限で打ち切る。', async () => {
     fetchMock.mockImplementation(async () =>
-      json({
+      jsonResponse({
         items: [item('a')],
         page: 1,
         limit: 50,

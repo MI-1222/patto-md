@@ -11,6 +11,7 @@ import {
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FolderUnlockCard } from '../FolderUnlockCard';
+import { installFetchMock } from '../../../test-utils/fetch';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -39,8 +40,7 @@ describe('保護されたフォルダ内の文書の解錠画面(`FolderUnlockCa
     container = window.document.createElement('div');
     window.document.body.appendChild(container);
     root = createRoot(container);
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    fetchMock = installFetchMock();
     onUnlocked = vi.fn<() => void>();
   });
 

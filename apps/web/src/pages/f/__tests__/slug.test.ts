@@ -3,6 +3,7 @@ import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { loadRenderers } from 'astro:container';
 import { getContainerRenderer } from '@astrojs/react';
 import FolderPage from '../[slug].astro';
+import { jsonResponse } from '../../../test-utils/fetch';
 
 /** リクエストに付ける Cookie。SSR が API への呼び出しへ引き継ぐことを確かめる。 */
 const REQUEST_COOKIE = 'patto_folder_view=token';
@@ -33,18 +34,6 @@ function createApiBinding(response: () => Response) {
       response(),
     ),
   };
-}
-
-/** JSON の応答を作る。 */
-function json(
-  body: unknown,
-  status = 200,
-  headers: Record<string, string> = {},
-) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json', ...headers },
-  });
 }
 
 /** HTML の属性値のエスケープを戻す。 */
@@ -104,7 +93,9 @@ async function renderFolderPage(
 describe('フォルダのページ (/f/:slug) の SSR', () => {
   it('取得できたフォルダの詳細を、island の初期データとして渡し、Cookie を API へ引き継ぐ。', async () => {
     const api = createApiBinding(() =>
-      json(detailBody(), 200, { 'Cache-Control': 'public, s-maxage=30' }),
+      jsonResponse(detailBody(), 200, {
+        'Cache-Control': 'public, s-maxage=30',
+      }),
     );
     const response = await renderFolderPage('team-notes', api);
     expect(response.status).toBe(200);
@@ -128,7 +119,7 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
   });
 
   it('URL の tag を、絞り込みの初期値として island へ渡す。', async () => {
-    const api = createApiBinding(() => json(detailBody()));
+    const api = createApiBinding(() => jsonResponse(detailBody()));
     const html = await (
       await renderFolderPage('team-notes', api, '?tag=go+rust')
     ).text();
@@ -139,7 +130,7 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
 
   it('全体公開ではないフォルダは、検索エンジンの対象から外す。', async () => {
     const api = createApiBinding(() =>
-      json(detailBody({ effectiveVisibility: 'unlisted' })),
+      jsonResponse(detailBody({ effectiveVisibility: 'unlisted' })),
     );
     const html = await (await renderFolderPage('team-notes', api)).text();
     expect(html).toContain('noindex');
@@ -147,7 +138,7 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
 
   it('別名で開かれたときは、検索条件を保って、正規の slug へ恒久的に転送する。', async () => {
     const api = createApiBinding(() =>
-      json(detailBody({ slug: 'team-notes' })),
+      jsonResponse(detailBody({ slug: 'team-notes' })),
     );
     const response = await renderFolderPage('old-name', api, '?tag=go');
     expect(response.status).toBe(301);
@@ -157,7 +148,7 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
 
   it('パスコードが必要なときは、名前だけを渡し、キャッシュさせない。', async () => {
     const api = createApiBinding(() =>
-      json(
+      jsonResponse(
         {
           error: { message: '認証が必要です。' },
           folder: {
@@ -184,11 +175,11 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
 
   it('存在しないフォルダは 404、取得の失敗は 500 を返す。', async () => {
     const notFound = createApiBinding(() =>
-      json({ error: { message: 'なし' } }, 404),
+      jsonResponse({ error: { message: 'なし' } }, 404),
     );
     expect((await renderFolderPage('team-notes', notFound)).status).toBe(404);
     const failed = createApiBinding(() =>
-      json({ error: { message: '失敗' } }, 500),
+      jsonResponse({ error: { message: '失敗' } }, 500),
     );
     expect((await renderFolderPage('team-notes', failed)).status).toBe(500);
   });
@@ -196,7 +187,7 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
   it.each(['ab', 'Team-Notes', 'team--notes', '-team', 'a'.repeat(41)])(
     '形式に合わない slug (%s) は、API を呼ばずに 404 のページへ転送する。',
     async (slug) => {
-      const api = createApiBinding(() => json(detailBody()));
+      const api = createApiBinding(() => jsonResponse(detailBody()));
       const response = await renderFolderPage(slug, api);
       expect(response.status).toBe(302);
       expect(response.headers.get('Location')).toBe('/404');

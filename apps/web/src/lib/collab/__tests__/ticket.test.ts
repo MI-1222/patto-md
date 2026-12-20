@@ -5,29 +5,21 @@ import {
   getCollabTicketErrorCode,
   requestCollabTicket,
 } from '../ticket';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 const BASE = 'https://api.example.test';
-
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 describe('同時編集のチケット(`ticket`)', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    fetchMock = installFetchMock();
   });
 
   describe('requestCollabTicket', () => {
     it('トークンを Bearer で送り、チケットと権限を返す。', async () => {
       fetchMock.mockResolvedValue(
-        json({
+        jsonResponse({
           ticket: 'a.b.c',
           expiresAt: '2026-12-19T00:01:00.000Z',
           role: 'modify',
@@ -56,7 +48,7 @@ describe('同時編集のチケット(`ticket`)', () => {
 
     it('トークンを持たない所有者は、`Authorization` を付けず、Cookie で認可させる。', async () => {
       fetchMock.mockResolvedValue(
-        json({ ticket: 'a.b.c', expiresAt: 'x', role: 'edit' }),
+        jsonResponse({ ticket: 'a.b.c', expiresAt: 'x', role: 'edit' }),
       );
 
       await requestCollabTicket('doc-1', { token: null, baseUrl: BASE });
@@ -68,7 +60,7 @@ describe('同時編集のチケット(`ticket`)', () => {
 
     it('文書の ID は、URL 用に符号化する。', async () => {
       fetchMock.mockResolvedValue(
-        json({ ticket: 'a.b.c', expiresAt: 'x', role: 'edit' }),
+        jsonResponse({ ticket: 'a.b.c', expiresAt: 'x', role: 'edit' }),
       );
 
       await requestCollabTicket('a/b', { token: null, baseUrl: BASE });
@@ -80,7 +72,7 @@ describe('同時編集のチケット(`ticket`)', () => {
 
     it('失敗の応答は、サーバーの文言とステータスの `ApiError` にする。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: '閲覧の認証が必要です。' } }, 403),
+        jsonResponse({ error: { message: '閲覧の認証が必要です。' } }, 403),
       );
 
       const error = await requestCollabTicket('doc-1', {
@@ -95,7 +87,10 @@ describe('同時編集のチケット(`ticket`)', () => {
 
     it('断りの種別が付いた応答は、`ApiError` から種別を取り出せる。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: '混雑', code: 'COLLAB_ROOMS_FULL' } }, 503),
+        jsonResponse(
+          { error: { message: '混雑', code: 'COLLAB_ROOMS_FULL' } },
+          503,
+        ),
       );
 
       const error = await requestCollabTicket('doc-1', {
@@ -143,7 +138,7 @@ describe('同時編集のチケット(`ticket`)', () => {
     ])(
       '応答の形が想定と違う場合は、502 の `ApiError` にする。',
       async (body) => {
-        fetchMock.mockResolvedValue(json(body));
+        fetchMock.mockResolvedValue(jsonResponse(body));
 
         const error = await requestCollabTicket('doc-1', {
           token: null,

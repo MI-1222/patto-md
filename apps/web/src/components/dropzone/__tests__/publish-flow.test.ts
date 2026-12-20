@@ -19,6 +19,7 @@ import {
   type ExpirationPreset,
   type UploadSignResponse,
 } from '@patto-md/shared';
+import { installFetchMock } from '../../../test-utils/fetch';
 
 /**
  * テスト用の仮想ファイルオブジェクトを生成する。
@@ -282,8 +283,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     };
     const assetFiles = new Map([[heic.relativePath, heic]]);
     const parseResult = await parseMarkdown(mdContent);
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = installFetchMock();
 
     await expect(
       executePublishPipeline({
@@ -312,8 +312,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     const asset = createVirtualFile('a.png');
     const parseResult = await parseMarkdown(mdContent);
     const reconciliation = reconcileAssets(parseResult.imageRefs, [asset]);
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = installFetchMock();
 
     await expect(
       executePublishPipeline({
@@ -386,7 +385,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
     async ({ fileName, content }) => {
       const { createImageBitmapMock, restore } =
         mockCanvasEncodingEnvironment();
-      vi.stubGlobal('fetch', vi.fn());
+      installFetchMock();
       try {
         const params = await preparePublishWithImage(fileName, content);
 
@@ -402,7 +401,7 @@ describe('Direct Uploadとコミットパイプラインの統合フロー検証
   );
 
   it('原本のメタデータを除去できない画像は、署名の前に ImageMetadataError で中止。', async () => {
-    vi.stubGlobal('fetch', vi.fn());
+    installFetchMock();
     const params = await preparePublishWithImage('broken.png', 'not-an-image');
 
     await expect(executePublishPipeline(params)).rejects.toThrow(
