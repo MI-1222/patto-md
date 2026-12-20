@@ -12,7 +12,7 @@ import {
 import {
   buildPng,
   mockCanvasEncodingEnvironment,
-} from '../../../storage/__tests__/imageFixtures';
+} from '../../../../test-utils/imageFixtures';
 import { ImageMetadataError } from '../../../storage/imageMetadata';
 import type { Image } from 'mdast';
 import { visit } from 'unist-util-visit';

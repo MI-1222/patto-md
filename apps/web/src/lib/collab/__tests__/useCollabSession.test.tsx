@@ -10,7 +10,7 @@ import {
   useCollabSnapshot,
   useSaveTracking,
 } from '../useCollabSession';
-import { FakeRoom } from './fakeRoom';
+import { FakeRoom } from '../../../test-utils/fakeRoom';
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }

@@ -6,7 +6,7 @@ import {
   buildPng,
   buildWebp,
   mockCanvasEncodingEnvironment,
-} from '../../../lib/storage/__tests__/imageFixtures';
+} from '../../../test-utils/imageFixtures';
 import { ImageMetadataError } from '../../../lib/storage/imageMetadata';
 import {
   executePublishPipeline,

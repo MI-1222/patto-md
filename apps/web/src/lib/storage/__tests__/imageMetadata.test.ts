@@ -20,7 +20,7 @@ import {
   pngChunk,
   VP8X_FLAGS,
   webpChunk,
-} from './imageFixtures';
+} from '../../../test-utils/imageFixtures';
 
 /** チャンクを並べて RIFF のヘッダーを付け、WebP を組み立てる。 */
 function riffWebp(...chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {

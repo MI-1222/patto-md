@@ -14,8 +14,11 @@ import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import type { WebSocketLike } from '../connection';
-import { encodeAwarenessMessage, encodeUpdateMessage } from '../messages';
+import type { WebSocketLike } from '../lib/collab/connection';
+import {
+  encodeAwarenessMessage,
+  encodeUpdateMessage,
+} from '../lib/collab/messages';
 
 /** 疑似の `WebSocket`。送受信は、マイクロタスクで非同期にする。 */
 export class FakeSocket implements WebSocketLike {

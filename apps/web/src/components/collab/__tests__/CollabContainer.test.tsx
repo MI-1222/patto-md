@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeRoom } from '../../../lib/collab/__tests__/fakeRoom';
+import { FakeRoom } from '../../../test-utils/fakeRoom';
 import { GUEST_NAME_STORAGE_KEY } from '../../../lib/collab/identity';
 import { DOCUMENT_TOKENS_STORAGE_KEY } from '../../../lib/storage/tokens';
 import { CollabContainer } from '../CollabContainer';

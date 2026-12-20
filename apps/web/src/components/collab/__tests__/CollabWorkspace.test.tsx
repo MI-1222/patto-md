@@ -10,10 +10,7 @@ import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  FakeRoom,
-  peekMessageType,
-} from '../../../lib/collab/__tests__/fakeRoom';
+import { FakeRoom, peekMessageType } from '../../../test-utils/fakeRoom';
 import { createCollabUser } from '../../../lib/collab/identity';
 import { uploadCollabImages } from '../../../lib/collab/imageUpload';
 import { encodeAwarenessMessage } from '../../../lib/collab/messages';
