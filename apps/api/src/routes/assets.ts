@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { findServableAsset } from '../lib/asset-access.ts';
+import { findServableAsset } from '../lib/documents/asset-access.ts';
 import {
   authorizeFolderAdmin,
   errorBody,
@@ -15,7 +15,7 @@ import {
 import {
   canAccessExpiredDocument,
   isDocumentOwnerPat,
-} from '../lib/grace-access.ts';
+} from '../lib/documents/grace-access.ts';
 import { resolveSessionUser } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
 

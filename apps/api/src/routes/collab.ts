@@ -42,8 +42,8 @@ import { resolveAllowedOrigin } from '../lib/cors.ts';
 import {
   buildR2KeysUnusedCondition,
   DuplicateAttachmentIdError,
-} from '../lib/document-store.ts';
-import { resolveDocumentViewAccess } from '../lib/document-view-access.ts';
+} from '../lib/documents/document-store.ts';
+import { resolveDocumentViewAccess } from '../lib/documents/document-view-access.ts';
 import {
   headR2Object,
   isValidR2Key,

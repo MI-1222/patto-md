@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { ExpirationPreset } from '@patto-md/shared';
-import { calculateExpiresAt } from '../src/lib/date.ts';
+import { calculateExpiresAt } from '../src/lib/documents/date.ts';
 
 describe('有効期限の算出 (`calculateExpiresAt`)', () => {
   /** プリセット、起点、期待する有効期限の組。月末、年末、うるう年の境界を含める。 */

@@ -15,7 +15,7 @@ import {
   type TagFilterNode,
 } from '@patto-md/shared';
 import type { DocumentScope } from './document-scope.ts';
-import type { FolderOwner } from './folders/read.ts';
+import type { FolderOwner } from '../folders/read.ts';
 import { buildTagFilterCondition } from './tag-filter-sql.ts';
 
 /** 管理対象の文書を引く条件。 */

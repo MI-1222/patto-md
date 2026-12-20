@@ -81,15 +81,15 @@ import {
   resolveDocumentViewAccess,
   type DocumentViewAccess,
   type DocumentViewTarget,
-} from '../lib/document-view-access.ts';
+} from '../lib/documents/document-view-access.ts';
 import { revokeCollabSessions } from '../collab/collab-revoke.ts';
 import {
   COLLAB_ACTIVE_MESSAGE,
   COLLAB_LEASE_FREE_SQL,
   isCollabLeaseActive,
 } from '../collab/collab-lease.ts';
-import { canAccessExpiredDocument } from '../lib/grace-access.ts';
-import { calculateExpiresAt } from '../lib/date.ts';
+import { canAccessExpiredDocument } from '../lib/documents/grace-access.ts';
+import { calculateExpiresAt } from '../lib/documents/date.ts';
 import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
   NEVER_EXPIRATION_OWNER_REQUIRED_MESSAGE,
@@ -113,7 +113,7 @@ import {
   relocateRevisionR2Key,
   resolveRevisionActor,
   type PreparedRevision,
-} from '../lib/document-revisions.ts';
+} from '../lib/documents/document-revisions.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { isPat, parseUserId } from '../lib/pat.ts';
 import {
@@ -147,7 +147,7 @@ import {
   checkOgpImage,
   discardDetachedOgpImages,
   OGP_IMAGE_PROTECTED_MESSAGE,
-} from '../lib/ogp-image.ts';
+} from '../lib/documents/ogp-image.ts';
 import {
   buildR2KeysUnusedCondition,
   createDocument,
@@ -155,7 +155,7 @@ import {
   findReferencedR2Keys,
   R2KeyInUseError,
   SlugCollisionError,
-} from '../lib/document-store.ts';
+} from '../lib/documents/document-store.ts';
 import {
   buildPasscodeSetCookieHeader,
   createViewToken,
@@ -170,9 +170,12 @@ import {
 import {
   buildTagFilterCondition,
   splitTagFilterDriver,
-} from '../lib/tag-filter-sql.ts';
-import { buildDocumentScope } from '../lib/document-scope.ts';
-import { resolveListFolder, resolveListReader } from '../lib/list-reader.ts';
+} from '../lib/documents/tag-filter-sql.ts';
+import { buildDocumentScope } from '../lib/documents/document-scope.ts';
+import {
+  resolveListFolder,
+  resolveListReader,
+} from '../lib/documents/list-reader.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import {
   createEditScopeMiddleware,

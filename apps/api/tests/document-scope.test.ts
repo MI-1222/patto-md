@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { FolderRecord } from '@patto-md/shared';
-import { buildDocumentScope } from '../src/lib/document-scope.ts';
+import { buildDocumentScope } from '../src/lib/documents/document-scope.ts';
 
 const NOW = '2026-12-14T00:00:00.000Z';
 const FOLDER = { id: 'folder-1' } as FolderRecord;

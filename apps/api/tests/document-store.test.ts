@@ -17,7 +17,7 @@ import {
   SlugCollisionError,
   MAX_SLUG_COLLISION_RETRIES,
   type CreateDocumentInput,
-} from '../src/lib/document-store.ts';
+} from '../src/lib/documents/document-store.ts';
 
 describe('ドキュメント永続化処理 (`document-store.ts`)', () => {
   test('正常系: ドキュメントと添付ファイルを D1 へバッチ永続化できること。', async () => {

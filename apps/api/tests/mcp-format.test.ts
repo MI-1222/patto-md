@@ -5,7 +5,7 @@ import {
   formatManagedDocument,
   toSingleLine,
 } from '../src/lib/mcp/mcp-format.ts';
-import type { ManagedDocumentRow } from '../src/lib/managed-documents.ts';
+import type { ManagedDocumentRow } from '../src/lib/documents/managed-documents.ts';
 
 describe('toSingleLine', () => {
   for (const [name, input, expected] of [

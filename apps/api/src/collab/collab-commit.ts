@@ -15,9 +15,9 @@ import {
   prepareRevision,
   type PreparedRevision,
   type RevisionActor,
-} from '../lib/document-revisions.ts';
-import { findReferencedR2Keys } from '../lib/document-store.ts';
-import { discardDetachedOgpImages } from '../lib/ogp-image.ts';
+} from '../lib/documents/document-revisions.ts';
+import { findReferencedR2Keys } from '../lib/documents/document-store.ts';
+import { discardDetachedOgpImages } from '../lib/documents/ogp-image.ts';
 import {
   createUniqueR2Key,
   resolveDocumentExpectedPrefix,

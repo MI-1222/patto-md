@@ -12,7 +12,7 @@ import {
   createDocument,
   findReferencedR2Keys,
   R2KeyInUseError,
-} from '../src/lib/document-store.ts';
+} from '../src/lib/documents/document-store.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 

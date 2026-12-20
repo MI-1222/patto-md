@@ -24,7 +24,7 @@ import {
   getFolderViewSubject,
   resolveViewTokenSecret,
 } from '../src/lib/view-token.ts';
-import { SERVABLE_ASSET_SQL } from '../src/lib/asset-access.ts';
+import { SERVABLE_ASSET_SQL } from '../src/lib/documents/asset-access.ts';
 import { calculateAssetCacheControl } from '../src/lib/cache.ts';
 import app from '../src/index.ts';
 import type { AppBindings } from '../src/types.ts';

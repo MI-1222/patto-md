@@ -111,8 +111,8 @@ import {
 import {
   buildManagedScope,
   listManagedDocuments,
-} from '../lib/managed-documents.ts';
-import { countTags } from '../lib/tag-counts.ts';
+} from '../lib/documents/managed-documents.ts';
+import { countTags } from '../lib/documents/tag-counts.ts';
 import {
   formatFolder,
   formatManagedDocument,
@@ -139,7 +139,7 @@ import {
   prepareRevision,
   resolveRevisionActor,
   type PreparedRevision,
-} from '../lib/document-revisions.ts';
+} from '../lib/documents/document-revisions.ts';
 import { hashPasscode, verifyPasscode } from '../lib/passcode.ts';
 import { parseUserId, safelyGetExecutionCtx } from '../lib/pat.ts';
 import {
@@ -153,8 +153,8 @@ import {
   createDocument,
   findReferencedR2Keys,
   SlugCollisionError,
-} from '../lib/document-store.ts';
-import { discardDetachedOgpImages } from '../lib/ogp-image.ts';
+} from '../lib/documents/document-store.ts';
+import { discardDetachedOgpImages } from '../lib/documents/ogp-image.ts';
 import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
 import {
   checkRateLimit,
