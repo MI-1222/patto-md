@@ -132,7 +132,7 @@ import {
   PUBLISH_GUIDANCE,
   UPDATE_GUIDANCE,
 } from '../lib/mcp/mcp-guidance.ts';
-import { resolveFrontendOrigin } from '../lib/origin.ts';
+import { resolveFrontendOrigin } from '../lib/http/origin.ts';
 import {
   buildRevisionStatements,
   discardRevisionObjects,

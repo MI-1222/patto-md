@@ -14,7 +14,7 @@ import {
   resolveListFolder,
   resolveListReader,
 } from '../lib/documents/list-reader.ts';
-import { hasCloudflareClientIp } from '../lib/rate-limit.ts';
+import { hasCloudflareClientIp } from '../lib/http/rate-limit.ts';
 import { countTags } from '../lib/documents/tag-counts.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';

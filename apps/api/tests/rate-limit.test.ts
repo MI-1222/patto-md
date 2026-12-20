@@ -13,7 +13,7 @@ import {
   getClientIp,
   InMemoryRateLimitStore,
   toRateLimitIpKey,
-} from '../src/lib/rate-limit.ts';
+} from '../src/lib/http/rate-limit.ts';
 
 describe('IP アドレス抽出処理 (getClientIp)', () => {
   test('cf-connecting-ip ヘッダーを最優先で取得すること。', () => {

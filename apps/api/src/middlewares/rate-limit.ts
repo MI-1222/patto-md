@@ -1,2 +1,2 @@
 /** エッジレートリミットミドルウェアの再エクスポート。 */
-export * from '../lib/rate-limit.ts';
+export * from '../lib/http/rate-limit.ts';

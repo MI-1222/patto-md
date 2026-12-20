@@ -75,7 +75,10 @@ import {
   updateFolder,
 } from '../lib/folders/write.ts';
 import { verifyPasscode } from '../lib/auth/passcode.ts';
-import { getRateLimitIpKey, hasCloudflareClientIp } from '../lib/rate-limit.ts';
+import {
+  getRateLimitIpKey,
+  hasCloudflareClientIp,
+} from '../lib/http/rate-limit.ts';
 import { respondIfProtectedFolderSlugReserved } from '../middlewares/edit-scope.ts';
 import { createPatUserRateLimitMiddleware } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';

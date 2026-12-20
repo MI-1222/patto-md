@@ -38,7 +38,7 @@ import {
   createCollabTicket,
   verifyCollabTicket,
 } from '../collab/collab-ticket.ts';
-import { resolveAllowedOrigin } from '../lib/cors.ts';
+import { resolveAllowedOrigin } from '../lib/http/cors.ts';
 import {
   buildR2KeysUnusedCondition,
   DuplicateAttachmentIdError,

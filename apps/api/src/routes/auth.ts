@@ -32,7 +32,7 @@ import {
   getOAuthStrategy,
   resolveOAuthCredentials,
 } from '../lib/oauth/index.ts';
-import { resolveFrontendOrigin } from '../lib/origin.ts';
+import { resolveFrontendOrigin } from '../lib/http/origin.ts';
 import {
   createSessionToken,
   generateOAuthState,

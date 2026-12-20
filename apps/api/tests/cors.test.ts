@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
-import { resolveAllowedOrigin } from '../src/lib/cors.ts';
+import { resolveAllowedOrigin } from '../src/lib/http/cors.ts';
 
 /** 本番の API が受けるリクエスト URL の例。 */
 const API_URL = 'https://patto-md-api.example-user.workers.dev/api/health';

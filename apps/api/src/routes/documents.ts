@@ -76,7 +76,7 @@ import { extractBearerToken } from '../lib/auth/bearer.ts';
 import {
   calculateAssetCacheControl,
   calculateDocumentCacheControl,
-} from '../lib/cache.ts';
+} from '../lib/http/cache.ts';
 import {
   resolveDocumentViewAccess,
   type DocumentViewAccess,
@@ -138,8 +138,8 @@ import {
   getClientIp,
   getRateLimitIpKey,
   hasCloudflareClientIp,
-} from '../lib/rate-limit.ts';
-import { hashClientIp } from '../lib/ip-hash.ts';
+} from '../lib/http/rate-limit.ts';
+import { hashClientIp } from '../lib/http/ip-hash.ts';
 import {
   checkOgpImage,
   discardDetachedOgpImages,

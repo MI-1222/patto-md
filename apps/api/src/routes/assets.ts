@@ -6,7 +6,7 @@ import {
   hasFolderViewAccess,
 } from '../lib/folders/folder-access.ts';
 import { findFolderById } from '../lib/folders/read.ts';
-import { calculateAssetCacheControl } from '../lib/cache.ts';
+import { calculateAssetCacheControl } from '../lib/http/cache.ts';
 import {
   getR2AssetResponse,
   isValidR2Key,

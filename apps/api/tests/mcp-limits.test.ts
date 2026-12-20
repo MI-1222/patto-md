@@ -17,7 +17,7 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
-import { defaultCacheStore } from '../src/lib/rate-limit.ts';
+import { defaultCacheStore } from '../src/lib/http/rate-limit.ts';
 import {
   MAX_DOCUMENTS_PER_OWNER,
   MAX_STORAGE_BYTES_PER_OWNER,

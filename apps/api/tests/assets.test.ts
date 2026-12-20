@@ -25,7 +25,7 @@ import {
   resolveViewTokenSecret,
 } from '../src/lib/auth/view-token.ts';
 import { SERVABLE_ASSET_SQL } from '../src/lib/documents/asset-access.ts';
-import { calculateAssetCacheControl } from '../src/lib/cache.ts';
+import { calculateAssetCacheControl } from '../src/lib/http/cache.ts';
 import app from '../src/index.ts';
 import type { AppBindings } from '../src/types.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';

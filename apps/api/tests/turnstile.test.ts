@@ -11,7 +11,7 @@ import {
   TURNSTILE_TOKEN_HEADER,
   type TurnstileBindings,
   verifyTurnstileToken,
-} from '../src/lib/turnstile.ts';
+} from '../src/lib/http/turnstile.ts';
 
 describe('Turnstile IP 判定処理 (isLocalOrPrivateIp)', () => {
   test('ローカルホストおよびループバックアドレスを正しく検出すること。', () => {
