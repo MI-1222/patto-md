@@ -5,7 +5,7 @@ import {
   FolderIcon,
   RenewIcon,
   TrashIcon,
-} from '../svg/ActionIcons';
+} from '../../svg/ActionIcons';
 
 /** 一括の操作のバーの `props` 定義。 */
 export interface BulkActionBarProps {

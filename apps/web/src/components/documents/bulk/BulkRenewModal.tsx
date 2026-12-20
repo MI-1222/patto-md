@@ -4,19 +4,19 @@ import {
   RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS,
   type ExpirationPreset,
 } from '@patto-md/shared';
-import { getApiBaseUrl } from '../../lib/api/client';
-import { renewDocument } from '../../lib/api/documentAdmin';
+import { getApiBaseUrl } from '../../../lib/api/client';
+import { renewDocument } from '../../../lib/api/documentAdmin';
 import {
   countRenewShorter,
   pickBulkRenewPreset,
-} from '../../lib/documents/renewPreset';
-import { getDocumentTokens } from '../../lib/storage/tokens';
+} from '../../../lib/documents/renewPreset';
+import { getDocumentTokens } from '../../../lib/storage/tokens';
 import { BulkPaceNotice, BulkRunStatus } from './BulkRunStatus';
-import { DocumentActionModal } from '../documentActions/DocumentActionModal';
+import { DocumentActionModal } from '../../documentActions/DocumentActionModal';
 import {
   RENEW_OPTIONS,
   type RenewTargetDocument,
-} from '../documentActions/DocumentRenewModal';
+} from '../../documentActions/DocumentRenewModal';
 import { useBulkRun } from './useBulkRun';
 
 /** 文書の一括の再公開のモーダルの `props` 定義。 */

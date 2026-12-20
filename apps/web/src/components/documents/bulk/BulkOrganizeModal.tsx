@@ -1,18 +1,18 @@
 import { useCallback, useMemo, useState, type FC } from 'react';
-import { getApiBaseUrl } from '../../lib/api/client';
-import { organizeDocument } from '../../lib/api/documentAdmin';
-import { planBulkOrganize } from '../../lib/publish/bulkOrganize';
+import { getApiBaseUrl } from '../../../lib/api/client';
+import { organizeDocument } from '../../../lib/api/documentAdmin';
+import { planBulkOrganize } from '../../../lib/publish/bulkOrganize';
 import {
   KEEP_FOLDER_VALUE,
   parseTagInput,
-} from '../../lib/publish/destination';
-import { collectRemovableTags } from '../../lib/publish/tagSuggest';
-import { getDocumentTokens } from '../../lib/storage/tokens';
-import { PublishDestinationFields } from '../destination/PublishDestinationFields';
-import { usePublishDestination } from '../destination/usePublishDestination';
-import { TagSuggestInput } from '../tags/TagSuggestInput';
+} from '../../../lib/publish/destination';
+import { collectRemovableTags } from '../../../lib/publish/tagSuggest';
+import { getDocumentTokens } from '../../../lib/storage/tokens';
+import { PublishDestinationFields } from '../../destination/PublishDestinationFields';
+import { usePublishDestination } from '../../destination/usePublishDestination';
+import { TagSuggestInput } from '../../tags/TagSuggestInput';
 import { BulkRunStatus } from './BulkRunStatus';
-import { DocumentActionModal } from '../documentActions/DocumentActionModal';
+import { DocumentActionModal } from '../../documentActions/DocumentActionModal';
 import { useBulkRun } from './useBulkRun';
 
 /** 一括の整理の対象の文書。 */

@@ -3,17 +3,17 @@ import {
   RATE_LIMIT_DOCUMENT_DELETE_LIMIT,
   RATE_LIMIT_DOCUMENT_DELETE_WINDOW_SECONDS,
 } from '@patto-md/shared';
-import { getApiBaseUrl } from '../../lib/api/client';
-import { deleteDocument } from '../../lib/api/documentAdmin';
-import { removeMyDocumentId } from '../../lib/storage/myDocuments';
+import { getApiBaseUrl } from '../../../lib/api/client';
+import { deleteDocument } from '../../../lib/api/documentAdmin';
+import { removeMyDocumentId } from '../../../lib/storage/myDocuments';
 import {
   getDocumentTokens,
   removeDocumentTokens,
-} from '../../lib/storage/tokens';
+} from '../../../lib/storage/tokens';
 import { BulkPaceNotice, BulkRunStatus } from './BulkRunStatus';
-import { DocumentActionModal } from '../documentActions/DocumentActionModal';
+import { DocumentActionModal } from '../../documentActions/DocumentActionModal';
 import { useBulkRun } from './useBulkRun';
-import type { DeleteTargetDocument } from '../documentActions/DocumentDeleteModal';
+import type { DeleteTargetDocument } from '../../documentActions/DocumentDeleteModal';
 
 /** 題名を一覧に出す文書の数の上限。 */
 const MAX_LISTED_TITLES = 5;

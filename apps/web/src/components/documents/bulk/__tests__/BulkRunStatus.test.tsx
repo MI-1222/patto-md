@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { BulkPaceNotice, BulkRunStatus } from '../BulkRunStatus';
 import { useBulkRun } from '../useBulkRun';
-import { ApiError } from '../../../lib/api/client';
+import { ApiError } from '../../../../lib/api/client';
 
 // React 19 の act 環境フラグを有効化。
 (

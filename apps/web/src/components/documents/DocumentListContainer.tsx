@@ -60,13 +60,13 @@ import {
 } from '../svg/ActionIcons';
 import { FolderCreateModal } from '../folders/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
-import { BulkActionBar } from './BulkActionBar';
-import { BulkDeleteModal } from './BulkDeleteModal';
+import { BulkActionBar } from './bulk/BulkActionBar';
+import { BulkDeleteModal } from './bulk/BulkDeleteModal';
 import {
   BulkOrganizeModal,
   type BulkOrganizeTargetDocument,
-} from './BulkOrganizeModal';
-import { BulkRenewModal } from './BulkRenewModal';
+} from './bulk/BulkOrganizeModal';
+import { BulkRenewModal } from './bulk/BulkRenewModal';
 import { DocumentList, DocumentListSkeleton } from './DocumentList';
 import { DocumentRow } from './DocumentRow';
 import {

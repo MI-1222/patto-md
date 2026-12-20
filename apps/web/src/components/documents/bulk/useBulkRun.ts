@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { runBulk } from '../../lib/documents/bulk';
+import { runBulk } from '../../../lib/documents/bulk';
 
 /** 一括の処理の対象に必要な項目。 */
 export interface BulkRunTarget {
