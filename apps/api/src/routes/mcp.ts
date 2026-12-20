@@ -78,6 +78,8 @@ import {
   findFolderPostError,
   findMcpStorageQuotaError,
 } from '../lib/mcp/tool-checks.ts';
+import type { McpToolContext } from '../lib/mcp/tools/context.ts';
+import { registerWhoamiTool } from '../lib/mcp/tools/whoami.ts';
 import { requireScope, toolError, toolText } from '../lib/mcp/tool-result.ts';
 import { revokeCollabSessions } from '../collab/collab-revoke.ts';
 import {
@@ -339,6 +341,7 @@ mcpRouter.post('/', async (c) => {
     },
     { instructions: MCP_SERVER_INSTRUCTIONS },
   );
+  const toolContext: McpToolContext = { c, patUser };
 
   server.registerTool(
     'publish_document',
@@ -1916,27 +1919,7 @@ mcpRouter.post('/', async (c) => {
     },
   );
 
-  server.registerTool(
-    'whoami',
-    {
-      description:
-        '現在設定されているPATトークンの所有者情報および認可スコープ一覧を取得します。',
-      inputSchema: {},
-    },
-    async () => {
-      const parsedUser = parseUserId(patUser.userId);
-      return toolText(
-        [
-          `ユーザーID: ${patUser.userId}`,
-          `トークン名: ${patUser.name}`,
-          parsedUser ? `認証プロバイダ: ${parsedUser.provider}` : null,
-          `認可スコープ: ${patUser.scopes.join(', ')}`,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      );
-    },
-  );
+  registerWhoamiTool(server, toolContext);
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
