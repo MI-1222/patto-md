@@ -11,12 +11,9 @@ import {
   type UploadSignFileResponseItem,
 } from '@patto-md/shared';
 import { requestUploadSign, uploadToR2, commitDocument } from './client';
-import {
-  getBasename,
-  extractDescription,
-  type MarkdownParseResult,
-  type ReconciliationResult,
-} from '../markdown';
+import type { MarkdownParseResult } from '@patto-md/shared/markdown';
+import { extractDescription } from '../markdown/description';
+import { getBasename, type ReconciliationResult } from '../markdown/reconcile';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,

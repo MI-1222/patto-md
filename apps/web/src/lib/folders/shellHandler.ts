@@ -13,7 +13,7 @@ import {
   getFetcher,
   ProtectedFolderError,
   resolveServerApiBaseUrl,
-} from '../api';
+} from '../api/client';
 import {
   createCanonicalRedirectResponse,
   resolveCanonicalRedirect,
