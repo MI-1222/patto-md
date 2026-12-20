@@ -14,7 +14,7 @@ import {
   type DocumentCommitResponse,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { COLLAB_CONTENT_KEY_HEADER } from '../src/collab/durable-object.ts';
+import { COLLAB_CONTENT_KEY_HEADER } from '../src/collab/protocol.ts';
 import { collabRouter } from '../src/routes/collab.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';

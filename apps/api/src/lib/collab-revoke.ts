@@ -8,7 +8,7 @@
 import {
   COLLAB_REVOKE_PATH_PREFIX,
   type CollabRevocation,
-} from '../collab/durable-object.ts';
+} from '../collab/protocol.ts';
 import type { AppBindings } from '../types.ts';
 
 /**

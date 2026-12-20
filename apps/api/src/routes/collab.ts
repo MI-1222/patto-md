@@ -24,7 +24,7 @@ import {
   COLLAB_CONTENT_KEY_HEADER,
   COLLAB_DOCUMENT_ID_HEADER,
   COLLAB_READ_ONLY_HEADER,
-} from '../collab/durable-object.ts';
+} from '../collab/protocol.ts';
 import {
   canStartCollabRoom,
   countActiveCollabRooms,

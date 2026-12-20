@@ -20,10 +20,8 @@ import {
   COLLAB_IDLE_LIMIT_MS,
   COLLAB_SESSION_LIMIT_MS,
 } from '@patto-md/shared';
-import {
-  COLLAB_REVOKE_PATH_PREFIX,
-  CollabRoom,
-} from '../src/collab/durable-object.ts';
+import { CollabRoom } from '../src/collab/durable-object.ts';
+import { COLLAB_REVOKE_PATH_PREFIX } from '../src/collab/protocol.ts';
 import {
   CLOSE_CODE_ACCESS_CHANGED,
   CLOSE_CODE_DOCUMENT_CHANGED,

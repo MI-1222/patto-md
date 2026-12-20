@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { DocumentCommitResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { COLLAB_REVOKE_PATH_PREFIX } from '../src/collab/durable-object.ts';
+import { COLLAB_REVOKE_PATH_PREFIX } from '../src/collab/protocol.ts';
 import {
   revokeCollabSessions,
   revokeFolderCollabSessions,
