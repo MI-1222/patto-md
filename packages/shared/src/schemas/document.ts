@@ -9,8 +9,6 @@ import {
   DOCUMENT_VISIBILITIES,
   MAX_DESCRIPTION_LENGTH,
   MAX_TITLE_LENGTH,
-  MIN_TITLE_LENGTH,
-  SLUG_PATTERN,
 } from '../constants/document.ts';
 import { EXPIRATION_PRESETS } from '../constants/expiration.ts';
 import { ALLOWED_IMAGE_MIME_TYPES } from '../constants/mime.ts';
@@ -26,7 +24,14 @@ import {
   MODIFY_TOKEN_PATTERN,
 } from '../constants/tokens.ts';
 import { isAllowedImageMimeType } from '../utils/mime.ts';
+import { documentSlugSchema, documentTitleSchema } from './document-fields.ts';
 import { documentTagsSchema } from './tag.ts';
+
+/** タイトルの検証で拒否された理由ごとの文言。 */
+const DOCUMENT_TITLE_MESSAGES = {
+  required: 'タイトルは必須である。',
+  tooLong: `タイトルは${MAX_TITLE_LENGTH}文字以下である必要がある。`,
+};
 
 /**
  * パスコードの入力。前後の空白を除いた値を、設定と照合に使う。
@@ -161,14 +166,7 @@ export const documentFolderIdSchema = z
 export const documentCommitRequestSchema = z
   .object({
     /** ドキュメントのタイトル。 */
-    title: z
-      .string()
-      .trim()
-      .min(MIN_TITLE_LENGTH, 'タイトルは必須である。')
-      .max(
-        MAX_TITLE_LENGTH,
-        `タイトルは${MAX_TITLE_LENGTH}文字以下である必要がある。`,
-      ),
+    title: documentTitleSchema(DOCUMENT_TITLE_MESSAGES, { trim: true }),
 
     /** 本文の要約・抜粋テキスト(任意)。 */
     description: z
@@ -233,7 +231,7 @@ export type DocumentCommitRequest = z.input<typeof documentCommitRequestSchema>;
 /** ドキュメント確定コミットレスポンス(`POST /api/documents`)のスキーマ。 */
 export const documentCommitResponseSchema = z.object({
   /** 発行されたドキュメントID(Slug)。 */
-  id: z.string().regex(SLUG_PATTERN, '無効なSlug形式である。'),
+  id: documentSlugSchema('無効なSlug形式である。'),
 
   /** 公開パーマリンクURLまたはパス。 */
   url: z.string(),
@@ -447,14 +445,7 @@ export const DOCUMENT_MODIFIED_REASON = 'document_modified';
 export const documentUpdateRequestSchema = z
   .object({
     /** ドキュメントのタイトル。 */
-    title: z
-      .string()
-      .trim()
-      .min(MIN_TITLE_LENGTH, 'タイトルは必須である。')
-      .max(
-        MAX_TITLE_LENGTH,
-        `タイトルは${MAX_TITLE_LENGTH}文字以下である必要がある。`,
-      ),
+    title: documentTitleSchema(DOCUMENT_TITLE_MESSAGES, { trim: true }),
 
     /** 本文の要約・抜粋テキスト(任意)。 */
     description: z
