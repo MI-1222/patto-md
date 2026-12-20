@@ -1,6 +1,6 @@
 /** ケイパビリティトークンおよびOAuthセッションによるドキュメント認可処理およびミドルウェア。 */
 
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import {
   CAPABILITY_TOKEN_PATTERN,
   SLUG_PATTERN,
@@ -16,6 +16,119 @@ import {
   resolvePatAuth,
   resolveSessionUser,
 } from '../lib/auth/request-user.ts';
+
+/** 認可の段の結果。失敗した場合は、そのまま返せる応答を持つ。 */
+type AuthStage<T> = { ok: true; value: T } | { ok: false; response: Response };
+
+/** 認可の失敗の応答を、段の結果として作る。 */
+function authFailure(
+  c: Context<AppEnv>,
+  message: string,
+  status: 400 | 401 | 403 | 404 | 500,
+): { ok: false; response: Response } {
+  return { ok: false, response: c.json({ error: { message } }, status) };
+}
+
+/** 認可の要求の解析結果。 */
+interface DocumentAuthRequest {
+  /** `Authorization` から取り出したトークン。無い場合は `null`。 */
+  token: string | null;
+  /** トークンが PAT の形式か。 */
+  isPatToken: boolean;
+  /** 対象の文書の識別子。 */
+  id: string;
+  /** トークンが無い場合のセッションの利用者。トークンがある場合は `null`。 */
+  currentUser: Awaited<ReturnType<typeof resolveSessionUser>>;
+}
+
+/**
+ * 認可の要求から、トークン、文書の識別子、セッションの利用者を取り出す。
+ *
+ * トークンの形式、識別子の形式、認証情報の有無を、この順に確かめる。
+ *
+ * @param c - 要求のコンテキスト。
+ * @returns 解析結果。形式が不正な場合や認証情報が無い場合は、そのまま返せるエラーの応答。
+ */
+async function parseDocumentAuthRequest(
+  c: Context<AppEnv>,
+): Promise<AuthStage<DocumentAuthRequest>> {
+  const authHeader = c.req.header('Authorization');
+  const token = extractBearerToken(authHeader);
+
+  const isPatToken = token ? isPat(token) : false;
+  const isCapabilityToken = token
+    ? CAPABILITY_TOKEN_PATTERN.test(token)
+    : false;
+
+  if (token && !isPatToken && !isCapabilityToken) {
+    return authFailure(c, '無効な認証トークン形式です。', 401);
+  }
+
+  const id = c.req.param('id');
+  if (!id || !SLUG_PATTERN.test(id)) {
+    return authFailure(c, '無効なドキュメント識別子です。', 400);
+  }
+
+  const currentUser = !token ? await resolveSessionUser(c) : null;
+  if (!token && !currentUser) {
+    return authFailure(c, '認証トークンが指定されていません。', 401);
+  }
+
+  return { ok: true, value: { token, isPatToken, id, currentUser } };
+}
+
+/**
+ * 認可の対象の文書を D1 から取得する。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param id - 文書の識別子。
+ * @returns 文書の行。存在しない場合や論理削除済みの場合は 404、参照に失敗した場合は 500 の応答。
+ */
+async function loadAuthDocument(
+  c: Context<AppEnv>,
+  id: string,
+): Promise<AuthStage<AuthenticatedDocument>> {
+  let doc: AuthenticatedDocument | null = null;
+  try {
+    doc = await c.env.DB.prepare(
+      `SELECT
+        id,
+        title,
+        description,
+        content_r2_key,
+        status,
+        expires_at,
+        edit_token_hash,
+        modify_token_hash,
+        owner_user_id,
+        owner_provider,
+        visibility,
+        passcode_hash,
+        folder_id,
+        revisions_enabled,
+        content_size,
+        ogp_image_key,
+        ogp_image_size,
+        collab_until,
+        created_at,
+        updated_at
+      FROM documents
+      WHERE id = ?
+      LIMIT 1`,
+    )
+      .bind(id)
+      .first<AuthenticatedDocument>();
+  } catch (error) {
+    console.error('D1ドキュメント認証クエリエラー:', error);
+    return authFailure(c, 'データベースの参照に失敗しました。', 500);
+  }
+
+  if (!doc || doc.status === 'deleted') {
+    return authFailure(c, 'ドキュメントが見つかりません。', 404);
+  }
+
+  return { ok: true, value: doc };
+}
 
 /**
  * ドキュメント操作に必要な権限を検証する Hono ミドルウェアを生成する。
@@ -50,101 +163,17 @@ export function createDocumentAuthMiddleware(
       return next();
     }
 
-    const authHeader = c.req.header('Authorization');
-    const token = extractBearerToken(authHeader);
-
-    const isPatToken = token ? isPat(token) : false;
-    const isCapabilityToken = token
-      ? CAPABILITY_TOKEN_PATTERN.test(token)
-      : false;
-
-    if (token && !isPatToken && !isCapabilityToken) {
-      return c.json(
-        {
-          error: {
-            message: '無効な認証トークン形式です。',
-          },
-        },
-        401,
-      );
+    const parsed = await parseDocumentAuthRequest(c);
+    if (!parsed.ok) {
+      return parsed.response;
     }
+    const { token, isPatToken, id, currentUser } = parsed.value;
 
-    const id = c.req.param('id');
-    if (!id || !SLUG_PATTERN.test(id)) {
-      return c.json(
-        {
-          error: {
-            message: '無効なドキュメント識別子です。',
-          },
-        },
-        400,
-      );
+    const loaded = await loadAuthDocument(c, id);
+    if (!loaded.ok) {
+      return loaded.response;
     }
-
-    const currentUser = !token ? await resolveSessionUser(c) : null;
-    if (!token && !currentUser) {
-      return c.json(
-        {
-          error: {
-            message: '認証トークンが指定されていません。',
-          },
-        },
-        401,
-      );
-    }
-
-    let doc: AuthenticatedDocument | null = null;
-    try {
-      doc = await c.env.DB.prepare(
-        `SELECT
-          id,
-          title,
-          description,
-          content_r2_key,
-          status,
-          expires_at,
-          edit_token_hash,
-          modify_token_hash,
-          owner_user_id,
-          owner_provider,
-          visibility,
-          passcode_hash,
-          folder_id,
-          revisions_enabled,
-          content_size,
-          ogp_image_key,
-          ogp_image_size,
-          collab_until,
-          created_at,
-          updated_at
-        FROM documents
-        WHERE id = ?
-        LIMIT 1`,
-      )
-        .bind(id)
-        .first<AuthenticatedDocument>();
-    } catch (error) {
-      console.error('D1ドキュメント認証クエリエラー:', error);
-      return c.json(
-        {
-          error: {
-            message: 'データベースの参照に失敗しました。',
-          },
-        },
-        500,
-      );
-    }
-
-    if (!doc || doc.status === 'deleted') {
-      return c.json(
-        {
-          error: {
-            message: 'ドキュメントが見つかりません。',
-          },
-        },
-        404,
-      );
-    }
+    const doc = loaded.value;
 
     let matchedRole: CapabilityTokenType | null = null;
 
