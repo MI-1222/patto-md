@@ -17,7 +17,7 @@ import {
 } from '@patto-md/shared';
 import { AwsV4Signer } from 'aws4fetch';
 import { Hono } from 'hono';
-import { headR2Object } from '../src/lib/r2.ts';
+import { headR2Object } from '../src/lib/storage/r2.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';

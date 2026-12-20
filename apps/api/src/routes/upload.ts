@@ -16,7 +16,7 @@ import {
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,
 } from '../lib/policy/expiration-policy.ts';
 import { parseUserId } from '../lib/pat.ts';
-import { createPresignedPutUrl, generateR2Key } from '../lib/r2.ts';
+import { createPresignedPutUrl, generateR2Key } from '../lib/storage/r2.ts';
 import {
   INVALID_SITE_CONFIG_RESPONSE_MESSAGE,
   resolveAllowAnonymousUpload,

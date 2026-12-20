@@ -17,7 +17,7 @@ import {
   migrateR2KeyPrefix,
   relocateR2Key,
   resolveDocumentExpectedPrefix,
-} from '../src/lib/r2.ts';
+} from '../src/lib/storage/r2.ts';
 import { createSessionToken } from '../src/lib/session.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import { documentsRouter } from '../src/routes/documents.ts';

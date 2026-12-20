@@ -85,7 +85,7 @@ import {
   checkOwnerStorageQuota,
   type DocumentOwner,
   type StorageAddition,
-} from '../lib/storage-quota.ts';
+} from '../lib/storage/storage-quota.ts';
 import {
   FOLDER_TAG_LIMIT_MESSAGE,
   FolderDepthError,
@@ -148,7 +148,7 @@ import {
   getR2Text,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
+} from '../lib/storage/r2.ts';
 import {
   createDocument,
   findReferencedR2Keys,

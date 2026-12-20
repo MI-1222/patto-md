@@ -18,8 +18,11 @@ import {
 } from '../lib/document-revisions.ts';
 import { findReferencedR2Keys } from '../lib/document-store.ts';
 import { discardDetachedOgpImages } from '../lib/ogp-image.ts';
-import { createUniqueR2Key, resolveDocumentExpectedPrefix } from '../lib/r2.ts';
-import { checkOwnerStorageQuota } from '../lib/storage-quota.ts';
+import {
+  createUniqueR2Key,
+  resolveDocumentExpectedPrefix,
+} from '../lib/storage/r2.ts';
+import { checkOwnerStorageQuota } from '../lib/storage/storage-quota.ts';
 
 /** 確定保存に使う、環境のバインディング。 */
 export interface CollabCommitEnv {

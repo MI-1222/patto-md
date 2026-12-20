@@ -136,7 +136,7 @@ import {
   resolveDocumentExpectedPrefix,
   resolveDocumentExpiration,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
+} from '../lib/storage/r2.ts';
 import {
   getClientIp,
   getRateLimitIpKey,
@@ -166,7 +166,7 @@ import {
   checkOwnerStorageQuota,
   type DocumentOwner,
   type StorageAddition,
-} from '../lib/storage-quota.ts';
+} from '../lib/storage/storage-quota.ts';
 import {
   buildTagFilterCondition,
   splitTagFilterDriver,

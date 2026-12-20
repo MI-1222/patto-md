@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { afterEach, describe, mock } from 'node:test';
 import { MAX_SINGLE_FILE_SIZE } from '@patto-md/shared';
-import { getR2Text, R2ContentTooLargeError } from '../src/lib/r2.ts';
+import { getR2Text, R2ContentTooLargeError } from '../src/lib/storage/r2.ts';
 
 /** テストで読む本文のキー。 */
 const key = 'exp-7d/uploads/uuid/content.md';

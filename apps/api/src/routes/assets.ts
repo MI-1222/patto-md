@@ -11,7 +11,7 @@ import {
   getR2AssetResponse,
   isValidR2Key,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
+} from '../lib/storage/r2.ts';
 import {
   canAccessExpiredDocument,
   isDocumentOwnerPat,

@@ -23,7 +23,7 @@ import {
   getOwnerStorageUsage,
   MAX_DOCUMENTS_PER_OWNER,
   MAX_STORAGE_BYTES_PER_OWNER,
-} from '../src/lib/storage-quota.ts';
+} from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 

@@ -50,8 +50,8 @@ import {
   matchesDeclaredAttachment,
   resolveDocumentExpectedPrefix,
   resolveR2FallbackCredentials,
-} from '../lib/r2.ts';
-import { checkOwnerStorageQuota } from '../lib/storage-quota.ts';
+} from '../lib/storage/r2.ts';
+import { checkOwnerStorageQuota } from '../lib/storage/storage-quota.ts';
 import { createDocumentAuthMiddleware } from '../middlewares/auth.ts';
 import { createEditScopeMiddleware } from '../middlewares/edit-scope.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';

@@ -21,7 +21,7 @@ import { defaultCacheStore } from '../src/lib/rate-limit.ts';
 import {
   MAX_DOCUMENTS_PER_OWNER,
   MAX_STORAGE_BYTES_PER_OWNER,
-} from '../src/lib/storage-quota.ts';
+} from '../src/lib/storage/storage-quota.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 /** 固定ウィンドウの境界をまたがないように固定する現在時刻(ミリ秒)。 */
