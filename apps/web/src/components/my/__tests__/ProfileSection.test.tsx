@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ProfileSection } from '../ProfileSection';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -11,26 +12,16 @@ import { ProfileSection } from '../ProfileSection';
 
 const BASE = 'http://localhost:8787';
 
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 describe('表示名の編集欄(`ProfileSection`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
-    fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock = installFetchMock();
   });
 
   afterEach(async () => {
@@ -38,7 +29,6 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   /** 描画し、取得の完了まで待つ。 */
@@ -67,7 +57,7 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   }
 
   it('保存済みの表示名を、入力欄に表示する。', async () => {
-    fetchMock.mockResolvedValue(json({ displayName: '山田' }));
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: '山田' }));
 
     await render();
 
@@ -76,7 +66,7 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('未設定なら入力欄は空で、「設定を消す」は出さない。', async () => {
-    fetchMock.mockResolvedValue(json({ displayName: null }));
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: null }));
 
     await render();
 
@@ -87,7 +77,7 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
 
   it('未ログイン (401) の場合は、何も表示しない。', async () => {
     fetchMock.mockResolvedValue(
-      json({ error: { message: '要ログイン' } }, 401),
+      jsonResponse({ error: { message: '要ログイン' } }, 401),
     );
 
     await render();
@@ -96,13 +86,15 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('取得に失敗した場合は、エラーと再試行を表示し、再試行で入力欄が出る。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: { message: '失敗' } }, 500));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { message: '失敗' } }, 500),
+    );
 
     await render();
     expect(container.textContent).toContain('表示名の取得に失敗しました。');
     expect(input()).toBeNull();
 
-    fetchMock.mockResolvedValueOnce(json({ displayName: '花子' }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: '花子' }));
     await act(async () => {
       button('再試行')!.click();
     });
@@ -111,12 +103,12 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('入力を変えると保存でき、保存後は整えられた値と完了の文言を表示する。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ displayName: null }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: null }));
     await render();
     await type('  山田   太郎 ');
     expect(button('保存')!.disabled).toBe(false);
 
-    fetchMock.mockResolvedValueOnce(json({ displayName: '山田 太郎' }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: '山田 太郎' }));
     await act(async () => {
       button('保存')!.click();
     });
@@ -132,7 +124,7 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('保存済みと同じ値、空、使えない文字の場合は、保存できない。使えない文字には理由を出す。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ displayName: '山田' }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: '山田' }));
     await render();
     expect(button('保存')!.disabled).toBe(true);
 
@@ -148,12 +140,12 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('保存に失敗した場合は、サーバーの文言を表示し、入力を残す。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ displayName: null }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: null }));
     await render();
     await type('山田');
 
     fetchMock.mockResolvedValueOnce(
-      json({ error: { message: '回数の上限を超えました。' } }, 429),
+      jsonResponse({ error: { message: '回数の上限を超えました。' } }, 429),
     );
     await act(async () => {
       button('保存')!.click();
@@ -165,7 +157,7 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('保存済みと空白の違いだけの入力は、保存できない。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ displayName: '山田 太郎' }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: '山田 太郎' }));
     await render();
 
     await type('  山田   太郎 ');
@@ -174,12 +166,12 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('保存時にセッションが切れていた場合は、再ログインを促す。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ displayName: null }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: null }));
     await render();
     await type('山田');
 
     fetchMock.mockResolvedValueOnce(
-      json({ error: { message: '要ログイン' } }, 401),
+      jsonResponse({ error: { message: '要ログイン' } }, 401),
     );
     await act(async () => {
       button('保存')!.click();
@@ -190,7 +182,7 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
   });
 
   it('保存中も入力欄は無効にならず (フォーカスを保つため)、書き換えできない。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ displayName: null }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: null }));
     await render();
     await type('山田');
 
@@ -207,16 +199,16 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
     expect(input().readOnly).toBe(true);
 
     await act(async () => {
-      resolveSave(json({ displayName: '山田' }));
+      resolveSave(jsonResponse({ displayName: '山田' }));
     });
     expect(input().readOnly).toBe(false);
   });
 
   it('「設定を消す」は `null` を送り、入力欄を空に戻す。', async () => {
-    fetchMock.mockResolvedValueOnce(json({ displayName: '山田' }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: '山田' }));
     await render();
 
-    fetchMock.mockResolvedValueOnce(json({ displayName: null }));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: null }));
     await act(async () => {
       button('設定を消す')!.click();
     });

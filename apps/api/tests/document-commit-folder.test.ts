@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
-  AUTH_SESSION_COOKIE_NAME,
   type DocumentCommitResponse,
   generateCapabilityToken,
   generatePat,
@@ -19,7 +18,6 @@ import {
 import { Hono } from 'hono';
 import { NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE } from '../src/lib/policy/expiration-policy.ts';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   buildFolderPasscodeSetCookieHeader,
   createViewToken,
@@ -30,11 +28,10 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { nextClientIp } from './helpers/request.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-commit-folder';
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
 
 type FolderVisibility = 'public' | 'unlisted' | 'protected';
 
@@ -82,14 +79,13 @@ function createApi() {
     extra: Record<string, unknown>,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       '/api/documents',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.18.${(clientNumber >> 8) & 255}.${clientNumber & 255}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify({
@@ -183,18 +179,7 @@ function createApi() {
 }
 
 /** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
-async function sessionCookie(providerUserId: string) {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId,
-      username: providerUserId,
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 describe('登録のタグ', () => {
   test('タグを付けた文書の登録に成功。正規化して重複を除く。', async () => {

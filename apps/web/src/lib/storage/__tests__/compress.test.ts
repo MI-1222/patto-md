@@ -17,7 +17,7 @@ import {
   buildWebp,
   containsBytes,
   readBlobBytes,
-} from './imageFixtures';
+} from '../../../test-utils/imageFixtures';
 
 describe('クライアントサイド画像圧縮・WebP変換エンジン (`compress.ts`)', () => {
   describe('圧縮スキップ判定 (`shouldSkipCompression`)', () => {

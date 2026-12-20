@@ -3,6 +3,7 @@ import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { loadRenderers } from 'astro:container';
 import { getContainerRenderer } from '@astrojs/react';
 import CollabPage from '../collab.astro';
+import { jsonResponse } from '../../../../test-utils/fetch';
 
 /** テスト用の文書 ID。 */
 const DOCUMENT_ID = 'AbCdEf123456';
@@ -20,14 +21,6 @@ const PUBLIC_DOCUMENT = {
   updatedAt: '2026-12-01T00:00:00.000Z',
   attachments: [],
 };
-
-/** JSON の応答を作る。 */
-function json(body: unknown, status: number) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 /** 指定した応答を返す、API のサービスバインディングのモックを作る。 */
 function createApiBinding(response: () => Response) {
@@ -51,7 +44,7 @@ async function renderCollabPage(
 
 describe('同時編集のページ (/p/:id/collab)', () => {
   it('文書を取得できた場合は、入口の部品を載せ、検索エンジンの索引から外す。', async () => {
-    const api = createApiBinding(() => json(PUBLIC_DOCUMENT, 200));
+    const api = createApiBinding(() => jsonResponse(PUBLIC_DOCUMENT, 200));
 
     const { response, html } = await renderCollabPage(api);
 
@@ -65,7 +58,7 @@ describe('同時編集のページ (/p/:id/collab)', () => {
 
   it('保護された文書は、題名が伏せられていても、同時編集のページを出す。', async () => {
     const api = createApiBinding(() =>
-      json(
+      jsonResponse(
         {
           error: {
             message: 'このドキュメントはパスコードで保護されています。',
@@ -89,7 +82,7 @@ describe('同時編集のページ (/p/:id/collab)', () => {
 
   it('文書が見つからない場合は、404 を返す。', async () => {
     const api = createApiBinding(() =>
-      json({ error: { message: '見つかりません。' } }, 404),
+      jsonResponse({ error: { message: '見つかりません。' } }, 404),
     );
 
     const { response } = await renderCollabPage(api);
@@ -98,7 +91,7 @@ describe('同時編集のページ (/p/:id/collab)', () => {
   });
 
   it('文書の ID の形式が不正な場合は、404 のページへ移す。', async () => {
-    const api = createApiBinding(() => json({}, 200));
+    const api = createApiBinding(() => jsonResponse({}, 200));
 
     const { response } = await renderCollabPage(api, 'x');
 

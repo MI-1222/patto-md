@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 
 vi.mock('../../api/client', async (importOriginal) => {
@@ -23,32 +23,19 @@ import {
   registerCollabAttachment,
   uploadCollabImages,
 } from '../imageUpload';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 const BASE = 'https://api.example.test';
 const FILE_ID = '8d1b2f0e-3b8e-4a5f-9c61-0d9b7c3a4e11';
 
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    fetchMock = installFetchMock();
     vi.mocked(requestUploadSign).mockReset();
     vi.mocked(uploadToR2).mockReset();
     vi.mocked(compressImagesConcurrently).mockReset();
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
   });
 
   describe('registerCollabAttachment', () => {
@@ -61,7 +48,7 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
     };
 
     it('トークンを Bearer で送り、添付を登録する。', async () => {
-      fetchMock.mockResolvedValue(json({ attachment }, 201));
+      fetchMock.mockResolvedValue(jsonResponse({ attachment }, 201));
 
       const result = await registerCollabAttachment(
         'doc-1',
@@ -81,7 +68,7 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
     });
 
     it('トークンが無い所有者は、Authorization を付けず、Cookie で認可させる。', async () => {
-      fetchMock.mockResolvedValue(json({ attachment }, 201));
+      fetchMock.mockResolvedValue(jsonResponse({ attachment }, 201));
 
       await registerCollabAttachment('doc-1', attachment, null, BASE);
 
@@ -94,7 +81,10 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
 
     it('拒否されたときは、応答の文言とステータスを持つ ApiError を投げる。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: '添付ファイルは20件までです。' } }, 400),
+        jsonResponse(
+          { error: { message: '添付ファイルは20件までです。' } },
+          400,
+        ),
       );
 
       const error = await registerCollabAttachment(
@@ -158,7 +148,7 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
         ],
       });
       vi.mocked(uploadToR2).mockResolvedValue(undefined);
-      fetchMock.mockResolvedValue(json({ attachment: {} }, 201));
+      fetchMock.mockResolvedValue(jsonResponse({ attachment: {} }, 201));
       const onUploaded = vi.fn();
 
       const failures = await uploadCollabImages({
@@ -217,9 +207,9 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
       vi.mocked(uploadToR2).mockResolvedValue(undefined);
       fetchMock
         .mockResolvedValueOnce(
-          json({ error: { message: '登録を拒否しました。' } }, 400),
+          jsonResponse({ error: { message: '登録を拒否しました。' } }, 400),
         )
-        .mockResolvedValueOnce(json({ attachment: {} }, 201));
+        .mockResolvedValueOnce(jsonResponse({ attachment: {} }, 201));
       const onUploaded = vi.fn();
 
       const failures = await uploadCollabImages({

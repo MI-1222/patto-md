@@ -10,7 +10,7 @@ import {
   ALLOWED_MIME_TYPES,
   type AllowedImageMimeType,
   type AllowedMimeType,
-} from '../constants/limits.ts';
+} from '../constants/mime.ts';
 
 /** 拡張子と画像MIMEタイプの対応マッピングテーブル。 */
 export const EXTENSION_IMAGE_MIME_MAP: Record<string, AllowedImageMimeType> = {

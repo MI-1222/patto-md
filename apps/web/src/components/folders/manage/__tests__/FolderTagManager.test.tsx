@@ -27,7 +27,6 @@ vi.mock('../../../../lib/api/folderAdmin', () => ({
 describe('フォルダのタグの管理 (`FolderTagManager`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let counts: TagCountResponse;
   let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -45,7 +44,7 @@ describe('フォルダのタグの管理 (`FolderTagManager`)', () => {
     fetchMock = vi.fn(
       async () => new Response(JSON.stringify(counts), { status: 200 }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -54,7 +53,6 @@ describe('フォルダのタグの管理 (`FolderTagManager`)', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 

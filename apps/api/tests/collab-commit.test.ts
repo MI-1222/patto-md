@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { MAX_SINGLE_FILE_SIZE } from '@patto-md/shared';
 import { commitCollabContent } from '../src/collab/collab-commit.ts';
+import { createMemoryR2 } from './helpers/memory-r2.ts';
+import { createRacingDb, type RacingDbHooks } from './helpers/racing-db.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 文書の更新の基準にする版。 */
@@ -21,45 +23,10 @@ function createFixture(
 ) {
   const { db: baseDb, sqlite } = createSqliteD1();
   /** 確定の直前に呼ぶ。他の更新が割り込む状況や、D1 の失敗を作る。 */
-  const hooks: { beforeBatch?: () => void; failBatch?: boolean } = {};
-  const db = new Proxy(baseDb, {
-    get(target, property, receiver) {
-      if (property === 'batch') {
-        return (...args: Parameters<D1Database['batch']>) => {
-          hooks.beforeBatch?.();
-          if (hooks.failBatch) {
-            return Promise.reject(new Error('D1 の失敗'));
-          }
-          return target.batch(...args);
-        };
-      }
-      return Reflect.get(target, property, receiver);
-    },
-  });
-  const objects = new Map<string, string>();
-  const bucket = {
-    put: async (key: string, value: unknown) => {
-      objects.set(
-        key,
-        value instanceof Uint8Array
-          ? new TextDecoder().decode(value)
-          : String(value),
-      );
-    },
-    get: async (key: string) => {
-      const text = objects.get(key);
-      return text === undefined
-        ? null
-        : {
-            body: text,
-            httpMetadata: { contentType: 'text/markdown' },
-            customMetadata: {},
-          };
-    },
-    delete: async (key: string) => {
-      objects.delete(key);
-    },
-  } as unknown as R2Bucket;
+  const hooks: RacingDbHooks = {};
+  const db = createRacingDb(baseDb, hooks);
+  const bucket = createMemoryR2();
+  const objects = bucket.store;
 
   const oldKey = 'exp-7d/uploads/old-id/content.md';
   objects.set(oldKey, '# 元の本文');
@@ -96,7 +63,7 @@ function createFixture(
     overrides: Partial<Parameters<typeof commitCollabContent>[1]> = {},
   ) =>
     commitCollabContent(
-      { DB: db, BUCKET: bucket },
+      { DB: db, BUCKET: bucket as unknown as R2Bucket },
       {
         documentId: 'doc1',
         baseContentKey: oldKey,

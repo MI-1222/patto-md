@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import {
-  AUTH_SESSION_COOKIE_NAME,
   type DocumentListResponse,
   type DocumentResponse,
   type FolderPlacement,
@@ -22,7 +21,6 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import {
   buildFolderPasscodeSetCookieHeader,
   createViewToken,
@@ -33,6 +31,8 @@ import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { createSessionCookie } from './helpers/session.ts';
+import { insertDocumentRow } from './helpers/document-rows.ts';
 
 const JWT_SECRET = 'test-jwt-secret-for-list-filter';
 
@@ -81,24 +81,18 @@ function createApi() {
     } = {},
   ) => {
     sequence++;
-    sqlite
-      .prepare(
-        `INSERT INTO documents
-           (id, title, description, visibility, content_r2_key,
-            owner_user_id, owner_provider, folder_id, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'github', ?, ?, ?)`,
-      )
-      .run(
-        id,
-        options.title ?? `題名 ${id}`,
-        `概要 ${id}`,
-        options.visibility ?? 'public',
-        `exp-7d/uploads/${id}/content.md`,
-        options.ownerUserId ?? 'doc-owner',
-        options.folderId ?? null,
-        new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
-        options.expiresAt ?? null,
-      );
+    insertDocumentRow(sqlite, {
+      id,
+      title: options.title ?? `題名 ${id}`,
+      description: `概要 ${id}`,
+      visibility: options.visibility ?? 'public',
+      content_r2_key: `exp-7d/uploads/${id}/content.md`,
+      owner_user_id: options.ownerUserId ?? 'doc-owner',
+      owner_provider: 'github',
+      folder_id: options.folderId ?? null,
+      created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
+      expires_at: options.expiresAt ?? null,
+    });
     for (const tag of options.tags ?? []) {
       sqlite
         .prepare(
@@ -195,18 +189,7 @@ async function listIds(res: Response) {
 }
 
 /** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
-async function sessionCookie(providerUserId: string) {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId,
-      username: providerUserId,
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 /** 保護のフォルダの閲覧認証を済ませた Cookie ヘッダーを返す。 */
 async function folderViewCookie(folderId: string, passcodeHash: string | null) {

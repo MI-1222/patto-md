@@ -1,32 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../client';
 import { fetchUserProfile, updateUserProfile } from '../userProfile';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 const BASE = 'https://api.example.test';
 
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 describe('表示名の API クライアント(`userProfile`)', () => {
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
+    fetchMock = installFetchMock();
   });
 
   it('取得は Cookie を送り、表示名を返す。', async () => {
-    fetchMock.mockResolvedValue(json({ displayName: '山田' }));
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: '山田' }));
 
     const result = await fetchUserProfile(BASE);
 
@@ -38,13 +25,13 @@ describe('表示名の API クライアント(`userProfile`)', () => {
   });
 
   it('未設定の応答は `null` を返す。', async () => {
-    fetchMock.mockResolvedValue(json({ displayName: null }));
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: null }));
 
     expect(await fetchUserProfile(BASE)).toEqual({ displayName: null });
   });
 
   it('保存は PUT で表示名を JSON として送り、保存された値を返す。', async () => {
-    fetchMock.mockResolvedValue(json({ displayName: '山田 太郎' }));
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: '山田 太郎' }));
 
     const result = await updateUserProfile('山田  太郎', BASE);
 
@@ -60,7 +47,7 @@ describe('表示名の API クライアント(`userProfile`)', () => {
   });
 
   it('`null` を送ると、設定を消す指定になる。', async () => {
-    fetchMock.mockResolvedValue(json({ displayName: null }));
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: null }));
 
     await updateUserProfile(null, BASE);
 
@@ -70,7 +57,7 @@ describe('表示名の API クライアント(`userProfile`)', () => {
 
   it('失敗の応答は、サーバーの文言とステータスの `ApiError` にする。', async () => {
     fetchMock.mockResolvedValue(
-      json({ error: { message: '表示名を入力してください。' } }, 400),
+      jsonResponse({ error: { message: '表示名を入力してください。' } }, 400),
     );
 
     const error = await updateUserProfile('', BASE).catch((e: unknown) => e);
@@ -82,7 +69,7 @@ describe('表示名の API クライアント(`userProfile`)', () => {
 
   it('未ログインは 401 の `ApiError` にする。', async () => {
     fetchMock.mockResolvedValue(
-      json({ error: { message: '要ログイン' } }, 401),
+      jsonResponse({ error: { message: '要ログイン' } }, 401),
     );
 
     const error = await fetchUserProfile(BASE).catch((e: unknown) => e);
@@ -100,7 +87,7 @@ describe('表示名の API クライアント(`userProfile`)', () => {
   });
 
   it('応答の形が想定と違う場合は、502 の `ApiError` にする。', async () => {
-    fetchMock.mockResolvedValue(json({ displayName: 123 }));
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: 123 }));
 
     const error = await fetchUserProfile(BASE).catch((e: unknown) => e);
 

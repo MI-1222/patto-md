@@ -19,9 +19,7 @@ import { collabRouter } from '../src/routes/collab.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
+import { nextClientIp } from './helpers/request.ts';
 
 /** 検査する操作。 */
 const OPERATIONS = [
@@ -104,7 +102,6 @@ async function createApi(extraEnv: Record<string, string>) {
 
   /** 指定の文書に、指定の操作を要求する。 */
   const request = (id: string, operation: (typeof OPERATIONS)[number]) => {
-    clientNumber++;
     return app.request(
       `/api/documents/${id}${operation.path}`,
       {
@@ -112,7 +109,7 @@ async function createApi(extraEnv: Record<string, string>) {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${tokens[operation.role]}`,
-          'cf-connecting-ip': `198.18.${(clientNumber >> 8) & 255}.${clientNumber & 255}`,
+          'cf-connecting-ip': nextClientIp(),
         },
         body: operation.method === 'DELETE' ? undefined : '{}',
       },

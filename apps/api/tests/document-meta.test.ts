@@ -3,14 +3,14 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import { DOCUMENT_META_EXCERPT_BYTES } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { getR2TextPrefix } from '../src/lib/storage/r2.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** 本文のキー。 */
 const CONTENT_KEY = 'exp-7d/uploads/doc-content/content.md';
@@ -21,9 +21,6 @@ const OGP_KEY = 'exp-7d/uploads/doc-ogp/og.png';
 /** 本文の全体。末尾の 1 行は、先頭の読み込みの範囲に入らない大きさにする。 */
 const FULL_BODY = `# 見出し\n\n${'あ'.repeat(DOCUMENT_META_EXCERPT_BYTES)}\n\nTAIL-MARKER`;
 
-/** レート制限を避けるために、要求ごとに変える送信元の番号。 */
-let clientNumber = 0;
-
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、文書の API を呼ぶ手段を返す。
  * 本文の読み込みと添付の問い合わせの回数を数える。
@@ -31,51 +28,15 @@ let clientNumber = 0;
 function createApi(
   options: { prefixFailure?: boolean; missingContent?: boolean } = {},
 ) {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
   /** 実行された問い合わせの文字列。 */
   const queries: string[] = [];
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          queries.push(query);
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          queries.push(query);
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      sqlite.exec('BEGIN');
-      try {
-        const results = statements.map((statement) => statement.runSync());
-        sqlite.exec('COMMIT');
-        return results;
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
+  const { db } = createSqliteD1({
+    onQuery: (query, _params, method) => {
+      if (method !== 'run') {
+        queries.push(query);
       }
     },
-  } as unknown as D1Database;
+  });
 
   /** 本文の読み込みの記録。範囲の指定の有無を残す。 */
   const reads: Array<{
@@ -126,14 +87,13 @@ function createApi(
 
   /** 文書を登録して、ID を返す。 */
   const publish = async (body: Record<string, unknown> = {}) => {
-    clientNumber++;
     const res = await app.request(
       '/api/documents',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
         },
         body: JSON.stringify({
           title: 'メタデータの検査',
@@ -151,10 +111,9 @@ function createApi(
 
   /** 文書を取得する。 */
   const read = (id: string, query = '') => {
-    clientNumber++;
     return app.request(
       `/api/documents/${id}${query}`,
-      { headers: { 'cf-connecting-ip': `203.0.113.${clientNumber % 250}` } },
+      { headers: { 'cf-connecting-ip': nextClientIp() } },
       env,
     );
   };

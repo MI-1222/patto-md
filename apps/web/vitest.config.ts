@@ -11,5 +11,8 @@ import { getViteConfig } from 'astro/config';
  */
 export default getViteConfig({
   envDir: false,
-  test: {},
+  test: {
+    // `vi.stubGlobal` で差し替えたグローバルを、テストごとに元へ戻す。
+    unstubGlobals: true,
+  },
 });

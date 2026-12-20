@@ -18,7 +18,6 @@ export default defineConfig({
   platform: 'node',
   noExternal: [/.*/],
   clean: true,
-  sourcemap: true,
   esbuildOptions(options) {
     options.metafile = true;
   },

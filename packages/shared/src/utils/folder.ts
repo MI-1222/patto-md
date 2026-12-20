@@ -3,12 +3,12 @@
 import {
   FOLDER_SLUG_PATTERN,
   MAX_FOLDER_SLUG_LENGTH,
-  MAX_TAG_LENGTH,
   MIN_FOLDER_SLUG_LENGTH,
   MIN_RANDOM_FOLDER_SLUG_LENGTH,
   RANDOM_FOLDER_SLUG_LENGTH,
   RESERVED_FOLDER_SLUGS,
-} from '../constants/limits.ts';
+} from '../constants/folder.ts';
+import { MAX_TAG_LENGTH } from '../constants/tag.ts';
 
 /** ランダムな slug に使う文字 (小文字の英数字 36 種)。 */
 const RANDOM_SLUG_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';

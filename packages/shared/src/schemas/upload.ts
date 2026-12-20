@@ -1,16 +1,18 @@
 import { z } from 'zod';
+import { EXPIRATION_PRESETS } from '../constants/expiration.ts';
 import {
   ALLOWED_MIME_TYPES,
   ALLOWED_TEXT_MIME_TYPES,
-  EXPIRATION_PRESETS,
+} from '../constants/mime.ts';
+import {
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_FILE_NAME_LENGTH,
   MAX_OGP_IMAGE_SIZE,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
   OGP_IMAGE_MIME_TYPE,
-  SLUG_PATTERN,
-} from '../constants/limits.ts';
+} from '../constants/upload.ts';
+import { documentSlugSchema } from './document-fields.ts';
 
 /** アップロード署名要求における単一ファイルのバリデーションスキーマ。 */
 export const uploadSignFileItemSchema = z.object({
@@ -126,10 +128,7 @@ export const uploadSignRequestSchema = z.object({
    * `Authorization: Bearer` の能力トークン (`pt_edt_` か `pt_mod_`) とともに指定する。
    * それ以外の要求では使われない。値が無いときは、キーごと省く。
    */
-  documentId: z
-    .string()
-    .regex(SLUG_PATTERN, '無効なドキュメント識別子です。')
-    .optional(),
+  documentId: documentSlugSchema('無効なドキュメント識別子です。').optional(),
 });
 
 /** R2 Presigned PUT 署名発行要求の型。 */

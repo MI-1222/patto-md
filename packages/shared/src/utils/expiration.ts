@@ -10,7 +10,7 @@ import {
   EXPIRATION_PRESETS,
   EXPIRATION_R2_PREFIX_MAP,
   type ExpirationPreset,
-} from '../constants/limits.ts';
+} from '../constants/expiration.ts';
 
 /** 作成日時と有効期限の差が、この時間以下なら `1day` とみなす境界 (時間単位)。 */
 const ONE_DAY_MAX_HOURS = 36;

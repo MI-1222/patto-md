@@ -6,9 +6,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { type SQLInputValue } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import {
   AUTH_SESSION_COOKIE_NAME,
@@ -26,6 +24,9 @@ import {
 } from '../src/lib/storage/storage-quota.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createMemoryR2 } from './helpers/memory-r2.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** セッションの署名に使う秘密鍵。 */
 const JWT_SECRET = 'test-jwt-secret';
@@ -33,87 +34,27 @@ const JWT_SECRET = 'test-jwt-secret';
 /** 所有者。 */
 const OWNER = { provider: 'github', providerUserId: 'owner' } as const;
 
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
-
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、メモリ上の R2 とともに API を呼ぶ手段を返す。
  */
 function createApi(options: { failUsageQuery?: boolean } = {}) {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
   /** `first` で実行した問い合わせ。実行計画の検査に使う。 */
   const queries: Array<{ query: string; params: SQLInputValue[] }> = [];
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          if (options.failUsageQuery && query.includes('document_count')) {
-            throw new Error('D1 の参照に失敗。');
-          }
-          queries.push({ query, params });
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      sqlite.exec('BEGIN');
-      try {
-        const results = statements.map((statement) => statement.runSync());
-        sqlite.exec('COMMIT');
-        return results;
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
+  const { db, sqlite } = createSqliteD1({
+    onQuery: (query, params, method) => {
+      if (method !== 'first') {
+        return;
       }
+      if (options.failUsageQuery && query.includes('document_count')) {
+        throw new Error('D1 の参照に失敗。');
+      }
+      queries.push({ query, params: [...params] });
     },
-  } as unknown as D1Database;
+  });
 
+  const bucket = createMemoryR2();
   /** キーごとの実体。 */
-  const objects = new Map<string, string>();
-  const bucket = {
-    head: async (key: string) => {
-      const body = objects.get(key);
-      if (body === undefined) return null;
-      return {
-        size: Buffer.byteLength(body),
-        httpMetadata: {
-          contentType: key.endsWith('.png') ? 'image/png' : 'text/markdown',
-        },
-      };
-    },
-    get: async (key: string) => {
-      const body = objects.get(key);
-      if (body === undefined) return null;
-      return { body, size: Buffer.byteLength(body), text: async () => body };
-    },
-    put: async (key: string, body: string) => {
-      objects.set(key, body);
-    },
-    delete: async (key: string) => {
-      objects.delete(key);
-    },
-  };
+  const objects = bucket.store;
 
   const app = new Hono<AppEnv>();
   app.route('/api/documents', documentsRouter);
@@ -125,14 +66,13 @@ function createApi(options: { failUsageQuery?: boolean } = {}) {
     body: unknown,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber % 250}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify(body),

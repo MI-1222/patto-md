@@ -16,7 +16,7 @@ import {
   encodeSaveMessage,
   encodeUpdateMessage,
 } from '../messages';
-import { peekMessageType } from './fakeRoom';
+import { peekMessageType } from '../../../test-utils/fakeRoom';
 
 /** 保存の状態の通知のメッセージを作る。 */
 function statusMessage(body: string): Uint8Array {

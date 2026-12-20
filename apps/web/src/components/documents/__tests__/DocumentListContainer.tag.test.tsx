@@ -47,7 +47,6 @@ const USER: AuthUser = {
 describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
   /** 一覧の取得で返す内容。 */
   let listResponse: DocumentListResponse;
@@ -85,7 +84,7 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
         : listResponse;
       return new Response(JSON.stringify(body), { status: 200 });
     });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(async () => {
@@ -93,7 +92,6 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.history.replaceState(null, '', '/');
     vi.restoreAllMocks();
   });

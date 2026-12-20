@@ -16,11 +16,9 @@ import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 const FUTURE = '2099-01-01T00:00:00.000Z';
-
-/** レート制限のキーを要求ごとに分けるための連番。ファイル全体で共有する。 */
-let clientNumber = 0;
 
 describe('1 つの文書の通知', () => {
   test('貸出が無い文書には、部屋へ通知しない。', async () => {
@@ -138,14 +136,13 @@ describe('文書の操作による通知', () => {
       body: unknown,
       headers: Record<string, string> = {},
     ) => {
-      clientNumber++;
       return app.request(
         path,
         {
           method,
           headers: {
             'Content-Type': 'application/json',
-            'cf-connecting-ip': `198.51.100.${clientNumber}`,
+            'cf-connecting-ip': nextClientIp(),
             ...headers,
           },
           body: method === 'DELETE' ? undefined : JSON.stringify(body),

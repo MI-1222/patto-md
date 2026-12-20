@@ -1,36 +1,51 @@
 import { z } from 'zod';
+import { MAX_PASSCODE_LENGTH, MIN_PASSCODE_LENGTH } from '../constants/auth.ts';
 import {
-  ALLOWED_IMAGE_MIME_TYPES,
   DOCUMENT_VISIBILITIES,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_TITLE_LENGTH,
+} from '../constants/document.ts';
+import {
   EXPIRATION_APPROACHING_DAYS,
   EXPIRATION_PRESETS,
-  MAX_DESCRIPTION_LENGTH,
-  MAX_FILE_NAME_LENGTH,
+} from '../constants/expiration.ts';
+import {
   MAX_MCP_CONTENT_BYTES,
   MAX_MCP_IMAGES_PER_REQUEST,
-  MAX_PASSCODE_LENGTH,
-  MAX_SINGLE_FILE_SIZE,
-  MAX_TAG_COUNT_LIMIT,
-  MAX_TAG_LENGTH,
-  MAX_TAGS_PER_DOCUMENT,
-  MAX_TITLE_LENGTH,
-  MAX_TOTAL_FILE_SIZE,
   MCP_LIST_DEFAULT_LIMIT,
   MCP_LIST_MAX_LIMIT,
-  MIN_PASSCODE_LENGTH,
-  MIN_TITLE_LENGTH,
-  SLUG_PATTERN,
+} from '../constants/mcp.ts';
+import { ALLOWED_IMAGE_MIME_TYPES } from '../constants/mime.ts';
+import {
+  MAX_TAGS_PER_DOCUMENT,
+  MAX_TAG_COUNT_LIMIT,
+  MAX_TAG_LENGTH,
   TAG_COUNT_DEFAULT_LIMIT,
-} from '../constants/limits.ts';
+} from '../constants/tag.ts';
+import {
+  MAX_FILE_NAME_LENGTH,
+  MAX_SINGLE_FILE_SIZE,
+  MAX_TOTAL_FILE_SIZE,
+} from '../constants/upload.ts';
 import { documentFolderIdSchema, passcodeInputSchema } from './document.ts';
+import { documentSlugSchema, documentTitleSchema } from './document-fields.ts';
 import {
   DOCUMENT_EXPIRY_FILTERS,
   documentListFilterInputSchema,
   type DocumentExpiryFilter,
-  folderTitleSchema,
   TAG_FILTER_DESCRIPTION,
-} from './folder.ts';
+} from './document-list-filter.ts';
+import { folderTitleSchema } from './folder.ts';
 import { documentTagsSchema, tagSchema } from './tag.ts';
+
+/** タイトルの検証で拒否された理由ごとの文言。 */
+const MCP_TITLE_MESSAGES = {
+  required: 'タイトルの指定が必要です。',
+  tooLong: `タイトルは最大${MAX_TITLE_LENGTH}文字までです。`,
+};
+
+/** ドキュメント ID (Slug) の形式が合わないときの文言。 */
+const MCP_DOCUMENT_ID_MESSAGE = '無効なドキュメントID形式です。';
 
 /** タグの指定の説明に共通する、件数と長さの制限。 */
 const TAG_LIMIT_DESCRIPTION = `最大${MAX_TAGS_PER_DOCUMENT}件、1 件${MAX_TAG_LENGTH}文字以内。空白、カンマ、見えない文字は使えない。正規化して重複を除く`;
@@ -97,11 +112,9 @@ export type McpImageItem = z.infer<typeof mcpImageItemSchema>;
 /** ドキュメント公開ツール(`publish_document`)の入力オブジェクトスキーマ。 */
 export const mcpPublishDocumentBaseSchema = z.object({
   /** ドキュメントのタイトル。 */
-  title: z
-    .string()
-    .min(MIN_TITLE_LENGTH, 'タイトルの指定が必要です。')
-    .max(MAX_TITLE_LENGTH, `タイトルは最大${MAX_TITLE_LENGTH}文字までです。`)
-    .describe('ドキュメントのタイトル(1〜100文字)'),
+  title: documentTitleSchema(MCP_TITLE_MESSAGES).describe(
+    'ドキュメントのタイトル(1〜100文字)',
+  ),
 
   /** Markdown 本文。 */
   content: mcpContentSchema.describe(
@@ -219,10 +232,9 @@ export type McpPublishDocumentInput = z.infer<typeof mcpPublishDocumentSchema>;
 /** ドキュメント更新ツール(`update_document`)の入力オブジェクトスキーマ。 */
 export const mcpUpdateDocumentBaseSchema = z.object({
   /** 対象ドキュメントの Slug(12文字)。 */
-  id: z
-    .string()
-    .regex(SLUG_PATTERN, '無効なドキュメントID形式です。')
-    .describe('更新対象ドキュメントのID(Slug 12文字)'),
+  id: documentSlugSchema(MCP_DOCUMENT_ID_MESSAGE).describe(
+    '更新対象ドキュメントのID(Slug 12文字)',
+  ),
 
   /**
    * 更新の前提とする、取得時の更新日時(任意)。
@@ -245,10 +257,7 @@ export const mcpUpdateDocumentBaseSchema = z.object({
   ),
 
   /** 更新後のドキュメントタイトル(任意)。未指定時は既存維持。 */
-  title: z
-    .string()
-    .min(MIN_TITLE_LENGTH, 'タイトルの指定が必要です。')
-    .max(MAX_TITLE_LENGTH, `タイトルは最大${MAX_TITLE_LENGTH}文字までです。`)
+  title: documentTitleSchema(MCP_TITLE_MESSAGES)
     .optional()
     .describe('更新後のタイトル(任意。未指定時は既存維持)'),
 
@@ -333,10 +342,9 @@ export type McpUpdateDocumentInput = z.infer<typeof mcpUpdateDocumentSchema>;
 /** ドキュメント取得ツール(`get_document`)の入力バリデーションスキーマ。 */
 export const mcpGetDocumentSchema = z.object({
   /** 取得対象ドキュメントの Slug(12文字)。 */
-  id: z
-    .string()
-    .regex(SLUG_PATTERN, '無効なドキュメントID形式です。')
-    .describe('取得対象ドキュメントのID(Slug 12文字)'),
+  id: documentSlugSchema(MCP_DOCUMENT_ID_MESSAGE).describe(
+    '取得対象ドキュメントのID(Slug 12文字)',
+  ),
 
   /**
    * パスコード保護時の暗証番号(任意)。
@@ -482,10 +490,9 @@ export type McpListFoldersInput = z.infer<typeof mcpListFoldersSchema>;
 /** 文書削除ツール(`delete_document`)の入力バリデーションスキーマ。 */
 export const mcpDeleteDocumentSchema = z.object({
   /** 削除対象ドキュメントの Slug(12文字)。 */
-  id: z
-    .string()
-    .regex(SLUG_PATTERN, '無効なドキュメントID形式です。')
-    .describe('削除対象ドキュメントのID(Slug 12文字)'),
+  id: documentSlugSchema(MCP_DOCUMENT_ID_MESSAGE).describe(
+    '削除対象ドキュメントのID(Slug 12文字)',
+  ),
 
   /** 削除の意思の確認。`true` のみ受け付ける。 */
   confirm: z

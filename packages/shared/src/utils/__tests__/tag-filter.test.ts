@@ -4,7 +4,7 @@ import {
   MAX_TAG_FILTER_LENGTH,
   MAX_TAG_FILTER_TERMS,
   MAX_TAG_LENGTH,
-} from '../../constants/limits.ts';
+} from '../../constants/tag.ts';
 import {
   parseTagFilter,
   type TagFilterErrorKind,

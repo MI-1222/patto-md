@@ -1,20 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../client';
 import {
   fetchRevision,
   fetchRevisionList,
   updateRevisionSettings,
 } from '../revisions';
+import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 const BASE = 'https://api.example.test';
-
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 const ITEM = {
   revisionNumber: 2,
@@ -25,16 +18,10 @@ const ITEM = {
 };
 
 describe('履歴の API クライアント(`revisions`)', () => {
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
+    fetchMock = installFetchMock();
   });
 
   /** 直前の要求の URL、メソッド、ヘッダー、本文を返す。 */
@@ -50,7 +37,9 @@ describe('履歴の API クライアント(`revisions`)', () => {
 
   describe('一覧の取得(`fetchRevisionList`)', () => {
     it('GET で、認証情報を含めて取得し、一覧と設定を返す。', async () => {
-      fetchMock.mockResolvedValue(json({ enabled: true, items: [ITEM] }));
+      fetchMock.mockResolvedValue(
+        jsonResponse({ enabled: true, items: [ITEM] }),
+      );
 
       const result = await fetchRevisionList('doc123456789', BASE);
 
@@ -63,7 +52,7 @@ describe('履歴の API クライアント(`revisions`)', () => {
     });
 
     it('応答の形式が不正な場合は、ApiError(502) の送出に成功。', async () => {
-      fetchMock.mockResolvedValue(json({ items: [] }));
+      fetchMock.mockResolvedValue(jsonResponse({ items: [] }));
 
       await expect(
         fetchRevisionList('doc123456789', BASE),
@@ -72,7 +61,10 @@ describe('履歴の API クライアント(`revisions`)', () => {
 
     it('API が失敗した場合は、API の理由を持つ ApiError の送出に成功。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: 'ドキュメントが見つかりません。' } }, 404),
+        jsonResponse(
+          { error: { message: 'ドキュメントが見つかりません。' } },
+          404,
+        ),
       );
 
       await expect(
@@ -97,7 +89,7 @@ describe('履歴の API クライアント(`revisions`)', () => {
 
   describe('本文の取得(`fetchRevision`)', () => {
     it('版の番号を含む URL への GET と、本文の返却に成功。', async () => {
-      fetchMock.mockResolvedValue(json({ ...ITEM, content: '# 本文' }));
+      fetchMock.mockResolvedValue(jsonResponse({ ...ITEM, content: '# 本文' }));
 
       const result = await fetchRevision('doc123456789', 2, BASE);
 
@@ -108,7 +100,7 @@ describe('履歴の API クライアント(`revisions`)', () => {
     });
 
     it('本文の無い応答は、ApiError(502) の送出に成功。', async () => {
-      fetchMock.mockResolvedValue(json(ITEM));
+      fetchMock.mockResolvedValue(jsonResponse(ITEM));
 
       await expect(
         fetchRevision('doc123456789', 2, BASE),
@@ -117,7 +109,10 @@ describe('履歴の API クライアント(`revisions`)', () => {
 
     it('版が無い場合は、ステータス 404 の ApiError の送出に成功。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: 'リビジョンが見つかりません。' } }, 404),
+        jsonResponse(
+          { error: { message: 'リビジョンが見つかりません。' } },
+          404,
+        ),
       );
 
       await expect(
@@ -128,7 +123,9 @@ describe('履歴の API クライアント(`revisions`)', () => {
 
   describe('設定の変更(`updateRevisionSettings`)', () => {
     it('PATCH で、設定を送り、トークンを Authorization に付ける。', async () => {
-      fetchMock.mockResolvedValue(json({ enabled: false, deletedCount: 3 }));
+      fetchMock.mockResolvedValue(
+        jsonResponse({ enabled: false, deletedCount: 3 }),
+      );
 
       const result = await updateRevisionSettings(
         'doc123456789',
@@ -147,7 +144,9 @@ describe('履歴の API クライアント(`revisions`)', () => {
     });
 
     it('トークンを持たない場合は、Authorization を付けずに送る。', async () => {
-      fetchMock.mockResolvedValue(json({ enabled: true, deletedCount: 0 }));
+      fetchMock.mockResolvedValue(
+        jsonResponse({ enabled: true, deletedCount: 0 }),
+      );
 
       await updateRevisionSettings('doc123456789', true, null, BASE);
 
@@ -156,7 +155,7 @@ describe('履歴の API クライアント(`revisions`)', () => {
 
     it('権限が無い場合は、ステータス 403 の ApiError の送出に成功。', async () => {
       fetchMock.mockResolvedValue(
-        json({ error: { message: '権限がありません。' } }, 403),
+        jsonResponse({ error: { message: '権限がありません。' } }, 403),
       );
 
       await expect(

@@ -18,10 +18,11 @@ import {
 import { AwsV4Signer } from 'aws4fetch';
 import { Hono } from 'hono';
 import { headR2Object } from '../src/lib/storage/r2.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
+import { nextClientIp } from './helpers/request.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 /** ダミーの署名用資格情報。 */
 const signingEnv = {
@@ -34,19 +35,8 @@ const signingEnv = {
 /** セッションの署名に使う秘密鍵。 */
 const JWT_SECRET = 'test-jwt-secret';
 
-/** ログイン中の利用者のセッションの Cookie を返す。 */
-async function sessionCookie(): Promise<Record<string, string>> {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId: 'owner',
-      username: 'owner',
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+/** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 /**
  * 指定のヘッダーを付けた PUT として署名を計算し直し、URL の署名と一致するかを返す。
@@ -388,9 +378,6 @@ interface StoredObject {
   contentType: string;
 }
 
-/** 登録のレート制限を避けるために、要求ごとに変える送信元の番号。 */
-let clientNumber = 0;
-
 /** 指定のオブジェクトを保存した R2 を前提に、画像 1 件を持つ文書を登録する。 */
 async function commitWith(stored: {
   content?: StoredObject;
@@ -416,7 +403,7 @@ async function commitWith(stored: {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'cf-connecting-ip': `192.0.2.${++clientNumber}`,
+        'cf-connecting-ip': nextClientIp(),
       },
       body: JSON.stringify({
         title: '照合の確認',

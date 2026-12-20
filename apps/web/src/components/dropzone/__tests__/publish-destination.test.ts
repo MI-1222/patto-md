@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { documentCommitRequestSchema } from '@patto-md/shared';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { reconcileAssets } from '../../../lib/markdown/reconcile';
@@ -33,12 +33,10 @@ async function buildInput() {
 }
 
 describe('公開パイプラインの投稿先 (フォルダとタグ) の指定', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
-    globalThis.fetch = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('/api/upload/sign')) {
           return {
             ok: true,
@@ -75,11 +73,8 @@ describe('公開パイプラインの投稿先 (フォルダとタグ) の指定
           } as Response;
         }
         return { ok: false, status: 404 } as Response;
-      });
-  });
-
-  afterEach(() => {
-    globalThis.fetch = originalFetch;
+      }),
+    );
   });
 
   /** コミット要求の本文を取り出す。 */

@@ -10,10 +10,7 @@ import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  FakeRoom,
-  peekMessageType,
-} from '../../../lib/collab/__tests__/fakeRoom';
+import { FakeRoom, peekMessageType } from '../../../test-utils/fakeRoom';
 import { createCollabUser } from '../../../lib/collab/identity';
 import { uploadCollabImages } from '../../../lib/collab/imageUpload';
 import { encodeAwarenessMessage } from '../../../lib/collab/messages';
@@ -35,7 +32,6 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   let room: FakeRoom;
-  const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
   const onLeave = vi.fn();
   const onRestart = vi.fn();
@@ -45,13 +41,16 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     document.body.appendChild(container);
     root = createRoot(container);
     room = new FakeRoom('最初の本文');
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ ticket: 't', expiresAt: 'x', role: 'edit' }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-    ) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ ticket: 't', expiresAt: 'x', role: 'edit' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    );
     globalThis.WebSocket = class {
       constructor(url: string) {
         return room.createSocket(url) as unknown as WebSocket;
@@ -67,7 +66,6 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     globalThis.WebSocket = originalWebSocket;
     vi.restoreAllMocks();
   });
@@ -875,16 +873,19 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
   });
 
   it('権限を確認できず終了した場合は、帯と再接続の操作を出し、編集を止める。', async () => {
-    globalThis.fetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({ error: { message: '権限がありません。' } }),
-          {
-            status: 403,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        ),
-    ) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ error: { message: '権限がありません。' } }),
+            {
+              status: 403,
+              headers: { 'Content-Type': 'application/json' },
+            },
+          ),
+      ),
+    );
 
     await mount();
 

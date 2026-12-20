@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { FolderDetailResponse } from '@patto-md/shared';
 import { FolderPageContainer } from '../FolderPageContainer';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
+import { jsonResponse } from '../../../test-utils/fetch';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -54,14 +55,6 @@ function detailOf(
   } as unknown as FolderDetailResponse;
 }
 
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 /** 文書の一覧の応答を作る。 */
 function documents(ids: string[]) {
   return {
@@ -82,7 +75,6 @@ function documents(ids: string[]) {
 describe('フォルダのページ(`FolderPageContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
   /** URL ごとの応答。`fetchMock` が参照する。 */
   let routes: Record<string, () => Response>;
@@ -102,13 +94,12 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       if (!handler) throw new Error(`想定外の取得: ${key}`);
       return handler();
     });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   /** 描画し、読み込みを流し切る。 */
@@ -132,7 +123,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
   it('サーバーで取得した詳細から、見出し、ツリー、表を描画し、文書を取得する。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents(['d1']));
+      jsonResponse(documents(['d1']));
     await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
     expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
@@ -154,11 +145,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
   it('子フォルダを選ぶと、そのフォルダを開いて中身を読み込み、見出しを切り替える。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents(['d1']));
+      jsonResponse(documents(['d1']));
     routes['/api/folders/a'] = () =>
-      json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+      jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
     routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-      json(documents(['d2']));
+      jsonResponse(documents(['d2']));
     await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
     const target = container.querySelector<HTMLElement>(
@@ -196,7 +187,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('投稿を受け付けているフォルダでは、公開の画面へそのフォルダを引き継ぐリンクを出す。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
+        jsonResponse(documents(['d1']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
       expect(postHref()).toBe('/?folder=r');
@@ -204,11 +195,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('子フォルダを選ぶと、リンクはその子フォルダのものに変わる。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
+        jsonResponse(documents(['d1']));
       routes['/api/folders/a'] = () =>
-        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+        jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
       routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-        json(documents(['d2']));
+        jsonResponse(documents(['d2']));
       await render({
         initialDetail: detailOf('r', [
           { ...child('a', 'r'), acceptSubmissions: true },
@@ -222,11 +213,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('投稿を受け付けていない子フォルダを選ぶと、リンクを出さない。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
+        jsonResponse(documents(['d1']));
       routes['/api/folders/a'] = () =>
-        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+        jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
       routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-        json(documents(['d2']));
+        jsonResponse(documents(['d2']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
       await selectChild();
@@ -237,11 +228,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
   it('選んだフォルダをツリーで閉じても、表の中身と再試行は保たれる。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents(['d1']));
+      jsonResponse(documents(['d1']));
     routes['/api/folders/a'] = () =>
-      json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+      jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
     routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-      json({ error: { message: '一覧を取れません。' } }, 500);
+      jsonResponse({ error: { message: '一覧を取れません。' } }, 500);
     await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
     const target = container.querySelector<HTMLElement>(
@@ -262,7 +253,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     ).toBe('false');
 
     routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-      json(documents(['d2']));
+      jsonResponse(documents(['d2']));
     const retry = [...container.querySelectorAll('button')].find(
       (b) => b.textContent === 'もう一度読み込む',
     );
@@ -277,10 +268,10 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     /** 絞り込みの取得先を登録する。 */
     function routeFiltered() {
       routes['/api/documents?page=1&limit=10&tag=go&folder=r'] = () =>
-        json(documents(['tree1']));
+        jsonResponse(documents(['tree1']));
       routes[
         '/api/documents?page=1&limit=20&tag=go&folder=r&descendants=true'
-      ] = () => json(documents(['flat1', 'flat2']));
+      ] = () => jsonResponse(documents(['flat1', 'flat2']));
     }
 
     /** 名前でボタンを探す。 */
@@ -324,7 +315,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     it('絞り込みを解除すると、URL の tag を消し、前の範囲(このフォルダ)へ戻る。', async () => {
       routeFiltered();
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['plain1']));
+        jsonResponse(documents(['plain1']));
       window.history.pushState(null, '', '/f/r?tag=go&x=1');
       await render({
         initialDetail: detailOf('r', [child('a', 'r')]),
@@ -345,9 +336,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('絞り込まずに「子孫をまとめて」を選ぶと、タグ無しで子孫の文書をまとめて取得する。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['plain1']));
+        jsonResponse(documents(['plain1']));
       routes['/api/documents?page=1&limit=20&folder=r&descendants=true'] = () =>
-        json(documents(['deep1']));
+        jsonResponse(documents(['deep1']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
       await act(async () => button('子孫をまとめて').click());
@@ -359,9 +350,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('絞り込みのボタンを押すと、タグの絞り込みのモーダルを開く。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
-        json({ items: [{ tag: 'go', count: 2 }], basis: 'all' });
+        jsonResponse({ items: [{ tag: 'go', count: 2 }], basis: 'all' });
       await render({ initialDetail: detailOf('r') });
       await act(async () => button('タグで絞り込む').click());
       expect(container.querySelector('dialog')).not.toBeNull();
@@ -370,11 +361,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     it('絞り込み中に選んだ範囲は、絞り込みを外したときの範囲に影響しない。', async () => {
       routeFiltered();
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['plain1']));
+        jsonResponse(documents(['plain1']));
       routes['/api/documents?page=1&limit=20&folder=r&descendants=true'] = () =>
-        json(documents(['deep1']));
+        jsonResponse(documents(['deep1']));
       routes['/api/documents?page=1&limit=10&tag=go&folder=r'] = () =>
-        json(documents(['tree1']));
+        jsonResponse(documents(['tree1']));
       await render({ initialDetail: detailOf('r') });
       await act(async () => button('子孫をまとめて').click());
       expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
@@ -399,9 +390,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('戻る・進むで絞り込みが変わったら、開いているモーダルは閉じる。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
-        json({ items: [{ tag: 'go', count: 2 }], basis: 'all' });
+        jsonResponse({ items: [{ tag: 'go', count: 2 }], basis: 'all' });
       await render({ initialDetail: detailOf('r') });
       await act(async () => button('タグで絞り込む').click());
       expect(container.querySelector('dialog')).not.toBeNull();
@@ -414,7 +405,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     it('戻る・進むで URL の tag が変わったら、絞り込みを合わせる。', async () => {
       routeFiltered();
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       await render({ initialDetail: detailOf('r') });
       expect(container.textContent).not.toContain('絞り込みを解除');
 
@@ -434,18 +425,18 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
   });
 
   it('詳細が無いときは、ブラウザから取得して描画する。', async () => {
-    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/folders/r'] = () => jsonResponse(detailOf('r'));
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents([]));
+      jsonResponse(documents([]));
     await render();
     expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
     expect(container.textContent).toContain('このフォルダは空です。');
   });
 
   it('ブラウザで取得したとき、タブの題名をフォルダの名前に合わせる。', async () => {
-    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/folders/r'] = () => jsonResponse(detailOf('r'));
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents([]));
+      jsonResponse(documents([]));
     await render();
 
     expect(document.title).toBe('フォルダ r - patto-md');
@@ -455,9 +446,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     (
       window as unknown as { happyDOM: { setURL: (url: string) => void } }
     ).happyDOM.setURL('https://web.example.test/f/old-name?tag=rust#x');
-    routes['/api/folders/old-name'] = () => json(detailOf('r'));
+    routes['/api/folders/old-name'] = () => jsonResponse(detailOf('r'));
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents([]));
+      jsonResponse(documents([]));
     const historyLength = window.history.length;
     await render({ slug: 'old-name' });
 
@@ -469,7 +460,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
   it('パスコードが必要なときは、フォルダの名前と保護されている旨を出す。', async () => {
     routes['/api/folders/r'] = () =>
-      json(
+      jsonResponse(
         {
           error: { message: '認証が必要です。' },
           folder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
@@ -488,7 +479,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       window as unknown as { happyDOM: { setURL: (url: string) => void } }
     ).happyDOM.setURL('https://web.example.test/f/old-name?tag=rust');
     routes['/api/folders/old-name'] = () =>
-      json(
+      jsonResponse(
         {
           error: { message: '認証が必要です。' },
           folder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
@@ -561,8 +552,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('入力しただけでは取得せず、送信すると、子孫をまとめた検索結果だけを表に出す。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
-      routes[flatKey] = () => json(documents(['hit1', 'hit2']));
+        jsonResponse(documents(['d1']));
+      routes[flatKey] = () => jsonResponse(documents(['hit1', 'hit2']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
       expect(tableRows()).toHaveLength(2);
 
@@ -584,9 +575,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('範囲を「このフォルダ」に切り替えると、子孫を含めない検索で取り直す。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
-      routes[flatKey] = () => json(documents(['hit1', 'hit2']));
-      routes[thisFolderKey] = () => json(documents(['own1']));
+        jsonResponse(documents(['d1']));
+      routes[flatKey] = () => jsonResponse(documents(['hit1', 'hit2']));
+      routes[thisFolderKey] = () => jsonResponse(documents(['own1']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
       await type('設計');
       await submit();
@@ -601,8 +592,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('検索語のチップを押すと解除し、元の表(子フォルダ付き)へ戻る。取り直しはしない。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
-      routes[flatKey] = () => json(documents(['hit1']));
+        jsonResponse(documents(['d1']));
+      routes[flatKey] = () => jsonResponse(documents(['hit1']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
       await type('設計');
       await submit();
@@ -622,8 +613,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('空のまま送信しても解除になる。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
-      routes[flatKey] = () => json(documents(['hit1']));
+        jsonResponse(documents(['d1']));
+      routes[flatKey] = () => jsonResponse(documents(['hit1']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
       await type('設計');
       await submit();
@@ -637,15 +628,15 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('検索中にツリーで別のフォルダを選ぶと、検索語を保ったまま、そのフォルダを検索する。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
-      routes[flatKey] = () => json(documents(['hit1']));
+        jsonResponse(documents(['d1']));
+      routes[flatKey] = () => jsonResponse(documents(['hit1']));
       routes['/api/folders/a'] = () =>
-        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+        jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
       routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-        json(documents(['d2']));
+        jsonResponse(documents(['d2']));
       routes[
         `/api/documents?page=1&limit=20&folder=a&descendants=true&q=${encoded}`
-      ] = () => json(documents(['hitA']));
+      ] = () => jsonResponse(documents(['hitA']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
       await type('設計');
       await submit();
@@ -663,13 +654,13 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('タグの絞り込みと併用すると、両方の条件を付けて取得する。', async () => {
       routes['/api/documents?page=1&limit=10&tag=go&folder=r'] = () =>
-        json(documents(['tree1']));
+        jsonResponse(documents(['tree1']));
       routes[
         '/api/documents?page=1&limit=20&tag=go&folder=r&descendants=true'
-      ] = () => json(documents(['flat1']));
+      ] = () => jsonResponse(documents(['flat1']));
       routes[
         `/api/documents?page=1&limit=20&tag=go&folder=r&descendants=true&q=${encoded}`
-      ] = () => json(documents(['both1']));
+      ] = () => jsonResponse(documents(['both1']));
       await render({
         initialDetail: detailOf('r', [child('a', 'r')]),
         initialTag: 'go',
@@ -681,8 +672,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('検索結果が無いときは、絞り込み中の空表示を出す。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
-      routes[flatKey] = () => json(documents([]));
+        jsonResponse(documents(['d1']));
+      routes[flatKey] = () => jsonResponse(documents([]));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
       await type('設計');
       await submit();
@@ -707,7 +698,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     /** 保護のフォルダの、401 の応答。 */
     const lockedResponse = () =>
-      json(
+      jsonResponse(
         {
           error: { message: '認証が必要です。' },
           folder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
@@ -728,11 +719,12 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       expect(container.querySelector('input')).not.toBeNull();
       expect(container.querySelector('[role="alert"]')).toBeNull();
 
-      routes['/api/folders/r/verify-passcode'] = () => json({ success: true });
+      routes['/api/folders/r/verify-passcode'] = () =>
+        jsonResponse({ success: true });
       typePasscode('abcd');
-      routes['/api/folders/r'] = () => json(detailOf('r'));
+      routes['/api/folders/r'] = () => jsonResponse(detailOf('r'));
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents(['d1']));
+        jsonResponse(documents(['d1']));
       await act(async () =>
         container
           .querySelector<HTMLButtonElement>('button[type="submit"]')
@@ -747,7 +739,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('照合に成功しても保護のままなら、認証が保たれなかった可能性を知らせる。', async () => {
       routes['/api/folders/r'] = lockedResponse;
-      routes['/api/folders/r/verify-passcode'] = () => json({ success: true });
+      routes['/api/folders/r/verify-passcode'] = () =>
+        jsonResponse({ success: true });
       await render({
         protectedFolder: {
           id: 'r',
@@ -774,18 +767,18 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
   it('投稿を受け付けているフォルダでは、ツリーの下に案内を出す。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents([]));
+      jsonResponse(documents([]));
     await render({ initialDetail: detailOf('r') });
     expect(container.textContent).toContain('投稿を受け付けています');
   });
 
   it('投稿を受け付けていない子フォルダを選ぶと、案内を出さない。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents([]));
+      jsonResponse(documents([]));
     routes['/api/folders/a'] = () =>
-      json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+      jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
     routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-      json(documents([]));
+      jsonResponse(documents([]));
     await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
     expect(container.textContent).toContain('投稿を受け付けています');
 
@@ -801,9 +794,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
   });
 
   it('保護のフォルダでも、ブラウザに認証の Cookie があれば、取り直して中身を出す。', async () => {
-    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/folders/r'] = () => jsonResponse(detailOf('r'));
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents(['d1']));
+      jsonResponse(documents(['d1']));
     await render({
       protectedFolder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
     });
@@ -812,7 +805,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
   });
 
   it('存在しないフォルダは、見つからない旨を出す。', async () => {
-    routes['/api/folders/r'] = () => json({ error: { message: 'なし' } }, 404);
+    routes['/api/folders/r'] = () =>
+      jsonResponse({ error: { message: 'なし' } }, 404);
     await render();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       'フォルダが見つかりません。',
@@ -821,15 +815,15 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
   it('取得に失敗したときは理由を出し、再試行で読み込み直す。', async () => {
     routes['/api/folders/r'] = () =>
-      json({ error: { message: 'サーバーの失敗。' } }, 500);
+      jsonResponse({ error: { message: 'サーバーの失敗。' } }, 500);
     await render();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'サーバーの失敗。',
     );
 
-    routes['/api/folders/r'] = () => json(detailOf('r'));
+    routes['/api/folders/r'] = () => jsonResponse(detailOf('r'));
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json(documents([]));
+      jsonResponse(documents([]));
     const retry = [...container.querySelectorAll('button')].find(
       (b) => b.textContent === 'もう一度読み込む',
     );
@@ -842,7 +836,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
   it('文書の取得に失敗したときは、表に理由と再試行を出す。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-      json({ error: { message: '一覧を取れません。' } }, 500);
+      jsonResponse({ error: { message: '一覧を取れません。' } }, 500);
     await render({ initialDetail: detailOf('r') });
     const alerts = [...container.querySelectorAll('[role="alert"]')].map(
       (el) => el.textContent ?? '',
@@ -873,18 +867,18 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('ログイン中のユーザーが所有者なら、子フォルダを作成するボタンを出す。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '42' } });
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
       await render({ initialDetail: ownedDetail() });
       expect(manageLabels()).toEqual(['子フォルダを作成', '移動']);
     });
 
     it('所有者ではないユーザーと、未ログインのときは、ボタンを出さない。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '99' } });
+        jsonResponse({ user: { provider: 'github', providerUserId: '99' } });
       await render({ initialDetail: ownedDetail() });
       expect(fetchMock.mock.calls.map((call) => String(call[0]))).toContain(
         `${API}/api/auth/me`,
@@ -894,7 +888,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       act(() => root.unmount());
       root = createRoot(container);
       routes['/api/auth/me'] = () =>
-        json({ error: { message: '未認証' } }, 401);
+        jsonResponse({ error: { message: '未認証' } }, 401);
       await render({ initialDetail: ownedDetail() });
       expect(manageLabels()).toEqual([]);
     });
@@ -903,9 +897,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       /** タグの件数の取得の応答を用意する。 */
       function routeTagCounts() {
         routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-          json(documents([]));
+          jsonResponse(documents([]));
         routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
-          json({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });
+          jsonResponse({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });
       }
 
       /** 「タグで絞り込む」を押して、モーダルを開く。 */
@@ -941,7 +935,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       it('所有者には、タグの絞り込みのモーダルに、タグの削除を出す。', async () => {
         routeTagCounts();
         routes['/api/auth/me'] = () =>
-          json({ user: { provider: 'github', providerUserId: '42' } });
+          jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
         await render({ initialDetail: ownedDetail() });
 
         await openTagModal();
@@ -952,7 +946,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       /** タグ rust を削除し、確認まで済ませる。 */
       async function removeRust() {
         routes['/api/folders/r/tags/remove'] = () =>
-          json({ tag: 'rust', removedCount: 3, scope: 'subtree' });
+          jsonResponse({ tag: 'rust', removedCount: 3, scope: 'subtree' });
         await act(async () => (deleteButton() as HTMLElement).click());
         const confirmButton = [...container.querySelectorAll('button')].find(
           (button) => button.textContent === '削除する',
@@ -966,7 +960,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       it('タグを削除したら、モーダルを閉じたときに再読み込みする。', async () => {
         routeTagCounts();
         routes['/api/auth/me'] = () =>
-          json({ user: { provider: 'github', providerUserId: '42' } });
+          jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
         const reload = vi
           .spyOn(window.location, 'reload')
           .mockImplementation(() => {});
@@ -990,7 +984,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       it('タグを削除していなければ、モーダルを閉じても再読み込みしない。', async () => {
         routeTagCounts();
         routes['/api/auth/me'] = () =>
-          json({ user: { provider: 'github', providerUserId: '42' } });
+          jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
         const reload = vi
           .spyOn(window.location, 'reload')
           .mockImplementation(() => {});
@@ -1007,10 +1001,10 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       it('絞り込み中のタグを削除したら、URL の tag からも外す。', async () => {
         routeTagCounts();
         routes['/api/auth/me'] = () =>
-          json({ user: { provider: 'github', providerUserId: '42' } });
+          jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
         routes[
           '/api/documents?page=1&limit=10&folder=r&tag=rust&descendants=true'
-        ] = () => json(documents([]));
+        ] = () => jsonResponse(documents([]));
         window.history.pushState(null, '', '/f/r?tag=rust&x=1');
         vi.spyOn(window.location, 'reload').mockImplementation(() => {});
         await render({ initialDetail: ownedDetail(), initialTag: 'rust' });
@@ -1024,7 +1018,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       it('所有者でないときは、タグの削除を出さない。', async () => {
         routeTagCounts();
         routes['/api/auth/me'] = () =>
-          json({ user: { provider: 'github', providerUserId: '99' } });
+          jsonResponse({ user: { provider: 'github', providerUserId: '99' } });
         await render({ initialDetail: ownedDetail() });
 
         await openTagModal();
@@ -1038,15 +1032,15 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('ボタンを押すと、選んでいるフォルダを親にした作成モーダルを開く。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/folders/a'] = () =>
-        json({ ...detailOf('a'), parentId: 'r', depth: 1 });
+        jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
       routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '42' } });
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({
+        jsonResponse({
           items: [
             { ...child('r', 'x'), parentId: null, depth: 0 },
             child('a', 'r'),
@@ -1089,20 +1083,20 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     /** 設定の表示に要る応答を用意する。 */
     function routeForSettings() {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '42' } });
-      routes['/api/folders/r'] = () => json(ownedDetail());
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders/r'] = () => jsonResponse(ownedDetail());
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({ items: [], page: 1, limit: 50, hasNext: false });
+        jsonResponse({ items: [], page: 1, limit: 50, hasNext: false });
     }
 
     it('設定でタグを削除したら、設定を離れたときに再読み込みして、表のタグを合わせる。', async () => {
       routeForSettings();
       routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
-        json({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });
+        jsonResponse({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });
       routes['/api/folders/r/tags/remove'] = () =>
-        json({ tag: 'rust', removedCount: 3, scope: 'subtree' });
+        jsonResponse({ tag: 'rust', removedCount: 3, scope: 'subtree' });
       const reload = vi
         .spyOn(window.location, 'reload')
         .mockImplementation(() => {});
@@ -1188,9 +1182,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('URL が設定を指していても、所有者でなければ文書を出し、タブも出さない。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '99' } });
+        jsonResponse({ user: { provider: 'github', providerUserId: '99' } });
       await render({ initialDetail: ownedDetail(), initialView: 'settings' });
       expect(container.querySelector('[role="tab"]')).toBeNull();
       expect(container.querySelector('#folder-settings-title')).toBeNull();
@@ -1228,9 +1222,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     it('設定の表示中にツリーで子を選ぶと、その子の設定に切り替わる。', async () => {
       routeForSettings();
       routes['/api/folders/a'] = () =>
-        json({ ...ownedDetail(), id: 'a', slug: 'a', title: '子 a' });
+        jsonResponse({ ...ownedDetail(), id: 'a', slug: 'a', title: '子 a' });
       routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       await render({
         initialDetail: {
           ...ownedDetail(),
@@ -1260,7 +1254,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       async function openDirtySettings() {
         routeForSettings();
         routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-          json(documents([]));
+          jsonResponse(documents([]));
         await render({ initialDetail: ownedDetail(), initialView: 'settings' });
         await act(async () => {
           await Promise.resolve();
@@ -1346,9 +1340,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
           children: [child('a', 'r')],
         } as FolderDetailResponse;
         routeForSettings();
-        routes['/api/folders/r'] = () => json(detail);
+        routes['/api/folders/r'] = () => jsonResponse(detail);
         routes['/api/folders/a'] = () =>
-          json({
+          jsonResponse({
             ...ownedDetail(),
             id: 'a',
             slug: 'a',
@@ -1357,7 +1351,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
             depth: 1,
           });
         routes['/api/documents?page=1&limit=10&folder=a'] = () =>
-          json(documents(['d2']));
+          jsonResponse(documents(['d2']));
         await render({ initialDetail: detail, initialView: 'settings' });
         await act(async () => {
           await Promise.resolve();
@@ -1490,7 +1484,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('設定を保存できたら、そのフォルダの設定のページを開き直す。', async () => {
       routeForSettings();
-      routes['/api/folders/r'] = () => json(ownedDetail());
+      routes['/api/folders/r'] = () => jsonResponse(ownedDetail());
       await render({ initialDetail: ownedDetail(), initialView: 'settings' });
       await act(async () => {
         await Promise.resolve();
@@ -1507,7 +1501,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         input?.dispatchEvent(new Event('input', { bubbles: true }));
       });
       routes['/api/folders/r'] = () =>
-        json({ ...ownedDetail(), title: '改名', slug: 'renamed' });
+        jsonResponse({ ...ownedDetail(), title: '改名', slug: 'renamed' });
       await act(async () => {
         container
           .querySelector('form:not([role="search"])')
@@ -1525,14 +1519,14 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     it('設定でフォルダを削除できたら、親のフォルダのページへ移る。', async () => {
       routeForSettings();
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({
+        jsonResponse({
           items: [{ ...child('top', 'x'), slug: 'top-slug', parentId: null }],
           page: 1,
           limit: 50,
           hasNext: false,
         });
       routes['/api/folders/r'] = () =>
-        json({ ...ownedDetail(), parentId: 'top' });
+        jsonResponse({ ...ownedDetail(), parentId: 'top' });
       await render({ initialDetail: ownedDetail(), initialView: 'settings' });
       await act(async () => {
         await Promise.resolve();
@@ -1577,11 +1571,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('作成モーダルをキャンセルすると、閉じる。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '42' } });
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({ items: [], page: 1, limit: 50, hasNext: false });
+        jsonResponse({ items: [], page: 1, limit: 50, hasNext: false });
       await render({ initialDetail: ownedDetail() });
       await act(async () =>
         container
@@ -1603,11 +1597,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         window as unknown as { happyDOM: { setURL: (url: string) => void } }
       ).happyDOM.setURL('https://web.example.test/f/start');
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '42' } });
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({
+        jsonResponse({
           items: [
             { ...child('r', 'x'), parentId: 'top', depth: 1 },
             { ...child('top', 'x'), parentId: null, depth: 0 },
@@ -1616,7 +1610,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
           limit: 50,
           hasNext: false,
         });
-      routes['/api/folders/r/move'] = () => json(detailOf('r'));
+      routes['/api/folders/r/move'] = () => jsonResponse(detailOf('r'));
       await render({ initialDetail: ownedDetail() });
       const moveButton = [
         ...container.querySelectorAll<HTMLButtonElement>(
@@ -1659,13 +1653,13 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
     it('作成に成功すると、モーダルを閉じて、作ったフォルダのページへ移動する。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
-        json(documents([]));
+        jsonResponse(documents([]));
       routes['/api/auth/me'] = () =>
-        json({ user: { provider: 'github', providerUserId: '42' } });
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
       routes['/api/folders?mine=true&page=1&limit=50'] = () =>
-        json({ items: [], page: 1, limit: 50, hasNext: false });
+        jsonResponse({ items: [], page: 1, limit: 50, hasNext: false });
       routes['/api/folders'] = () =>
-        json({ ...detailOf('n'), slug: 'new-slug' }, 201);
+        jsonResponse({ ...detailOf('n'), slug: 'new-slug' }, 201);
       await render({ initialDetail: ownedDetail() });
       await act(async () =>
         container

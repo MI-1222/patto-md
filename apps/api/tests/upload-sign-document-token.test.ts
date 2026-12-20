@@ -7,8 +7,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { afterEach, describe, mock } from 'node:test';
 import {
   ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
@@ -21,9 +19,9 @@ import {
 import { Hono } from 'hono';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
-
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
+import { insertDocumentRow } from './helpers/document-rows.ts';
 
 /** 文書の状態。 */
 interface DocumentState {
@@ -40,52 +38,29 @@ async function createApi(
   state: Partial<DocumentState> = {},
   options: { failQuery?: boolean; env?: Record<string, string> } = {},
 ) {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        async first() {
-          if (options.failQuery) {
-            throw new Error('D1 の参照に失敗。');
-          }
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-      };
+  const { db, sqlite } = createSqliteD1({
+    onQuery: (_query, _params, method) => {
+      if (options.failQuery && method === 'first') {
+        throw new Error('D1 の参照に失敗。');
+      }
     },
-  } as unknown as D1Database;
+  });
 
   const id = 'AbCdEf123456';
   const editToken = generateCapabilityToken('edit');
   const modifyToken = generateCapabilityToken('modify');
   const now = new Date().toISOString();
-  sqlite
-    .prepare(
-      `INSERT INTO documents
-         (id, title, content_r2_key, status, expires_at,
-          edit_token_hash, modify_token_hash, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      id,
-      '無期限の文書',
-      `permanent/uploads/${crypto.randomUUID()}/content.md`,
-      state.status ?? 'published',
-      state.expiresAt ?? null,
-      await hashToken(editToken),
-      await hashToken(modifyToken),
-      now,
-      now,
-    );
+  insertDocumentRow(sqlite, {
+    id,
+    title: '無期限の文書',
+    content_r2_key: `permanent/uploads/${crypto.randomUUID()}/content.md`,
+    status: state.status ?? 'published',
+    expires_at: state.expiresAt ?? null,
+    edit_token_hash: await hashToken(editToken),
+    modify_token_hash: await hashToken(modifyToken),
+    created_at: now,
+    updated_at: now,
+  });
 
   const app = new Hono<AppEnv>();
   app.route('/api/upload', uploadRouter);
@@ -106,14 +81,13 @@ async function createApi(
     documentId: string | undefined,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       '/api/upload/sign',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `198.51.100.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           [TURNSTILE_TOKEN_HEADER]: 'dummy',
           ...headers,
         },

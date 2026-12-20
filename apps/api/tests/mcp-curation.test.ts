@@ -28,6 +28,8 @@ import { defaultCacheStore } from '../src/lib/http/rate-limit.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';
+import { createMemoryR2 } from './helpers/memory-r2.ts';
+import { createRacingDb, type RacingDbHooks } from './helpers/racing-db.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 
@@ -51,71 +53,15 @@ interface ToolResult {
   text: string;
 }
 
-/** テスト用の R2 の代用品。保存と削除の記録を持つ。 */
-function createMockBucket() {
-  const store = new Map<string, string>();
-  /** `put` を受けたキー。保存の有無を、最終状態ではなく呼び出しで検査するために使う。 */
-  const putKeys: string[] = [];
-  return {
-    store,
-    putKeys,
-    async head(key: string) {
-      return store.has(key) ? { key } : null;
-    },
-    async get(key: string) {
-      const body = store.get(key);
-      return body === undefined ? null : { key, body, text: async () => body };
-    },
-    async put(key: string, value: string | ArrayBuffer | ArrayBufferView) {
-      putKeys.push(key);
-      store.set(
-        key,
-        typeof value === 'string' ? value : new TextDecoder().decode(value),
-      );
-      return { key };
-    },
-    async delete(key: string) {
-      store.delete(key);
-    },
-  };
-}
-
 /** 全マイグレーションを適用した SQLite と、MCP を呼び出す手段を返す。 */
 function createMcpApi(envOverrides: Record<string, unknown> = {}) {
   const { db, sqlite } = createSqliteD1();
-  const bucket = createMockBucket();
+  const bucket = createMemoryR2();
   const app = new Hono<AppEnv>();
   app.route('/api/mcp', mcpRouter);
-  /** `batch` の直前に 1 度だけ実行する処理。確認の後に起きる別の操作を再現する。 */
-  const hooks: {
-    beforeBatch: (() => void) | null;
-    /** 真を返す SQL の `prepare` を、送出させる。 */
-    failPrepare: ((query: string) => boolean) | null;
-    /** `prepare` の直前に呼ぶ。認可の後に起きる別の操作を再現する。 */
-    onPrepare: ((query: string) => void) | null;
-  } = { beforeBatch: null, failPrepare: null, onPrepare: null };
-  const racingDb = new Proxy(db, {
-    get(target, property, receiver) {
-      if (property === 'prepare') {
-        return (query: string) => {
-          if (hooks.failPrepare?.(query)) {
-            throw new Error('D1 の準備に失敗: テストで注入');
-          }
-          hooks.onPrepare?.(query);
-          return target.prepare(query);
-        };
-      }
-      if (property === 'batch') {
-        return (...args: Parameters<typeof db.batch>) => {
-          const hook = hooks.beforeBatch;
-          hooks.beforeBatch = null;
-          hook?.();
-          return target.batch(...args);
-        };
-      }
-      return Reflect.get(target, property, receiver);
-    },
-  });
+  /** `batch` の直前などに実行する処理。確認の後に起きる別の操作を再現する。 */
+  const hooks: RacingDbHooks = {};
+  const racingDb = createRacingDb(db, hooks);
   const env = {
     DB: racingDb,
     BUCKET: bucket,

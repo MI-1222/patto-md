@@ -44,17 +44,20 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
   describe('login コマンド', () => {
     it('--token オプションで渡された正当なPATを設定ファイルへ保存すること。', async () => {
       // API疎通のモック (/api/auth/me)
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          user: {
-            username: 'testuser',
-            provider: 'github',
-            providerUserId: '1',
-            avatarUrl: null,
-          },
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            user: {
+              username: 'testuser',
+              provider: 'github',
+              providerUserId: '1',
+              avatarUrl: null,
+            },
+          }),
         }),
-      });
+      );
 
       await runLogin({ token: validToken });
 
@@ -76,7 +79,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
           },
         }),
       });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       vi.spyOn(console, 'log').mockImplementation(() => {});
 
       await runLogin({
@@ -101,7 +104,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
     it('接続先 API が未設定の場合に通信も保存もせずエラー終了すること。', async () => {
       delete process.env.PATTO_API_URL;
       const fetchMock = vi.fn();
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -128,7 +131,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
     ])(
       '接続確認で%s場合に成功と表示せず、トークンを保存せずエラー終了すること。',
       async (_label, createFetchMock) => {
-        globalThis.fetch = createFetchMock();
+        vi.stubGlobal('fetch', createFetchMock());
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -202,7 +205,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       delete process.env.PATTO_API_URL;
       await writeConfigFile({ token: validToken }, tempConfigFile);
       const fetchMock = vi.fn();
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -217,19 +220,22 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
 
     it('ログイン済みの場合にマスクされたPATと接続状態を表示すること。', async () => {
       await writeConfigFile({ token: validToken }, tempConfigFile);
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          user: {
-            username: 'testuser',
-            provider: 'github',
-            providerUserId: '1',
-            avatarUrl: null,
-          },
-          scopes: ['documents:read', 'documents:write'],
-          tokenName: 'CLI Dev Token',
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            user: {
+              username: 'testuser',
+              provider: 'github',
+              providerUserId: '1',
+              avatarUrl: null,
+            },
+            scopes: ['documents:read', 'documents:write'],
+            tokenName: 'CLI Dev Token',
+          }),
         }),
-      });
+      );
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
       await runWhoami();
@@ -268,7 +274,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       await writeConfigFile({ token: validToken }, tempConfigFile);
       await fs.writeFile(markdownFile, '# サンプル\n\n本文。');
       const fetchMock = vi.fn().mockRejectedValue(new Error('unreachable'));
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -343,7 +349,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
           }
           return Promise.resolve({ ok: false, status: 404 });
         });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       await runPublish(markdownFile, { allowMissing: true, copy: false });
       expect(process.exitCode).toBeUndefined();
@@ -358,7 +364,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       await fs.writeFile(nestedMarkdownFile, '![画像](../outside.png)');
 
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -389,7 +395,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       await fs.writeFile(markdownFile, '# サンプル\n\n本文。');
 
       const fetchMock = vi.fn();
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       await runPublish(markdownFile, {
@@ -425,7 +431,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         await fs.symlink(linkTarget, markdownFile);
 
         const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
-        globalThis.fetch = fetchMock;
+        vi.stubGlobal('fetch', fetchMock);
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -458,7 +464,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       }
 
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -487,9 +493,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         body?: BodyInit | null;
       }> = [];
 
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation((url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string, init?: RequestInit) => {
           fetchCalls.push({
             url,
             method: init?.method || 'GET',
@@ -534,7 +540,8 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
           }
 
           return Promise.resolve({ ok: false, status: 404 });
-        });
+        }),
+      );
 
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -607,9 +614,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       /** PUT した本体。キーは URL。 */
       const uploadedBodies = new Map<string, Buffer>();
 
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation(async (url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
           if (url.includes('/api/upload/sign')) {
             const body = JSON.parse(String(init?.body)) as {
               files: { name: string; size: number; type: string }[];
@@ -643,7 +650,8 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
             });
           }
           return new Response(null, { status: 404 });
-        });
+        }),
+      );
       vi.spyOn(console, 'log').mockImplementation(() => {});
 
       await runPublish(markdownFile, { expiration: 'never', copy: false });
@@ -673,9 +681,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         body?: BodyInit | null;
       }> = [];
 
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation((url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string, init?: RequestInit) => {
           fetchCalls.push({
             url,
             method: init?.method || 'GET',
@@ -719,7 +727,8 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
           }
 
           return Promise.resolve({ ok: false, status: 404 });
-        });
+        }),
+      );
 
       vi.spyOn(console, 'log').mockImplementation(() => {});
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -774,9 +783,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       await fs.writeFile(markdownFile, '# 暗号化\n\nパスコード保護テキスト。');
 
       let committedPayload: Record<string, unknown> | undefined;
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation((url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string, init?: RequestInit) => {
           if (url.includes('/api/upload/sign')) {
             return Promise.resolve({
               ok: true,
@@ -807,7 +816,8 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
             });
           }
           return Promise.resolve({ ok: false, status: 404 });
-        });
+        }),
+      );
 
       await runPublish(markdownFile, {
         passcode: 'secret123',
@@ -827,9 +837,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
           commitPayload?: Record<string, unknown>;
           urls: string[];
         } = { urls: [] };
-        globalThis.fetch = vi
-          .fn()
-          .mockImplementation((url: string, init?: RequestInit) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockImplementation((url: string, init?: RequestInit) => {
             state.urls.push(url);
             if (url.includes('/api/folders/')) {
               if (options.folderStatus && options.folderStatus !== 200) {
@@ -879,7 +889,8 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
               });
             }
             return Promise.resolve({ ok: false, status: 404 });
-          });
+          }),
+        );
         return state;
       }
 
@@ -952,14 +963,17 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         await writeConfigFile({ token: validToken }, tempConfigFile);
         await fs.writeFile(markdownFile, '# ノート\n\n本文。');
         const state: { urls: string[] } = { urls: [] };
-        globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-          state.urls.push(url);
-          return Promise.resolve({
-            ok: false,
-            status: 429,
-            json: async () => ({ error: { message: '回数の上限です。' } }),
-          });
-        });
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockImplementation((url: string) => {
+            state.urls.push(url);
+            return Promise.resolve({
+              ok: false,
+              status: 429,
+              json: async () => ({ error: { message: '回数の上限です。' } }),
+            });
+          }),
+        );
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         await runPublish(markdownFile, { folder: 'team-notes', copy: false });
@@ -984,25 +998,29 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
           await writeConfigFile({ token: validToken }, tempConfigFile);
           await fs.writeFile(markdownFile, '# ノート\n\n本文。');
           const urls: string[] = [];
-          globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-            urls.push(url);
-            if (mode === 'reject') return Promise.reject(new Error('offline'));
-            return Promise.resolve({
-              ok: true,
-              status: 200,
-              json: async () => {
-                if (mode === 'not-json') throw new Error('bad json');
-                return mode === 'empty-id'
-                  ? {
-                      id: '',
-                      slug: 'team-notes',
-                      requestedSlug: 'x',
-                      isAlias: false,
-                    }
-                  : { slug: 'team-notes' };
-              },
-            });
-          });
+          vi.stubGlobal(
+            'fetch',
+            vi.fn().mockImplementation((url: string) => {
+              urls.push(url);
+              if (mode === 'reject')
+                return Promise.reject(new Error('offline'));
+              return Promise.resolve({
+                ok: true,
+                status: 200,
+                json: async () => {
+                  if (mode === 'not-json') throw new Error('bad json');
+                  return mode === 'empty-id'
+                    ? {
+                        id: '',
+                        slug: 'team-notes',
+                        requestedSlug: 'x',
+                        isAlias: false,
+                      }
+                    : { slug: 'team-notes' };
+                },
+              });
+            }),
+          );
           const errSpy = vi
             .spyOn(console, 'error')
             .mockImplementation(() => {});
@@ -1026,9 +1044,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       it('登録で投稿を断られた場合は、サーバーの文言を示してエラー終了すること。', async () => {
         await writeConfigFile({ token: validToken }, tempConfigFile);
         await fs.writeFile(markdownFile, '# ノート\n\n本文。');
-        globalThis.fetch = vi
-          .fn()
-          .mockImplementation((url: string, init?: RequestInit) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockImplementation((url: string, init?: RequestInit) => {
             if (url.includes('/api/folders/')) {
               return Promise.resolve({
                 ok: true,
@@ -1063,7 +1081,8 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
                 error: { message: 'このフォルダは投稿を受け付けていません。' },
               }),
             });
-          });
+          }),
+        );
         vi.spyOn(console, 'log').mockImplementation(() => {});
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -1098,7 +1117,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         await writeConfigFile({ token: validToken }, tempConfigFile);
         await fs.writeFile(markdownFile, '# ノート\n\n本文。');
         const fetchMock = vi.fn();
-        globalThis.fetch = fetchMock;
+        vi.stubGlobal('fetch', fetchMock);
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         await runPublish(markdownFile, {
@@ -1160,7 +1179,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
         await writeConfigFile({ token: validToken }, tempConfigFile);
         await fs.writeFile(markdownFile, '# ノート\n\n本文。');
         const fetchMock = vi.fn();
-        globalThis.fetch = fetchMock;
+        vi.stubGlobal('fetch', fetchMock);
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         await runPublish(markdownFile, { folder: 'a b', copy: false });
@@ -1287,9 +1306,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       await fs.writeFile(markdownFile, `# ${over100Heading}\n\n本文。`);
 
       let committedPayload: Record<string, unknown> | undefined;
-      globalThis.fetch = vi
-        .fn()
-        .mockImplementation((url: string, init?: RequestInit) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string, init?: RequestInit) => {
           if (url.includes('/api/upload/sign')) {
             return Promise.resolve({
               ok: true,
@@ -1320,7 +1339,8 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
             });
           }
           return Promise.resolve({ ok: false, status: 404 });
-        });
+        }),
+      );
 
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(console, 'log').mockImplementation(() => {});

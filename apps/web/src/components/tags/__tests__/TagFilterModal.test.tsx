@@ -36,7 +36,6 @@ const SAMPLE: TagCountResponse = {
 describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let fetchMock: ReturnType<typeof vi.fn>;
   let onApply: Mock<(next: TagFilterState) => void>;
   let onClose: Mock<() => void>;
@@ -53,7 +52,7 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
           headers: { 'content-type': 'application/json' },
         }),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     onApply = vi.fn<(next: TagFilterState) => void>();
     onClose = vi.fn<() => void>();
     // happy-dom の `<dialog>` は `showModal` が無い版でも動くようにする。
@@ -67,7 +66,6 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 

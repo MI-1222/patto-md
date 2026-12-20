@@ -2,10 +2,11 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeRoom } from '../../../lib/collab/__tests__/fakeRoom';
+import { FakeRoom } from '../../../test-utils/fakeRoom';
 import { GUEST_NAME_STORAGE_KEY } from '../../../lib/collab/identity';
 import { DOCUMENT_TOKENS_STORAGE_KEY } from '../../../lib/storage/tokens';
 import { CollabContainer } from '../CollabContainer';
+import { jsonResponse } from '../../../test-utils/fetch';
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -15,20 +16,11 @@ const BASE = 'http://localhost:8787';
 const DOC_ID = 'AbCdEfGhIjKl';
 const MODIFY_TOKEN = `pt_mod_${'a'.repeat(43)}`;
 
-/** JSON の応答を作る。 */
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 describe('同時編集の入口(`CollabContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   let room: FakeRoom;
   let routes: Record<string, () => Response>;
-  const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
 
   beforeEach(() => {
@@ -38,17 +30,21 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     root = createRoot(container);
     room = new FakeRoom('最初の本文');
     routes = {
-      '/api/auth/me': () => json({ user: null }, 401),
-      '/api/user/profile': () => json({}, 401),
-      [`/api/documents/${DOC_ID}/ownership`]: () => json({ isOwner: false }),
+      '/api/auth/me': () => jsonResponse({ user: null }, 401),
+      '/api/user/profile': () => jsonResponse({}, 401),
+      [`/api/documents/${DOC_ID}/ownership`]: () =>
+        jsonResponse({ isOwner: false }),
       [`/api/documents/${DOC_ID}/collab/ticket`]: () =>
-        json({ ticket: 't', expiresAt: 'x', role: 'modify' }),
+        jsonResponse({ ticket: 't', expiresAt: 'x', role: 'modify' }),
     };
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(String(input)).pathname;
-      const route = routes[path];
-      return route ? route() : json({}, 404);
-    }) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = new URL(String(input)).pathname;
+        const route = routes[path];
+        return route ? route() : jsonResponse({}, 404);
+      }),
+    );
     globalThis.WebSocket = class {
       constructor(url: string) {
         return room.createSocket(url) as unknown as WebSocket;
@@ -61,7 +57,6 @@ describe('同時編集の入口(`CollabContainer`)', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     globalThis.WebSocket = originalWebSocket;
     window.localStorage.clear();
     vi.restoreAllMocks();
@@ -126,7 +121,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
 
   it('所有者のセッションなら、トークンが無くても、入口の確認を出す。', async () => {
     routes[`/api/documents/${DOC_ID}/ownership`] = () =>
-      json({ isOwner: true });
+      jsonResponse({ isOwner: true });
 
     await mount();
 
@@ -137,14 +132,14 @@ describe('同時編集の入口(`CollabContainer`)', () => {
   });
 
   it('権限の照会が失敗した場合は、権限が無いとは区別し、やり直せる。', async () => {
-    routes[`/api/documents/${DOC_ID}/ownership`] = () => json({}, 500);
+    routes[`/api/documents/${DOC_ID}/ownership`] = () => jsonResponse({}, 500);
     await mount();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       '権限の確認に失敗',
     );
 
     routes[`/api/documents/${DOC_ID}/ownership`] = () =>
-      json({ isOwner: true });
+      jsonResponse({ isOwner: true });
     await act(async () => {
       button('もう一度確認する').click();
     });
@@ -210,7 +205,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
   it('ログイン中は、マイページの表示名を使い、名前の入力欄を出さない。', async () => {
     storeToken();
     routes['/api/auth/me'] = () =>
-      json({
+      jsonResponse({
         user: {
           provider: 'github',
           providerUserId: '1',
@@ -219,7 +214,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
         },
       });
     routes['/api/user/profile'] = () =>
-      json({ displayName: 'マイページの名前' });
+      jsonResponse({ displayName: 'マイページの名前' });
 
     await mount();
 
@@ -239,7 +234,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
   it('表示名が未設定なら、ログイン名を使う。', async () => {
     storeToken();
     routes['/api/auth/me'] = () =>
-      json({
+      jsonResponse({
         user: {
           provider: 'github',
           providerUserId: '1',
@@ -247,7 +242,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
           avatarUrl: null,
         },
       });
-    routes['/api/user/profile'] = () => json({ displayName: null });
+    routes['/api/user/profile'] = () => jsonResponse({ displayName: null });
 
     await mount();
 

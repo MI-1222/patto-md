@@ -122,7 +122,6 @@ function createFetchMock(
 describe('DocumentEditContainer 保護文書の編集', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     container = document.createElement('div');
@@ -130,7 +129,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     root = createRoot(container);
     window.localStorage.clear();
     vi.mocked(executeUpdatePipeline).mockClear();
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
   });
 
   afterEach(async () => {
@@ -139,7 +138,6 @@ describe('DocumentEditContainer 保護文書の編集', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.localStorage.clear();
   });
 
@@ -166,9 +164,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
   it('再取得が済むまでは編集画面を表示せず、空の本文では保存できない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     // 再取得を保留し、読み込み中の表示を観測する。
-    globalThis.fetch = vi
-      .fn()
-      .mockReturnValue(new Promise(() => {})) as unknown as typeof fetch;
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
 
     await act(async () => {
       root.render(
@@ -187,9 +183,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('再取得中の表示は、読み込み中の状態として支援技術へ伝え、回転する印は読み上げの対象から外す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = vi
-      .fn()
-      .mockReturnValue(new Promise(() => {})) as unknown as typeof fetch;
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
 
     await act(async () => {
       root.render(
@@ -229,9 +223,10 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('再取得に失敗した場合は、通信エラーの内容を表示して編集画面を表示しない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = vi
-      .fn()
-      .mockRejectedValue(new Error('network down')) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('network down')),
+    );
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await act(async () => {
@@ -251,7 +246,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
   it('保護されていない文書は、再取得せずにサーバーが渡した内容で編集画面を開く。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     await act(async () => {
       root.render(
@@ -276,7 +271,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('添付の「末尾に挿入」を押すと、画像の記法を本文の末尾に足す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
 
     await act(async () => {
       root.render(
@@ -311,7 +306,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('同じ名前の新しい画像を足すと、後の画像を改名し、「末尾に挿入」は改名後の名前で入れ、保存では別のファイルとして渡す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
 
     await act(async () => {
       root.render(
@@ -388,7 +383,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     '「末尾に挿入」した %s は、保存時に解決できる画像の記法 (`buildImageMarkdown`) として本文の末尾に入る。',
     async (fileName) => {
       saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-      globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+      vi.stubGlobal('fetch', createFetchMock());
 
       await act(async () => {
         root.render(
@@ -440,7 +435,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     'OGP 画像を設定できるか (%s) を、保存の処理へそのまま渡す。',
     async (allowed, expected) => {
       saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-      globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+      vi.stubGlobal('fetch', createFetchMock());
 
       await act(async () => {
         root.render(
@@ -471,7 +466,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('未解決の画像で保存できなかった場合は、未解決のパスを示し、同意すると、そのパスに限って未解決のまま保存する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
     vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
       new UnresolvedImagesError(['img/a.png', 'img/b.png']),
     );
@@ -558,7 +553,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('未解決のまま保存することへの同意を外すと、保存では未解決を許可しない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
     vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
       new UnresolvedImagesError(['img/a.png']),
     );
@@ -610,7 +605,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('同時編集中のため保存を断られた場合は、同時編集の画面へのリンクを出す。他の失敗では出さない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
     vi.mocked(executeUpdatePipeline)
       .mockRejectedValueOnce(new ApiError(COLLAB_ACTIVE_MESSAGE, 409))
       .mockRejectedValueOnce(new Error('通信に失敗しました。'));
@@ -649,7 +644,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('未解決以外の理由で保存に失敗した場合は、前回の未解決の一覧と同意を消す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
     vi.mocked(executeUpdatePipeline)
       .mockRejectedValueOnce(new UnresolvedImagesError(['img/a.png']))
       .mockRejectedValueOnce(new Error('通信に失敗しました。'));
@@ -808,7 +803,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
   it('編集トークンが無く共同編集トークンだけを保持する場合は、共同編集トークンで再取得する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { modifyToken: MODIFY_TOKEN });
     const fetchMock = createFetchMock(MODIFY_TOKEN);
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     await act(async () => {
       root.render(
@@ -829,7 +824,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
   it('再取得は、指定したAPIの文書の取得先へ、トークンを Bearer で付けて GET する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     await act(async () => {
       root.render(
@@ -852,14 +847,17 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('文書が見つからない場合は、APIのエラーメッセージを表示して編集画面を表示しない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 404,
-      headers: new Headers(),
-      json: async () => ({
-        error: { message: 'ドキュメントが見つかりません。' },
-      }),
-    } as unknown as Response) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        headers: new Headers(),
+        json: async () => ({
+          error: { message: 'ドキュメントが見つかりません。' },
+        }),
+      } as unknown as Response),
+    );
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await act(async () => {
@@ -878,7 +876,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
   it('トークンを手動入力して適用した後に、再取得した本文と添付で編集画面を開く。', async () => {
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     await act(async () => {
       root.render(
@@ -941,7 +939,6 @@ const publicDocument: DocumentResponse = {
 describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     container = document.createElement('div');
@@ -950,7 +947,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
     window.localStorage.clear();
     vi.mocked(executeUpdatePipeline).mockReset();
     vi.mocked(executeUpdatePipeline).mockResolvedValue({} as never);
-    globalThis.fetch = createFetchMock() as unknown as typeof fetch;
+    vi.stubGlobal('fetch', createFetchMock());
   });
 
   afterEach(async () => {
@@ -959,7 +956,6 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.localStorage.clear();
   });
 
@@ -1047,7 +1043,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('破棄した後に有効な共同編集トークンを入力すると、古い編集トークンに邪魔されずに本文を再取得して編集画面を開く。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: STALE_EDIT_TOKEN });
     const fetchMock = createFetchMock(MODIFY_TOKEN);
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     await renderContainer(maskedDocument);
 
     await applyManualToken(MODIFY_TOKEN);
@@ -1082,7 +1078,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
 
   it('手動入力の照合は、入力したトークンを Bearer で付け、Cookie などの資格情報は送らずに GET する。', async () => {
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     await renderContainer(maskedDocument);
     // 表示の時点で送る所有者の照会は、照合の検査の対象から外す。
     fetchMock.mockClear();
@@ -1102,7 +1098,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('保護文書の再取得も、Cookie などの資格情報は送らずに GET する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
 
     await renderContainer(maskedDocument);
 
@@ -1111,9 +1107,10 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   });
 
   it('手動入力の照合が通信エラーで失敗した場合は、保存せずにエラーを表示して入力画面に留まる。', async () => {
-    globalThis.fetch = vi
-      .fn()
-      .mockRejectedValue(new Error('network down')) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('network down')),
+    );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(maskedDocument);
 
@@ -1134,7 +1131,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
 
   it('保護文書で手動入力したトークンの照合で取得した文書を、そのまま編集の初期状態にし、同じ取得を繰り返さない。', async () => {
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     await renderContainer(maskedDocument);
     fetchMock.mockClear();
 
@@ -1151,7 +1148,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('本文を取得済みの保護文書で保存が権限なしの403になった場合は、入力し直したトークンを照合し、編集中の内容を維持する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
       new ApiError(FORBIDDEN_MESSAGE, 403),
     );
@@ -1179,7 +1176,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
 
   it('保護されていない文書で手動入力する場合は、トークンを API で照合しない。', async () => {
     const fetchMock = createFetchMock();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     await renderContainer(publicDocument);
     fetchMock.mockClear();
 
@@ -1216,12 +1213,15 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
         document: maskedDocument,
       }),
     } as unknown as Response;
-    globalThis.fetch = vi
-      .fn()
-      // 1 回目は、表示の時点で送る所有者の照会への応答である。
-      .mockResolvedValueOnce(maskedResponse)
-      .mockResolvedValueOnce(maskedResponse)
-      .mockReturnValueOnce(new Promise(() => {})) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        // 1 回目は、表示の時点で送る所有者の照会への応答である。
+        .mockResolvedValueOnce(maskedResponse)
+        .mockResolvedValueOnce(maskedResponse)
+        .mockReturnValueOnce(new Promise(() => {})),
+    );
     await renderContainer(maskedDocument);
     await applyManualToken(STALE_EDIT_TOKEN);
     expect(container.textContent).toContain('無効');
@@ -1462,7 +1462,6 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
 describe('DocumentEditContainer トークンを持たない所有者の編集', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   /** 所有者の照会 API の URL。 */
   const OWNERSHIP_URL = `${API_BASE_URL}/api/documents/${DOCUMENT_ID}/ownership`;
@@ -1482,7 +1481,6 @@ describe('DocumentEditContainer トークンを持たない所有者の編集', 
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
     window.localStorage.clear();
   });
 
@@ -1524,7 +1522,7 @@ describe('DocumentEditContainer トークンを持たない所有者の編集', 
               : { error: { message: '保護' }, document: maskedDocument },
         } as unknown as Response);
       });
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
 

@@ -1,12 +1,12 @@
 /** D1データベースのエンティティ型定義。 */
 
+import type { OAUTH_PROVIDERS } from '../constants/auth.ts';
 import type {
   DOCUMENT_REVISION_ACTOR_KINDS,
   DOCUMENT_REVISION_SOURCES,
   DOCUMENT_STATUSES,
   DOCUMENT_VISIBILITIES,
-  OAUTH_PROVIDERS,
-} from '../constants/limits.ts';
+} from '../constants/document.ts';
 
 /** ドキュメントの公開状態を表すステータス型。 */
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];

@@ -39,6 +39,7 @@ import { foldersRouter } from '../src/routes/folders.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createRoomRecorder } from './helpers/collab-room-recorder.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
 
 /** セッションの署名に使う秘密鍵。 */
 const JWT_SECRET = 'test-jwt-secret';
@@ -48,9 +49,6 @@ const OWNER = { provider: 'github', providerUserId: 'owner-a' } as const;
 
 /** 所有者以外のユーザー情報。 */
 const STRANGER = { provider: 'github', providerUserId: 'stranger' } as const;
-
-/** 送信元の IP を要求ごとに変えるための連番。 */
-let clientNumber = 0;
 
 /** 要求の送り方の指定。 */
 interface SendOptions {
@@ -81,16 +79,13 @@ function createApi(extraEnv: Record<string, string> = {}) {
     body?: unknown,
     options: SendOptions = {},
   ) => {
-    clientNumber += 1;
     return app.request(
       path,
       {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip':
-            options.ip ??
-            `198.51.${(clientNumber >> 8) & 255}.${clientNumber & 255}`,
+          'cf-connecting-ip': options.ip ?? nextClientIp(),
           ...options.headers,
         },
         body:

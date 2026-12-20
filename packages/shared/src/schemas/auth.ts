@@ -1,6 +1,6 @@
 /** OAuth認証およびセッション関連のバリデーションスキーマおよび型定義。 */
 import { z } from 'zod';
-import { OAUTH_PROVIDERS } from '../constants/limits.ts';
+import { OAUTH_PROVIDERS } from '../constants/auth.ts';
 
 /** OAuth対応プロバイダ種別の `Zod` スキーマ。 */
 export const oauthProviderSchema = z.enum(OAUTH_PROVIDERS);

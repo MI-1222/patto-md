@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FOLDER_SLUG_PATTERN,
   MAX_FOLDER_SLUG_LENGTH,
-  MAX_TAG_LENGTH,
   MIN_FOLDER_SLUG_LENGTH,
   MIN_RANDOM_FOLDER_SLUG_LENGTH,
   RANDOM_FOLDER_SLUG_LENGTH,
   RESERVED_FOLDER_SLUGS,
-} from '../../constants/limits.ts';
+} from '../../constants/folder.ts';
+import { MAX_TAG_LENGTH } from '../../constants/tag.ts';
 import {
   generateRandomFolderSlug,
   isReservedFolderSlug,

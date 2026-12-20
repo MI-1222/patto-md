@@ -6,7 +6,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import { MAX_TAGS_PER_FOLDER } from '@patto-md/shared';
@@ -16,12 +15,7 @@ const LIMIT_ERROR = /folder tag limit exceeded/;
 
 /** 全マイグレーションを名前順に適用した、メモリ上の SQLite を作る。 */
 function createDatabase(): DatabaseSync {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-  return sqlite;
+  return createSqliteD1().sqlite;
 }
 
 /** 公開のフォルダを追加する。親を指定すると、親の経路と深さから子の位置を決める。 */

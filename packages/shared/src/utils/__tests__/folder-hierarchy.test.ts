@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { FolderVisibility } from '../../models/folder.ts';
 import {
-  MAX_FOLDER_DEPTH,
   MAX_FOLDERS_PER_OWNER,
-} from '../../constants/limits.ts';
+  MAX_FOLDER_DEPTH,
+} from '../../constants/folder.ts';
 import {
   computeFolderPlacement,
   findBoundaryChangedFolders,

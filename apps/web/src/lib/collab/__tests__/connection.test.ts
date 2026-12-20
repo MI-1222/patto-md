@@ -32,7 +32,11 @@ import {
   RECONNECT_BASE_MS,
   UPDATE_BATCH_MS,
 } from '../connection';
-import { FakeRoom, peekMessageType, type FakeSocket } from './fakeRoom';
+import {
+  FakeRoom,
+  peekMessageType,
+  type FakeSocket,
+} from '../../../test-utils/fakeRoom';
 
 /** 1 つのクライアントとその部品。 */
 function createClient(

@@ -13,6 +13,20 @@ import {
 import { readConfigFile } from './config.ts';
 
 /**
+ * ベース URL の指定を整える。前後の空白と、末尾のスラッシュを除く。
+ *
+ * @param value - 指定された URL。
+ * @returns 整えた URL。指定が無い (未定義または空白だけ) 場合は `undefined`。
+ */
+function normalizeBaseUrl(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  return trimmed.replace(/\/+$/, '');
+}
+
+/**
  * 接続先 API ベースURLを解決する。
  *
  * 優先順位:
@@ -30,23 +44,18 @@ export async function resolveApiUrl(
   cliApiUrl?: string,
   customConfigPath?: string,
 ): Promise<string | null> {
-  if (cliApiUrl && cliApiUrl.trim().length > 0) {
-    return cliApiUrl.trim().replace(/\/+$/, '');
+  const fromCli = normalizeBaseUrl(cliApiUrl);
+  if (fromCli !== undefined) {
+    return fromCli;
   }
 
-  if (
-    process.env.PATTO_API_URL &&
-    process.env.PATTO_API_URL.trim().length > 0
-  ) {
-    return process.env.PATTO_API_URL.trim().replace(/\/+$/, '');
+  const fromEnv = normalizeBaseUrl(process.env.PATTO_API_URL);
+  if (fromEnv !== undefined) {
+    return fromEnv;
   }
 
   const config = await readConfigFile(customConfigPath);
-  if (config.apiUrl && config.apiUrl.trim().length > 0) {
-    return config.apiUrl.trim().replace(/\/+$/, '');
-  }
-
-  return null;
+  return normalizeBaseUrl(config.apiUrl) ?? null;
 }
 
 /**
@@ -90,20 +99,20 @@ export async function resolveFrontendUrl(
   apiUrl: string,
   customConfigPath?: string,
 ): Promise<string> {
-  if (cliFrontendUrl && cliFrontendUrl.trim().length > 0) {
-    return cliFrontendUrl.trim().replace(/\/+$/, '');
+  const fromCli = normalizeBaseUrl(cliFrontendUrl);
+  if (fromCli !== undefined) {
+    return fromCli;
   }
 
-  if (
-    process.env.PATTO_FRONTEND_URL &&
-    process.env.PATTO_FRONTEND_URL.trim().length > 0
-  ) {
-    return process.env.PATTO_FRONTEND_URL.trim().replace(/\/+$/, '');
+  const fromEnv = normalizeBaseUrl(process.env.PATTO_FRONTEND_URL);
+  if (fromEnv !== undefined) {
+    return fromEnv;
   }
 
   const config = await readConfigFile(customConfigPath);
-  if (config.frontendUrl && config.frontendUrl.trim().length > 0) {
-    return config.frontendUrl.trim().replace(/\/+$/, '');
+  const fromConfig = normalizeBaseUrl(config.frontendUrl);
+  if (fromConfig !== undefined) {
+    return fromConfig;
   }
 
   if (apiUrl.includes('localhost') || apiUrl.includes('127.0.0.1')) {
@@ -129,6 +138,56 @@ export class CliApiError extends Error {
 }
 
 /**
+ * `fetch` を呼び、通信そのものの失敗を `CliApiError` (ステータス 0) に変える。
+ *
+ * @param url - 要求先の URL。
+ * @param init - `fetch` に渡す設定。
+ * @param failureMessage - 通信に失敗したときの文言の前半。後ろに原因を続ける。
+ * @returns 応答。ステータスは検査しない。
+ * @throws {CliApiError} 通信に失敗した場合。
+ */
+async function fetchOrThrow(
+  url: string,
+  init: RequestInit,
+  failureMessage: string,
+): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CliApiError(`${failureMessage}: ${detail}`, 0);
+  }
+}
+
+/**
+ * エラー応答の本文から、API が返した文言と詳細を読む。
+ * 本文が JSON でない場合や、文言が無い場合は、渡された文言を使う。
+ *
+ * @param response - ステータスが成功でない応答。
+ * @param fallbackMessage - API の文言が読めないときの文言。
+ * @returns 文言と、API が返した詳細 (無い場合は `undefined`)。
+ */
+async function readApiError(
+  response: Response,
+  fallbackMessage: string,
+): Promise<{ message: string; details: unknown }> {
+  let message = fallbackMessage;
+  let details: unknown;
+  try {
+    const errorJson = (await response.json()) as {
+      error?: { message?: string; details?: unknown };
+    };
+    if (errorJson.error?.message) {
+      message = errorJson.error.message;
+    }
+    details = errorJson.error?.details;
+  } catch {
+    /* noop */
+  }
+  return { message, details };
+}
+
+/**
  * R2 直接アップロード用 Presigned PUT URL の署名発行を要求する。
  *
  * @param files - アップロード対象のファイルメタデータ一覧。
@@ -145,9 +204,9 @@ export async function requestUploadSign(
 ): Promise<UploadSignResponse> {
   const url = `${apiUrl}/api/upload/sign`;
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
+  const response = await fetchOrThrow(
+    url,
+    {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -157,27 +216,16 @@ export async function requestUploadSign(
         files,
         expiration,
       }),
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new CliApiError(`署名APIへの接続に失敗しました: ${detail}`, 0);
-  }
+    },
+    '署名APIへの接続に失敗しました',
+  );
 
   if (!response.ok) {
-    let errorMessage = `署名URLの発行に失敗しました(${response.status})。`;
-    let details: unknown;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string; details?: unknown };
-      };
-      if (errorJson.error?.message) {
-        errorMessage = errorJson.error.message;
-      }
-      details = errorJson.error?.details;
-    } catch {
-      /* noop */
-    }
-    throw new CliApiError(errorMessage, response.status, details);
+    const { message, details } = await readApiError(
+      response,
+      `署名URLの発行に失敗しました(${response.status})。`,
+    );
+    throw new CliApiError(message, response.status, details);
   }
 
   return (await response.json()) as UploadSignResponse;
@@ -197,20 +245,18 @@ export async function uploadDirectToR2(
   body: Buffer | Uint8Array,
   mimeType: string,
 ): Promise<void> {
-  let response: Response;
-  try {
-    response = await fetch(uploadUrl, {
+  const response = await fetchOrThrow(
+    uploadUrl,
+    {
       method: 'PUT',
       headers: {
         'Content-Type': mimeType,
         [PRESIGNED_PUT_CONDITION_HEADER]: PRESIGNED_PUT_CONDITION_VALUE,
       },
       body: body as unknown as BodyInit,
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new CliApiError(`ストレージへの直接転送に失敗しました: ${detail}`, 0);
-  }
+    },
+    'ストレージへの直接転送に失敗しました',
+  );
 
   if (!response.ok) {
     throw new CliApiError(
@@ -235,36 +281,25 @@ export async function commitDocument(
 ): Promise<DocumentCommitResponse> {
   const url = `${apiUrl}/api/documents`;
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
+  const response = await fetchOrThrow(
+    url,
+    {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${pat}`,
       },
       body: JSON.stringify(payload),
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new CliApiError(`コミットAPIへの接続に失敗しました: ${detail}`, 0);
-  }
+    },
+    'コミットAPIへの接続に失敗しました',
+  );
 
   if (!response.ok) {
-    let errorMessage = `ドキュメントの保存に失敗しました(${response.status})。`;
-    let details: unknown;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string; details?: unknown };
-      };
-      if (errorJson.error?.message) {
-        errorMessage = errorJson.error.message;
-      }
-      details = errorJson.error?.details;
-    } catch {
-      /* noop */
-    }
-    throw new CliApiError(errorMessage, response.status, details);
+    const { message, details } = await readApiError(
+      response,
+      `ドキュメントの保存に失敗しました(${response.status})。`,
+    );
+    throw new CliApiError(message, response.status, details);
   }
 
   return (await response.json()) as DocumentCommitResponse;
@@ -286,32 +321,20 @@ export async function resolveFolder(
 ): Promise<{ id: string; slug: string }> {
   const url = `${apiUrl}/api/folders/${encodeURIComponent(slug)}/resolve`;
 
-  let response: Response;
-  try {
-    response = await fetch(url, { method: 'GET' });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new CliApiError(
-      `フォルダの解決APIへの接続に失敗しました: ${detail}`,
-      0,
-    );
-  }
+  const response = await fetchOrThrow(
+    url,
+    { method: 'GET' },
+    'フォルダの解決APIへの接続に失敗しました',
+  );
 
   if (response.status === 404) {
     throw new CliApiError(`フォルダが見つかりません: ${slug}`, response.status);
   }
   if (!response.ok) {
-    let message = `フォルダの解決に失敗しました(${response.status})。`;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string };
-      };
-      if (errorJson.error?.message) {
-        message = errorJson.error.message;
-      }
-    } catch {
-      /* noop */
-    }
+    const { message } = await readApiError(
+      response,
+      `フォルダの解決に失敗しました(${response.status})。`,
+    );
     throw new CliApiError(message, response.status);
   }
 

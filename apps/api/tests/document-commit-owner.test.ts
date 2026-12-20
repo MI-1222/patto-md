@@ -5,8 +5,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { describe, mock } from 'node:test';
 import {
   ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
@@ -17,9 +15,11 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPat } from '../src/lib/auth/pat.ts';
-import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents.ts';
 import type { AppEnv } from '../src/types.ts';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
+import { nextClientIp } from './helpers/request.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 /** セッションの署名に使う秘密鍵。 */
 const JWT_SECRET = 'test-jwt-secret';
@@ -27,49 +27,13 @@ const JWT_SECRET = 'test-jwt-secret';
 /** PAT の利用者の PAT。 */
 const PAT = `pmd_pat_${'b'.repeat(43)}`;
 
-/** レート制限のキーを要求ごとに分けるための連番。 */
-let clientNumber = 0;
-
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、登録を要求する手段を返す。
  *
  * R2 は、すべてのキーに本文が存在するものとして扱い、確認した回数を `headCount` で数える。
  */
 function createApi(extraEnv: Record<string, string> = {}) {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-
-  const db = {
-    prepare(query: string) {
-      let params: SQLInputValue[] = [];
-      const run = () => {
-        const result = sqlite.prepare(query).run(...params);
-        return { meta: { changes: Number(result.changes) } };
-      };
-      return {
-        bind(...values: SQLInputValue[]) {
-          params = values;
-          return this;
-        },
-        runSync: run,
-        async first() {
-          return sqlite.prepare(query).get(...params) ?? null;
-        },
-        async all() {
-          return { results: sqlite.prepare(query).all(...params) };
-        },
-        async run() {
-          return run();
-        },
-      };
-    },
-    async batch(statements: Array<{ runSync: () => unknown }>) {
-      return statements.map((statement) => statement.runSync());
-    },
-  } as unknown as D1Database;
+  const { db, sqlite } = createSqliteD1();
 
   const state = { headCount: 0 };
   const bucket = {
@@ -88,14 +52,13 @@ function createApi(extraEnv: Record<string, string> = {}) {
     expiration: ExpirationPreset,
     headers: Record<string, string> = {},
   ) => {
-    clientNumber++;
     return app.request(
       '/api/documents',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'cf-connecting-ip': `192.0.2.${clientNumber}`,
+          'cf-connecting-ip': nextClientIp(),
           ...headers,
         },
         body: JSON.stringify({
@@ -123,21 +86,8 @@ function createApi(extraEnv: Record<string, string> = {}) {
   return { sqlite, state, commit, ownerOf, documentCount };
 }
 
-/** 指定の利用者のセッションの Cookie を返す。 */
-async function sessionCookie(
-  providerUserId: string,
-): Promise<Record<string, string>> {
-  const { token } = await createSessionToken(
-    {
-      provider: 'github',
-      providerUserId,
-      username: providerUserId,
-      avatarUrl: null,
-    },
-    JWT_SECRET,
-  );
-  return { Cookie: `${AUTH_SESSION_COOKIE_NAME}=${token}` };
-}
+/** 指定の利用者のセッションの Cookie ヘッダーを返す。 */
+const sessionCookie = createSessionCookie(JWT_SECRET);
 
 /** 登録の応答から文書 ID を返す。 */
 async function idOf(res: Response): Promise<string> {

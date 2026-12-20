@@ -16,7 +16,7 @@ import {
   MAX_TAG_FILTER_DEPTH,
   MAX_TAG_FILTER_LENGTH,
   MAX_TAG_FILTER_TERMS,
-} from '../constants/limits.ts';
+} from '../constants/tag.ts';
 import { validateTag } from './folder.ts';
 
 /** タグの絞り込みの式の構文木の節。 */

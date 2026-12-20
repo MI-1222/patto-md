@@ -20,7 +20,6 @@ vi.mock('../../../lib/api/folderAdmin', () => ({
 describe('タグの絞り込みのモーダルのタグの削除 (`TagFilterModal`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
   let counts: TagCountResponse;
   const onRemoved = vi.fn();
 
@@ -35,9 +34,10 @@ describe('タグの絞り込みのモーダルのタグの削除 (`TagFilterModa
       ],
       basis: 'all',
     };
-    globalThis.fetch = vi.fn(
-      async () => new Response(JSON.stringify(counts), { status: 200 }),
-    ) as unknown as typeof fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(counts), { status: 200 })),
+    );
     if (!HTMLDialogElement.prototype.showModal) {
       HTMLDialogElement.prototype.showModal = function () {
         this.setAttribute('open', '');
@@ -51,7 +51,6 @@ describe('タグの絞り込みのモーダルのタグの削除 (`TagFilterModa
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
 

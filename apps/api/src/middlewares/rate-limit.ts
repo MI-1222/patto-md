@@ -4,7 +4,7 @@
  * 判定の本体は `lib/http/rate-limit.ts`、集計単位の IP は `lib/http/client-ip.ts` にある。
  */
 
-import { RATE_LIMIT_EXCEEDED_MESSAGE } from '@patto-md/shared/constants/limits';
+import { RATE_LIMIT_EXCEEDED_MESSAGE } from '@patto-md/shared';
 import type { Context, Env, MiddlewareHandler } from 'hono';
 import { getRateLimitIpKey } from '../lib/http/client-ip.ts';
 import {

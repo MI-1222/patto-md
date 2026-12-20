@@ -21,7 +21,6 @@ import type {
 describe('パーソナルアクセストークン(PAT)管理UIコンポーネントの動作検証', () => {
   let container: HTMLDivElement;
   let root: Root;
-  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
     container = document.createElement('div');
@@ -35,7 +34,6 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       root.unmount();
     });
     container.remove();
-    globalThis.fetch = originalFetch;
   });
 
   describe('TokenList コンポーネント', () => {
@@ -448,11 +446,14 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
     };
 
     it('未認証時はOAuthログイン誘導カードを表示する。', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 401,
-        json: async () => ({ user: null }),
-      } as unknown as Response);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          json: async () => ({ user: null }),
+        } as unknown as Response),
+      );
 
       await act(async () => {
         root.render(
@@ -473,35 +474,38 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
     it('ログイン状態の取得が API の障害で失敗した場合は、ログインを促さず、エラーと再試行を表示し、復旧後の再試行で一覧を表示する。', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       let isApiDown = true;
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (url.includes('/api/auth/me')) {
-          return Promise.resolve({
-            ok: !isApiDown,
-            status: isApiDown ? 503 : 200,
-            json: async () => ({ user: mockUser }),
-          } as unknown as Response);
-        }
-        if (url.includes('/api/user/tokens')) {
-          return Promise.resolve({
-            ok: true,
-            status: 200,
-            json: async () => ({
-              tokens: [
-                {
-                  id: 'tok-retry',
-                  name: 'Retry Token',
-                  tokenMasked: 'pmd_pat_...2222',
-                  scopes: ['documents:read'],
-                  expiresAt: null,
-                  lastUsedAt: null,
-                  createdAt: '2026-11-01T00:00:00.000Z',
-                },
-              ],
-            }),
-          } as unknown as Response);
-        }
-        return Promise.reject(new Error(`Unhandled URL: ${url}`));
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string) => {
+          if (url.includes('/api/auth/me')) {
+            return Promise.resolve({
+              ok: !isApiDown,
+              status: isApiDown ? 503 : 200,
+              json: async () => ({ user: mockUser }),
+            } as unknown as Response);
+          }
+          if (url.includes('/api/user/tokens')) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                tokens: [
+                  {
+                    id: 'tok-retry',
+                    name: 'Retry Token',
+                    tokenMasked: 'pmd_pat_...2222',
+                    scopes: ['documents:read'],
+                    expiresAt: null,
+                    lastUsedAt: null,
+                    createdAt: '2026-11-01T00:00:00.000Z',
+                  },
+                ],
+              }),
+            } as unknown as Response);
+          }
+          return Promise.reject(new Error(`Unhandled URL: ${url}`));
+        }),
+      );
 
       await act(async () => {
         root.render(
@@ -529,35 +533,38 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
     });
 
     it('認証済みユーザーの場合にトークン一覧を取得・表示する。', async () => {
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (url.includes('/api/auth/me')) {
-          return Promise.resolve({
-            ok: true,
-            status: 200,
-            json: async () => ({ user: mockUser }),
-          } as unknown as Response);
-        }
-        if (url.includes('/api/user/tokens')) {
-          return Promise.resolve({
-            ok: true,
-            status: 200,
-            json: async () => ({
-              tokens: [
-                {
-                  id: 'tok-abc',
-                  name: 'My Agent Token',
-                  tokenMasked: 'pmd_pat_...9999',
-                  scopes: ['documents:read'],
-                  expiresAt: null,
-                  lastUsedAt: null,
-                  createdAt: '2026-11-01T00:00:00.000Z',
-                },
-              ],
-            }),
-          } as unknown as Response);
-        }
-        return Promise.reject(new Error(`Unhandled URL: ${url}`));
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string) => {
+          if (url.includes('/api/auth/me')) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ user: mockUser }),
+            } as unknown as Response);
+          }
+          if (url.includes('/api/user/tokens')) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                tokens: [
+                  {
+                    id: 'tok-abc',
+                    name: 'My Agent Token',
+                    tokenMasked: 'pmd_pat_...9999',
+                    scopes: ['documents:read'],
+                    expiresAt: null,
+                    lastUsedAt: null,
+                    createdAt: '2026-11-01T00:00:00.000Z',
+                  },
+                ],
+              }),
+            } as unknown as Response);
+          }
+          return Promise.reject(new Error(`Unhandled URL: ${url}`));
+        }),
+      );
 
       await act(async () => {
         root.render(
@@ -577,37 +584,40 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       let authCallCount = 0;
       let tokensCallCount = 0;
 
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (url.includes('/api/auth/me')) {
-          authCallCount += 1;
-          return Promise.resolve({
-            ok: true,
-            status: 200,
-            json: async () => ({ user: mockUser }),
-          } as unknown as Response);
-        }
-        if (url.includes('/api/user/tokens')) {
-          tokensCallCount += 1;
-          return Promise.resolve({
-            ok: true,
-            status: 200,
-            json: async () => ({
-              tokens: [
-                {
-                  id: 'tok-once',
-                  name: 'Once Token',
-                  tokenMasked: 'pmd_pat_...1111',
-                  scopes: ['documents:read'],
-                  expiresAt: null,
-                  lastUsedAt: null,
-                  createdAt: '2026-11-01T00:00:00.000Z',
-                },
-              ],
-            }),
-          } as unknown as Response);
-        }
-        return Promise.reject(new Error(`Unhandled URL: ${url}`));
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string) => {
+          if (url.includes('/api/auth/me')) {
+            authCallCount += 1;
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ user: mockUser }),
+            } as unknown as Response);
+          }
+          if (url.includes('/api/user/tokens')) {
+            tokensCallCount += 1;
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                tokens: [
+                  {
+                    id: 'tok-once',
+                    name: 'Once Token',
+                    tokenMasked: 'pmd_pat_...1111',
+                    scopes: ['documents:read'],
+                    expiresAt: null,
+                    lastUsedAt: null,
+                    createdAt: '2026-11-01T00:00:00.000Z',
+                  },
+                ],
+              }),
+            } as unknown as Response);
+          }
+          return Promise.reject(new Error(`Unhandled URL: ${url}`));
+        }),
+      );
 
       await act(async () => {
         root.render(
