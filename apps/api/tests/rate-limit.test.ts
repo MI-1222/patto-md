@@ -488,7 +488,8 @@ describe('Hono レートリミットミドルウェア (createRateLimitMiddlewar
   test('パスコード照合でも IPv6 の同じ /64 を 1 つの枠で数えること。', async (t) => {
     // ミドルウェアは生成時の Date.now を保持するため、読み込みの前に固定する。
     t.mock.method(Date, 'now', () => 1_800_000_000_000);
-    const { documentsRouter } = await import('../src/routes/documents.ts');
+    const { documentsRouter } =
+      await import('../src/routes/documents/index.ts');
     // 形式の不正な ID は D1 を参照せずに 400 になり、回数だけが数えられる。
     const send = (ip: string, id = 'bad') =>
       documentsRouter.request(`/${id}/verify-passcode`, {

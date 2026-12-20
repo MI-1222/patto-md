@@ -19,7 +19,7 @@ import {
 } from '../src/lib/storage/r2.ts';
 import { sanitizeMcpFileName } from '../src/lib/mcp/mcp.ts';
 import { assetsRouter } from '../src/routes/assets.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
 

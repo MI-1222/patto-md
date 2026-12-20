@@ -8,7 +8,7 @@ import type { DocumentCommitResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { hashPasscode } from '../src/lib/auth/passcode.ts';
 import { hashPat } from '../src/lib/auth/pat.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import { mcpRouter } from '../src/routes/mcp.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

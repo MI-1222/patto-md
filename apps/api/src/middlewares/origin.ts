@@ -2,6 +2,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { resolveAllowedOrigin } from '../lib/http/cors.ts';
 import type { AppEnv } from '../types.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /**
  * 自分のフロントエンドから送られたリクエストに限るガードミドルウェア。
@@ -20,11 +21,7 @@ export function requireFrontendOrigin(): MiddlewareHandler<AppEnv> {
       !resolveAllowedOrigin(origin, c.req.url, c.env.FRONTEND_ORIGIN)
     ) {
       return c.json(
-        {
-          error: {
-            message: '許可されていない送信元からのリクエストです。',
-          },
-        },
+        errorBody('許可されていない送信元からのリクエストです。'),
         403,
       );
     }

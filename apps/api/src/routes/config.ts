@@ -8,6 +8,7 @@ import {
   resolveEditProtectedFolders,
 } from '../lib/policy/site-config.ts';
 import type { AppEnv } from '../types.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /** サイト設定のルーター。 */
 export const configRouter = new Hono<AppEnv>();
@@ -26,10 +27,7 @@ configRouter.get('/', (c) => {
     editProtectedFolders = resolveEditProtectedFolders(c.env);
   } catch (error) {
     console.error('サイト設定の解決に失敗:', error);
-    return c.json(
-      { error: { message: INVALID_SITE_CONFIG_RESPONSE_MESSAGE } },
-      500,
-    );
+    return c.json(errorBody(INVALID_SITE_CONFIG_RESPONSE_MESSAGE), 500);
   }
 
   c.header('Cache-Control', 'public, max-age=60');

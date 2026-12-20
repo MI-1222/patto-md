@@ -1,7 +1,7 @@
 /**
  * リクエストの利用者の解決。
  *
- * セッションの Cookie と PAT の `Authorization` ヘッダーから利用者を引き、結果を Hono のコンテキストへ
+ * セッションの Cookie と PAT の `Authorization` ヘッダーから利用者を引き、結果を Hono のコンテキストへ、
  * 保存する。ミドルウェアと、認可の判定 (`lib/*`、`routes/*`) の両方から使うため、ミドルウェアの層には置かない。
  */
 
@@ -54,7 +54,7 @@ export async function resolveSessionUser(
  * Hono コンテキストから PAT 認可情報を解決・取得する。
  *
  * コンテキストキャッシュ(`c.get('patUser')`)が存在する場合はそれを優先する。
- * 未解決の場合は `Authorization: Bearer <token>` を抽出し、`isPat(token)` で形式検証した上で
+ * 未解決の場合は `Authorization: Bearer <token>` を抽出し、`isPat(token)` で形式検証した上で、
  * D1 の `user_api_tokens` テーブルをハッシュ値で照合する。
  *
  * トークンが存在しない、形式が不正、DBに存在しない、または有効期限切れの場合は `null` を返却する。

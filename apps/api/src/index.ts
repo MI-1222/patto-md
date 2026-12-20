@@ -2,7 +2,7 @@ import { SHARED_MODULE_NAME, TURNSTILE_TOKEN_HEADER } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { collabRouter } from './routes/collab.ts';
-import { documentsRouter } from './routes/documents.ts';
+import { documentsRouter } from './routes/documents/index.ts';
 import { uploadRouter } from './routes/upload.ts';
 import { foldersRouter } from './routes/folders.ts';
 import { tagsRouter } from './routes/tags.ts';
@@ -60,7 +60,7 @@ app.notFound((c) => {
   return c.json(
     {
       error: {
-        message: 'Not Found',
+        message: 'リソースが見つかりません。',
       },
     },
     404,
@@ -73,7 +73,7 @@ app.onError((error, c) => {
   return c.json(
     {
       error: {
-        message: 'Internal Server Error',
+        message: 'サーバーでエラーが発生しました。',
       },
     },
     500,

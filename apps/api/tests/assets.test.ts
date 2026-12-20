@@ -72,6 +72,8 @@ interface TestEnv {
   bucketReads: string[];
   /** 文書と添付を登録する。 */
   seed: (document: SeedDocument) => void;
+  /** D1 に発行した問い合わせの文。登録の後に空にして、要求の分だけを数える。 */
+  queries: string[];
 }
 
 /**
@@ -84,8 +86,10 @@ function createTestEnv(
   storedType: string | undefined,
   options: { failDb?: boolean } = {},
 ): TestEnv {
+  const queries: string[] = [];
   const { db, sqlite } = createSqliteD1({
-    onQuery: (_query, _params, method) => {
+    onQuery: (query, _params, method) => {
+      queries.push(query);
       if (options.failDb && method === 'first') {
         throw new Error('D1 の参照に失敗。');
       }
@@ -138,7 +142,7 @@ function createTestEnv(
     }
   };
 
-  return { env, sqlite, bucketReads, seed };
+  return { env, sqlite, bucketReads, seed, queries };
 }
 
 /** 指定の `Content-Type` で保存された、公開中の文書の添付を取得する。 */
@@ -485,6 +489,35 @@ describe('フォルダに所属する文書のアセット配信', () => {
     });
     return { passcodeHash: passcodeHash ?? '', editToken };
   }
+
+  test('公開と限定公開のフォルダの添付は、D1 の問い合わせ 1 回で配信すること。', async () => {
+    for (const visibility of ['public', 'unlisted'] as const) {
+      const { env, queries } = await setup(visibility);
+      queries.length = 0;
+
+      const res = await app.request(`/api/assets/${ASSET_KEY}`, {}, env);
+
+      assert.strictEqual(res.status, 200, visibility);
+      assert.strictEqual(
+        queries.length,
+        1,
+        `${visibility}: ${queries.join(' / ')}`,
+      );
+    }
+  });
+
+  test('保護のフォルダの添付は、フォルダの行を引き直して認可を判定すること。', async () => {
+    const { env, queries } = await setup('protected');
+    queries.length = 0;
+
+    const res = await app.request(`/api/assets/${ASSET_KEY}`, {}, env);
+
+    assert.strictEqual(res.status, 401);
+    const folderLookups = queries.filter((query) =>
+      /FROM folders WHERE id = \?/.test(query),
+    );
+    assert.strictEqual(folderLookups.length, 1);
+  });
 
   /** 保護のフォルダ内の文書の添付を用意する。 */
   async function setup(visibility: 'public' | 'unlisted' | 'protected') {

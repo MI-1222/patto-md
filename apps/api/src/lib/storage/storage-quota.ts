@@ -48,6 +48,30 @@ export interface StorageAddition {
 }
 
 /**
+ * 添付の大きさ (バイト) の合計を求める。
+ *
+ * @param attachments - 登録する添付。`fileSize` に大きさを持つ。
+ * @returns 合計の大きさ (バイト)。空なら 0。
+ */
+export function sumAttachmentBytes(
+  attachments: readonly { fileSize: number }[],
+): number {
+  return attachments.reduce((sum, att) => sum + att.fileSize, 0);
+}
+
+/**
+ * D1 から読んだ添付の行の、大きさ (バイト) の合計を求める。
+ *
+ * @param rows - `attachments` テーブルの行。`file_size` に大きさを持つ。
+ * @returns 合計の大きさ (バイト)。空なら 0。
+ */
+export function sumAttachmentRowBytes(
+  rows: readonly { file_size: number }[],
+): number {
+  return rows.reduce((sum, row) => sum + row.file_size, 0);
+}
+
+/**
  * 所有者の公開中の文書の数と、本文、添付、OGP 画像、リビジョンの合計の大きさを求める。
  *
  * 有効期限を過ぎても、猶予の期間内の文書は数える。猶予の期間も過ぎた文書は数えない。

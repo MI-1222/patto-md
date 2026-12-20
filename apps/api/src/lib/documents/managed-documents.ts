@@ -17,6 +17,7 @@ import {
 import type { DocumentScope } from './document-scope.ts';
 import type { FolderOwner } from '../folders/read.ts';
 import { buildTagFilterCondition } from './tag-filter-sql.ts';
+import { fetchTagsByDocument } from './document-tags.ts';
 
 /** 管理対象の文書を引く条件。 */
 export interface ManagedDocumentQuery {
@@ -83,7 +84,7 @@ export interface ManagedDocumentPage {
 /**
  * 管理対象の文書の範囲を絞る条件を組み立てる。表の別名は `d`。
  *
- * 削除済みと、猶予の期間も過ぎた文書 (実体が消える) を除く。`folderId` を指定すると、そのフォルダの文書を
+ * 削除済みと、猶予の期間も過ぎた文書 (実体が消える) を除く。`folderId` を指定すると、そのフォルダの文書を、
  * 所有者を問わず対象にし (`folderPath` を併せて指定すると、子孫のフォルダの文書も含める)、省くと `owner` の文書を対象にする。呼び出し側が、フォルダの所有者であることを確かめてから渡す。
  *
  * @param query - 範囲の指定。
@@ -187,22 +188,10 @@ export async function listManagedDocuments(
   const hasNext = fetchedRows.length > query.limit;
   const rows = hasNext ? fetchedRows.slice(0, query.limit) : fetchedRows;
 
-  const tagsByDocument = new Map<string, string[]>();
-  if (rows.length > 0) {
-    const tagResult = await db
-      .prepare(
-        `SELECT document_id, tag FROM document_tags
-        WHERE document_id IN (SELECT value FROM json_each(?))
-        ORDER BY tag`,
-      )
-      .bind(JSON.stringify(rows.map((row) => row.id)))
-      .all<{ document_id: string; tag: string }>();
-    for (const tagRow of tagResult.results ?? []) {
-      const tags = tagsByDocument.get(tagRow.document_id) ?? [];
-      tags.push(tagRow.tag);
-      tagsByDocument.set(tagRow.document_id, tags);
-    }
-  }
+  const tagsByDocument = await fetchTagsByDocument(
+    db,
+    rows.map((row) => row.id),
+  );
 
   return { rows, hasNext, tagsByDocument };
 }

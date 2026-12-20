@@ -18,7 +18,7 @@ const LOCAL_API_HOSTNAMES = ['localhost', '127.0.0.1'];
  * - API をローカルホストで受けた場合の、ローカル開発用オリジン。
  *
  * ローカル開発用オリジンは、本番の API では `FRONTEND_ORIGIN` に指定した場合だけ許可する。
- * 指定が無く Web のオリジンを導出できないホストで、`resolveFrontendOrigin` の
+ * 指定が無く Web のオリジンを導出できないホストで、`resolveFrontendOrigin` の、
  * ローカル向けの既定値を許可しないためである。
  *
  * @param origin - 判定対象の `Origin` ヘッダー文字列。

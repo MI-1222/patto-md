@@ -2,7 +2,10 @@
  * アセットの配信の可否を、D1 の文書の状態から判定する。
  */
 
-import { calculateGraceCutoff } from '@patto-md/shared';
+import { calculateGraceCutoff, type FolderRecord } from '@patto-md/shared';
+
+/** フォルダの実効の公開範囲。 */
+type FolderVisibility = FolderRecord['effective_visibility'];
 
 /** 配信できるアセットの情報。 */
 export interface ServableAsset {
@@ -10,6 +13,8 @@ export interface ServableAsset {
   expiresAt: string | null;
   /** アセットを参照する文書が所属するフォルダの ID。所属しない場合は `null`。 */
   folderId: string | null;
+  /** 文書が所属するフォルダの実効の公開範囲。所属しない場合と、フォルダの行が無い場合は `null`。 */
+  folderVisibility: FolderVisibility | null;
   /** 文書の所有者のユーザー識別子。所有者がいない場合は `null`。 */
   ownerUserId: string | null;
   /** 文書の所有者の認証プロバイダ。所有者がいない場合は `null`。 */
@@ -21,18 +26,21 @@ export interface ServableAsset {
  *
  * 引く対象は、添付として登録されたキー (`attachments`) と、文書の OGP 画像のキー (`documents.ogp_image_key`)。
  * OGP 画像は、パスコード保護の文書では配信しない (画像の URL を知るだけで中身が見えるため)。
+ * 文書が所属するフォルダの実効の公開範囲 (`folder_visibility`) も同時に引き、保護のフォルダだけを、呼び出し側が全列で引き直す。
  * 値は、キー、猶予を含む期限の下限、キー、期限の下限の順に束縛する。
  */
-export const SERVABLE_ASSET_SQL = `SELECT expires_at, folder_id, owner_user_id, owner_provider FROM (
-    SELECT d.expires_at, d.folder_id, d.owner_user_id, d.owner_provider
+export const SERVABLE_ASSET_SQL = `SELECT expires_at, folder_id, folder_visibility, owner_user_id, owner_provider FROM (
+    SELECT d.expires_at, d.folder_id, f.effective_visibility AS folder_visibility, d.owner_user_id, d.owner_provider
     FROM attachments a
     JOIN documents d ON d.id = a.document_id
+    LEFT JOIN folders f ON f.id = d.folder_id
     WHERE a.r2_key = ?
       AND d.status = 'published'
       AND (d.expires_at IS NULL OR d.expires_at > ?)
     UNION ALL
-    SELECT d.expires_at, d.folder_id, d.owner_user_id, d.owner_provider
+    SELECT d.expires_at, d.folder_id, f.effective_visibility AS folder_visibility, d.owner_user_id, d.owner_provider
     FROM documents d
+    LEFT JOIN folders f ON f.id = d.folder_id
     WHERE d.ogp_image_key = ?
       AND d.status = 'published'
       AND (d.expires_at IS NULL OR d.expires_at > ?)
@@ -48,7 +56,7 @@ export const SERVABLE_ASSET_SQL = `SELECT expires_at, folder_id, owner_user_id, 
  * OGP 画像は、パスコード保護の文書では対象外とする。
  * 未登録のオブジェクト、削除・凍結の文書の添付、猶予も過ぎた文書の添付、文書の本文のキーは対象外とする。
  * 有効期限を過ぎた文書 (`expiresAt` が現在以前) の添付を配信してよいかは、呼び出し側が所有者かどうかで判定する。
- * 文書がフォルダに所属する場合は、そのフォルダの ID も返す。保護のフォルダの認可は、呼び出し側が行う。
+ * 文書がフォルダに所属する場合は、そのフォルダの ID と実効の公開範囲も返す。保護のフォルダの認可は、呼び出し側が行う。
  * 同じキーは、登録時の検査で複数の文書に登録できない。重複がある場合は、無期限、期限の遅い順に選ぶ。
  * 期限内の文書があれば、猶予の期間内の文書より先に選び、一般の利用者への配信を妨げない。
  *
@@ -71,6 +79,7 @@ export async function findServableAsset(
     .first<{
       expires_at: string | null;
       folder_id: string | null;
+      folder_visibility: FolderVisibility | null;
       owner_user_id: string | null;
       owner_provider: string | null;
     }>();
@@ -79,6 +88,7 @@ export async function findServableAsset(
     ? {
         expiresAt: row.expires_at,
         folderId: row.folder_id ?? null,
+        folderVisibility: row.folder_visibility ?? null,
         ownerUserId: row.owner_user_id ?? null,
         ownerProvider: row.owner_provider ?? null,
       }

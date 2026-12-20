@@ -16,7 +16,7 @@ import {
   RATE_LIMIT_UPLOAD_SIGN_LIMIT,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';

@@ -21,11 +21,7 @@ import {
   verifyViewToken,
 } from '../auth/view-token.ts';
 import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
-
-/** JSON のエラー応答の本文を組み立てる。 */
-export function errorBody(message: string) {
-  return { error: { message } };
-}
+import { errorBody } from '../http/responses.ts';
 
 /** 要求の送り主を特定した結果。 */
 export type Requester =
@@ -206,7 +202,7 @@ export async function authorizeFolderAdmin(
  *
  * トークンは、フォルダ専用の Cookie か、`Authorization` の Bearer で受け取る。
  * 署名の鍵に現在のパスコードのハッシュを含むため、パスコードを変えると発行済みのトークンは無効になる。
- * 保護を継承する子孫のフォルダは、パスコードを照合する境界のフォルダ (自分を含めて最も近い保護のフォルダ) の
+ * 保護を継承する子孫のフォルダは、パスコードを照合する境界のフォルダ (自分を含めて最も近い保護のフォルダ) の、
  * 閲覧認証で判定する。
  *
  * @param c - 要求のコンテキスト。
@@ -240,9 +236,9 @@ export type PostCheck = { ok: true } | { ok: false; response: Response };
 /**
  * 要求が、フォルダへ文書を投稿 (登録、移動) してよいかを確かめる。
  *
- * - フォルダの管理者は、投稿の受け付けの設定によらず投稿できる
- * - 管理者以外は、フォルダが投稿を受け付けている (`accept_submissions`) 場合に限る
- * - パスコード保護のフォルダは、管理者以外にフォルダの閲覧認証も要る
+ * - フォルダの管理者は、投稿の受け付けの設定によらず投稿できる。
+ * - 管理者以外は、フォルダが投稿を受け付けている (`accept_submissions`) 場合に限る。
+ * - パスコード保護のフォルダは、管理者以外にフォルダの閲覧認証も要る。
  *
  * @param c - 要求のコンテキスト。
  * @param folder - 投稿先のフォルダ。

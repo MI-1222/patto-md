@@ -27,15 +27,18 @@ import {
   folderTagRemoveRequestSchema,
   folderUpdateRequestSchema,
   validateFolderSlug,
-  z,
 } from '@patto-md/shared';
 import { Hono, type Context } from 'hono';
 import {
   authorizeFolderAdmin,
-  errorBody,
   hasFolderViewAccess,
   resolveRequester,
 } from '../lib/folders/folder-access.ts';
+import {
+  errorBody,
+  parseJsonBody,
+  respondDatabaseError,
+} from '../lib/http/responses.ts';
 import { revokeFolderCollabSessions } from '../collab/collab-revoke.ts';
 import {
   FolderAliasLimitError,
@@ -206,24 +209,13 @@ foldersRouter.post(
   async (c) => {
     c.header('Cache-Control', 'no-store');
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-
-    const parsed = folderCreateRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'フォルダ情報の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderCreateRequestSchema,
+      'フォルダ情報の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
     const input = parsed.data;
 
@@ -314,7 +306,7 @@ foldersRouter.get(
  * フォルダの一覧 (`GET /api/folders`)。
  *
  * 既定では、公開のフォルダを新着順に返す。保護と限定公開のフォルダは含めない。
- * `mine=true` では、ログイン中の利用者が所有するすべてのフォルダを、公開範囲によらず返す
+ * `mine=true` では、ログイン中の利用者が所有するすべてのフォルダを、公開範囲によらず返す、
  * (セッション、または `documents:read` を持つ PAT が要る)。
  */
 foldersRouter.get('/', async (c) => {
@@ -416,7 +408,7 @@ foldersRouter.get('/:slug/resolve', async (c) => {
   } catch (error) {
     console.error('D1フォルダ解決エラー:', error);
     c.header('Cache-Control', 'no-store');
-    return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+    return respondDatabaseError(c);
   }
 });
 
@@ -428,8 +420,8 @@ foldersRouter.get('/:slug/resolve', async (c) => {
  * 保護のフォルダは、管理者でも、パスコード照合の済んだ要求でもない場合、名前と保護の状態だけを 401 で返す。
  *
  * 所有者以外には、閲覧者に見せてよいものだけを含める (管理用トークンの保持者も、閲覧者と同じ範囲である)。
- * - 祖先: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つフォルダ
- * - 子フォルダ: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つ保護のフォルダ
+ * - 祖先: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つフォルダ。
+ * - 子フォルダ: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つ保護のフォルダ、
  *   (限定公開と、別のパスコードを持つ子は含めない)
  *
  * 所有者の応答は、見せてよいものが閲覧者と異なるため、共有キャッシュに載せない。
@@ -561,7 +553,7 @@ foldersRouter.post(
       );
     } catch (error) {
       console.error('D1フォルダ照合クエリエラー:', error);
-      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+      return respondDatabaseError(c);
     }
     await next();
   },
@@ -570,7 +562,7 @@ foldersRouter.post(
 /**
  * 保護のフォルダのパスコード照合 (`POST /api/folders/:slug/verify-passcode`)。
  *
- * 入力されたパスコードを保存済みのハッシュと照合し、成功すると短期の閲覧トークンを
+ * 入力されたパスコードを保存済みのハッシュと照合し、成功すると短期の閲覧トークンを、
  * Cookie と本文で返す。総当たりを抑えるため、IP とフォルダの組ごとにレートリミットを適用する。
  * フォルダは ID で数えるため、別名や slug の表記を変えても、枠は共有する。
  * カウンタは `CacheRateLimitStore` の制約を持ち、試行回数の上限は保証しない。
@@ -591,23 +583,13 @@ foldersRouter.post(
       return respondFolderNotFound(c);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = documentVerifyPasscodeRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'パスコードが入力されていません。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      documentVerifyPasscodeRequestSchema,
+      'パスコードが入力されていません。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     if (folder.visibility !== 'protected' || !folder.passcode_hash) {
@@ -682,7 +664,7 @@ async function loadFolderForAdmin(
   } catch (error) {
     console.error('D1フォルダ参照エラー:', error);
     return {
-      response: c.json(errorBody('データベースの参照に失敗しました。'), 500),
+      response: respondDatabaseError(c),
     };
   }
   if (!found) {
@@ -736,23 +718,13 @@ foldersRouter.put(
       return loaded.response;
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderUpdateRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'フォルダ情報の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderUpdateRequestSchema,
+      'フォルダ情報の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     if (
@@ -859,23 +831,13 @@ foldersRouter.post(
       return respondFolderNotFound(c);
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderMoveRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'フォルダ情報の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderMoveRequestSchema,
+      'フォルダ情報の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     try {
@@ -931,23 +893,13 @@ foldersRouter.post(
       return loaded.response;
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderTagRemoveRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: 'タグの検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderTagRemoveRequestSchema,
+      'タグの検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const includeDescendants = loaded.via === 'owner';
@@ -986,23 +938,13 @@ foldersRouter.post(
       return loaded.response;
     }
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(errorBody('不正なJSON形式のリクエスト。'), 400);
-    }
-    const parsed = folderAliasCreateRequestSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            message: '別名の検証に失敗しました。',
-            details: z.flattenError(parsed.error),
-          },
-        },
-        400,
-      );
+    const parsed = await parseJsonBody(
+      c,
+      folderAliasCreateRequestSchema,
+      '別名の検証に失敗しました。',
+    );
+    if (!parsed.ok) {
+      return parsed.response;
     }
 
     const denied = rejectCustomSlugForAnonymousFolder(c, loaded.folder);

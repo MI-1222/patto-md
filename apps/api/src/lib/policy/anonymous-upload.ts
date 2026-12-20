@@ -5,7 +5,10 @@
  * 拒否するのは文書の「作成」だけで、編集用・更新用のトークンによる既存の文書の更新は拒否しない。
  */
 
-import { verifyTokenHash } from '@patto-md/shared';
+import {
+  findDocumentTokenTarget,
+  matchesEditOrModifyToken,
+} from './document-token.ts';
 
 /**
  * 文書の編集用・更新用のトークンで、既存の文書の更新のための署名を許すかを判定する。
@@ -26,28 +29,12 @@ export async function canSignWithDocumentToken(
   token: string,
   now: Date = new Date(),
 ): Promise<boolean> {
-  const doc = await db
-    .prepare(
-      `SELECT status, expires_at, edit_token_hash, modify_token_hash
-       FROM documents
-       WHERE id = ?
-       LIMIT 1`,
-    )
-    .bind(documentId)
-    .first<{
-      status: string;
-      expires_at: string | null;
-      edit_token_hash: string | null;
-      modify_token_hash: string | null;
-    }>();
+  const doc = await findDocumentTokenTarget(db, documentId);
   if (!doc || doc.status !== 'published') {
     return false;
   }
   if (doc.expires_at !== null && Date.parse(doc.expires_at) <= now.getTime()) {
     return false;
   }
-  return (
-    (await verifyTokenHash(token, doc.edit_token_hash)) ||
-    (await verifyTokenHash(token, doc.modify_token_hash))
-  );
+  return await matchesEditOrModifyToken(token, doc);
 }

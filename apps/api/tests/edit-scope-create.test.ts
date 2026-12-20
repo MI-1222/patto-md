@@ -16,7 +16,7 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { createFolder } from '../src/lib/folders/write.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { nextClientIp } from './helpers/request.ts';

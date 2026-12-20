@@ -1757,6 +1757,66 @@ describe('MCP update_document ツール', () => {
     assert.strictEqual(remainingAttIds.includes('att-removed'), false);
   });
 
+  test('有効期限を過ぎた文書と、有効期限の日時が不正な文書は、所有者でも更新できないこと。', async () => {
+    const cases = [
+      {
+        id: 'slugUpdExp01',
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      },
+      { id: 'slugUpdExp02', expiresAt: 'invalid-date' },
+    ];
+    for (const { id, expiresAt } of cases) {
+      mockDb._docStore.push({
+        id,
+        title: '期限切れの文書',
+        description: null,
+        content_r2_key: `exp-7d/uploads/uuid-${id}/content.md`,
+        status: 'published',
+        expires_at: expiresAt,
+        edit_token_hash: null,
+        modify_token_hash: null,
+        visibility: 'unlisted',
+        passcode_hash: null,
+        owner_user_id: '123456',
+        owner_provider: 'github',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      await mockR2.put(`exp-7d/uploads/uuid-${id}/content.md`, '# 旧本文');
+
+      const res = await app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 32,
+          method: 'tools/call',
+          params: {
+            name: 'update_document',
+            arguments: { id, title: '更新後タイトル', content: '# 更新後本文' },
+          },
+        }),
+      });
+
+      assert.strictEqual(res.status, 200);
+      const json = (await res.json()) as {
+        result: {
+          content: Array<{ type: string; text: string }>;
+          isError?: boolean;
+        };
+      };
+      assert.strictEqual(json.result.isError, true, `${id} を更新できた。`);
+      assert.match(json.result.content[0].text, /有効期限切れ/);
+      assert.strictEqual(
+        mockDb._docStore.find((d) => d.id === id)?.title,
+        '期限切れの文書',
+      );
+    }
+  });
+
   test('他人の PAT で更新しようとした場合に IDOR 防御により拒絶されること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',

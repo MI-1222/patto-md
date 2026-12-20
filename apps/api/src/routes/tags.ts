@@ -18,6 +18,7 @@ import { hasCloudflareClientIp } from '../lib/http/client-ip.ts';
 import { countTags } from '../lib/documents/tag-counts.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /** タグの件数の一覧のルーター。 */
 export const tagsRouter = new Hono<AppEnv>();
@@ -41,11 +42,11 @@ tagsRouter.get(
  *
  * 範囲は、文書の一覧と同じ `mine`、`folder`、`descendants` で指定する (AND)。件数は範囲の文書全体で数え、
  * タグの絞り込みの式では絞らない。タグを確定して絞り込みを実行するときに、画面が取得する想定である。
- * - 範囲の指定なし (全体の公開一覧): 最近の公開文書 (`PUBLIC_TAG_COUNT_RECENT_DOCUMENTS` 件) だけで数え
- *   (`basis: 'recent'`)、共有キャッシュに保存させる。全体を数えると、タグの行の総数に比例して読み取りが増えるためである
- * - `mine=true`: 自分の文書 (削除済みを除く) の全体
+ * - 範囲の指定なし (全体の公開一覧): 最近の公開文書 (`PUBLIC_TAG_COUNT_RECENT_DOCUMENTS` 件) だけで数え、
+ *   (`basis: 'recent'`)、共有キャッシュに保存させる。全体を数えると、タグの行の総数に比例して読み取りが増えるためである。
+ * - `mine=true`: 自分の文書 (削除済みを除く) の全体。
  * - `folder`: そのフォルダの文書の全体。パスコード保護のフォルダは、フォルダの管理者か閲覧認証が要る。
- *   存在しないフォルダは空の一覧を返す。`descendants` を指定すると、見せてよい子孫のフォルダの文書も数える
+ *   存在しないフォルダは空の一覧を返す。`descendants` を指定すると、見せてよい子孫のフォルダの文書も数える。
  *
  * パスコード保護の文書は、一覧がタグを伏せるため、`mine` を除いて数えない。
  * 前方一致 (`q`) と件数の上限 (`limit`) を指定できる。
@@ -137,9 +138,6 @@ tagsRouter.get('/', async (c) => {
     return c.json(response, 200);
   } catch (error) {
     console.error('D1タグ件数取得エラー:', error);
-    return c.json(
-      { error: { message: 'タグの件数の取得に失敗しました。' } },
-      500,
-    );
+    return c.json(errorBody('タグの件数の取得に失敗しました。'), 500);
   }
 });

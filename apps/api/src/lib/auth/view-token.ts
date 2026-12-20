@@ -144,6 +144,41 @@ export async function verifyViewToken(
 }
 
 /**
+ * `Cookie` ヘッダー文字列から、指定した名前の値を取り出す。
+ *
+ * 値はパーセントエンコードを戻して返す。空の値と、戻せない不正な値は `null` とする。
+ * 不正な値で例外を投げると、認証の判定が 500 になるため、トークンが無い場合と同じに扱う。
+ *
+ * @param cookieHeader - `Cookie` ヘッダー文字列。
+ * @param cookieName - 取り出す `Cookie` の名前。
+ * @returns 取り出した値。存在しない、空、不正な場合は `null`。
+ */
+function extractCookieValue(
+  cookieHeader: string | null | undefined,
+  cookieName: string,
+): string | null {
+  if (!cookieHeader || typeof cookieHeader !== 'string') {
+    return null;
+  }
+  for (const cookie of cookieHeader.split(';')) {
+    const [rawKey, ...valParts] = cookie.trim().split('=');
+    if (rawKey !== cookieName) {
+      continue;
+    }
+    const rawValue = valParts.join('=').trim();
+    if (rawValue.length === 0) {
+      return null;
+    }
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
  * ドキュメント固有のパスコード認証 `Cookie` 名を取得する。
  *
  * @param docId - ドキュメント識別子(`Slug`)。
@@ -158,28 +193,13 @@ export function getPasscodeCookieName(docId: string): string {
  *
  * @param cookieHeader - `Cookie` ヘッダー文字列。
  * @param docId - ドキュメント識別子(`Slug`)。
- * @returns 抽出された `JWT` 文字列。存在しない場合は `null`。
+ * @returns 抽出された `JWT` 文字列。存在しない、空、不正な場合は `null`。
  */
 export function extractViewTokenFromCookie(
   cookieHeader: string | null | undefined,
   docId: string,
 ): string | null {
-  if (!cookieHeader || typeof cookieHeader !== 'string') {
-    return null;
-  }
-
-  const cookieName = getPasscodeCookieName(docId);
-  const cookies = cookieHeader.split(';');
-
-  for (const cookie of cookies) {
-    const [rawKey, ...valParts] = cookie.trim().split('=');
-    if (rawKey === cookieName) {
-      const rawValue = valParts.join('=').trim();
-      return rawValue.length > 0 ? decodeURIComponent(rawValue) : null;
-    }
-  }
-
-  return null;
+  return extractCookieValue(cookieHeader, getPasscodeCookieName(docId));
 }
 
 /**
@@ -227,31 +247,16 @@ export function getFolderPasscodeCookieName(folderId: string): string {
  *
  * @param cookieHeader - `Cookie` ヘッダー文字列。
  * @param folderId - フォルダの ID。
- * @returns 抽出された `JWT` 文字列。存在しない場合は `null`。
+ * @returns 抽出された `JWT` 文字列。存在しない、空、不正な場合は `null`。
  */
 export function extractFolderViewTokenFromCookie(
   cookieHeader: string | null | undefined,
   folderId: string,
 ): string | null {
-  if (!cookieHeader || typeof cookieHeader !== 'string') {
-    return null;
-  }
-  const cookieName = getFolderPasscodeCookieName(folderId);
-  for (const cookie of cookieHeader.split(';')) {
-    const [rawKey, ...valParts] = cookie.trim().split('=');
-    if (rawKey === cookieName) {
-      const rawValue = valParts.join('=').trim();
-      if (rawValue.length === 0) {
-        return null;
-      }
-      try {
-        return decodeURIComponent(rawValue);
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
+  return extractCookieValue(
+    cookieHeader,
+    getFolderPasscodeCookieName(folderId),
+  );
 }
 
 /**

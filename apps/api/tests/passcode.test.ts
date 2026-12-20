@@ -18,10 +18,26 @@ import {
   extractViewTokenFromCookie,
   verifyViewToken,
 } from '../src/lib/auth/view-token.ts';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 describe('パスコードハッシュ化および定数時間検証 (`passcode.ts`)', () => {
+  test('鍵導出の条件を固定した保存済みのハッシュが、引き続き照合に成功すること。', async () => {
+    // ソルトは 0x01 から 0x10 まで。PBKDF2 (SHA-256、50000 回、256 ビット) で導出した値。
+    // 保存済みのハッシュとの互換を保つため、導出の条件を変えるとこの値が変わる。
+    const storedHash =
+      '0102030405060708090a0b0c0d0e0f10:f424a0e2d800a6a9316b052eefacb71ba29e1da42305af8e79188205bf86121c';
+
+    assert.strictEqual(
+      await verifyPasscode('固定のパスコード-1234', storedHash),
+      true,
+    );
+    assert.strictEqual(
+      await verifyPasscode('固定のパスコード-1235', storedHash),
+      false,
+    );
+  });
+
   test('正常にソルト付きPBKDF2ハッシュを生成し、正しいパスコードで照合が成功すること。', async () => {
     const rawPasscode = 'secret-pass-1234';
     const hashed = await hashPasscode(rawPasscode);

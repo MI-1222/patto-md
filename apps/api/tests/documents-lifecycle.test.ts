@@ -12,7 +12,7 @@ import {
   type DocumentUpdateRequest,
   type z,
 } from '@patto-md/shared';
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 /**
@@ -422,7 +422,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       const body = (await res.json()) as { error: { message: string } };
       assert.strictEqual(
         body.error.message,
-        '指定された本文ファイルがストレージに存在しません。',
+        '指定された本文ファイルがストレージ上に存在しません。',
       );
     });
 

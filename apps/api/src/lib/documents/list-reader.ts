@@ -15,6 +15,7 @@ import {
 import { findFolderBySlug } from '../folders/read.ts';
 import { isPat, parseUserId } from '../auth/pat.ts';
 import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
+import { errorBody } from '../http/responses.ts';
 
 /** 利用者の確認の結果。失敗したときは、そのまま返す応答を持つ。 */
 export type ListReaderResult =
@@ -44,7 +45,7 @@ export async function resolveListReader(
         return {
           ok: false,
           response: c.json(
-            { error: { message: '無効または有効期限切れのPATトークンです。' } },
+            errorBody('無効または有効期限切れのPATトークンです。'),
             401,
           ),
         };
@@ -55,12 +56,9 @@ export async function resolveListReader(
         return {
           ok: false,
           response: c.json(
-            {
-              error: {
-                message:
-                  '操作に必要な権限(スコープ: documents:read)がありません。',
-              },
-            },
+            errorBody(
+              '操作に必要な権限(スコープ: documents:read)がありません。',
+            ),
             403,
           ),
         };
@@ -82,7 +80,7 @@ export async function resolveListReader(
     c.header('Cache-Control', 'no-store');
     return {
       ok: false,
-      response: c.json({ error: { message: 'ログインが必要です。' } }, 401),
+      response: c.json(errorBody('ログインが必要です。'), 401),
     };
   }
   return { ok: true, user };
@@ -107,9 +105,9 @@ export type ListFolderResult =
  * 一覧の絞り込みに指定されたフォルダ (slug または別名) を解決し、読む権限を確かめる。
  *
  * - 存在しないフォルダは、エラーにせず `folder: null` を返す (呼び出し側が空の結果を返す)
- * - `mine` を指定した要求は、自分の文書だけを読むため、フォルダの権限を確かめない
+ * - `mine` を指定した要求は、自分の文書だけを読むため、フォルダの権限を確かめない。
  * - パスコード保護のフォルダは、フォルダの管理者かフォルダの閲覧認証が無ければ 401 の応答を返す。
- *   応答には、パスコードの入力画面へ誘導するためのフォルダの要約を含める
+ *   応答には、パスコードの入力画面へ誘導するためのフォルダの要約を含める。
  *
  * @param c - Hono のコンテキスト。
  * @param slug - フォルダの slug または別名。

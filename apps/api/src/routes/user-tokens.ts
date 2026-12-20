@@ -6,7 +6,6 @@ import {
   MAX_PAT_COUNT_PER_USER,
   RATE_LIMIT_PAT_CREATE_LIMIT,
   RATE_LIMIT_PAT_CREATE_WINDOW_SECONDS,
-  z,
   type CreatePatResponse,
   type DeletePatResponse,
   type TokenScope,
@@ -27,6 +26,7 @@ import {
   requireAuthMiddleware,
 } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
+import { parseJsonBody, errorBody } from '../lib/http/responses.ts';
 
 /**
  * PAT管理関連のサブルーター。
@@ -81,31 +81,13 @@ userTokensRouter.post(
       currentUser.providerUserId,
     );
 
-    let rawBody: unknown;
-    try {
-      rawBody = await c.req.json();
-    } catch {
-      return c.json(
-        {
-          error: {
-            message: '不正なJSON形式のリクエスト。',
-          },
-        },
-        400,
-      );
-    }
-
-    const parseResult = createPatRequestSchema.safeParse(rawBody);
-    if (!parseResult.success) {
-      return c.json(
-        {
-          error: {
-            message: 'リクエストパラメータの検証に失敗しました。',
-            details: z.flattenError(parseResult.error),
-          },
-        },
-        400,
-      );
+    const parseResult = await parseJsonBody(
+      c,
+      createPatRequestSchema,
+      'リクエストパラメータの検証に失敗しました。',
+    );
+    if (!parseResult.ok) {
+      return parseResult.response;
     }
 
     const { name, scopes, expiration } = parseResult.data;
@@ -116,14 +98,7 @@ userTokensRouter.post(
       tokenHash = await hashPat(plainToken);
     } catch (error) {
       console.error('PAT のハッシュ計算に失敗しました。', error);
-      return c.json(
-        {
-          error: {
-            message: 'トークンの生成に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('トークンの生成に失敗しました。'), 500);
     }
 
     const tokenLast4 = plainToken.slice(-4);
@@ -165,23 +140,14 @@ userTokensRouter.post(
       insertedCount = result.meta?.changes ?? 0;
     } catch (error) {
       console.error('D1 への PAT 保存に失敗しました。', error);
-      return c.json(
-        {
-          error: {
-            message: 'トークンの保存に失敗しました。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('トークンの保存に失敗しました。'), 500);
     }
 
     if (insertedCount === 0) {
       return c.json(
-        {
-          error: {
-            message: `発行できるトークンは${MAX_PAT_COUNT_PER_USER}件までです。不要なトークンを失効してから発行してください。`,
-          },
-        },
+        errorBody(
+          `発行できるトークンは${MAX_PAT_COUNT_PER_USER}件までです。不要なトークンを失効してから発行してください。`,
+        ),
         409,
       );
     }
@@ -230,14 +196,7 @@ userTokensRouter.get('/', async (c) => {
     rows = result.results ?? [];
   } catch (error) {
     console.error('D1 からの PAT 一覧取得に失敗しました。', error);
-    return c.json(
-      {
-        error: {
-          message: 'トークン一覧の取得に失敗しました。',
-        },
-      },
-      500,
-    );
+    return c.json(errorBody('トークン一覧の取得に失敗しました。'), 500);
   }
 
   const tokens: UserApiTokenItem[] = rows.map((row) => {
@@ -285,14 +244,7 @@ userTokensRouter.delete('/:id', async (c) => {
   const id = c.req.param('id');
 
   if (!id || id.trim().length === 0) {
-    return c.json(
-      {
-        error: {
-          message: '無効なトークン識別子です。',
-        },
-      },
-      400,
-    );
+    return c.json(errorBody('無効なトークン識別子です。'), 400);
   }
 
   try {
@@ -305,25 +257,11 @@ userTokensRouter.delete('/:id', async (c) => {
 
     const changes = result.meta?.changes ?? 0;
     if (changes === 0) {
-      return c.json(
-        {
-          error: {
-            message: '指定されたトークンが見つかりません。',
-          },
-        },
-        404,
-      );
+      return c.json(errorBody('指定されたトークンが見つかりません。'), 404);
     }
   } catch (error) {
     console.error('D1 からの PAT 削除に失敗しました。', error);
-    return c.json(
-      {
-        error: {
-          message: 'トークンの削除に失敗しました。',
-        },
-      },
-      500,
-    );
+    return c.json(errorBody('トークンの削除に失敗しました。'), 500);
   }
 
   c.header('Cache-Control', 'no-store');

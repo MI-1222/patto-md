@@ -2,11 +2,11 @@ import { Hono } from 'hono';
 import { findServableAsset } from '../lib/documents/asset-access.ts';
 import {
   authorizeFolderAdmin,
-  errorBody,
   hasFolderViewAccess,
 } from '../lib/folders/folder-access.ts';
 import { findFolderById } from '../lib/folders/read.ts';
 import { calculateAssetCacheControl } from '../lib/http/cache.ts';
+import { errorBody, respondDatabaseError } from '../lib/http/responses.ts';
 import {
   getR2AssetResponse,
   isValidR2Key,
@@ -60,7 +60,7 @@ export const assetsRouter = new Hono<AppEnv>();
  * 削除や凍結が配信に反映されるまでの時間を数分に抑えるため、`Cache-Control` は短くする。
  *
  * セキュリティ設計上の境界とトレードオフ:
- * パスコード保護ドキュメントであっても、公開中であれば、画像などのアセット自体は推測不能な UUID を含む
+ * パスコード保護ドキュメントであっても、公開中であれば、画像などのアセット自体は推測不能な UUID を含む、
  * ケイパビリティ URL モデルとして配信する。パスコードは照会せず、閲覧者ごとの認可を挟まないため、
  * ブラウザと CDN のキャッシュが使える。Markdown 本文は厳格に認可保護するが、
  * 画像 URL を直接知るクライアントには配信されるトレードオフを前提とする。
@@ -74,14 +74,7 @@ assetsRouter.get('/:key{.+}', async (c) => {
   const key = c.req.param('key');
 
   if (!isValidR2Key(key)) {
-    return c.json(
-      {
-        error: {
-          message: '無効なオブジェクトキー形式。',
-        },
-      },
-      400,
-    );
+    return c.json(errorBody('無効なオブジェクトキー形式。'), 400);
   }
 
   /** 配信の可否と、キャッシュ指定の算出の起点にする現在日時。 */
@@ -93,25 +86,11 @@ assetsRouter.get('/:key{.+}', async (c) => {
     asset = await findServableAsset(c.env.DB, key, now);
   } catch (error) {
     console.error('D1アセット参照エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'データベースの参照に失敗しました。',
-        },
-      },
-      500,
-    );
+    return respondDatabaseError(c);
   }
 
   if (!asset) {
-    return c.json(
-      {
-        error: {
-          message: 'アセットが見つかりません。',
-        },
-      },
-      404,
-    );
+    return c.json(errorBody('アセットが見つかりません。'), 404);
   }
 
   // セッションの利用者は、PAT の解決より前に 1 回だけ引く (PAT の解決が同じ場所に結果を保存するため)。
@@ -129,19 +108,24 @@ assetsRouter.get('/:key{.+}', async (c) => {
       }
     } catch (error) {
       console.error('D1アセット参照エラー:', error);
-      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
+      return respondDatabaseError(c);
     }
   }
 
   /** 保護のフォルダの添付の場合に `true`。キャッシュ指定を `private` にする。 */
   let isFolderProtected = false;
   if (asset.folderId) {
-    try {
-      const folder = await findFolderById(c.env.DB, asset.folderId);
-      if (!folder) {
-        return c.json(errorBody('アセットが見つかりません。'), 404);
-      }
-      if (folder.effective_visibility === 'protected') {
+    // 文書の照会で、フォルダの公開範囲も引いている。フォルダの行が無い場合は存在しない扱いにする。
+    if (asset.folderVisibility === null) {
+      return c.json(errorBody('アセットが見つかりません。'), 404);
+    }
+    // 認可に全列が要るのは、保護のフォルダだけである。
+    if (asset.folderVisibility === 'protected') {
+      try {
+        const folder = await findFolderById(c.env.DB, asset.folderId);
+        if (!folder) {
+          return c.json(errorBody('アセットが見つかりません。'), 404);
+        }
         const sessionUser = await getSessionUser();
         const isDocumentOwner =
           (sessionUser !== null &&
@@ -160,10 +144,10 @@ assetsRouter.get('/:key{.+}', async (c) => {
           );
         }
         isFolderProtected = true;
+      } catch (error) {
+        console.error('D1フォルダ参照エラー:', error);
+        return respondDatabaseError(c);
       }
-    } catch (error) {
-      console.error('D1フォルダ参照エラー:', error);
-      return c.json(errorBody('データベースの参照に失敗しました。'), 500);
     }
   }
 
@@ -182,26 +166,12 @@ assetsRouter.get('/:key{.+}', async (c) => {
     );
 
     if (!response) {
-      return c.json(
-        {
-          error: {
-            message: 'アセットが見つかりません。',
-          },
-        },
-        404,
-      );
+      return c.json(errorBody('アセットが見つかりません。'), 404);
     }
 
     return response;
   } catch (error) {
     console.error('R2アセット取得エラー:', error);
-    return c.json(
-      {
-        error: {
-          message: 'アセットの読み込みに失敗しました。',
-        },
-      },
-      500,
-    );
+    return c.json(errorBody('アセットの読み込みに失敗しました。'), 500);
   }
 });

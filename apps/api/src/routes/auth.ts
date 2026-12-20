@@ -43,6 +43,7 @@ import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import { authSessionMiddleware } from '../middlewares/session.ts';
 import type { AppEnv } from '../types.ts';
 import { resolvePatAuth } from '../lib/auth/request-user.ts';
+import { errorBody } from '../lib/http/responses.ts';
 
 /** OAuth認証ルーター。 */
 export const authRouter = new Hono<AppEnv>();
@@ -133,28 +134,14 @@ authRouter.get(
   async (c) => {
     const providerParam = c.req.param('provider');
     if (!OAUTH_PROVIDERS.includes(providerParam as OwnerProvider)) {
-      return c.json(
-        {
-          error: {
-            message: '未対応のOAuthプロバイダです。',
-          },
-        },
-        400,
-      );
+      return c.json(errorBody('未対応のOAuthプロバイダです。'), 400);
     }
     const provider = providerParam as OwnerProvider;
 
     const credentials = resolveOAuthCredentials(provider, c.env);
     if (!credentials) {
       console.error(`OAuthクレデンシャル未設定: ${provider}`);
-      return c.json(
-        {
-          error: {
-            message: 'OAuthプロバイダの設定が不完全です。',
-          },
-        },
-        500,
-      );
+      return c.json(errorBody('OAuthプロバイダの設定が不完全です。'), 500);
     }
 
     const isSecure = c.req.url.startsWith('https:');

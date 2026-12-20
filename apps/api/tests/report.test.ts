@@ -11,7 +11,7 @@ import {
   type DocumentReportResponse,
 } from '@patto-md/shared';
 
-import { documentsRouter } from '../src/routes/documents.ts';
+import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 
 describe('ドキュメント通報API(POST /api/documents/:id/report)および凍結制御', () => {
