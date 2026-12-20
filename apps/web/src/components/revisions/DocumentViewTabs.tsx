@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { getTabKeyTarget } from '../../lib/ui/tabKeys';
-import { useDocumentEditAccess } from '../../lib/viewer/useDocumentEditAccess';
+import { useDocumentEditAccess } from '../../lib/session/useDocumentEditAccess';
 import {
   DifferenceIcon,
   HistoryIcon,

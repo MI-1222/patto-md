@@ -34,7 +34,7 @@ import { claimDocument, getApiBaseUrl } from '../../lib/api/client';
 import {
   fetchCurrentUserShared,
   fetchDocumentOwnershipShared,
-} from '../../lib/viewer/sharedSessionRequests';
+} from '../../lib/session/sharedSessionRequests';
 import {
   consumeTokenFromUrlHash,
   getDocumentTokenRole,
