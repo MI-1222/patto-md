@@ -31,6 +31,56 @@ import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
 export const detailRouter = new Hono<AppEnv>();
 
+/** 非同期の処理の結果。例外を値として持ち、呼び出し側が評価の順序を決める。 */
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/**
+ * 非同期の処理を実行し、成功と失敗を値として返す。
+ *
+ * 並行に始めた複数の処理の失敗を、始めた順ではなく、呼び出し側が決めた優先順位で扱うために使う。
+ *
+ * @param task - 実行する処理。
+ * @returns 成功した値、または失敗の例外。
+ */
+async function settle<T>(task: () => Promise<T>): Promise<Settled<T>> {
+  try {
+    return { ok: true, value: await task() };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+/**
+ * 文書に紐づく添付の一覧を、登録の古い順に取得する。
+ *
+ * @param db - D1 データベース。
+ * @param documentId - 文書の ID。
+ * @returns 添付の一覧。
+ * @throws {Error} D1 の参照に失敗した場合。
+ */
+async function fetchAttachments(
+  db: D1Database,
+  documentId: string,
+): Promise<AttachmentRecord[]> {
+  const attachmentResults = await db
+    .prepare(
+      `SELECT
+        id,
+        document_id,
+        file_name,
+        file_size,
+        mime_type,
+        r2_key,
+        created_at
+      FROM attachments
+      WHERE document_id = ?
+      ORDER BY created_at ASC`,
+    )
+    .bind(documentId)
+    .all<AttachmentRecord>();
+  return attachmentResults.results ?? [];
+}
+
 /** 詳細の取得の問い合わせが、文書の列に加えて返す JSON 文字列の列。 */
 interface DocumentDetailExtras {
   /** タグの JSON 配列 (タグ順)。 */
@@ -253,64 +303,63 @@ detailRouter.get('/:id', async (c) => {
   const needsExcerpt =
     metaOnly && (!doc.description || !(doc.ogp_image_key && ogpImageAllowed));
 
-  // 紐づく添付ファイル一覧の取得。
-  let attachments: AttachmentRecord[] = [];
-  if (!metaOnly || needsExcerpt) {
-    try {
-      const attachmentResults = await c.env.DB.prepare(
-        `SELECT
-          id,
-          document_id,
-          file_name,
-          file_size,
-          mime_type,
-          r2_key,
-          created_at
-        FROM attachments
-        WHERE document_id = ?
-        ORDER BY created_at ASC`,
-      )
-        .bind(id)
-        .all<AttachmentRecord>();
+  // 添付の一覧と本文 (または本文の先頭) の取得は、互いに独立しているため、並行して始める。
+  // 失敗の応答は、先に失敗した側ではなく、従来どおり添付、本文の順に評価する。
+  const needsAttachments = !metaOnly || needsExcerpt;
+  const r2Creds = resolveR2FallbackCredentials(c.env);
+  const [attachmentOutcome, contentOutcome] = await Promise.all([
+    needsAttachments
+      ? settle(() => fetchAttachments(c.env.DB, id))
+      : Promise.resolve(null),
+    !metaOnly
+      ? settle(() => getR2Text(c.env.BUCKET, doc.content_r2_key, r2Creds))
+      : needsExcerpt
+        ? settle(() =>
+            getR2TextPrefix(
+              c.env.BUCKET,
+              doc.content_r2_key,
+              DOCUMENT_META_EXCERPT_BYTES,
+            ),
+          )
+        : Promise.resolve(null),
+  ]);
 
-      attachments = attachmentResults.results ?? [];
-    } catch (error) {
-      console.error('D1添付ファイル情報取得エラー:', error);
+  // 紐づく添付ファイル一覧。
+  let attachments: AttachmentRecord[] = [];
+  if (attachmentOutcome) {
+    if (!attachmentOutcome.ok) {
+      console.error('D1添付ファイル情報取得エラー:', attachmentOutcome.error);
       return c.json(errorBody('添付ファイルの参照に失敗しました。'), 500);
     }
+    attachments = attachmentOutcome.value;
   }
 
   // R2からのMarkdown本文実体取得(ローカル開発時S3フォールバック対応)。
-  const r2Creds = resolveR2FallbackCredentials(c.env);
-
   let content = '';
   let excerpt: string | undefined;
   if (!metaOnly) {
-    try {
-      const text = await getR2Text(c.env.BUCKET, doc.content_r2_key, r2Creds);
-      if (text === null) {
-        console.error(`R2オブジェクト欠落エラー: ${doc.content_r2_key}`);
-        return c.json(errorBody('ドキュメント本文が見つかりません。'), 500);
-      }
-      content = text;
-    } catch (error) {
-      console.error('R2ドキュメント本文読み込みエラー:', error);
+    if (contentOutcome && !contentOutcome.ok) {
+      console.error('R2ドキュメント本文読み込みエラー:', contentOutcome.error);
       return c.json(
         errorBody('ドキュメント本文の読み込みに失敗しました。'),
         500,
       );
     }
-  } else if (needsExcerpt) {
+    const text = contentOutcome?.value ?? null;
+    if (text === null) {
+      console.error(`R2オブジェクト欠落エラー: ${doc.content_r2_key}`);
+      return c.json(errorBody('ドキュメント本文が見つかりません。'), 500);
+    }
+    content = text;
+  } else if (needsExcerpt && contentOutcome) {
     // 先頭が読めなくても、OGP が既定の説明と画像になるだけのため、失敗は無視して続ける。
-    try {
-      excerpt =
-        (await getR2TextPrefix(
-          c.env.BUCKET,
-          doc.content_r2_key,
-          DOCUMENT_META_EXCERPT_BYTES,
-        )) ?? undefined;
-    } catch (error) {
-      console.warn('R2ドキュメント本文の先頭の読み込みエラー:', error);
+    if (contentOutcome.ok) {
+      excerpt = contentOutcome.value ?? undefined;
+    } else {
+      console.warn(
+        'R2ドキュメント本文の先頭の読み込みエラー:',
+        contentOutcome.error,
+      );
     }
   }
 
