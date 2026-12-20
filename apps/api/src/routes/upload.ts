@@ -10,7 +10,7 @@ import {
 } from '@patto-md/shared';
 import { Hono } from 'hono';
 import { canSignWithDocumentToken } from '../lib/policy/anonymous-upload.ts';
-import { extractBearerToken } from '../lib/auth.ts';
+import { extractBearerToken } from '../lib/bearer.ts';
 import {
   canSignNeverWithDocumentToken,
   NEVER_EXPIRATION_LOGIN_REQUIRED_MESSAGE,

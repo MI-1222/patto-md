@@ -298,5 +298,3 @@ export function createDocumentAuthMiddleware(
     return next();
   };
 }
-
-export { extractBearerToken };

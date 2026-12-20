@@ -72,7 +72,7 @@ import {
 } from '@patto-md/shared';
 
 import { Hono, type Context } from 'hono';
-import { extractBearerToken } from '../lib/auth.ts';
+import { extractBearerToken } from '../lib/bearer.ts';
 import {
   calculateAssetCacheControl,
   calculateDocumentCacheControl,
