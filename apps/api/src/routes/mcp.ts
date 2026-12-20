@@ -23,7 +23,6 @@ import {
   MAX_TOTAL_FILE_SIZE,
   mcpDeleteDocumentSchema,
   mcpManageFolderBaseSchema,
-  mcpRemoveFolderTagSchema,
   mcpManageFolderSchema,
   mcpPublishDocumentBaseSchema,
   mcpPublishDocumentSchema,
@@ -67,6 +66,7 @@ import {
   findMcpStorageQuotaError,
 } from '../lib/mcp/tool-checks.ts';
 import type { McpToolContext } from '../lib/mcp/tools/context.ts';
+import { registerRemoveFolderTagTool } from '../lib/mcp/tools/remove-folder-tag.ts';
 import { registerGetDocumentTool } from '../lib/mcp/tools/get-document.ts';
 import { registerListDocumentsTool } from '../lib/mcp/tools/list-documents.ts';
 import { registerListFoldersTool } from '../lib/mcp/tools/list-folders.ts';
@@ -92,15 +92,10 @@ import {
 } from '../lib/folders/errors.ts';
 import { isForeignKeyError } from '../lib/d1-errors.ts';
 import { findFolderById } from '../lib/folders/read.ts';
-import {
-  createFolder,
-  removeTagFromFolderDocuments,
-  updateFolder,
-} from '../lib/folders/write.ts';
+import { createFolder, updateFolder } from '../lib/folders/write.ts';
 import { formatFolder, toSingleLine } from '../lib/mcp/mcp-format.ts';
 import {
   MANAGE_FOLDER_GUIDANCE,
-  REMOVE_FOLDER_TAG_GUIDANCE,
   MCP_SERVER_INSTRUCTIONS,
   PUBLISH_GUIDANCE,
   UPDATE_GUIDANCE,
@@ -1333,77 +1328,7 @@ mcpRouter.post('/', async (c) => {
     },
   );
 
-  server.registerTool(
-    'remove_folder_tag',
-    {
-      description: REMOVE_FOLDER_TAG_GUIDANCE,
-      inputSchema: mcpRemoveFolderTagSchema.shape,
-    },
-    async (params) => {
-      const scopeError = requireScope(patUser, 'documents:write');
-      if (scopeError) {
-        return scopeError;
-      }
-
-      const requester = parseUserId(patUser.userId);
-      if (!requester) {
-        return toolError(
-          'フォルダの管理には、OAuth のアカウントに紐づく PAT が必要です。',
-        );
-      }
-
-      const { allowed } = await checkRateLimit({
-        action: 'mcp-remove-folder-tag',
-        key: patUser.userId,
-        limit: RATE_LIMIT_FOLDER_UPDATE_LIMIT,
-        windowSeconds: RATE_LIMIT_FOLDER_UPDATE_WINDOW_SECONDS,
-        executionCtx: safelyGetExecutionCtx(c) as ExecutionContext | undefined,
-      });
-      if (!allowed) {
-        return toolError(RATE_LIMIT_EXCEEDED_MESSAGE);
-      }
-
-      const parseResult = mcpRemoveFolderTagSchema.safeParse(params);
-      if (!parseResult.success) {
-        return toolError(
-          parseResult.error.issues[0]?.message ??
-            '入力パラメータの検証に失敗しました。',
-        );
-      }
-      const { folderId, tag } = parseResult.data;
-
-      try {
-        const folder = await findFolderById(c.env.DB, folderId);
-        // 存在しない場合と、他の利用者のフォルダの場合は、区別しない。
-        if (
-          !folder ||
-          folder.owner_provider !== requester.provider ||
-          folder.owner_user_id !== requester.providerUserId
-        ) {
-          return toolError('フォルダが見つかりません。');
-        }
-
-        const removedCount = await removeTagFromFolderDocuments(
-          c.env.DB,
-          folder,
-          tag,
-          true,
-        );
-        return toolText(
-          [
-            `タグ「${tag}」を、フォルダ「${toSingleLine(folder.title)}」と子孫のフォルダの文書から外しました。`,
-            '',
-            `- 外した文書の件数: ${removedCount}`,
-            '',
-            'この操作は元に戻せません。',
-          ].join('\n'),
-        );
-      } catch (error) {
-        console.error('MCP フォルダのタグの削除エラー:', error);
-        return toolError('タグの削除に失敗しました。');
-      }
-    },
-  );
+  registerRemoveFolderTagTool(server, toolContext);
 
   registerWhoamiTool(server, toolContext);
 
