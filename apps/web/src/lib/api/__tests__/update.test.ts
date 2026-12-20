@@ -13,7 +13,7 @@ import { ImageMetadataError } from '../../storage/imageMetadata';
 import type { Image } from 'mdast';
 import { visit } from 'unist-util-visit';
 import { parseMarkdown } from '../../markdown';
-import { buildImageMarkdown } from '../../../components/editor/imageMarkdown';
+import { buildImageMarkdown } from '../../editor/imageMarkdown';
 import {
   DOCUMENT_MODIFIED_REASON,
   generateR2Key,

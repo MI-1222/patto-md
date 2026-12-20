@@ -5,7 +5,7 @@ import {
   uploadCollabImages,
 } from '../../lib/collab/imageUpload';
 import type { CollabSession } from '../../lib/collab/session';
-import { buildImageMarkdown } from '../editor/imageMarkdown';
+import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
 
 /** `useCollabImageUpload` の設定。 */
 export interface UseCollabImageUploadOptions {

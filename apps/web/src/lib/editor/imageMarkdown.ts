@@ -1,7 +1,4 @@
-import {
-  isExternalUrl,
-  serializeMarkdownDestination,
-} from '../../lib/markdown';
+import { isExternalUrl, serializeMarkdownDestination } from '../markdown';
 
 /**
  * 編集画面の「末尾に挿入」で本文に足す、画像の記法 (`![代替テキスト](参照先)`) を作る。

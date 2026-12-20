@@ -1,4 +1,4 @@
-import { getBasename } from '../../lib/markdown';
+import { getBasename } from '../markdown';
 
 /**
  * 名前の重複を判定するためのキーを作る。

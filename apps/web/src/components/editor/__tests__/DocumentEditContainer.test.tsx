@@ -13,7 +13,7 @@ import {
   executeUpdatePipeline,
   UnresolvedImagesError,
 } from '../../../lib/api/update';
-import { buildImageMarkdown } from '../imageMarkdown';
+import { buildImageMarkdown } from '../../../lib/editor/imageMarkdown';
 import { ApiError } from '../../../lib/api/client';
 import { renderMarkdown } from '../../../lib/markdown';
 import { renderAllMathBlocks } from '../../../lib/math';

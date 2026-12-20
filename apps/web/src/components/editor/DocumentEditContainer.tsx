@@ -47,8 +47,8 @@ import { renderAllMathBlocks } from '../../lib/math';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
-import { assignUniqueFileNames } from './uniqueFileNames';
-import { buildImageMarkdown } from './imageMarkdown';
+import { assignUniqueFileNames } from '../../lib/editor/uniqueFileNames';
+import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
 import { UpdateConflictPanel } from './UpdateConflictPanel';
 
 /**
