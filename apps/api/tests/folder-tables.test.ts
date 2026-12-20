@@ -10,15 +10,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test, { describe } from 'node:test';
 import { getSubtreePathRange, MAX_FOLDER_DEPTH } from '@patto-md/shared';
+import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /** 全マイグレーションを名前順に適用した、メモリ上の SQLite を作る。 */
 function createDatabase(): DatabaseSync {
-  const sqlite = new DatabaseSync(':memory:');
-  const migrations = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(migrations).sort()) {
-    sqlite.exec(readFileSync(new URL(name, migrations), 'utf8'));
-  }
-  return sqlite;
+  return createSqliteD1().sqlite;
 }
 
 /**
