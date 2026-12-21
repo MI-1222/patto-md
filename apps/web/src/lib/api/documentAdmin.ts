@@ -14,51 +14,7 @@ import type {
   ExpirationPreset,
 } from '@patto-md/shared';
 import { getApiBaseUrl } from './client';
-import { request as sendApiRequest } from './request';
-
-/** 要求の設定。 */
-export interface RequestOptions {
-  /** HTTP メソッド。 */
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
-  /** 文書の ID。 */
-  documentId: string;
-  /** `/api/documents/:id` の後ろに続くパス。 */
-  suffix?: string;
-  /** JSON で送る本文。 */
-  body?: unknown;
-  /** `edit` トークン。持たないログイン中の所有者とフォルダ管理者は `null` とし、セッションの Cookie で認可させる。 */
-  token: string | null;
-  /** 接続先 API のベース URL。 */
-  baseUrl: string;
-  /** 失敗の理由が得られないときの文言と、接続の失敗の文言に使う操作の名前。 */
-  operation: string;
-}
-
-/**
- * API へ要求を送り、成功した応答の本文を返す。
- *
- * @param options - 要求の設定。
- * @returns 解析した応答の本文。
- * @throws {ApiError} 失敗したとき。接続に失敗した場合のステータスは 0。
- */
-export function sendRequest<T>(options: RequestOptions): Promise<T> {
-  const {
-    method,
-    documentId,
-    suffix = '',
-    body,
-    token,
-    baseUrl,
-    operation,
-  } = options;
-  return sendApiRequest<T>({
-    url: `${baseUrl}/api/documents/${encodeURIComponent(documentId)}${suffix}`,
-    method,
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body,
-    operation,
-  });
-}
+import { sendDocumentRequest } from './documentRequest';
 
 /**
  * 文書を整理する。フォルダへの移動と、タグの付け替えを、本文を送らずに行う。
@@ -79,7 +35,7 @@ export function organizeDocument(
   token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentOrganizeResponse> {
-  return sendRequest({
+  return sendDocumentRequest({
     method: 'PATCH',
     documentId,
     suffix: '/organize',
@@ -108,7 +64,7 @@ export function renewDocument(
   token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentRenewResponse> {
-  return sendRequest({
+  return sendDocumentRequest({
     method: 'POST',
     documentId,
     suffix: '/renew',
@@ -135,7 +91,7 @@ export function deleteDocument(
   token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentDeleteResponse> {
-  return sendRequest({
+  return sendDocumentRequest({
     method: 'DELETE',
     documentId,
     token,
