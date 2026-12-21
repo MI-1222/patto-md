@@ -8,6 +8,7 @@
 
 import type { CollabTicketResponse } from '@patto-md/shared';
 import { ApiError, getApiBaseUrl, parseRetryAfterSeconds } from '../api/client';
+import { request } from '../api/request';
 
 /** チケットの取得の設定。 */
 export interface RequestTicketOptions {
@@ -43,59 +44,27 @@ export async function requestCollabTicket(
 ): Promise<CollabTicketResponse> {
   const baseUrl = options.baseUrl ?? getApiBaseUrl();
   const operation = '同時編集のチケットの取得';
-  let response: Response;
-  try {
-    response = await fetch(
-      `${baseUrl}/api/documents/${encodeURIComponent(documentId)}/collab/ticket`,
-      {
-        method: 'POST',
-        headers: options.token
-          ? { Authorization: `Bearer ${options.token}` }
-          : {},
-        credentials: 'include',
-        cache: 'no-store',
-      },
-    );
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(
+  const json = await request<unknown>({
+    url: `${baseUrl}/api/documents/${encodeURIComponent(documentId)}/collab/ticket`,
+    method: 'POST',
+    headers: options.token ? { Authorization: `Bearer ${options.token}` } : {},
+    cache: 'no-store',
+    operation,
+    connectionFailureMessage: (detail) =>
       `${operation}に失敗しました。APIへ接続できません: ${detail}`,
-      0,
-    );
-  }
-
-  if (!response.ok) {
-    let message = `${operation}に失敗しました。`;
-    let details: { code: string } | undefined;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string; code?: string };
-      };
-      if (errorJson.error?.message) {
-        message = errorJson.error.message;
-      }
-      if (typeof errorJson.error?.code === 'string') {
-        details = { code: errorJson.error.code };
-      }
-    } catch {
-      /* 本文を解釈できないときは、既定の文言を使う。 */
-    }
-    throw new ApiError(message, response.status, details, {
-      retryAfterSeconds: parseRetryAfterSeconds(
-        response.headers.get('Retry-After'),
+    // 断りの種別は、`details` ではなく `error.code` で示される。
+    mapError: (error, response) =>
+      new ApiError(
+        error.message,
+        response.status,
+        error.code === undefined ? undefined : { code: error.code },
+        {
+          retryAfterSeconds: parseRetryAfterSeconds(
+            response.headers.get('Retry-After'),
+          ),
+        },
       ),
-    });
-  }
-
-  let json: unknown;
-  try {
-    json = await response.json();
-  } catch {
-    throw new ApiError(
-      `${operation}の応答を解釈できませんでした。`,
-      response.status,
-    );
-  }
+  });
   const value = json as Partial<CollabTicketResponse> | null;
   if (
     !value ||
