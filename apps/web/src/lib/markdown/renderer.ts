@@ -5,7 +5,7 @@ import remarkMath from 'remark-math';
 import remarkRehype from 'remark-rehype';
 import rehypeSlug from 'rehype-slug';
 import rehypePrism from 'rehype-prism-plus/common';
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import rehypeSanitize from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import { visit } from 'unist-util-visit';
 import type { Root as HastRoot, Element } from 'hast';
@@ -16,6 +16,10 @@ import {
   MATH_SOURCE_CLASS,
 } from '../math/constants';
 import { remarkPandocMath } from './pandocMath';
+import { sanitizeSchema } from './sanitizeSchema';
+
+// 既存の参照先 (`./renderer`) からも使えるよう、再エクスポートする。
+export { sanitizeSchema };
 
 /** Markdownレンダリングのオプション定義。 */
 export interface RenderMarkdownOptions {
@@ -31,126 +35,6 @@ export interface RenderMarkdownResult {
   /** 完全サニタイズ済みのHTML文字列。 */
   html: string;
 }
-
-/**
- * 既存の属性配列から指定プロパティ定義を除外し、新しい定義を追加するヘルパー。
- */
-function updateAttributeDefinitions(
-  existing: Array<string | [string, ...unknown[]]> = [],
-  removeName: string,
-  additions: Array<string | [string, ...unknown[]]>,
-): Array<string | [string, ...unknown[]]> {
-  const filtered = existing.filter((item) => {
-    const name = typeof item === 'string' ? item : item[0];
-    return name !== removeName;
-  });
-  return [...filtered, ...additions];
-}
-
-/** 要素の属性リストから既存の `className` 制限(タプル定義)を除去し、クラス名と行番号属性を許可する定義を返却する。 */
-function allowClassAndLineAttributes(
-  existing: Array<string | [string, ...unknown[]]> = [],
-  additional: Array<string | [string, ...unknown[]]> = [],
-): Array<string | [string, ...unknown[]]> {
-  return updateAttributeDefinitions(existing, 'className', [
-    'className',
-    'class',
-    ...lineAttributes,
-    ...additional,
-  ]);
-}
-
-/** 行番号リンクおよびディープリンク用の許可属性リスト。 */
-const lineAttributes: string[] = [
-  'id',
-  'data-line',
-  'data-line-start',
-  'data-line-end',
-  'dataLine',
-  'dataLineStart',
-  'dataLineEnd',
-  'data-heading-id',
-  'dataHeadingId',
-  'line',
-  'role',
-  'tabIndex',
-  'tabindex',
-  'title',
-  'ariaLabel',
-  'aria-label',
-  'ariaHidden',
-  'aria-hidden',
-];
-
-/**
- * サニタイズ処理用のカスタムスキーマ。
- * シンタックスハイライト、見出しアンカー、GFMテーブル、行番号リンクの属性を保護する。
- */
-export const sanitizeSchema = {
-  ...defaultSchema,
-  clobberPrefix: '',
-  attributes: {
-    ...defaultSchema.attributes,
-    h1: allowClassAndLineAttributes(defaultSchema.attributes?.h1),
-    h2: allowClassAndLineAttributes(defaultSchema.attributes?.h2),
-    h3: allowClassAndLineAttributes(defaultSchema.attributes?.h3),
-    h4: allowClassAndLineAttributes(defaultSchema.attributes?.h4),
-    h5: allowClassAndLineAttributes(defaultSchema.attributes?.h5),
-    h6: allowClassAndLineAttributes(defaultSchema.attributes?.h6),
-    div: allowClassAndLineAttributes(defaultSchema.attributes?.div, [
-      'style',
-      'data-mermaid-code',
-    ]),
-    span: allowClassAndLineAttributes(defaultSchema.attributes?.span, [
-      'style',
-      'ariaHidden',
-    ]),
-    p: allowClassAndLineAttributes(defaultSchema.attributes?.p),
-    blockquote: allowClassAndLineAttributes(
-      defaultSchema.attributes?.blockquote,
-    ),
-    ul: allowClassAndLineAttributes(defaultSchema.attributes?.ul),
-    ol: allowClassAndLineAttributes(defaultSchema.attributes?.ol),
-    li: allowClassAndLineAttributes(defaultSchema.attributes?.li),
-    code: allowClassAndLineAttributes(
-      defaultSchema.attributes?.code as Array<string | [string, ...unknown[]]>,
-      ['style'],
-    ),
-    pre: allowClassAndLineAttributes(defaultSchema.attributes?.pre, [
-      'style',
-      'data-mermaid-code',
-    ]),
-    a: updateAttributeDefinitions(
-      defaultSchema.attributes?.a as Array<string | [string, ...unknown[]]>,
-      'className',
-      [
-        'className',
-        'class',
-        'target',
-        'rel',
-        'title',
-        'ariaHidden',
-        'ariaLabel',
-        ...lineAttributes,
-      ],
-    ),
-    img: [
-      ...(defaultSchema.attributes?.img || []),
-      'loading',
-      'decoding',
-      'className',
-      'class',
-      ...lineAttributes,
-    ],
-    table: allowClassAndLineAttributes(defaultSchema.attributes?.table),
-    thead: [...(defaultSchema.attributes?.thead || []), ...lineAttributes],
-    tbody: [...(defaultSchema.attributes?.tbody || []), ...lineAttributes],
-    tr: allowClassAndLineAttributes(defaultSchema.attributes?.tr),
-    th: allowClassAndLineAttributes(defaultSchema.attributes?.th, ['align']),
-    td: allowClassAndLineAttributes(defaultSchema.attributes?.td, ['align']),
-    hr: [...(defaultSchema.attributes?.hr || []), ...lineAttributes],
-  },
-};
 
 /** HAST内のMermaidコードブロックを一時的に退避し、`rehypePrism` による構文分解を防ぐ `rehype` プラグイン。 */
 function rehypeProtectMermaid() {
