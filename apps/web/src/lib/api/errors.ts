@@ -1,5 +1,6 @@
 /**
  * API 通信の失敗を表すエラー型と、関連する判定。
+ * 例外から画面に出す文言を取り出す `getErrorMessage` も、この失敗を主な対象として置く。
  */
 
 import {
@@ -69,6 +70,17 @@ export function parseRetryAfterSeconds(
     return undefined;
   }
   return Number.parseInt(value.trim(), 10);
+}
+
+/**
+ * 例外から、利用者に見せる理由の文言を取り出す。
+ *
+ * @param error - 捕捉した例外。
+ * @param fallback - 例外から理由を取れないときの文言。
+ * @returns `Error` のメッセージ。`Error` でない場合と、メッセージが空の場合は `fallback`。
+ */
+export function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 /**

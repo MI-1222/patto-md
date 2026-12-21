@@ -263,13 +263,13 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
 
   it('一覧の取得に失敗した場合は、理由と再試行を表示し、再試行で取得し直すことに成功。', async () => {
     fetchRevisionList.mockRejectedValueOnce(
-      new ApiError('履歴の取得に失敗しました。', 500),
+      new ApiError('履歴を読み込めませんでした。', 500),
     );
     fetchRevisionList.mockResolvedValue({ enabled: true, items: [] });
 
     await render();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      '履歴の取得に失敗しました。',
+      '履歴を読み込めませんでした。',
     );
 
     const retry = [...container.querySelectorAll('button')].find((el) =>
@@ -295,6 +295,20 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
 
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       '版 1 の本文が見つかりません。',
+    );
+  });
+
+  it('版の本文の取得に失敗した場合は、失敗した版と、サーバーが示した理由を表示することに成功。', async () => {
+    fetchRevisionList.mockResolvedValue({ enabled: true, items: [item(1)] });
+    fetchRevision.mockRejectedValue(
+      new ApiError('サーバーでエラーが発生しました。', 500),
+    );
+    fetchDocument.mockResolvedValue({ document: { content: '現在\n' } });
+
+    await render();
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      '版 1 の本文の取得に失敗しました。サーバーでエラーが発生しました。',
     );
   });
 

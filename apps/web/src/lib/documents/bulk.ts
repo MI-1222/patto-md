@@ -1,4 +1,5 @@
 import { ApiError } from '../api/client';
+import { getErrorMessage } from '../api/errors';
 
 /** 一括の処理で、文書 1 件ごとに記録する結果。 */
 export interface BulkItemResult<T> {
@@ -94,9 +95,7 @@ const UNKNOWN_FAILURE_MESSAGE = '原因が分からない失敗が起きまし�
  * @returns 説明。読み取れない場合は既定の文言。
  */
 export function describeBulkError(error: unknown): string {
-  return error instanceof Error && error.message
-    ? error.message
-    : UNKNOWN_FAILURE_MESSAGE;
+  return getErrorMessage(error, UNKNOWN_FAILURE_MESSAGE);
 }
 
 /**

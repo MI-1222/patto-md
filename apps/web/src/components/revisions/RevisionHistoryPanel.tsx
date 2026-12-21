@@ -11,6 +11,7 @@ import type {
   DocumentRevisionListResponse,
 } from '@patto-md/shared';
 import { ApiError, fetchDocument, getApiBaseUrl } from '../../lib/api/client';
+import { getErrorMessage } from '../../lib/api/errors';
 import { fetchRevision, fetchRevisionList } from '../../lib/api/revisions';
 import { DiffTooLargeError, type DiffResult } from '../../lib/revisions/diff';
 import {
@@ -60,11 +61,6 @@ function labelOf(version: Version): string {
   return version === CURRENT ? '現在の版' : `版 ${version}`;
 }
 
-/** 失敗の理由を、画面に出す文言にする。 */
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
-
 /** 画面の幅が、Split を使える幅かを返す。 */
 function useCanSplit(): boolean {
   const query = `(min-width: ${SPLIT_MIN_WIDTH_PX}px)`;
@@ -109,7 +105,7 @@ function textErrorMessageOf(version: Version, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
     return `${subject}の本文が見つかりません。`;
   }
-  const reason = error instanceof Error ? error.message : '';
+  const reason = getErrorMessage(error, '');
   return reason
     ? `${subject}の本文の取得に失敗しました。${reason}`
     : `${subject}の本文の取得に失敗しました。`;
@@ -169,7 +165,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
         if (isCancelled) return;
         setList({
           status: 'error',
-          message: messageOf(error, '履歴の取得に失敗しました。'),
+          message: getErrorMessage(error, '履歴の取得に失敗しました。'),
         });
       });
     return () => {
