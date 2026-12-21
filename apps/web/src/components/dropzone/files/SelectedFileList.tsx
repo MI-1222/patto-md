@@ -31,26 +31,9 @@ import {
   describeDeletionSchedule,
   describeGracePeriodSummary,
 } from '../../../lib/documents/gracePeriod';
+import { formatFileSize } from '../../../lib/format/fileSize';
 import { getProgressBarFillStyle } from '../../../lib/ui/progressBar';
 import { assessPublishFiles } from '../../../lib/api/pipeline/publishFiles';
-
-/**
- * ファイルサイズを人間が読みやすい形式に変換する。
- *
- * @param bytes - バイト数。
- * @returns フォーマット済み文字列(例: "1.2 MB")。
- */
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  const kb = bytes / 1024;
-  if (kb < 1024) {
-    return `${kb.toFixed(1)} KB`;
-  }
-  const mb = kb / 1024;
-  return `${mb.toFixed(1)} MB`;
-}
 
 /** 有効期限プリセットの選択肢定義。 */
 const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
