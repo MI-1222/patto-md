@@ -8,8 +8,11 @@ import type {
   UploadSignFileItem,
   UploadSignFileResponseItem,
 } from '@patto-md/shared';
-import type { ImageDestinationRef } from '@patto-md/shared/markdown';
-import { getBasename, type ResolvedAsset } from '../../markdown/reconcile';
+import {
+  getBasename,
+  type ImageDestinationRef,
+} from '@patto-md/shared/markdown';
+import type { ResolvedAsset } from '../../markdown/reconcile';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
