@@ -12,10 +12,7 @@ import {
 import { requestUploadSign, uploadToR2, commitDocument } from '../client';
 import type { MarkdownParseResult } from '@patto-md/shared/markdown';
 import { extractDescription } from '../../markdown/description';
-import {
-  getBasename,
-  type ReconciliationResult,
-} from '../../markdown/reconcile';
+import type { ReconciliationResult } from '../../markdown/reconcile';
 import type { ParsedFiles } from '../../publish/types';
 import { assessPublishFiles } from './publishFiles';
 import {
@@ -25,7 +22,11 @@ import {
 } from './ogpImage';
 import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 import { resolveFileMimeType } from './fileMimeType';
-import { optimizeAssets, type PipelineProgressInfo } from './steps';
+import {
+  buildAssetSignItems,
+  optimizeAssets,
+  type PipelineProgressInfo,
+} from './steps';
 
 /** 従来の参照先 (`./publish`) からも使えるよう、再エクスポートする。 */
 export { resolveFileMimeType };
@@ -135,25 +136,9 @@ export async function executePublishPipeline(
   );
 
   /** 添付ごとの署名の要求 (`uniqueResolvedAssets` と同じ順)。 */
-  const assetSignItems: UploadSignFileItem[] = uniqueResolvedAssets.map(
-    (asset) => {
-      const compressed = compressedAssetMap.get(asset.relativePath);
-      const fallbackName =
-        getBasename(asset.relativePath) || asset.file.name || 'image';
-      const fileName = compressed ? compressed.fileName : fallbackName;
-      const fileSize = compressed ? compressed.size : asset.file.size;
-      const mimeType = (
-        compressed?.wasCompressed
-          ? compressed.mimeType
-          : resolveFileMimeType(asset.file)
-      ) as UploadSignFileItem['type'];
-
-      return {
-        name: fileName,
-        size: fileSize,
-        type: mimeType,
-      };
-    },
+  const assetSignItems = buildAssetSignItems(
+    uniqueResolvedAssets,
+    compressedAssetMap,
   );
 
   const imageRefs = parseResult?.imageRefs || [];

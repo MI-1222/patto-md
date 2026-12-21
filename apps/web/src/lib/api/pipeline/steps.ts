@@ -1,12 +1,14 @@
 /**
  * 公開と更新のパイプラインが共有する工程。
  */
-import type { ResolvedAsset } from '../../markdown/reconcile';
+import type { UploadSignFileItem } from '@patto-md/shared';
+import { getBasename, type ResolvedAsset } from '../../markdown/reconcile';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
   type CompressedImageResult,
 } from '../../storage';
+import { resolveFileMimeType } from './fileMimeType';
 
 /** パイプラインの進捗情報。 */
 export interface PipelineProgressInfo {
@@ -76,4 +78,37 @@ export async function optimizeAssets(
     compressedAssetMap.set(assets[i].relativePath, compressionResults[i]);
   }
   return compressedAssetMap;
+}
+
+/**
+ * 添付ごとの、署名の要求を組み立てる。
+ *
+ * 圧縮した画像は圧縮後のファイル名、大きさ、MIME タイプを、圧縮しなかった画像は原本のものを申告する。
+ *
+ * @param assets - アップロードする画像。
+ * @param compressedAssetMap - 相対パスから圧縮結果を引く表。
+ * @returns `assets` と同じ順の、署名の要求。
+ */
+export function buildAssetSignItems(
+  assets: readonly ResolvedAsset[],
+  compressedAssetMap: ReadonlyMap<string, CompressedImageResult>,
+): UploadSignFileItem[] {
+  return assets.map((asset) => {
+    const compressed = compressedAssetMap.get(asset.relativePath);
+    const fallbackName =
+      getBasename(asset.relativePath) || asset.file.name || 'image';
+    const fileName = compressed ? compressed.fileName : fallbackName;
+    const fileSize = compressed ? compressed.size : asset.file.size;
+    const mimeType = (
+      compressed?.wasCompressed
+        ? compressed.mimeType
+        : resolveFileMimeType(asset.file)
+    ) as UploadSignFileItem['type'];
+
+    return {
+      name: fileName,
+      size: fileSize,
+      type: mimeType,
+    };
+  });
 }

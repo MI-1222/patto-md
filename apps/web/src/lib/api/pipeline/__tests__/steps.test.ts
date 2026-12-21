@@ -5,7 +5,11 @@ import {
   compressImagesConcurrently,
   type CompressedImageResult,
 } from '../../../storage';
-import { optimizeAssets, type PipelineProgressInfo } from '../steps';
+import {
+  buildAssetSignItems,
+  optimizeAssets,
+  type PipelineProgressInfo,
+} from '../steps';
 
 vi.mock('../../../storage', () => ({
   assertCompressedImagesWithinSingleFileLimit: vi.fn(),
@@ -161,6 +165,89 @@ describe('公開と更新に共通の工程(src/lib/api/pipeline/steps.ts)', () 
       await expect(optimizeAssets([asset('a.png')])).rejects.toThrow(
         '上限を超過',
       );
+    });
+  });
+  describe('buildAssetSignItems', () => {
+    it('圧縮した画像は、圧縮後のファイル名、大きさ、MIME タイプを申告。', () => {
+      const target = asset('dir/a.png');
+      const result = buildAssetSignItems(
+        [target],
+        new Map([['dir/a.png', compressed('a.webp')]]),
+      );
+
+      expect(result).toEqual([{ name: 'a.webp', size: 1, type: 'image/webp' }]);
+    });
+
+    it('圧縮の結果を採用しなかった画像は、圧縮結果のファイル名と大きさ、原本の MIME タイプを申告。', () => {
+      const target = asset('dir/a.png');
+      const result = buildAssetSignItems(
+        [target],
+        new Map([
+          [
+            'dir/a.png',
+            {
+              ...compressed('original-name.png'),
+              wasCompressed: false,
+              size: 7,
+            },
+          ],
+        ]),
+      );
+
+      expect(result).toEqual([
+        { name: 'original-name.png', size: 7, type: 'image/png' },
+      ]);
+    });
+
+    it('圧縮の結果が無い画像は、相対パスの末尾のファイル名と、原本の大きさを申告。', () => {
+      const result = buildAssetSignItems([asset('dir/a.png')], new Map());
+
+      expect(result).toEqual([{ name: 'a.png', size: 3, type: 'image/png' }]);
+    });
+
+    it('相対パスの末尾が空の場合は、ファイルの名前を申告。', () => {
+      const target = asset('dir/');
+      target.file = new File(['abc'], 'actual.png', { type: 'image/png' });
+
+      const result = buildAssetSignItems([target], new Map());
+
+      expect(result[0].name).toBe('actual.png');
+    });
+
+    it('相対パスの末尾もファイルの名前も空の場合は、既定のファイル名を申告。', () => {
+      const target = asset('dir/');
+      target.file = new File(['abc'], '', { type: 'image/png' });
+
+      const result = buildAssetSignItems([target], new Map());
+
+      expect(result[0].name).toBe('image');
+    });
+
+    it('MIME タイプが空のファイルは、拡張子から補って申告。', () => {
+      const target = asset('photo.jpg');
+      target.file = new File(['abc'], 'photo.jpg', { type: '' });
+
+      const result = buildAssetSignItems([target], new Map());
+
+      expect(result[0].type).toBe('image/jpeg');
+    });
+
+    it('MIME タイプが空で、拡張子からも判定できない場合は、PNG を申告。', () => {
+      const target = asset('data.unknown');
+      target.file = new File(['abc'], 'data.unknown', { type: '' });
+
+      const result = buildAssetSignItems([target], new Map());
+
+      expect(result[0].type).toBe('image/png');
+    });
+
+    it('入力と同じ順に返却。', () => {
+      const result = buildAssetSignItems(
+        [asset('b.png'), asset('a.png')],
+        new Map(),
+      );
+
+      expect(result.map((item) => item.name)).toEqual(['b.png', 'a.png']);
     });
   });
 });
