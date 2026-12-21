@@ -13,14 +13,10 @@ import {
   type UploadSignResponse,
 } from '@patto-md/shared';
 import * as Y from 'yjs';
-import {
-  ApiError,
-  getApiBaseUrl,
-  requestUploadSign,
-  uploadToR2,
-} from '../api/client';
+import { getApiBaseUrl, requestUploadSign, uploadToR2 } from '../api/client';
 import { resolveFileMimeType } from '../api/pipeline/publish';
 import { resolveUpdateExpiration } from '../api/pipeline/update';
+import { request } from '../api/request';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
@@ -43,41 +39,16 @@ export async function registerCollabAttachment(
   token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<CollabAttachmentResponse> {
-  let response: Response;
-  try {
-    response = await fetch(
-      `${baseUrl}/api/documents/${encodeURIComponent(documentId)}/collab/attachments`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ attachment }),
-        credentials: 'include',
-        cache: 'no-store',
-      },
-    );
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(
+  return request<CollabAttachmentResponse>({
+    url: `${baseUrl}/api/documents/${encodeURIComponent(documentId)}/collab/attachments`,
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: { attachment },
+    cache: 'no-store',
+    operation: '画像の登録',
+    connectionFailureMessage: (detail) =>
       `画像の登録に失敗しました。APIへ接続できません: ${detail}`,
-      0,
-    );
-  }
-  if (!response.ok) {
-    let message = '画像の登録に失敗しました。';
-    try {
-      const body = (await response.json()) as { error?: { message?: string } };
-      if (body.error?.message) {
-        message = body.error.message;
-      }
-    } catch {
-      /* 本文が読めない場合は、既定の文言を使う。 */
-    }
-    throw new ApiError(message, response.status);
-  }
-  return (await response.json()) as CollabAttachmentResponse;
+  });
 }
 
 /** 画像のアップロードの設定。 */
