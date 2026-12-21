@@ -2,6 +2,7 @@
  * 公開と更新のパイプラインが共有する工程。
  */
 import type {
+  DocumentAttachmentCommit,
   DocumentOgpImage,
   ExpirationPreset,
   UploadSignFileItem,
@@ -21,7 +22,11 @@ import {
 } from '../client';
 import { replaceAssetUrls } from './assetUrls';
 import { resolveFileMimeType } from './fileMimeType';
-import { uploadOgpImage, type PreparedOgpImage } from './ogpImage';
+import {
+  isOgpImageRejectedError,
+  uploadOgpImage,
+  type PreparedOgpImage,
+} from './ogpImage';
 
 /** パイプラインの進捗情報。 */
 export interface PipelineProgressInfo {
@@ -306,4 +311,63 @@ export async function signAndUpload(
     totalUploads,
     ogpUpload,
   };
+}
+
+/**
+ * 新しくアップロードした画像の、確定の要求に含める添付の情報を組み立てる。
+ *
+ * @param assets - アップロードした画像。
+ * @param assetSignMap - 画像ごとの署名の情報 (キー: 相対パス)。
+ * @param compressedAssetMap - 相対パスから圧縮結果を引く表。
+ * @returns `assets` と同じ順の、添付の情報。
+ */
+export function buildAttachmentCommits(
+  assets: readonly ResolvedAsset[],
+  assetSignMap: ReadonlyMap<string, UploadSignFileResponseItem>,
+  compressedAssetMap: ReadonlyMap<string, CompressedImageResult>,
+): DocumentAttachmentCommit[] {
+  return assets.map((asset) => {
+    const sign = assetSignMap.get(asset.relativePath)!;
+    const compressed = compressedAssetMap.get(asset.relativePath);
+    const fileSize = compressed ? compressed.size : asset.file.size;
+    const mimeType = compressed?.wasCompressed
+      ? compressed.mimeType
+      : resolveFileMimeType(asset.file);
+    return {
+      id: sign.fileId,
+      fileName: sign.fileName,
+      fileSize,
+      mimeType,
+      r2Key: sign.r2Key,
+    };
+  });
+}
+
+/**
+ * OGP 画像を付けて確定の要求を送り、保護を理由に画像を断られたら、画像なしでやり直す。
+ *
+ * 保護のフォルダへの投稿や、保護のフォルダの文書の更新など、画面が事前に知れない場合に備える。
+ * 画像が理由でない失敗は、そのまま送出する。
+ *
+ * @param payload - 画像を含まない確定の要求。
+ * @param ogpImage - アップロードした OGP 画像。付けない場合は `null`。
+ * @param send - 確定の要求を送る関数。
+ * @returns 確定の応答。
+ */
+export async function commitWithOgpFallback<
+  TPayload extends { ogpImage?: DocumentOgpImage },
+  TResponse,
+>(
+  payload: TPayload,
+  ogpImage: DocumentOgpImage | null,
+  send: (payload: TPayload) => Promise<TResponse>,
+): Promise<TResponse> {
+  try {
+    return await send(ogpImage ? { ...payload, ogpImage } : payload);
+  } catch (error) {
+    if (!ogpImage || !isOgpImageRejectedError(error)) {
+      throw error;
+    }
+    return await send(payload);
+  }
 }

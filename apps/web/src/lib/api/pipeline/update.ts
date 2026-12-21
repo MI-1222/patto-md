@@ -14,15 +14,16 @@ import { parseMarkdown } from '@patto-md/shared/markdown';
 import { extractDescription } from '../../markdown/description';
 import { reconcileAssets, type ResolvedAsset } from '../../markdown/reconcile';
 import { MAX_RAW_TOTAL_FILE_SIZE } from '../../storage';
-import { resolveFileMimeType } from './fileMimeType';
 import {
   buildAssetSignItems,
+  buildAttachmentCommits,
+  commitWithOgpFallback,
   optimizeAssets,
   signAndUpload,
   type PipelineProgressInfo,
 } from './steps';
 import { measureReplacedMarkdownSize } from './assetUrls';
-import { isOgpImageRejectedError, prepareOgpImage } from './ogpImage';
+import { prepareOgpImage } from './ogpImage';
 
 /** 更新パイプラインの進行進捗情報の定義。 */
 export type UpdateProgressInfo = PipelineProgressInfo;
@@ -340,22 +341,11 @@ export async function executeUpdatePipeline(
   });
 
   /** 新規アップロードされた添付ファイルのコミット情報リスト。 */
-  const newlyUploadedAttachments: DocumentAttachmentCommit[] =
-    uniqueResolvedAssets.map((asset) => {
-      const sign = assetSignMap.get(asset.relativePath)!;
-      const compressed = compressedAssetMap.get(asset.relativePath);
-      const fileSize = compressed ? compressed.size : asset.file.size;
-      const mimeType = compressed?.wasCompressed
-        ? compressed.mimeType
-        : resolveFileMimeType(asset.file);
-      return {
-        id: sign.fileId,
-        fileName: sign.fileName,
-        fileSize,
-        mimeType,
-        r2Key: sign.r2Key,
-      };
-    });
+  const newlyUploadedAttachments = buildAttachmentCommits(
+    uniqueResolvedAssets,
+    assetSignMap,
+    compressedAssetMap,
+  );
 
   /** 維持する既存添付ファイルのコミット情報リスト。 */
   const retainedExistingAttachments: DocumentAttachmentCommit[] =
@@ -388,28 +378,11 @@ export async function executeUpdatePipeline(
       : {}),
   };
   /** D1メタデータ更新コミットのレスポンス。 */
-  let updateResponse: DocumentUpdateResponse;
-  try {
-    updateResponse = await updateDocument(
-      documentId,
-      uploadedOgpImage
-        ? { ...updatePayload, ogpImage: uploadedOgpImage }
-        : updatePayload,
-      token ?? null,
-      baseUrl,
-    );
-  } catch (error) {
-    // 保護のフォルダの文書など、画面が事前に知れない場合は、画像なしでやり直す。
-    if (!uploadedOgpImage || !isOgpImageRejectedError(error)) {
-      throw error;
-    }
-    updateResponse = await updateDocument(
-      documentId,
-      updatePayload,
-      token ?? null,
-      baseUrl,
-    );
-  }
+  const updateResponse = await commitWithOgpFallback(
+    updatePayload,
+    uploadedOgpImage,
+    (payload) => updateDocument(documentId, payload, token ?? null, baseUrl),
+  );
 
   onProgress?.({
     stage: 'committing',

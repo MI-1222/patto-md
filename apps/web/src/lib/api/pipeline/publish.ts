@@ -1,7 +1,6 @@
 import {
   MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
-  type DocumentAttachmentCommit,
   type DocumentCommitRequest,
   type DocumentCommitResponse,
   type DocumentVisibility,
@@ -14,11 +13,13 @@ import { extractDescription } from '../../markdown/description';
 import type { ReconciliationResult } from '../../markdown/reconcile';
 import type { ParsedFiles } from '../../publish/types';
 import { assessPublishFiles } from './publishFiles';
-import { isOgpImageRejectedError, prepareOgpImage } from './ogpImage';
+import { prepareOgpImage } from './ogpImage';
 import { measureReplacedMarkdownSize } from './assetUrls';
 import { resolveFileMimeType } from './fileMimeType';
 import {
   buildAssetSignItems,
+  buildAttachmentCommits,
+  commitWithOgpFallback,
   optimizeAssets,
   signAndUpload,
   type PipelineProgressInfo,
@@ -213,22 +214,11 @@ export async function executePublishPipeline(
     percent: 85,
   });
 
-  const attachmentsPayload: DocumentAttachmentCommit[] =
-    uniqueResolvedAssets.map((asset) => {
-      const sign = assetSignMap.get(asset.relativePath)!;
-      const compressed = compressedAssetMap.get(asset.relativePath);
-      const fileSize = compressed ? compressed.size : asset.file.size;
-      const mimeType = compressed?.wasCompressed
-        ? compressed.mimeType
-        : resolveFileMimeType(asset.file);
-      return {
-        id: sign.fileId,
-        fileName: sign.fileName,
-        fileSize,
-        mimeType,
-        r2Key: sign.r2Key,
-      };
-    });
+  const attachmentsPayload = buildAttachmentCommits(
+    uniqueResolvedAssets,
+    assetSignMap,
+    compressedAssetMap,
+  );
 
   const uploadedOgpImage = await ogpUpload;
 
@@ -243,21 +233,11 @@ export async function executePublishPipeline(
     folderId: folderId || undefined,
     tags: tags && tags.length > 0 ? [...tags] : undefined,
   };
-  let commitResponse: DocumentCommitResponse;
-  try {
-    commitResponse = await commitDocument(
-      uploadedOgpImage
-        ? { ...commitPayload, ogpImage: uploadedOgpImage }
-        : commitPayload,
-      baseUrl,
-    );
-  } catch (error) {
-    // 保護のフォルダへの投稿など、画面が事前に知れない場合は、画像なしでやり直す。
-    if (!uploadedOgpImage || !isOgpImageRejectedError(error)) {
-      throw error;
-    }
-    commitResponse = await commitDocument(commitPayload, baseUrl);
-  }
+  const commitResponse = await commitWithOgpFallback(
+    commitPayload,
+    uploadedOgpImage,
+    (payload) => commitDocument(payload, baseUrl),
+  );
 
   onProgress?.({
     stage: 'committing',

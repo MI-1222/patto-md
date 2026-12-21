@@ -6,9 +6,12 @@ import {
   type CompressedImageResult,
 } from '../../../storage';
 import { parseMarkdown } from '../../../markdown';
-import { requestUploadSign, uploadToR2 } from '../../client';
+import { ApiError, requestUploadSign, uploadToR2 } from '../../client';
+import { OGP_IMAGE_PROTECTED_MESSAGE } from '@patto-md/shared';
 import {
   buildAssetSignItems,
+  buildAttachmentCommits,
+  commitWithOgpFallback,
   optimizeAssets,
   signAndUpload,
   type PipelineProgressInfo,
@@ -600,6 +603,155 @@ describe('公開と更新に共通の工程(src/lib/api/pipeline/steps.ts)', () 
         '署名失敗',
       );
       expect(uploadToR2).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('buildAttachmentCommits', () => {
+    it('画像が無い場合は、空の配列を返却。', () => {
+      expect(buildAttachmentCommits([], new Map(), new Map())).toEqual([]);
+    });
+
+    /** 署名の応答の 1 件分を作る。 */
+    const signed = (name: string) => ({
+      fileId: `id-${name}`,
+      fileName: name,
+      r2Key: `permanent/uploads/id-${name}/${name}`,
+      uploadUrl: `https://r2.test/${name}`,
+    });
+
+    it('圧縮した画像は、圧縮後の大きさと MIME タイプを登録。', () => {
+      const result = buildAttachmentCommits(
+        [asset('a.png')],
+        new Map([['a.png', signed('a.webp')]]),
+        new Map([['a.png', compressed('a.webp')]]),
+      );
+
+      expect(result).toEqual([
+        {
+          id: 'id-a.webp',
+          fileName: 'a.webp',
+          fileSize: 1,
+          mimeType: 'image/webp',
+          r2Key: 'permanent/uploads/id-a.webp/a.webp',
+        },
+      ]);
+    });
+
+    it('圧縮の結果を採用しなかった画像は、圧縮結果の大きさと原本の MIME タイプを登録。', () => {
+      const result = buildAttachmentCommits(
+        [asset('a.png')],
+        new Map([['a.png', signed('a.png')]]),
+        new Map([['a.png', { ...compressed('a.png'), wasCompressed: false }]]),
+      );
+
+      expect(result[0]).toMatchObject({ fileSize: 1, mimeType: 'image/png' });
+    });
+
+    it('圧縮の結果が無い画像は、原本の大きさと MIME タイプを登録。', () => {
+      const result = buildAttachmentCommits(
+        [asset('a.png')],
+        new Map([['a.png', signed('a.png')]]),
+        new Map(),
+      );
+
+      expect(result[0]).toMatchObject({ fileSize: 3, mimeType: 'image/png' });
+    });
+
+    it('入力と同じ順に、署名の情報と対応づけて返却。', () => {
+      const result = buildAttachmentCommits(
+        [asset('b.png'), asset('a.png')],
+        new Map([
+          ['a.png', signed('a.png')],
+          ['b.png', signed('b.png')],
+        ]),
+        new Map(),
+      );
+
+      expect(result.map((item) => item.id)).toEqual(['id-b.png', 'id-a.png']);
+    });
+  });
+
+  describe('commitWithOgpFallback', () => {
+    const ogpImage = { r2Key: 'permanent/uploads/og/og.png', fileSize: 3 };
+    const payload: { title: string; ogpImage?: typeof ogpImage } = {
+      title: 't',
+    };
+
+    it('OGP 画像がある場合は、画像を付けて 1 回だけ送信。', async () => {
+      const send = vi.fn(async (_payload: object) => 'ok');
+
+      const result = await commitWithOgpFallback(payload, ogpImage, send);
+
+      expect(result).toBe('ok');
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ title: 't', ogpImage });
+    });
+
+    it('OGP 画像がない場合は、要求をそのまま 1 回だけ送信。', async () => {
+      const send = vi.fn(async (_payload: object) => 'ok');
+
+      await commitWithOgpFallback(payload, null, send);
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ title: 't' });
+      expect(send.mock.calls[0][0]).not.toHaveProperty('ogpImage');
+    });
+
+    it('画像が原因の拒否の場合は、画像なしでやり直した結果を返却。', async () => {
+      const send = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiError(OGP_IMAGE_PROTECTED_MESSAGE, 400))
+        .mockResolvedValueOnce('retried');
+
+      const result = await commitWithOgpFallback(payload, ogpImage, send);
+
+      expect(result).toBe('retried');
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenNthCalledWith(1, { title: 't', ogpImage });
+      expect(send).toHaveBeenNthCalledWith(2, { title: 't' });
+      expect(send.mock.calls[1][0]).not.toHaveProperty('ogpImage');
+    });
+
+    it('やり直しも失敗した場合は、その例外を送出。', async () => {
+      const send = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiError(OGP_IMAGE_PROTECTED_MESSAGE, 400))
+        .mockRejectedValueOnce(new Error('再度の失敗'));
+
+      await expect(
+        commitWithOgpFallback(payload, ogpImage, send),
+      ).rejects.toThrow('再度の失敗');
+    });
+
+    it('画像が原因でない失敗は、やり直さずに送出。', async () => {
+      const send = vi.fn().mockRejectedValue(new ApiError('別の理由', 400));
+
+      await expect(
+        commitWithOgpFallback(payload, ogpImage, send),
+      ).rejects.toThrow('別の理由');
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('ステータスが違う場合は、同じメッセージでもやり直さずに送出。', async () => {
+      const send = vi
+        .fn()
+        .mockRejectedValue(new ApiError(OGP_IMAGE_PROTECTED_MESSAGE, 409));
+
+      await expect(
+        commitWithOgpFallback(payload, ogpImage, send),
+      ).rejects.toThrow(OGP_IMAGE_PROTECTED_MESSAGE);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('OGP 画像がない場合の失敗は、やり直さずに送出。', async () => {
+      const send = vi
+        .fn()
+        .mockRejectedValue(new ApiError(OGP_IMAGE_PROTECTED_MESSAGE, 400));
+
+      await expect(commitWithOgpFallback(payload, null, send)).rejects.toThrow(
+        OGP_IMAGE_PROTECTED_MESSAGE,
+      );
+      expect(send).toHaveBeenCalledTimes(1);
     });
   });
 });
