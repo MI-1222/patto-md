@@ -24,7 +24,7 @@ import {
   type CompressedImageResult,
   MAX_RAW_TOTAL_FILE_SIZE,
 } from '../../storage';
-import { resolveFileMimeType } from './publish';
+import { resolveFileMimeType } from './fileMimeType';
 import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 import {
   isOgpImageRejectedError,
