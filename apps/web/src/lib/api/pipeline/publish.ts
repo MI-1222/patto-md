@@ -16,11 +16,6 @@ import {
   getBasename,
   type ReconciliationResult,
 } from '../../markdown/reconcile';
-import {
-  assertCompressedImagesWithinSingleFileLimit,
-  compressImagesConcurrently,
-  type CompressedImageResult,
-} from '../../storage';
 import type { ParsedFiles } from '../../publish/types';
 import { assessPublishFiles } from './publishFiles';
 import {
@@ -30,23 +25,13 @@ import {
 } from './ogpImage';
 import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 import { resolveFileMimeType } from './fileMimeType';
+import { optimizeAssets, type PipelineProgressInfo } from './steps';
 
 /** 従来の参照先 (`./publish`) からも使えるよう、再エクスポートする。 */
 export { resolveFileMimeType };
 
 /** パイプライン進行進捗情報の定義。 */
-export interface PublishProgressInfo {
-  /** 進行ステージ。 */
-  stage: 'optimizing' | 'signing' | 'uploading' | 'committing';
-  /** 完了件数。 */
-  current: number;
-  /** 全体件数。 */
-  total: number;
-  /** ユーザー向けの進捗メッセージ。 */
-  message: string;
-  /** 進捗割合 (0〜100)。 */
-  percent: number;
-}
+export type PublishProgressInfo = PipelineProgressInfo;
 
 /** ドキュメント公開実行パラメータの定義。 */
 export interface ExecutePublishPipelineParams {
@@ -143,45 +128,11 @@ export async function executePublishPipeline(
   /** アップロードする添付 (判定と同じ一覧。同じファイルは 1 つにまとめてある)。 */
   const uniqueResolvedAssets = fileAssessment.uploadResolvedAssets;
 
-  const totalAssets = uniqueResolvedAssets.length;
   /** 解決済み画像アセットの圧縮・最適化結果マップ。 */
-  const compressedAssetMap = new Map<string, CompressedImageResult>();
-
-  if (totalAssets > 0) {
-    onProgress?.({
-      stage: 'optimizing',
-      current: 0,
-      total: totalAssets,
-      message: `画像を最適化中 (0/${totalAssets})...`,
-      percent: 5,
-    });
-
-    const compressionResults = await compressImagesConcurrently(
-      uniqueResolvedAssets.map((asset) => asset.file),
-      {
-        concurrency: 2,
-        onProgress: (current, total) => {
-          const percent = 5 + Math.floor((current / total) * 15);
-          onProgress?.({
-            stage: 'optimizing',
-            current,
-            total,
-            message: `画像を最適化中 (${current}/${total})...`,
-            percent,
-          });
-        },
-      },
-    );
-
-    assertCompressedImagesWithinSingleFileLimit(compressionResults);
-
-    for (let i = 0; i < totalAssets; i++) {
-      compressedAssetMap.set(
-        uniqueResolvedAssets[i].relativePath,
-        compressionResults[i],
-      );
-    }
-  }
+  const compressedAssetMap = await optimizeAssets(
+    uniqueResolvedAssets,
+    onProgress,
+  );
 
   /** 添付ごとの署名の要求 (`uniqueResolvedAssets` と同じ順)。 */
   const assetSignItems: UploadSignFileItem[] = uniqueResolvedAssets.map(

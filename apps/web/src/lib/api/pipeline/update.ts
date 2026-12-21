@@ -18,13 +18,9 @@ import {
   reconcileAssets,
   type ResolvedAsset,
 } from '../../markdown/reconcile';
-import {
-  assertCompressedImagesWithinSingleFileLimit,
-  compressImagesConcurrently,
-  type CompressedImageResult,
-  MAX_RAW_TOTAL_FILE_SIZE,
-} from '../../storage';
+import { MAX_RAW_TOTAL_FILE_SIZE } from '../../storage';
 import { resolveFileMimeType } from './fileMimeType';
+import { optimizeAssets, type PipelineProgressInfo } from './steps';
 import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
 import {
   isOgpImageRejectedError,
@@ -33,18 +29,7 @@ import {
 } from './ogpImage';
 
 /** 更新パイプラインの進行進捗情報の定義。 */
-export interface UpdateProgressInfo {
-  /** 進行ステージ。 */
-  stage: 'optimizing' | 'signing' | 'uploading' | 'committing';
-  /** 完了件数。 */
-  current: number;
-  /** 全体件数。 */
-  total: number;
-  /** ユーザー向けの進捗メッセージ。 */
-  message: string;
-  /** 進捗割合 (0〜100)。 */
-  percent: number;
-}
+export type UpdateProgressInfo = PipelineProgressInfo;
 
 /**
  * 本文の画像の参照に、既存の添付にも新しい画像にも無いものがあるため、更新を中止したことを表すエラー。
@@ -259,45 +244,11 @@ export async function executeUpdatePipeline(
     }
   }
 
-  const totalAssets = uniqueResolvedAssets.length;
   /** 新規追加画像の圧縮・最適化結果マップ。 */
-  const compressedAssetMap = new Map<string, CompressedImageResult>();
-
-  if (totalAssets > 0) {
-    onProgress?.({
-      stage: 'optimizing',
-      current: 0,
-      total: totalAssets,
-      message: `画像を最適化中 (0/${totalAssets})...`,
-      percent: 5,
-    });
-
-    const compressionResults = await compressImagesConcurrently(
-      uniqueResolvedAssets.map((asset) => asset.file),
-      {
-        concurrency: 2,
-        onProgress: (current, total) => {
-          const percent = 5 + Math.floor((current / total) * 15);
-          onProgress?.({
-            stage: 'optimizing',
-            current,
-            total,
-            message: `画像を最適化中 (${current}/${total})...`,
-            percent,
-          });
-        },
-      },
-    );
-
-    assertCompressedImagesWithinSingleFileLimit(compressionResults);
-
-    for (let i = 0; i < totalAssets; i++) {
-      compressedAssetMap.set(
-        uniqueResolvedAssets[i].relativePath,
-        compressionResults[i],
-      );
-    }
-  }
+  const compressedAssetMap = await optimizeAssets(
+    uniqueResolvedAssets,
+    onProgress,
+  );
 
   /** 既存添付ファイルと最適化後新規添付ファイルの最終合計サイズ(バイト)。 */
   const finalTotalAttachmentSize =
