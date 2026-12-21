@@ -13,6 +13,7 @@ import type {
 import { ApiError, fetchDocument, getApiBaseUrl } from '../../lib/api/client';
 import { getErrorMessage } from '../../lib/api/errors';
 import { fetchRevision, fetchRevisionList } from '../../lib/api/revisions';
+import { formatShortDateTime } from '../../lib/format/dateTime';
 import { DiffTooLargeError, type DiffResult } from '../../lib/revisions/diff';
 import {
   DiffCancelledError,
@@ -46,14 +47,6 @@ export interface RevisionHistoryPanelProps {
   canEdit: boolean;
   /** 履歴の保存を有効にする操作を求められたときに呼ぶ。 */
   onRequestEnable: () => void;
-}
-
-/** 日時を、画面に出す短い形式にする。 */
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('ja-JP', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
 }
 
 /** 版の見出し。 */
@@ -369,7 +362,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
             <option value={CURRENT}>現在の版</option>
             {items.map((item) => (
               <option key={item.revisionNumber} value={item.revisionNumber}>
-                版 {item.revisionNumber} ({formatDateTime(item.createdAt)})
+                版 {item.revisionNumber} ({formatShortDateTime(item.createdAt)})
               </option>
             ))}
           </select>
@@ -505,7 +498,7 @@ const RevisionRow: FC<{
         {item.title}
       </span>
       <span className="hidden text-neutral-500 sm:inline">
-        {formatDateTime(item.createdAt)} に置き換え
+        {formatShortDateTime(item.createdAt)} に置き換え
       </span>
       <span
         className="rounded-full border border-neutral-700 px-2 py-0.5 text-[11px] text-neutral-400"

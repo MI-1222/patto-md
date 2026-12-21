@@ -55,6 +55,7 @@ import {
   formatRemainingTime,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
+import { formatDate } from '../../lib/format/dateTime';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/ui/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
@@ -139,25 +140,6 @@ type FeedbackTarget =
 
 /** 実行中のダウンロードの種別。 */
 type DownloadKind = 'archive' | 'markdown';
-
-/**
- * 作成日時を表示用の日付形式(`YYYY/MM/DD`)に変換する。
- *
- * @param createdAt - 作成日時を示すISO 8601形式の日時文字列。
- * @returns 整形された日付文字列。
- */
-function formatDate(createdAt: string): string {
-  try {
-    const date = new Date(createdAt);
-    return date.toLocaleDateString('ja-JP', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    });
-  } catch {
-    return createdAt;
-  }
-}
 
 /** `SwapLabel` の `props` 定義。 */
 interface SwapLabelProps {
