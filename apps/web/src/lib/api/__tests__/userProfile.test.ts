@@ -84,10 +84,49 @@ describe('表示名の API クライアント(`userProfile`)', () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(0);
+    expect((error as ApiError).message).toBe(
+      '表示名の取得APIへの接続に失敗しました: network',
+    );
+  });
+
+  it('失敗の応答の本文を解釈できない場合は、操作名から作る文言にする。', async () => {
+    fetchMock.mockResolvedValue(new Response('boom', { status: 500 }));
+
+    const error = await updateUserProfile('山田', BASE).catch(
+      (e: unknown) => e,
+    );
+
+    expect((error as ApiError).status).toBe(500);
+    expect((error as ApiError).message).toBe('表示名の保存に失敗しました。');
+  });
+
+  it('成功の応答の本文を解釈できない場合は、応答のステータスの `ApiError` にする。', async () => {
+    fetchMock.mockResolvedValue(new Response('not json', { status: 200 }));
+
+    const error = await fetchUserProfile(BASE).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toBe(
+      '表示名の取得の応答を解釈できませんでした。',
+    );
   });
 
   it('応答の形が想定と違う場合は、502 の `ApiError` にする。', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ displayName: 123 }));
+
+    const error = await fetchUserProfile(BASE).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(502);
+    expect((error as ApiError).message).toBe(
+      '表示名の取得の応答の形式が不正です。',
+    );
+  });
+
+  it.each([
+    ['表示名の項目が無い', {}],
+    ['本文が null', null],
+  ])('%s場合は、502 の `ApiError` にする。', async (_name, body) => {
+    fetchMock.mockResolvedValue(jsonResponse(body));
 
     const error = await fetchUserProfile(BASE).catch((e: unknown) => e);
 
