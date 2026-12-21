@@ -55,6 +55,18 @@ export function isDocumentModifiedError(error: unknown): error is ApiError {
 }
 
 /**
+ * 認証が必要な API が、未認証(ログインの期限切れなど)を理由に断ったかを返す。
+ *
+ * 状態コードだけで判定する。エラーの文言に `401` が含まれるかどうかでは判定しない。
+ *
+ * @param error - 捕捉したエラー。
+ * @returns 状態コードが 401 の `ApiError` なら `true`。
+ */
+export function isUnauthorizedError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 401;
+}
+
+/**
  * `Retry-After` ヘッダーの値を、秒数として読む。
  *
  * 秒数の形式のみを扱い、日時の形式や不正な値は `undefined` とする。

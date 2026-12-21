@@ -13,6 +13,7 @@ import {
   fetchUserTokens,
   getApiBaseUrl,
 } from '../../lib/api';
+import { isUnauthorizedError } from '../../lib/api/errors';
 import { KeyIcon } from '../svg/ActionIcons';
 import { TokenCreateModal } from './TokenCreateModal';
 import { TokenList } from './TokenList';
@@ -87,9 +88,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
       setTokens(res.tokens);
     } catch (error) {
       console.error('PAT一覧の取得に失敗。', error);
-      const isAuthError =
-        (error as { status?: number })?.status === 401 ||
-        (error instanceof Error && error.message.includes('401'));
+      const isAuthError = isUnauthorizedError(error);
 
       if (isAuthError) {
         setIsSessionExpired(true);
@@ -134,9 +133,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
       setIsCreateOpen(false);
       setCreatedToken(newPat);
     } catch (error) {
-      const isAuthError =
-        (error as { status?: number })?.status === 401 ||
-        (error instanceof Error && error.message.includes('401'));
+      const isAuthError = isUnauthorizedError(error);
       if (isAuthError) {
         setIsSessionExpired(true);
       }
@@ -154,9 +151,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
       setTokens((prev) => prev.filter((t) => t.id !== tokenId));
     } catch (error) {
       console.error('トークン失効エラー。', error);
-      const isAuthError =
-        (error as { status?: number })?.status === 401 ||
-        (error instanceof Error && error.message.includes('401'));
+      const isAuthError = isUnauthorizedError(error);
       if (isAuthError) {
         setIsSessionExpired(true);
         setErrorMessage(
