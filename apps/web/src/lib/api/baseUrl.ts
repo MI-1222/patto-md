@@ -2,6 +2,33 @@
  * API の接続先 (ベース URL と fetch 関数) の解決。
  */
 
+/** 接続先が設定されていないときの、ローカル開発用の既定のベース URL。 */
+const DEFAULT_API_BASE_URL = 'http://localhost:8787';
+
+/**
+ * ベース URL の末尾のスラッシュを取り除く。
+ *
+ * @param url - ベース URL。
+ * @returns 末尾のスラッシュが無い URL。
+ */
+function stripTrailingSlashes(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+/**
+ * 環境変数の値を、ベース URL として読む。
+ *
+ * @param value - 環境変数の値。
+ * @returns 前後の空白と末尾のスラッシュを除いた URL。空や文字列でない場合は `null`。
+ */
+function readEnvBaseUrl(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? stripTrailingSlashes(trimmed) : null;
+}
+
 /**
  * APIのエンドポイントベースURLを取得する。
  * 環境変数 `PUBLIC_API_URL` が設定されている場合は優先して使用し、
@@ -14,17 +41,15 @@ export function getApiBaseUrl(): string {
     typeof globalThis !== 'undefined' &&
     (globalThis as unknown as { __PATTO_API_URL__?: string }).__PATTO_API_URL__
   ) {
-    return (
-      globalThis as unknown as { __PATTO_API_URL__?: string }
-    ).__PATTO_API_URL__!.replace(/\/+$/, '');
+    return stripTrailingSlashes(
+      (globalThis as unknown as { __PATTO_API_URL__?: string })
+        .__PATTO_API_URL__!,
+    );
   }
 
-  const envUrl = import.meta.env?.PUBLIC_API_URL;
-  if (typeof envUrl === 'string' && envUrl.trim().length > 0) {
-    return envUrl.trim().replace(/\/+$/, '');
-  }
-
-  return 'http://localhost:8787';
+  return (
+    readEnvBaseUrl(import.meta.env?.PUBLIC_API_URL) ?? DEFAULT_API_BASE_URL
+  );
 }
 
 /**
@@ -38,10 +63,9 @@ export function getApiBaseUrl(): string {
  */
 export function resolveServerApiBaseUrl(locals?: unknown): string {
   if (import.meta.env.DEV) {
-    const devUrl = import.meta.env.PUBLIC_API_URL;
-    return typeof devUrl === 'string' && devUrl.trim().length > 0
-      ? devUrl.trim().replace(/\/+$/, '')
-      : 'http://localhost:8787';
+    return (
+      readEnvBaseUrl(import.meta.env.PUBLIC_API_URL) ?? DEFAULT_API_BASE_URL
+    );
   }
 
   const runtimeEnv = (
@@ -50,11 +74,7 @@ export function resolveServerApiBaseUrl(locals?: unknown): string {
 
   const runtimeUrl =
     runtimeEnv?.PUBLIC_API_URL || import.meta.env.PUBLIC_API_URL;
-  if (typeof runtimeUrl === 'string' && runtimeUrl.trim().length > 0) {
-    return runtimeUrl.trim().replace(/\/+$/, '');
-  }
-
-  return 'http://localhost:8787';
+  return readEnvBaseUrl(runtimeUrl) ?? DEFAULT_API_BASE_URL;
 }
 
 /**
