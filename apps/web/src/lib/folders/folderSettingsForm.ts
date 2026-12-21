@@ -2,6 +2,7 @@ import {
   folderSlugSchema,
   folderTagLimitSchema,
   folderTitleSchema,
+  isValidPasscodeLength,
   MAX_DESCRIPTION_LENGTH,
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
@@ -127,10 +128,7 @@ export function buildFolderUpdate(
   const isProtected = values.visibility === 'protected';
   const changesVisibility = values.visibility !== original.visibility;
   if (isProtected && (changesVisibility || passcode !== '')) {
-    if (
-      passcode.length < MIN_PASSCODE_LENGTH ||
-      passcode.length > MAX_PASSCODE_LENGTH
-    ) {
+    if (!isValidPasscodeLength(passcode)) {
       errors.passcode = `パスコードは ${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH} 文字で入力してください。`;
     } else {
       // 保護のままパスコードだけを変えるときは、公開範囲を送らない。

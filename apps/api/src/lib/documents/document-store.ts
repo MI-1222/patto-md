@@ -4,6 +4,7 @@ import {
   type OwnerProvider,
   generateCapabilityToken,
   hashToken,
+  isValidPasscodeLength,
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
 } from '@patto-md/shared';
@@ -208,11 +209,7 @@ export async function createDocument(
   } = input;
 
   if (visibility === 'protected') {
-    if (
-      !passcode ||
-      passcode.length < MIN_PASSCODE_LENGTH ||
-      passcode.length > MAX_PASSCODE_LENGTH
-    ) {
+    if (!passcode || !isValidPasscodeLength(passcode)) {
       throw new Error(
         `公開範囲に protected を指定する場合は、${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字のパスコードの指定が必須です。`,
       );

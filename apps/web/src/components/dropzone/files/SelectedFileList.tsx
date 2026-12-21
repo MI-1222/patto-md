@@ -1,6 +1,7 @@
 import { useState, useRef, type ReactNode } from 'react';
 import type { Root } from 'mdast';
 import {
+  isValidPasscodeLength,
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
   type DocumentVisibility,
@@ -276,9 +277,7 @@ export function SelectedFileList({
 
   /** パスコード保護設定時の入力値バリデーション。 */
   const isPasscodeValid =
-    visibility !== 'protected' ||
-    (passcode.trim().length >= MIN_PASSCODE_LENGTH &&
-      passcode.trim().length <= MAX_PASSCODE_LENGTH);
+    visibility !== 'protected' || isValidPasscodeLength(passcode.trim());
 
   /** ファイル構成要件(Markdown存在、制約違反なし、画像突合完了または未解決許容)の充足判定。 */
   const isFilesReady =

@@ -6,6 +6,7 @@ import {
   MAX_TOTAL_FILE_SIZE,
   MIN_PASSCODE_LENGTH,
   generatePlaceholderR2Key,
+  isValidPasscodeLength,
   type DocumentAttachmentCommit,
   type DocumentCommitRequest,
   type DocumentVisibility,
@@ -215,11 +216,7 @@ function resolveVisibility(options: PublishCommandOptions): {
   const passcode = options.passcode?.trim();
 
   if (options.passcode !== undefined) {
-    if (
-      !passcode ||
-      passcode.length < MIN_PASSCODE_LENGTH ||
-      passcode.length > MAX_PASSCODE_LENGTH
-    ) {
+    if (!passcode || !isValidPasscodeLength(passcode)) {
       throw new CliUserError(
         `パスコードは${MIN_PASSCODE_LENGTH}文字以上${MAX_PASSCODE_LENGTH}文字以下で指定してください。(指定文字数: ${passcode ? passcode.length : 0})`,
       );

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_PASSCODE_LENGTH, MIN_PASSCODE_LENGTH } from '../constants/auth.ts';
+import { isValidPasscodeLength } from '../utils/passcode.ts';
 import {
   DOCUMENT_VISIBILITIES,
   MAX_DESCRIPTION_LENGTH,
@@ -214,8 +215,7 @@ export const mcpPublishDocumentSchema = mcpPublishDocumentBaseSchema.refine(
     if (data.visibility === 'protected') {
       return (
         typeof data.passcode === 'string' &&
-        data.passcode.length >= MIN_PASSCODE_LENGTH &&
-        data.passcode.length <= MAX_PASSCODE_LENGTH
+        isValidPasscodeLength(data.passcode)
       );
     }
     return true;
