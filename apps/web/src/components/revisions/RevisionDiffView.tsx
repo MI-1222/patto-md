@@ -9,12 +9,12 @@ import {
 } from 'react';
 import {
   computeWordParts,
-  foldContextRows,
   type DiffChangeRow,
   type DiffContextRow,
   type DiffLine,
   type DiffResult,
 } from '../../lib/revisions/diff';
+import { foldContextRows } from '../../lib/revisions/diffFold';
 import { observeVisibleOnce } from '../../lib/revisions/visibilityObserver';
 
 /** 差分の表示形式。 */
