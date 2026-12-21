@@ -9,6 +9,7 @@ import {
   RATE_LIMIT_DOCUMENT_UPDATE_WINDOW_SECONDS,
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
+  resolveExpiryState,
   type DocumentRecord,
   type DocumentUpdateResponse,
 } from '@patto-md/shared';
@@ -93,6 +94,7 @@ function respondDocumentModified(c: Context<AppEnv>) {
  * `expectedUpdatedAt` を指定し、保存済みの更新日時と一致しない場合も、何も変更せず 409 を返す。
  * このときの応答は、`error.details.reason` が `document_modified` である。
  * 未指定の更新は、他の更新を検知せず上書きする。
+ * 有効期限を過ぎた文書は、猶予の期間内も含めて 403 を返し、何も変更しない。期限の延長は再公開 (`POST /:id/renew`) で行う。
  * 認可の後に削除された場合は 404、凍結された場合は 403 を返す。
  * 回数は、IP と PAT の利用者の単位で制限する。
  * 更新完了後は `Cache-Control: no-store` を返却する。
@@ -114,6 +116,13 @@ updateRouter.put(
   async (c) => {
     const authDoc = c.get('authDoc')!;
     const id = authDoc.id;
+
+    // 有効期限を過ぎた文書は、猶予の期間内も含めて更新させない。延長は再公開の経路だけで行う。
+    // 日時が不正な文書は、閲覧側と同じく猶予も過ぎたものとして扱う。
+    const expiryState = resolveExpiryState(authDoc.expires_at, new Date());
+    if (expiryState !== 'permanent' && expiryState !== 'active') {
+      return c.json(errorBody('このドキュメントは有効期限切れです。'), 403);
+    }
 
     // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
     if (isCollabLeaseActive(authDoc.collab_until)) {

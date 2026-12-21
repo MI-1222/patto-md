@@ -139,7 +139,8 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
       description: '保護された要約',
       content_r2_key: contentKey,
       status: 'published',
-      expires_at: '2026-12-31T00:00:00.000Z',
+      // 実行日に依存して期限切れにならないよう、現在からの相対で指定する。
+      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       edit_token_hash: editTokenHash,
       modify_token_hash: modifyTokenHash,
       owner_user_id: null,

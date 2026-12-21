@@ -840,7 +840,8 @@ describe('listFolders', () => {
     const { folder } = await createFolder(db, { ...BASE_INPUT, slug: 'notes' });
     insertDocument(sqlite, 'doc-live', folder.id);
     insertDocument(sqlite, 'doc-future', folder.id, {
-      expiresAt: '2027-01-01T00:00:00.000Z',
+      // 実行日に依存して期限切れにならないよう、現在からの相対で指定する。
+      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
     });
     insertDocument(sqlite, 'doc-old', folder.id, {
       expiresAt: '2020-01-01T00:00:00.000Z',
