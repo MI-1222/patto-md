@@ -1,14 +1,27 @@
 /**
  * 公開と更新のパイプラインが共有する工程。
  */
-import type { UploadSignFileItem } from '@patto-md/shared';
+import type {
+  DocumentOgpImage,
+  ExpirationPreset,
+  UploadSignFileItem,
+  UploadSignFileResponseItem,
+} from '@patto-md/shared';
+import type { ImageDestinationRef } from '@patto-md/shared/markdown';
 import { getBasename, type ResolvedAsset } from '../../markdown/reconcile';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   compressImagesConcurrently,
   type CompressedImageResult,
 } from '../../storage';
+import {
+  requestUploadSign,
+  uploadToR2,
+  type UploadSignDocumentAuth,
+} from '../client';
+import { replaceAssetUrls } from './assetUrls';
 import { resolveFileMimeType } from './fileMimeType';
+import { uploadOgpImage, type PreparedOgpImage } from './ogpImage';
 
 /** パイプラインの進捗情報。 */
 export interface PipelineProgressInfo {
@@ -111,4 +124,186 @@ export function buildAssetSignItems(
       type: mimeType,
     };
   });
+}
+
+/** 署名の発行からアップロードまでの設定。 */
+export interface SignAndUploadParams {
+  /** アップロードする画像 (同じファイルは 1 つにまとめてあること)。 */
+  assets: readonly ResolvedAsset[];
+  /** 相対パスから圧縮結果を引く表。 */
+  compressedAssetMap: ReadonlyMap<string, CompressedImageResult>;
+  /** 画像ごとの署名の要求 (`assets` と同じ順)。 */
+  assetSignItems: readonly UploadSignFileItem[];
+  /** 本文の署名の要求。`type` は、本文をアップロードするときの MIME タイプにも使う。 */
+  markdownSignItem: UploadSignFileItem;
+  /** 画像の URL を置換する前の本文。 */
+  markdownContent: string;
+  /** 本文から抽出した画像の参照。 */
+  imageRefs: readonly ImageDestinationRef[];
+  /** 照合の結果 (キー: `cleanPath`)。 */
+  resolved: ReadonlyMap<string, ResolvedAsset>;
+  /** 署名の要求で申告する有効期限プリセット。 */
+  expiration: ExpirationPreset | undefined;
+  /** Cloudflare Turnstile ボット検証トークン。 */
+  turnstileToken?: string;
+  /** 更新する文書の ID とトークン。公開では指定しない。 */
+  documentAuth?: UploadSignDocumentAuth;
+  /** 準備した OGP 画像。付けない場合は `null`。 */
+  ogpImage: PreparedOgpImage | null;
+  /** 接続先 API のベース URL。 */
+  baseUrl?: string;
+  /** 進捗の通知先。 */
+  onProgress?: PipelineProgressHandler;
+}
+
+/** 署名の発行からアップロードまでの結果。 */
+export interface SignAndUploadResult {
+  /** 本文の署名の情報。 */
+  markdownSign: UploadSignFileResponseItem;
+  /** 画像ごとの署名の情報 (キー: 相対パス)。 */
+  assetSignMap: Map<string, UploadSignFileResponseItem>;
+  /** 画像の URL を永続のパスへ置換した本文。 */
+  replacedMarkdown: string;
+  /** アップロードしたファイルの数 (画像と本文)。 */
+  totalUploads: number;
+  /**
+   * OGP 画像のアップロードの結果。確定の要求の直前に `await` する。
+   * 送信に失敗した場合と、署名の応答に画像の分が無い場合は `null` で、例外にはならない。
+   */
+  ogpUpload: Promise<DocumentOgpImage | null>;
+}
+
+/**
+ * 署名を発行し、本文の画像の URL を置換して、画像と本文を R2 へ並列にアップロードする。
+ *
+ * OGP 画像の送信は、本体の送信と並行して始め、完了の待ち合わせは呼び出し側へ任せる。
+ *
+ * @param params - 署名とアップロードの設定。
+ * @returns 署名の情報、置換後の本文、OGP 画像の送信の結果。
+ */
+export async function signAndUpload(
+  params: SignAndUploadParams,
+): Promise<SignAndUploadResult> {
+  const {
+    assets,
+    compressedAssetMap,
+    assetSignItems,
+    markdownSignItem,
+    markdownContent,
+    imageRefs,
+    resolved,
+    expiration,
+    turnstileToken,
+    documentAuth,
+    ogpImage,
+    baseUrl,
+    onProgress,
+  } = params;
+
+  onProgress?.({
+    stage: 'signing',
+    current: 0,
+    total: assets.length + 1,
+    message: '署名を発行中...',
+    percent: 25,
+  });
+
+  const signResponse = await requestUploadSign(
+    [...assetSignItems, markdownSignItem],
+    baseUrl,
+    turnstileToken,
+    expiration,
+    documentAuth,
+    ogpImage?.signRequest,
+  );
+  const signedFiles = signResponse.files;
+
+  const markdownSign = signedFiles[signedFiles.length - 1];
+  const assetSignMap = new Map<string, UploadSignFileResponseItem>();
+  assets.forEach((asset, index) => {
+    assetSignMap.set(asset.relativePath, signedFiles[index]);
+  });
+
+  const replacedMarkdown = replaceAssetUrls(
+    markdownContent,
+    imageRefs,
+    resolved,
+    new Map(
+      Array.from(assetSignMap, ([relativePath, sign]) => [
+        relativePath,
+        sign.r2Key,
+      ]),
+    ),
+  );
+
+  const replacedBlob = new Blob([replacedMarkdown], {
+    type: 'text/markdown; charset=utf-8',
+  });
+
+  const uploadTasks: {
+    name: string;
+    uploadUrl: string;
+    body: Blob | File;
+    mimeType: string;
+  }[] = [
+    ...assets.map((asset) => {
+      const sign = assetSignMap.get(asset.relativePath)!;
+      const compressed = compressedAssetMap.get(asset.relativePath);
+      const body = compressed ? compressed.blob : asset.file;
+      const mimeType = compressed?.wasCompressed
+        ? compressed.mimeType
+        : resolveFileMimeType(asset.file);
+      return {
+        name: sign.fileName,
+        uploadUrl: sign.uploadUrl,
+        body,
+        mimeType,
+      };
+    }),
+    {
+      name: markdownSign.fileName,
+      uploadUrl: markdownSign.uploadUrl,
+      body: replacedBlob,
+      mimeType: markdownSignItem.type,
+    },
+  ];
+
+  const totalUploads = uploadTasks.length;
+  let completedUploads = 0;
+
+  onProgress?.({
+    stage: 'uploading',
+    current: 0,
+    total: totalUploads,
+    message: `ファイルをアップロード中 (0/${totalUploads})...`,
+    percent: 30,
+  });
+
+  // 画像の送信の失敗は、公開と更新を止めない。本体の送信と並行して行う。
+  const ogpUpload = ogpImage
+    ? uploadOgpImage(ogpImage, signResponse.ogpImage)
+    : Promise.resolve(null);
+
+  await Promise.all(
+    uploadTasks.map(async (task) => {
+      await uploadToR2(task.uploadUrl, task.body, task.mimeType);
+      completedUploads++;
+      const percent = 30 + Math.floor((completedUploads / totalUploads) * 45);
+      onProgress?.({
+        stage: 'uploading',
+        current: completedUploads,
+        total: totalUploads,
+        message: `ファイルをアップロード中 (${completedUploads}/${totalUploads})...`,
+        percent,
+      });
+    }),
+  );
+
+  return {
+    markdownSign,
+    assetSignMap,
+    replacedMarkdown,
+    totalUploads,
+    ogpUpload,
+  };
 }

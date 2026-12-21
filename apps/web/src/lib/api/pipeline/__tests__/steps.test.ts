@@ -5,11 +5,21 @@ import {
   compressImagesConcurrently,
   type CompressedImageResult,
 } from '../../../storage';
+import { parseMarkdown } from '../../../markdown';
+import { requestUploadSign, uploadToR2 } from '../../client';
 import {
   buildAssetSignItems,
   optimizeAssets,
+  signAndUpload,
   type PipelineProgressInfo,
+  type SignAndUploadParams,
 } from '../steps';
+
+vi.mock('../../client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../client')>()),
+  requestUploadSign: vi.fn(),
+  uploadToR2: vi.fn(),
+}));
 
 vi.mock('../../../storage', () => ({
   assertCompressedImagesWithinSingleFileLimit: vi.fn(),
@@ -248,6 +258,348 @@ describe('公開と更新に共通の工程(src/lib/api/pipeline/steps.ts)', () 
       );
 
       expect(result.map((item) => item.name)).toEqual(['b.png', 'a.png']);
+    });
+  });
+
+  describe('signAndUpload', () => {
+    const markdownSignItem = {
+      name: 'doc.md',
+      size: 20,
+      type: 'text/markdown',
+    } as const;
+
+    /** 署名の応答の 1 件分を作る。 */
+    const signed = (name: string) => ({
+      fileId: `id-${name}`,
+      fileName: name,
+      r2Key: `permanent/uploads/id-${name}/${name}`,
+      uploadUrl: `https://r2.test/${name}`,
+    });
+
+    /** OGP 画像の準備結果を作る。 */
+    const ogpPrepared = () => ({
+      blob: new Blob(['ogp']),
+      signRequest: { name: 'og.png', size: 3, type: 'image/png' } as const,
+    });
+
+    /** 画像 1 枚と、それを参照する本文から、実行の設定を作る。 */
+    async function buildParams(
+      overrides: Partial<SignAndUploadParams> = {},
+    ): Promise<SignAndUploadParams> {
+      const markdownContent = '# 題名\n\n![図](a.png)\n';
+      const parseResult = await parseMarkdown(markdownContent);
+      const target = asset('a.png');
+      return {
+        assets: [target],
+        compressedAssetMap: new Map(),
+        assetSignItems: [{ name: 'a.png', size: 3, type: 'image/png' }],
+        markdownSignItem,
+        markdownContent,
+        imageRefs: parseResult.imageRefs,
+        resolved: new Map([['a.png', target]]),
+        expiration: '7days',
+        ogpImage: null,
+        ...overrides,
+      };
+    }
+
+    beforeEach(() => {
+      vi.mocked(requestUploadSign).mockReset();
+      vi.mocked(uploadToR2).mockReset();
+      vi.mocked(uploadToR2).mockResolvedValue(undefined);
+      vi.mocked(requestUploadSign).mockResolvedValue({
+        files: [signed('a.png'), signed('doc.md')],
+      });
+    });
+
+    it('画像と本文の署名の要求を、この順に 1 回で送信。', async () => {
+      const params = await buildParams({
+        turnstileToken: 'ts-token',
+        documentAuth: { documentId: 'doc-1', token: 'pt_mod_x' },
+        baseUrl: 'https://api.test',
+      });
+
+      await signAndUpload(params);
+
+      expect(requestUploadSign).toHaveBeenCalledTimes(1);
+      expect(requestUploadSign).toHaveBeenCalledWith(
+        [{ name: 'a.png', size: 3, type: 'image/png' }, markdownSignItem],
+        'https://api.test',
+        'ts-token',
+        '7days',
+        { documentId: 'doc-1', token: 'pt_mod_x' },
+        undefined,
+      );
+    });
+
+    it('OGP 画像がある場合は、その署名の要求を添える。', async () => {
+      const ogpImage = ogpPrepared();
+
+      await signAndUpload(await buildParams({ ogpImage }));
+
+      expect(vi.mocked(requestUploadSign).mock.calls[0][5]).toEqual(
+        ogpImage.signRequest,
+      );
+    });
+
+    it('画像の URL を署名のキーへ置換した本文を、本文の署名先へアップロード。', async () => {
+      const result = await signAndUpload(await buildParams());
+
+      expect(result.replacedMarkdown).toContain(
+        '/api/assets/permanent/uploads/id-a.png/a.png',
+      );
+      const markdownCall = vi
+        .mocked(uploadToR2)
+        .mock.calls.find(([url]) => url === 'https://r2.test/doc.md')!;
+      expect(markdownCall[2]).toBe('text/markdown');
+      expect(await (markdownCall[1] as Blob).text()).toBe(
+        result.replacedMarkdown,
+      );
+      expect(result.markdownSign.fileName).toBe('doc.md');
+      expect(result.assetSignMap.get('a.png')?.fileId).toBe('id-a.png');
+      expect(result.totalUploads).toBe(2);
+    });
+
+    it('圧縮した画像は、圧縮後の実体と MIME タイプでアップロード。', async () => {
+      const compressedResult = compressed('a.webp');
+      const params = await buildParams({
+        compressedAssetMap: new Map([['a.png', compressedResult]]),
+      });
+
+      await signAndUpload(params);
+
+      const assetCall = vi
+        .mocked(uploadToR2)
+        .mock.calls.find(([url]) => url === 'https://r2.test/a.png')!;
+      expect(assetCall[1]).toBe(compressedResult.blob);
+      expect(assetCall[2]).toBe('image/webp');
+    });
+
+    it('署名、アップロードの開始、各ファイルの完了を、この順に通知。', async () => {
+      const events: PipelineProgressInfo[] = [];
+
+      await signAndUpload({
+        ...(await buildParams()),
+        onProgress: (progress) => events.push(progress),
+      });
+
+      expect(events).toEqual([
+        {
+          stage: 'signing',
+          current: 0,
+          total: 2,
+          message: '署名を発行中...',
+          percent: 25,
+        },
+        {
+          stage: 'uploading',
+          current: 0,
+          total: 2,
+          message: 'ファイルをアップロード中 (0/2)...',
+          percent: 30,
+        },
+        {
+          stage: 'uploading',
+          current: 1,
+          total: 2,
+          message: 'ファイルをアップロード中 (1/2)...',
+          percent: 52,
+        },
+        {
+          stage: 'uploading',
+          current: 2,
+          total: 2,
+          message: 'ファイルをアップロード中 (2/2)...',
+          percent: 75,
+        },
+      ]);
+    });
+
+    it('OGP 画像がない場合は、OGP 画像の送信の結果が null。', async () => {
+      const result = await signAndUpload(await buildParams());
+
+      await expect(result.ogpUpload).resolves.toBeNull();
+    });
+
+    it('OGP 画像を署名先へ送信し、確定の要求に使う内容を返却。', async () => {
+      vi.mocked(requestUploadSign).mockResolvedValue({
+        files: [signed('a.png'), signed('doc.md')],
+        ogpImage: signed('og.png'),
+      });
+
+      const result = await signAndUpload(
+        await buildParams({ ogpImage: ogpPrepared() }),
+      );
+
+      await expect(result.ogpUpload).resolves.toEqual({
+        r2Key: 'permanent/uploads/id-og.png/og.png',
+        fileSize: 3,
+      });
+      expect(uploadToR2).toHaveBeenCalledWith(
+        'https://r2.test/og.png',
+        expect.any(Blob),
+        'image/png',
+      );
+    });
+
+    it('OGP 画像の送信が失敗しても、例外にせず null を返却。', async () => {
+      vi.mocked(requestUploadSign).mockResolvedValue({
+        files: [signed('a.png'), signed('doc.md')],
+        ogpImage: signed('og.png'),
+      });
+      vi.mocked(uploadToR2).mockImplementation(async (url) => {
+        if (String(url).endsWith('og.png')) {
+          throw new Error('送信に失敗');
+        }
+      });
+
+      const result = await signAndUpload(
+        await buildParams({ ogpImage: ogpPrepared() }),
+      );
+
+      await expect(result.ogpUpload).resolves.toBeNull();
+    });
+
+    it('画像が複数ある場合は、署名の応答を要求と同じ順に画像と対応づけ、最後を本文とする。', async () => {
+      const first = asset('a.png');
+      const second = asset('b.png');
+      vi.mocked(requestUploadSign).mockResolvedValue({
+        files: [signed('a.png'), signed('b.png'), signed('doc.md')],
+      });
+
+      const result = await signAndUpload(
+        await buildParams({
+          assets: [first, second],
+          assetSignItems: [
+            { name: 'a.png', size: 3, type: 'image/png' },
+            { name: 'b.png', size: 3, type: 'image/png' },
+          ],
+          resolved: new Map([
+            ['a.png', first],
+            ['b.png', second],
+          ]),
+        }),
+      );
+
+      expect(result.assetSignMap.get('a.png')?.fileName).toBe('a.png');
+      expect(result.assetSignMap.get('b.png')?.fileName).toBe('b.png');
+      expect(result.markdownSign.fileName).toBe('doc.md');
+      expect(result.totalUploads).toBe(3);
+    });
+
+    it('圧縮の結果を採用しなかった画像は、圧縮結果の実体と、原本の MIME タイプでアップロード。', async () => {
+      const notAdopted = { ...compressed('a.png'), wasCompressed: false };
+
+      await signAndUpload(
+        await buildParams({
+          compressedAssetMap: new Map([['a.png', notAdopted]]),
+        }),
+      );
+
+      const assetCall = vi
+        .mocked(uploadToR2)
+        .mock.calls.find(([url]) => url === 'https://r2.test/a.png')!;
+      expect(assetCall[1]).toBe(notAdopted.blob);
+      expect(assetCall[2]).toBe('image/png');
+    });
+
+    it('圧縮の結果が無い画像は、原本の実体と MIME タイプでアップロード。', async () => {
+      const params = await buildParams();
+
+      await signAndUpload(params);
+
+      const assetCall = vi
+        .mocked(uploadToR2)
+        .mock.calls.find(([url]) => url === 'https://r2.test/a.png')!;
+      expect(assetCall[1]).toBe(params.assets[0].file);
+      expect(assetCall[2]).toBe('image/png');
+    });
+
+    it('本文の署名の要求の MIME タイプを、本文のアップロードにも使用。', async () => {
+      await signAndUpload(
+        await buildParams({
+          markdownSignItem: { ...markdownSignItem, type: 'text/plain' },
+        }),
+      );
+
+      const markdownCall = vi
+        .mocked(uploadToR2)
+        .mock.calls.find(([url]) => url === 'https://r2.test/doc.md')!;
+      expect(markdownCall[2]).toBe('text/plain');
+    });
+
+    it('すべてのアップロードを、完了を待たずに同時に開始。', async () => {
+      const releases: Array<() => void> = [];
+      vi.mocked(uploadToR2).mockImplementation(
+        () => new Promise<void>((resolve) => releases.push(resolve)),
+      );
+
+      const pending = signAndUpload(await buildParams());
+      await vi.waitFor(() => expect(uploadToR2).toHaveBeenCalledTimes(2));
+      releases.forEach((release) => release());
+
+      await expect(pending).resolves.toMatchObject({ totalUploads: 2 });
+    });
+
+    it('OGP 画像の送信を、本体のアップロードの完了を待たずに開始。', async () => {
+      vi.mocked(requestUploadSign).mockResolvedValue({
+        files: [signed('a.png'), signed('doc.md')],
+        ogpImage: signed('og.png'),
+      });
+      const releases: Array<() => void> = [];
+      vi.mocked(uploadToR2).mockImplementation(
+        () => new Promise<void>((resolve) => releases.push(resolve)),
+      );
+
+      const pending = signAndUpload(
+        await buildParams({ ogpImage: ogpPrepared() }),
+      );
+      await vi.waitFor(() => expect(uploadToR2).toHaveBeenCalledTimes(3));
+      expect(vi.mocked(uploadToR2).mock.calls.map(([url]) => url)).toContain(
+        'https://r2.test/og.png',
+      );
+      releases.forEach((release) => release());
+
+      await expect(pending).resolves.toBeDefined();
+    });
+
+    it('署名の応答に OGP 画像の分が無い場合は、送信せずに null を返却。', async () => {
+      const result = await signAndUpload(
+        await buildParams({ ogpImage: ogpPrepared() }),
+      );
+
+      await expect(result.ogpUpload).resolves.toBeNull();
+      expect(uploadToR2).toHaveBeenCalledTimes(2);
+    });
+
+    it('更新する文書の指定が無い場合は、署名の要求にも指定を付けない。', async () => {
+      await signAndUpload(await buildParams());
+
+      expect(requestUploadSign).toHaveBeenCalledWith(
+        expect.anything(),
+        undefined,
+        undefined,
+        '7days',
+        undefined,
+        undefined,
+      );
+    });
+
+    it('本体のアップロードが失敗した場合は、その例外を送出。', async () => {
+      vi.mocked(uploadToR2).mockRejectedValue(new Error('アップロード失敗'));
+
+      await expect(signAndUpload(await buildParams())).rejects.toThrow(
+        'アップロード失敗',
+      );
+    });
+
+    it('署名の発行が失敗した場合は、アップロードせずにその例外を送出。', async () => {
+      vi.mocked(requestUploadSign).mockRejectedValue(new Error('署名失敗'));
+
+      await expect(signAndUpload(await buildParams())).rejects.toThrow(
+        '署名失敗',
+      );
+      expect(uploadToR2).not.toHaveBeenCalled();
     });
   });
 });

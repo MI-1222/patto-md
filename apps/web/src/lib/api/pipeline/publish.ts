@@ -7,24 +7,20 @@ import {
   type DocumentVisibility,
   type ExpirationPreset,
   type UploadSignFileItem,
-  type UploadSignFileResponseItem,
 } from '@patto-md/shared';
-import { requestUploadSign, uploadToR2, commitDocument } from '../client';
+import { commitDocument } from '../client';
 import type { MarkdownParseResult } from '@patto-md/shared/markdown';
 import { extractDescription } from '../../markdown/description';
 import type { ReconciliationResult } from '../../markdown/reconcile';
 import type { ParsedFiles } from '../../publish/types';
 import { assessPublishFiles } from './publishFiles';
-import {
-  isOgpImageRejectedError,
-  prepareOgpImage,
-  uploadOgpImage,
-} from './ogpImage';
-import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
+import { isOgpImageRejectedError, prepareOgpImage } from './ogpImage';
+import { measureReplacedMarkdownSize } from './assetUrls';
 import { resolveFileMimeType } from './fileMimeType';
 import {
   buildAssetSignItems,
   optimizeAssets,
+  signAndUpload,
   type PipelineProgressInfo,
 } from './steps';
 
@@ -187,113 +183,27 @@ export async function executePublishPipeline(
           description: docDescription,
         });
 
-  onProgress?.({
-    stage: 'signing',
-    current: 0,
-    total: uniqueResolvedAssets.length + 1,
-    message: '署名を発行中...',
-    percent: 25,
-  });
+  const markdownSignItem: UploadSignFileItem = {
+    name: markdownFile.file.name || 'content.md',
+    size: markdownSize,
+    type: resolveFileMimeType(markdownFile.file, 'text/markdown'),
+  };
 
-  const fileSignItems: UploadSignFileItem[] = [
-    ...assetSignItems,
-    {
-      name: markdownFile.file.name || 'content.md',
-      size: markdownSize,
-      type: resolveFileMimeType(markdownFile.file, 'text/markdown'),
-    },
-  ];
-
-  const signResponse = await requestUploadSign(
-    fileSignItems,
-    baseUrl,
-    turnstileToken,
-    expiration,
-    undefined,
-    ogpImage?.signRequest,
-  );
-  const signedFiles = signResponse.files;
-
-  const markdownSign = signedFiles[signedFiles.length - 1];
-  const assetSignMap = new Map<string, UploadSignFileResponseItem>();
-  uniqueResolvedAssets.forEach((asset, index) => {
-    assetSignMap.set(asset.relativePath, signedFiles[index]);
-  });
-
-  const replacedMarkdown = replaceAssetUrls(
-    markdownContent,
-    imageRefs,
-    reconciliation.resolved,
-    new Map(
-      Array.from(assetSignMap, ([relativePath, sign]) => [
-        relativePath,
-        sign.r2Key,
-      ]),
-    ),
-  );
-
-  const replacedBlob = new Blob([replacedMarkdown], {
-    type: 'text/markdown; charset=utf-8',
-  });
-
-  const uploadTasks: {
-    name: string;
-    uploadUrl: string;
-    body: Blob | File;
-    mimeType: string;
-  }[] = [
-    ...uniqueResolvedAssets.map((asset) => {
-      const sign = assetSignMap.get(asset.relativePath)!;
-      const compressed = compressedAssetMap.get(asset.relativePath);
-      const body = compressed ? compressed.blob : asset.file;
-      const mimeType = compressed?.wasCompressed
-        ? compressed.mimeType
-        : resolveFileMimeType(asset.file);
-      return {
-        name: sign.fileName,
-        uploadUrl: sign.uploadUrl,
-        body,
-        mimeType,
-      };
-    }),
-    {
-      name: markdownSign.fileName,
-      uploadUrl: markdownSign.uploadUrl,
-      body: replacedBlob,
-      mimeType: resolveFileMimeType(markdownFile.file, 'text/markdown'),
-    },
-  ];
-
-  const totalUploads = uploadTasks.length;
-  let completedUploads = 0;
-
-  onProgress?.({
-    stage: 'uploading',
-    current: 0,
-    total: totalUploads,
-    message: `ファイルをアップロード中 (0/${totalUploads})...`,
-    percent: 30,
-  });
-
-  // 画像の送信の失敗は、公開を止めない。本体の送信と並行して行う。
-  const ogpUpload = ogpImage
-    ? uploadOgpImage(ogpImage, signResponse.ogpImage)
-    : Promise.resolve(null);
-
-  await Promise.all(
-    uploadTasks.map(async (task) => {
-      await uploadToR2(task.uploadUrl, task.body, task.mimeType);
-      completedUploads++;
-      const percent = 30 + Math.floor((completedUploads / totalUploads) * 45);
-      onProgress?.({
-        stage: 'uploading',
-        current: completedUploads,
-        total: totalUploads,
-        message: `ファイルをアップロード中 (${completedUploads}/${totalUploads})...`,
-        percent,
-      });
-    }),
-  );
+  const { markdownSign, assetSignMap, totalUploads, ogpUpload } =
+    await signAndUpload({
+      assets: uniqueResolvedAssets,
+      compressedAssetMap,
+      assetSignItems,
+      markdownSignItem,
+      markdownContent,
+      imageRefs,
+      resolved: reconciliation.resolved,
+      expiration,
+      turnstileToken,
+      ogpImage,
+      baseUrl,
+      onProgress,
+    });
 
   onProgress?.({
     stage: 'committing',
