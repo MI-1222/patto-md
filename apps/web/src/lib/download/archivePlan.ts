@@ -1,3 +1,4 @@
+import { extensionForImageMimeType } from '@patto-md/shared';
 import {
   HOSTED_ASSET_PATH_PREFIX,
   normalizeMatchKey,
@@ -53,15 +54,6 @@ export interface PlanArchiveOptions {
 
 /** 画像として扱う拡張子と、MIME タイプから決める拡張子。ドロップの形式の判定と同じ範囲である。 */
 const IMAGE_EXTENSION_PATTERN = /\.(png|jpe?g|gif|webp|svg)$/i;
-
-/** MIME タイプから、足す拡張子を引く表。 */
-const EXTENSION_BY_MIME_TYPE: Readonly<Record<string, string>> = {
-  'image/png': '.png',
-  'image/jpeg': '.jpg',
-  'image/gif': '.gif',
-  'image/webp': '.webp',
-  'image/svg+xml': '.svg',
-};
 
 /** Windows が予約しているファイル名 (拡張子を除いた部分、大文字小文字を区別しない)。 */
 const WINDOWS_RESERVED_NAME =
@@ -297,7 +289,8 @@ function reserveAssetPath(
     name = 'image';
   }
   if (!IMAGE_EXTENSION_PATTERN.test(name)) {
-    name += EXTENSION_BY_MIME_TYPE[attachment.mimeType] ?? '';
+    const mimeExtension = extensionForImageMimeType(attachment.mimeType);
+    name += mimeExtension ? `.${mimeExtension}` : '';
   }
 
   const extensionMatch = IMAGE_EXTENSION_PATTERN.exec(name);

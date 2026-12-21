@@ -377,6 +377,20 @@ describe('planArchive 展開したフォルダの再ドロップ', () => {
     ]);
   });
 
+  it('拡張子の無いファイル名で、画像でない MIME タイプの場合は、拡張子を足さない。', async () => {
+    const items = [
+      attachment('a', 'u1', 'image/bmp'),
+      attachment('b', 'u2', 'constructor'),
+    ];
+
+    const plan = await planArchive(items.map(reference).join('\n'), items);
+
+    expect(plan.assets.map((asset) => asset.path)).toEqual([
+      'images/a',
+      'images/b',
+    ]);
+  });
+
   it('本文が NFC で、添付のキーが NFD の場合も、同じ画像として引く。', async () => {
     const item = {
       fileName: '\u30CF\u309A.png',

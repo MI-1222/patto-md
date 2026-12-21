@@ -22,6 +22,20 @@ export const EXTENSION_IMAGE_MIME_MAP: Record<string, AllowedImageMimeType> = {
   svg: 'image/svg+xml',
 };
 
+/**
+ * 画像MIMEタイプと、足す拡張子(`.` を除く)の対応マッピングテーブル。
+ *
+ * `EXTENSION_IMAGE_MIME_MAP` の逆引きで、JPEG だけは `jpeg` でなく `jpg` を用いる。
+ */
+export const IMAGE_EXTENSION_BY_MIME_MAP: Record<AllowedImageMimeType, string> =
+  {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+  };
+
 /** 拡張子とテキストMIMEタイプの対応マッピングテーブル。 */
 export const EXTENSION_TEXT_MIME_MAP: Record<string, 'text/markdown'> = {
   md: 'text/markdown',
@@ -71,6 +85,18 @@ export function resolveImageMimeType(
 
   const ext = (filePathOrName.split('.').pop() || '').toLowerCase();
   return EXTENSION_IMAGE_MIME_MAP[ext] ?? null;
+}
+
+/**
+ * 画像MIMEタイプから、ファイル名に足す拡張子(`.` を除く)を解決する。
+ *
+ * @param mime - 画像MIMEタイプ。大文字小文字は区別する。
+ * @returns 拡張子(例: `png`、`jpg`)。許可された画像MIMEタイプでない場合は null。
+ */
+export function extensionForImageMimeType(mime: string): string | null {
+  return isAllowedImageMimeType(mime)
+    ? IMAGE_EXTENSION_BY_MIME_MAP[mime]
+    : null;
 }
 
 /**
