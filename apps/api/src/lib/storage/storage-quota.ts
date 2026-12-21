@@ -9,7 +9,7 @@
  * リビジョンの大きさも、更新の時点の本文の大きさを記録するため、その分は 0 と数える。
  */
 
-import { calculateGraceCutoff } from '@patto-md/shared';
+import { BYTES_PER_MIB, calculateGraceCutoff } from '@patto-md/shared';
 
 /** 1 人が所有できる公開中の文書 (猶予の期間内の期限切れを含む) の数。 */
 export const MAX_DOCUMENTS_PER_OWNER = 500;
@@ -21,7 +21,7 @@ export const MAX_STORAGE_BYTES_PER_OWNER = 500 * 1024 * 1024;
 export const DOCUMENT_COUNT_EXCEEDED_MESSAGE = `保存できる文書数の上限 (${MAX_DOCUMENTS_PER_OWNER} 件) を超えます。不要な文書を削除してください。`;
 
 /** 保存容量の上限を超えるときの文言。 */
-export const STORAGE_EXCEEDED_MESSAGE = `保存容量の上限 (${MAX_STORAGE_BYTES_PER_OWNER / (1024 * 1024)} MB) を超えます。不要な文書を削除してください。`;
+export const STORAGE_EXCEEDED_MESSAGE = `保存容量の上限 (${MAX_STORAGE_BYTES_PER_OWNER / BYTES_PER_MIB} MB) を超えます。不要な文書を削除してください。`;
 
 /** 文書の所有者。 */
 export interface DocumentOwner {

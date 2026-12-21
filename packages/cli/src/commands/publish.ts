@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  BYTES_PER_MIB,
   MAX_PASSCODE_LENGTH,
   MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
@@ -399,7 +400,7 @@ function measureUpload(
 
   if (totalUploadSize > MAX_TOTAL_FILE_SIZE) {
     throw new CliUserError(
-      `全体の合計ファイルサイズ制限(30MB)を超過しています: ${(totalUploadSize / 1024 / 1024).toFixed(2)}MB`,
+      `全体の合計ファイルサイズ制限(30MB)を超過しています: ${(totalUploadSize / BYTES_PER_MIB).toFixed(2)}MB`,
     );
   }
   return { markdownByteLength, totalUploadSize };

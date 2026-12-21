@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  BYTES_PER_MIB,
   MAX_SINGLE_FILE_SIZE,
   resolveImageMimeType,
   type AllowedImageMimeType,
@@ -381,7 +382,7 @@ export async function extractAndResolveAssets(
           for (const rawPath of candidate.originalPaths) {
             invalidPaths.push({
               path: rawPath,
-              reason: `単一ファイルサイズ制限(10MB)を超過しています: ${(stats.size / 1024 / 1024).toFixed(2)}MB`,
+              reason: `単一ファイルサイズ制限(10MB)を超過しています: ${(stats.size / BYTES_PER_MIB).toFixed(2)}MB`,
             });
           }
           return null;

@@ -5,6 +5,7 @@ import {
   ALLOWED_TEXT_MIME_TYPES,
 } from '../constants/mime.ts';
 import {
+  BYTES_PER_MIB,
   MAX_ATTACHMENTS_PER_DOCUMENT,
   MAX_FILE_NAME_LENGTH,
   MAX_OGP_IMAGE_SIZE,
@@ -32,7 +33,7 @@ export const uploadSignFileItemSchema = z.object({
     .positive('ファイルサイズは正数である必要がある。')
     .max(
       MAX_SINGLE_FILE_SIZE,
-      `単一ファイルのサイズは最大${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MBまでである。`,
+      `単一ファイルのサイズは最大${MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB}MBまでである。`,
     ),
 
   /** ファイルのMIMEタイプ。 */
@@ -105,7 +106,7 @@ export const uploadSignRequestSchema = z.object({
         return totalSize <= MAX_TOTAL_FILE_SIZE;
       },
       {
-        message: `合計ファイルサイズは最大${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MBまでである。`,
+        message: `合計ファイルサイズは最大${MAX_TOTAL_FILE_SIZE / BYTES_PER_MIB}MBまでである。`,
       },
     ),
 

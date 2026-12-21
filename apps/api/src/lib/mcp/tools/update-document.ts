@@ -7,6 +7,7 @@ import type { Context } from 'hono';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Buffer } from 'node:buffer';
 import {
+  BYTES_PER_MIB,
   type DocumentVisibility,
   type FolderRecord,
   MAX_ATTACHMENTS_PER_DOCUMENT,
@@ -326,7 +327,7 @@ async function prepareContentAndAttachments(
     attachmentCount > MAX_ATTACHMENTS_PER_DOCUMENT
       ? `添付画像は 1 つの文書に ${MAX_ATTACHMENTS_PER_DOCUMENT} 件までです (更新後: ${attachmentCount} 件)。`
       : attachmentBytes > MAX_TOTAL_FILE_SIZE
-        ? `添付画像の合計サイズは 1 つの文書に ${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MB までです (更新後: ${(attachmentBytes / (1024 * 1024)).toFixed(1)}MB)。`
+        ? `添付画像の合計サイズは 1 つの文書に ${MAX_TOTAL_FILE_SIZE / BYTES_PER_MIB}MB までです (更新後: ${(attachmentBytes / BYTES_PER_MIB).toFixed(1)}MB)。`
         : null;
   if (attachmentLimitError) {
     await rollbackUploadedR2Objects(c.env.BUCKET, uploadedImageKeys);

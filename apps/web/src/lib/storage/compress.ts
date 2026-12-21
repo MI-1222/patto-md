@@ -43,7 +43,11 @@ export interface CompressedImageResult {
   wasCompressed: boolean;
 }
 
-import { MAX_SINGLE_FILE_SIZE, MAX_TOTAL_FILE_SIZE } from '@patto-md/shared';
+import {
+  BYTES_PER_MIB,
+  MAX_SINGLE_FILE_SIZE,
+  MAX_TOTAL_FILE_SIZE,
+} from '@patto-md/shared';
 
 /** 規定の最大長辺ピクセル数 (1920px)。 */
 export const DEFAULT_MAX_DIMENSION = 1920;
@@ -126,8 +130,8 @@ export function assertCompressedImagesWithinSingleFileLimit(
     (result) => result.size > MAX_SINGLE_FILE_SIZE,
   );
   if (oversized) {
-    const sizeInMegabytes = (oversized.size / 1024 / 1024).toFixed(2);
-    const limitInMegabytes = MAX_SINGLE_FILE_SIZE / 1024 / 1024;
+    const sizeInMegabytes = (oversized.size / BYTES_PER_MIB).toFixed(2);
+    const limitInMegabytes = MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB;
     throw new Error(
       `画像「${oversized.fileName}」のサイズ(${sizeInMegabytes}MB)が1ファイルの上限(${limitInMegabytes}MB)を超過しています。`,
     );

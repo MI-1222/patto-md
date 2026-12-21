@@ -6,6 +6,7 @@
 
 import { Buffer } from 'node:buffer';
 import {
+  BYTES_PER_MIB,
   EDIT_OUTSIDE_PROTECTED_FOLDERS_MESSAGE,
   type FolderRecord,
   MAX_MCP_CONTENT_BYTES,
@@ -108,7 +109,7 @@ export async function findMcpStorageQuotaError(
 }
 
 /** 置換後の本文が上限を超えた場合の、ツールのエラーメッセージ。 */
-export const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / (1024 * 1024)}MiBまでです。`;
+export const REPLACED_CONTENT_TOO_LARGE_MESSAGE = `画像パスを置換した後の本文は最大${MAX_MCP_CONTENT_BYTES / BYTES_PER_MIB}MiBまでです。`;
 
 /**
  * 画像パスを置換した後の本文が、MCP の本文の上限を超えるかを判定する。
