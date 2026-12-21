@@ -7,19 +7,17 @@
  * 殻で扱えない場合は `null` を返し、呼び出し側が従来の SSR の処理へ渡す。
  */
 
+import { ApiError, fetchFolder, ProtectedFolderError } from '../api/client';
 import {
-  ApiError,
-  fetchFolder,
-  getFetcher,
-  ProtectedFolderError,
-  resolveServerApiBaseUrl,
-} from '../api/client';
-import {
-  createCanonicalRedirectResponse,
-  resolveCanonicalRedirect,
-} from '../site/canonical-redirect';
+  createShellHtmlResponse,
+  fetchShellTemplate,
+  isShellRequest,
+  resolveRuntimeApiUrl,
+  resolveShellApi,
+  resolveShellRedirect,
+  type ShellEnv,
+} from './shellCommon';
 import { buildShellHtml } from './shellTemplate';
-import type { ViewerShellEnv } from './viewerShellHandler';
 import {
   buildFolderPath,
   parseFolderSlugFromPath,
@@ -62,9 +60,9 @@ const DEFAULT_IMAGE_PATH = '/ogp.jpeg';
  */
 export async function handleFolderShell(
   request: Request,
-  env: ViewerShellEnv,
+  env: ShellEnv,
 ): Promise<Response | null> {
-  if (env.VIEWER_SHELL !== '1' || request.method !== 'GET') {
+  if (!isShellRequest(request, env)) {
     return null;
   }
 
@@ -74,18 +72,12 @@ export async function handleFolderShell(
     return null;
   }
 
-  // Astro のミドルウェアを通らないため、`workers.dev` から正規のオリジンへの転送を、ここでも行う。
-  const redirect = resolveCanonicalRedirect(
-    request.url,
-    request.method,
-    env.FRONTEND_ORIGIN,
-  );
+  const redirect = resolveShellRedirect(request, env);
   if (redirect) {
-    return createCanonicalRedirectResponse(redirect);
+    return redirect;
   }
 
-  const locals = { runtime: { env } };
-  const apiBaseUrl = resolveServerApiBaseUrl(locals);
+  const { apiBaseUrl, fetcher } = resolveShellApi(env);
 
   let canonicalSlug = slug;
   let title: string | undefined;
@@ -96,7 +88,7 @@ export async function handleFolderShell(
     const result = await fetchFolder({
       slug,
       baseUrl: apiBaseUrl,
-      customFetch: getFetcher(locals),
+      customFetch: fetcher,
     });
     canonicalSlug = result.data.slug;
     title = result.data.title;
@@ -128,21 +120,18 @@ export async function handleFolderShell(
     });
   }
 
-  let template: Response;
-  try {
-    template = await env.ASSETS.fetch(new URL(FOLDER_SHELL_ASSET_PATH, url));
-  } catch (error) {
-    console.error('フォルダの殻の HTML の取得に失敗:', error);
-    return null;
-  }
-  if (!template.ok) {
+  const template = await fetchShellTemplate(
+    env,
+    url,
+    FOLDER_SHELL_ASSET_PATH,
+    'フォルダの殻の HTML の取得に失敗:',
+  );
+  if (!template) {
     return null;
   }
 
   let html: string;
   try {
-    // 実行時の API の URL がある場合だけ、ビルド時に埋め込んだ接続先を上書きする。
-    const runtimeApiUrl = env.PUBLIC_API_URL?.trim().replace(/\/+$/, '');
     html = buildShellHtml(
       await template.text(),
       {
@@ -154,21 +143,15 @@ export async function handleFolderShell(
         canonicalUrl: new URL(buildFolderPath(canonicalSlug), url).href,
         ogType: 'website',
       },
-      { apiBaseUrl: runtimeApiUrl || undefined },
+      { apiBaseUrl: resolveRuntimeApiUrl(env) },
     );
   } catch (error) {
     console.error('フォルダの殻の組み立てに失敗:', error);
     return null;
   }
 
-  return new Response(html, {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      // 全体公開などは API が決めた期間、保護のフォルダは保存させない。
-      'Cache-Control': cacheControl ?? 'no-store',
-    },
-  });
+  // 全体公開などは API が決めた期間、保護のフォルダは保存させない。
+  return createShellHtmlResponse(html, cacheControl);
 }
 
 /**
@@ -179,7 +162,7 @@ export async function handleFolderShell(
  * @returns 状態 404 の応答。ページを取得できない場合は `null` (従来の SSR が 404 を描画する)。
  */
 async function createNotFoundResponse(
-  env: ViewerShellEnv,
+  env: ShellEnv,
   url: URL,
 ): Promise<Response | null> {
   try {
