@@ -13,7 +13,8 @@ import type {
   DocumentRenewResponse,
   ExpirationPreset,
 } from '@patto-md/shared';
-import { ApiError, getApiBaseUrl, parseRetryAfterSeconds } from './client';
+import { getApiBaseUrl } from './client';
+import { request as sendApiRequest } from './request';
 
 /** 要求の設定。 */
 export interface RequestOptions {
@@ -40,7 +41,7 @@ export interface RequestOptions {
  * @returns 解析した応答の本文。
  * @throws {ApiError} 失敗したとき。接続に失敗した場合のステータスは 0。
  */
-export async function sendRequest<T>(options: RequestOptions): Promise<T> {
+export function sendRequest<T>(options: RequestOptions): Promise<T> {
   const {
     method,
     documentId,
@@ -50,58 +51,13 @@ export async function sendRequest<T>(options: RequestOptions): Promise<T> {
     baseUrl,
     operation,
   } = options;
-  const url = `${baseUrl}/api/documents/${encodeURIComponent(documentId)}${suffix}`;
-
-  const headers: Record<string, string> = {};
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'include',
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`${operation}APIへの接続に失敗しました: ${detail}`, 0);
-  }
-
-  if (!response.ok) {
-    let message = `${operation}に失敗しました。`;
-    let details: unknown;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string; details?: unknown };
-      };
-      if (errorJson.error?.message) {
-        message = errorJson.error.message;
-      }
-      details = errorJson.error?.details;
-    } catch {
-      /* 本文を解釈できないときは、既定の文言を使う。 */
-    }
-    throw new ApiError(message, response.status, details, {
-      retryAfterSeconds: parseRetryAfterSeconds(
-        response.headers.get('Retry-After'),
-      ),
-    });
-  }
-
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new ApiError(
-      `${operation}の応答を解釈できませんでした。`,
-      response.status,
-    );
-  }
+  return sendApiRequest<T>({
+    url: `${baseUrl}/api/documents/${encodeURIComponent(documentId)}${suffix}`,
+    method,
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body,
+    operation,
+  });
 }
 
 /**

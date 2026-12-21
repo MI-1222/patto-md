@@ -341,10 +341,8 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       await act(async () => buttonByText('2 件を削除する', dialog())!.click());
 
       const headersOf = (id: string) =>
-        requests.find((r) => r.url.includes(id))?.init?.headers as Record<
-          string,
-          string
-        >;
+        (requests.find((r) => r.url.includes(id))?.init?.headers ??
+          {}) as Record<string, string>;
       expect(headersOf('mine12345678').Authorization).toBe(
         `Bearer ${EDIT_TOKEN}`,
       );

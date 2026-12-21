@@ -1715,7 +1715,7 @@ describe('DocumentActionBar の再公開と削除', () => {
 
     const init = requests[0].init;
     expect(
-      (init.headers as Record<string, string>).Authorization,
+      ((init.headers ?? {}) as Record<string, string>).Authorization,
     ).toBeUndefined();
     expect(init.credentials).toBe('include');
   });
