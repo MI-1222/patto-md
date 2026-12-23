@@ -624,6 +624,8 @@ export function SelectedFileList({
                                 src={blobUrl}
                                 alt={asset.relativePath}
                                 className="size-full object-cover"
+                                loading="lazy"
+                                decoding="async"
                               />
                             ) : (
                               <ImageSvg className="size-4" />
