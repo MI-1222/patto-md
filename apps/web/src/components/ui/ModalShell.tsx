@@ -19,8 +19,10 @@ export interface ModalShellProps {
   labelledBy: string;
   /** 説明の要素の `id`。 */
   describedBy?: string;
-  /** Esc キーか背景のクリックで閉じるときに呼ぶ。 */
-  onClose: () => void;
+  /** Esc キーか背景のクリックで閉じるときに呼ぶ。省くと、どちらでも閉じない。 */
+  onClose?: () => void;
+  /** 背景のクリックでも閉じるか。`false` にすると、Esc キーだけで閉じる。 */
+  closeOnBackdrop?: boolean;
   /** 送信中か。送信中は、Esc キーと背景のクリックで閉じない。 */
   isBusy?: boolean;
   /**
@@ -40,6 +42,7 @@ export interface ModalShellProps {
  * 開いている間は、Tab キーの移動をモーダルの中に閉じ込め、背景を不活性 (`inert`) にする。
  * 閉じたら、開く前の要素へフォーカスを戻す (`useModalFocus`)。
  * Esc キーと背景のクリックで閉じる。日本語の変換中の Esc キーと、中で押して背景の上で離した操作では閉じない。
+ * どちらで閉じるかは、`onClose` と `closeOnBackdrop` で絞れる。
  *
  * この部品を描画する側の `useEffect` は、この部品の後に実行されるため、そこで最初のフォーカスを移してもよい。
  * 中身の部品の `useEffect` と `autoFocus` は、この部品より先に動く。そこでフォーカスを移すと、戻し先を覚えられない。
@@ -50,6 +53,7 @@ export const ModalShell: FC<ModalShellProps> = ({
   labelledBy,
   describedBy,
   onClose,
+  closeOnBackdrop = true,
   isBusy = false,
   initialFocusSelectors,
   className = MODAL_OVERLAY_CLASS,
@@ -77,7 +81,7 @@ export const ModalShell: FC<ModalShellProps> = ({
     /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing && !isBusy) {
-        onClose();
+        onClose?.();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -98,11 +102,12 @@ export const ModalShell: FC<ModalShellProps> = ({
       }}
       onClick={(event) => {
         if (
+          closeOnBackdrop &&
           event.target === event.currentTarget &&
           isBackdropPressedRef.current &&
           !isBusy
         ) {
-          onClose();
+          onClose?.();
         }
         isBackdropPressedRef.current = false;
       }}

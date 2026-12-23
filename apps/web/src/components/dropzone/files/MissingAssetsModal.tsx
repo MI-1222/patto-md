@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { CloseSvg, WarningSvg, ImageSvg } from '../../svg/FileIcons';
 import { UploadSvg } from '../../svg/UploadIcon';
+import { ModalShell } from '../../ui/ModalShell';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   EXTENSION_IMAGE_MIME_MAP,
@@ -50,8 +51,6 @@ export function MissingAssetsModal({
 }: MissingAssetsModalProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  /** ダイアログの要素。候補を選んだ後のフォーカスの移し先。 */
-  const dialogRef = useRef<HTMLDivElement>(null);
 
   if (!isOpen) {
     return null;
@@ -89,13 +88,12 @@ export function MissingAssetsModal({
   };
 
   return (
-    <div
-      ref={dialogRef}
-      tabIndex={-1}
+    <ModalShell
+      labelledBy="missing-assets-title"
+      onClose={onClose}
+      closeOnBackdrop={false}
+      initialFocusSelectors={['[data-close]']}
       className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/75 p-4 backdrop-blur-xs outline-none"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="missing-assets-title"
     >
       <div className="relative w-full max-w-xl rounded-2xl border border-neutral-700 bg-neutral-900 p-6 shadow-2xl">
         {/* ヘッダー */}
@@ -118,6 +116,7 @@ export function MissingAssetsModal({
           </div>
 
           <button
+            data-close
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100"
@@ -178,10 +177,12 @@ export function MissingAssetsModal({
                             key={candidatePath}
                             type="button"
                             data-candidate
-                            onClick={() => {
+                            onClick={(event) => {
                               onSelectCandidate(asset.cleanPath, candidatePath);
                               // 選んだ項目は照合のやり直しで一覧から消えるため、フォーカスを失わないようにする。
-                              dialogRef.current?.focus();
+                              event.currentTarget
+                                .closest<HTMLElement>('[role="dialog"]')
+                                ?.focus();
                             }}
                             title={candidatePath}
                             aria-label={`${asset.cleanPath} の画像に ${candidatePath} を使う`}
@@ -243,6 +244,6 @@ export function MissingAssetsModal({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

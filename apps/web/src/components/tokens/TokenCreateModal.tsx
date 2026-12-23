@@ -8,6 +8,7 @@ import {
   type TokenScope,
 } from '@patto-md/shared';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
+import { ModalShell } from '../ui/ModalShell';
 
 /** トークン新規発行モーダルの `props` 定義。 */
 export interface TokenCreateModalProps {
@@ -122,16 +123,11 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-token-title"
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) {
-          handleClose();
-        }
-      }}
+    <ModalShell
+      labelledBy="create-token-title"
+      onClose={handleClose}
+      isBusy={isSubmitting}
+      initialFocusSelectors={['#token-name']}
     >
       <div className="w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
@@ -281,7 +277,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };
 

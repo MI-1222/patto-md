@@ -94,4 +94,15 @@ describe('モーダルの外枠 (`ModalShell`)', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('背景では閉じない指定の場合は、Esc キーだけで閉じる。', async () => {
+    await render({ closeOnBackdrop: false });
+    await mouse('mousedown', dialog());
+    await mouse('click', dialog());
+    expect(onClose).not.toHaveBeenCalled();
+
+    await pressEscape();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
