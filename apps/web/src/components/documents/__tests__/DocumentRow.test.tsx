@@ -172,6 +172,31 @@ describe('文書の行の完了のアイコン (`DocumentRow`)', () => {
     },
   );
 
+  it('完了の表示中に操作をやり直すと、やり直した時点から 2 秒間表示する。', async () => {
+    await act(async () => {
+      root.render(<DocumentRow document={sampleDocument} />);
+    });
+    const button = findTrigger();
+
+    vi.useFakeTimers();
+    await selectMenuItem('URLをコピー');
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+    });
+    await selectMenuItem('URLをコピー');
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+    });
+
+    expect(button.title).toBe('コピー完了');
+
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(button.title).toBe('その他の操作');
+  });
+
   /**
    * 層のクラスのうち、拡大縮小とぼかしのものを返す。
    *

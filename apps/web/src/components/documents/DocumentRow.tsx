@@ -13,6 +13,7 @@ import { foldTags } from '../../lib/documents/tagFold';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { formatDateTime } from '../../lib/format/dateTime';
 import { formatRelativeTime } from '../../lib/format/relativeTime';
+import { useTransientValue } from '../../lib/ui/useTransientValue';
 import {
   LinkIcon,
   MarkdownCopyIcon,
@@ -127,10 +128,10 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   onRenew,
   onDelete,
 }) => {
-  const [urlCopied, setUrlCopied] = useState<boolean>(false);
-  const [markdownCopied, setMarkdownCopied] = useState<boolean>(false);
+  /** 完了したばかりの操作。複数の操作が続けて完了した場合は、最後の操作になる。 */
+  const { value: completedAction, show: showCompletedAction } =
+    useTransientValue<'url' | 'markdown' | 'download'>(2000);
   const [isCopyingMarkdown, setIsCopyingMarkdown] = useState<boolean>(false);
-  const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
   /** 本文の取得、画像の取得、ダウンロードの失敗の案内。次の操作を始めると消す。 */
   const [fetchNotice, setFetchNotice] = useState<string | null>(null);
@@ -149,12 +150,11 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     try {
       const fullUrl = `${window.location.origin}${documentUrl}`;
       await navigator.clipboard.writeText(fullUrl);
-      setUrlCopied(true);
-      setTimeout(() => setUrlCopied(false), 2000);
+      showCompletedAction('url');
     } catch (error) {
       console.error('URLコピーに失敗。', error);
     }
-  }, [documentUrl]);
+  }, [documentUrl, showCompletedAction]);
 
   /**
    * ドキュメントのMarkdown本文を取得する。
@@ -188,14 +188,13 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         return;
       }
       await navigator.clipboard.writeText(fetched.content);
-      setMarkdownCopied(true);
-      setTimeout(() => setMarkdownCopied(false), 2000);
+      showCompletedAction('markdown');
     } catch (error) {
       console.error('Markdownコピーに失敗。', error);
     } finally {
       setIsCopyingMarkdown(false);
     }
-  }, [fetchMarkdown, isCopyingMarkdown]);
+  }, [fetchMarkdown, isCopyingMarkdown, showCompletedAction]);
 
   /**
    * ドキュメントを取得し、ローカルファイルとしてダウンロードする。
@@ -229,8 +228,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
       if (failureNotice) {
         setFetchNotice(failureNotice);
       }
-      setIsDownloaded(true);
-      setTimeout(() => setIsDownloaded(false), 2000);
+      showCompletedAction('download');
     } catch (error) {
       console.error('Markdownダウンロードに失敗。', error);
       setFetchNotice(
@@ -239,7 +237,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     } finally {
       setIsDownloading(false);
     }
-  }, [doc.title, fetchMarkdown, isDownloading]);
+  }, [doc.title, fetchMarkdown, isDownloading, showCompletedAction]);
 
   const remaining = useMemo(
     () => formatRemainingTime(doc.expiresAt),
@@ -256,13 +254,14 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   );
 
   /** コピーかダウンロードが完了したばかりか。「⋯」のボタンのアイコンをチェックにして示す。 */
-  const isActionDone = urlCopied || markdownCopied || isDownloaded;
+  const isActionDone = completedAction !== null;
   /** 「⋯」のボタンの説明。完了の直後は、完了した操作を示す。 */
-  const actionTriggerTitle = isDownloaded
-    ? 'ダウンロード完了'
-    : urlCopied || markdownCopied
-      ? 'コピー完了'
-      : 'その他の操作';
+  const actionTriggerTitle =
+    completedAction === 'download'
+      ? 'ダウンロード完了'
+      : completedAction
+        ? 'コピー完了'
+        : 'その他の操作';
 
   /** メニューの項目。操作の権限を持たない行には、整理、再公開、削除を出さない。 */
   const menuItems: RowActionMenuItem[] = [
