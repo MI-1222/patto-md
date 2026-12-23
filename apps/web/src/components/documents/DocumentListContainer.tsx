@@ -821,16 +821,27 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     currentUserKey,
   );
 
-  // URL で選ばれたフォルダの祖先は、開いて見えるようにする。
-  useEffect(() => {
-    if (!folderScope.folder || ownedFolders.length === 0) return;
+  /** 祖先を最後に開いた時点の、選択中のフォルダとフォルダの一覧。 */
+  const [revealed, setRevealed] = useState({
+    folder: '',
+    folders: ownedFolders,
+  });
+
+  // URL などで選ばれたフォルダの祖先は、描画の途中で開いて見えるようにする。
+  // 開くのは選択か一覧が変わったときだけで、その後に手で閉じた状態は保つ。
+  if (
+    revealed.folder !== folderScope.folder ||
+    revealed.folders !== ownedFolders
+  ) {
+    setRevealed({ folder: folderScope.folder, folders: ownedFolders });
     const ancestors = findAncestorIds(ownedFolders, folderScope.folder);
-    if (ancestors.length === 0) return;
-    setExpandedFolderIds((current) => {
-      if (ancestors.every((id) => current.has(id))) return current;
-      return new Set([...current, ...ancestors]);
-    });
-  }, [folderScope.folder, ownedFolders]);
+    if (ancestors.length > 0) {
+      setExpandedFolderIds((current) => {
+        if (ancestors.every((id) => current.has(id))) return current;
+        return new Set([...current, ...ancestors]);
+      });
+    }
+  }
 
   /** 左のツリーの行。開閉は取得済みの一覧から組み立てる。 */
   const ownedFolderRows = useMemo(
@@ -886,14 +897,19 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     );
   }, [items, searchQuery]);
 
-  // 一覧から外れた文書 (ページや絞り込みの切り替え) は、選択から外す。
-  useEffect(() => {
+  /** 選択 (`selectedIds`) を最後に整理した時点の、一覧のレスポンス。 */
+  const [selectionData, setSelectionData] = useState(currentData);
+
+  // 一覧から外れた文書 (ページや絞り込みの切り替え) は、描画の途中で選択から外す。
+  // 比較には `items` を使わない。レスポンスが無い間は描画ごとに別の空配列になり、更新が止まらないため。
+  if (selectionData !== currentData) {
+    setSelectionData(currentData);
     const listedIds = new Set(items.map((doc) => doc.id));
     setSelectedIds((previous) => {
       const next = new Set([...previous].filter((id) => listedIds.has(id)));
       return next.size === previous.size ? previous : next;
     });
-  }, [items]);
+  }
 
   /** 一覧に出ていて、選択している文書。検索で隠れた文書は含めない。 */
   const selectedDocs = filteredItems.filter((doc) => selectedIds.has(doc.id));

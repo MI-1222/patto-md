@@ -329,6 +329,20 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     expect(container.textContent).toContain('フォルダ: 第 1 四半期');
   });
 
+  it('選んだフォルダの祖先は、開いた後に手で閉じられる。', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/documents?mine=1&folder=slug-c&descendants=1',
+    );
+    await renderList();
+
+    await click(button('議事録を閉じる'));
+
+    expect(button('第 1 四半期')).toBeUndefined();
+    expect(button('議事録を開く')).toBeDefined();
+  });
+
   it('自分の文書のみを外すと、フォルダの絞り込みも外して全体の一覧へ戻る。', async () => {
     await renderList();
     await click(folderButton('その他'));
