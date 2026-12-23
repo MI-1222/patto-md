@@ -20,6 +20,7 @@ import {
   isDocumentReported,
   addReportedDocumentId,
 } from '../../lib/storage/reports';
+import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
 import {
   REPORT_DETAILS_INPUT_ID,
   REPORT_MODAL_TITLE_ID,
@@ -56,6 +57,8 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   /** 押下を始めた対象が `<dialog>` 自身 (カードの外側) だったかどうか。 */
   const isPressStartedOnBackdropRef = useRef(false);
+  /** 通報の完了後に、モーダルを自動で閉じるタイマー。 */
+  const closeTimeout = useResettableTimeout();
 
   // マウント時に当ブラウザでの通報履歴を確認する。
   useEffect(() => {
@@ -167,9 +170,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
       setSuccessMessage(response.message || '通報を受け付けました。');
 
       // 1.5秒後にモーダルを自動クローズ。
-      setTimeout(() => {
-        dialogRef.current?.close();
-      }, 1500);
+      closeTimeout.schedule(() => dialogRef.current?.close(), 1500);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : '通報の送信に失敗しました。';
