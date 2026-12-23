@@ -171,6 +171,7 @@ pnpm run docs
 ```
 
 - 設定はルートの`typedoc.config.mjs`にある。`apps/*`と`packages/*`の`src`に加えて、READMEと`docs/`の文書も出力する
+- `src/`, `scripts/`, `tests/helpers/`の下の`README.md`は、フォルダの並びに合わせた文書のページになる。ほかの場所にREADMEを増やすときは、`projectDocuments`の指定にも足す
 - docコメントの` ```mermaid `のコードブロックは図として描画される(`@boneskull/typedoc-plugin-mermaid`)。mermaidは出力に同梱し、CDNから読み込まない
 - 図はES moduleで読み込むため、`file://`で開くと描画されない。確認するときは、`api-docs/`をHTTPサーバーで配信する
 
