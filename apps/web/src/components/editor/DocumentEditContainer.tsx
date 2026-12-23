@@ -1168,9 +1168,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         </div>
       )}
 
-      <div className="flex border-b border-neutral-800 md:hidden">
+      {/* 広い幅では 2 つを並べて出すため、タブではなく、押した状態を持つボタンにする。 */}
+      <div
+        role="group"
+        aria-label="表示の切り替え"
+        className="flex border-b border-neutral-800 md:hidden"
+      >
         <button
           type="button"
+          aria-pressed={activeTab === 'edit'}
           onClick={() => setActiveTab('edit')}
           className={`flex-1 border-b-2 py-2 text-center text-sm font-medium transition-colors ${
             activeTab === 'edit'
@@ -1182,6 +1188,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         </button>
         <button
           type="button"
+          aria-pressed={activeTab === 'preview'}
           onClick={() => setActiveTab('preview')}
           className={`flex-1 border-b-2 py-2 text-center text-sm font-medium transition-colors ${
             activeTab === 'preview'

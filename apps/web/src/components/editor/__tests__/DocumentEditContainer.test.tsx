@@ -741,6 +741,13 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     });
     await wait();
     expect(renderMarkdown).not.toHaveBeenCalled();
+    const pressed = () =>
+      [
+        ...container.querySelectorAll(
+          '[role="group"][aria-label="表示の切り替え"] button',
+        ),
+      ].map((button) => button.getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['true', 'false']);
 
     await act(async () => {
       [...container.querySelectorAll('button')]
@@ -750,6 +757,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     await wait();
 
     expect(renderMarkdown).toHaveBeenCalledTimes(1);
+    expect(pressed()).toEqual(['false', 'true']);
   });
 
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {
