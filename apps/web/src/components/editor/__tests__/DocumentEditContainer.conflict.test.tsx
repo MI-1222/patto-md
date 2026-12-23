@@ -538,8 +538,27 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
       vi.mocked(executeUpdatePipeline).mock.calls[0][0].turnstileToken,
     ).toBe(`token-${turnstile.tokenCount.value}`);
     await clickButton('閉じる');
+    await clickButton('検証');
     await clickButton('更新を保存');
-    expect(lastUpdateParams().turnstileToken).toBeUndefined();
+    expect(lastUpdateParams().turnstileToken).toBe(
+      `token-${turnstile.tokenCount.value}`,
+    );
+  });
+
+  it('ボット検証のトークンが届くまで、保存のボタンを無効にして「認証中...」を表示することに成功。', async () => {
+    await renderContainer(baseDocument, 'site-key');
+    const saveButton = () =>
+      Array.from(container.querySelectorAll('button')).find((button) =>
+        /更新を保存|認証中/.test(button.textContent ?? ''),
+      )!;
+
+    expect(saveButton().disabled).toBe(true);
+    expect(saveButton().textContent).toContain('認証中...');
+
+    await clickButton('検証');
+
+    expect(saveButton().disabled).toBe(false);
+    expect(saveButton().textContent).toContain('更新を保存');
   });
 
   it('開始と終了の行だけを消して、区切りの行が残った本文は、保存を止めることに成功。', async () => {

@@ -46,6 +46,24 @@ export class UnresolvedImagesError extends Error {
   }
 }
 
+/**
+ * 新しい画像に、本文から参照していないものがあるため、更新を中止したことを表すエラー。
+ * 参照していない画像はアップロードされず、保存すると失われる。画面は `fileNames` を示し、参照するか外すかを求める。
+ */
+export class UnreferencedImagesError extends Error {
+  /** 参照していない画像のファイル名。新しい画像の並び順。 */
+  readonly fileNames: string[];
+
+  /**
+   * @param fileNames - 参照していない画像のファイル名。
+   */
+  constructor(fileNames: string[]) {
+    super('本文から参照していない新規追加画像が存在します。');
+    this.name = 'UnreferencedImagesError';
+    this.fileNames = fileNames;
+  }
+}
+
 /** 既存添付ファイル情報の定義。 */
 export interface ExistingAttachmentItem {
   /** 添付ファイルID。 */
@@ -161,6 +179,8 @@ export function resolveUpdateExpiration(params: {
  *
  * @param params - 更新実行パラメータ。
  * @returns ドキュメント更新レスポンス。
+ * @throws {UnreferencedImagesError} 本文から参照していない新しい画像がある場合。
+ * @throws {UnresolvedImagesError} 本文の画像が見つからず、そのまま保存することが許可されていない場合。
  */
 export async function executeUpdatePipeline(
   params: ExecuteUpdatePipelineParams,
@@ -186,14 +206,6 @@ export async function executeUpdatePipeline(
 
   if (markdownContent.trim().length === 0) {
     throw new Error('Markdown本文が入力されていません。');
-  }
-
-  /** 新規追加ファイルの生サイズ合計が安全上限(100MB)を超過していないかの事前検証。 */
-  const rawNewFilesSize = newFiles.reduce((sum, file) => sum + file.size, 0);
-  if (rawNewFilesSize > MAX_RAW_TOTAL_FILE_SIZE) {
-    throw new Error(
-      '追加ファイルの生合計サイズが上限(100MB)を超過しています。',
-    );
   }
 
   /** Markdown構文木の解析結果。 */
@@ -222,6 +234,22 @@ export async function executeUpdatePipeline(
 
   /** 新規画像参照と仮想ファイルの突合結果。 */
   const reconciliation = reconcileAssets(newImageRefs, virtualFiles);
+
+  // 未解決の判定より先に調べる。このエラーで中止すると画面の同意が取り消されるため、同意を求めた後には中止しない。
+  if (reconciliation.unused.length > 0) {
+    throw new UnreferencedImagesError(
+      reconciliation.unused.map((asset) => asset.relativePath),
+    );
+  }
+
+  /** 新規追加ファイル (すべて本文が参照している) の生サイズ合計が安全上限(100MB)を超過していないかの事前検証。 */
+  const rawNewFilesSize = newFiles.reduce((sum, file) => sum + file.size, 0);
+  if (rawNewFilesSize > MAX_RAW_TOTAL_FILE_SIZE) {
+    throw new Error(
+      '追加ファイルの生合計サイズが上限(100MB)を超過しています。',
+    );
+  }
+
   const missingPaths = reconciliation.missing.map((asset) => asset.cleanPath);
   const isMissingAllowed =
     allowIncompletePublish ||

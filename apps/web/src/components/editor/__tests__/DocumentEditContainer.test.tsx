@@ -7,6 +7,7 @@ import { DocumentEditContainer } from '../DocumentEditContainer';
 import { saveDocumentTokens } from '../../../lib/storage';
 import {
   executeUpdatePipeline,
+  UnreferencedImagesError,
   UnresolvedImagesError,
 } from '../../../lib/api/pipeline/update';
 import { buildImageMarkdown } from '../../../lib/editor/imageMarkdown';
@@ -379,6 +380,66 @@ describe('DocumentEditContainer 保護文書の編集', () => {
       ).toBe(`本文\n\n${buildImageMarkdown(fileName)}\n`);
     },
   );
+
+  /** 公開の文書の編集画面を描画し、新しい画像を足して、保存を押す。 */
+  async function addImageAndSave(file: File) {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    vi.stubGlobal('fetch', createFetchMock());
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{
+            ...unlockedDocument,
+            visibility: 'public',
+            content: '本文',
+            attachments: [],
+          }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    const fileInput =
+      container.querySelector<HTMLInputElement>('input[type="file"]');
+    Object.defineProperty(fileInput!, 'files', {
+      configurable: true,
+      value: [file],
+    });
+    await act(async () => {
+      fileInput!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const saveButton = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((button) => button.textContent?.includes('更新を保存'));
+    await act(async () => {
+      saveButton!.click();
+    });
+  }
+
+  it('30MB を超える新しい画像があっても、大きさは画面で判定せず、保存の処理に任せる。', async () => {
+    const file = new File(['a'], 'huge.png', { type: 'image/png' });
+    Object.defineProperty(file, 'size', { value: 31 * 1024 * 1024 });
+
+    await addImageAndSave(file);
+
+    expect(executeUpdatePipeline).toHaveBeenCalledTimes(1);
+  });
+
+  it('本文から参照していない画像で保存できなかった場合は、ファイル名と対処の方法を示す。', async () => {
+    vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
+      new UnreferencedImagesError(['unused.png']),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await addImageAndSave(new File(['a'], 'unused.png', { type: 'image/png' }));
+
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('unused.png');
+    expect(alert?.textContent).toContain('末尾に挿入');
+  });
 
   it.each([
     [false, false],
