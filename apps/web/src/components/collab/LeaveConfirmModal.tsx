@@ -25,7 +25,7 @@ export interface LeaveConfirmModalProps {
  *
  * ほかの参加者が残る場合は「退出」とし、退出しても相手の同時編集が続くことを添える。
  * 自分だけの場合は「終える」とし、この注記は出さない。
- * 開いた時点で、取りやめるボタンへフォーカスを移す。`Escape` で取りやめる。
+ * 開いた時点で、取りやめるボタンへフォーカスを移す。`Escape` で取りやめる。保存の完了を待つ間は、取りやめない。
  *
  * @param props - 未保存の編集の有無、ほかの参加者の有無、操作の通知。
  */
@@ -44,6 +44,7 @@ export function LeaveConfirmModal({
       labelledBy="collab-leave-title"
       describedBy="collab-leave-body"
       onClose={onCancel}
+      isBusy={busy}
       initialFocusSelectors={['[data-cancel]']}
       className={STATIC_MODAL_OVERLAY_CLASS}
     >
