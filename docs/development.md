@@ -40,6 +40,14 @@ flowchart LR
 
 依存の向きは`packages/shared`から`apps/api`, `apps/web`, `packages/cli` への一方向で、アプリどうしは参照しない。
 
+### ディレクトリのREADME
+
+`apps/`と`packages/`のソースのあるディレクトリには、`README.md`を置く。役割, ファイルの一覧, 関係図, 担当する範囲 を書く。
+
+- ファイルの追加, 削除, 改名や、役割の変更をしたときは、同じコミットで`README.md`と関係図を直す
+- `apps/web/src/pages/`と`apps/web/public/`には置かない。中のMarkdownがそのまま公開されるため。`pages/`の説明は`apps/web/src/README.md`に書く
+- ファイルの一覧, 下のディレクトリへのリンク, 相対リンクの指す先 は、`pnpm run test`の`scripts/readme.test.mjs`が検査する。説明文と関係図の内容は検査しない
+
 ## データの持ち方
 
 ### D1
