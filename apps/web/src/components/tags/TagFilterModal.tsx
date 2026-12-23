@@ -31,6 +31,7 @@ import {
   type TagCandidateScope,
 } from '../../lib/documents/tagCandidateCache';
 import { useNativeDialog } from '../../lib/ui/useNativeDialog';
+import { Tabs } from '../ui/Tabs';
 
 /** タグの絞り込みのモーダルの `props` 定義。 */
 export interface TagFilterModalProps {
@@ -63,6 +64,11 @@ export interface TagRemovalOptions {
 
 /** モーダルのタブ。 */
 type ModalTab = 'select' | 'expression';
+
+/** タブの要素の `id` の接頭辞。 */
+const TAB_ID_PREFIX = 'tag-filter-tab-';
+/** タブの内容の領域の `id`。 */
+const TAB_PANEL_ID = 'tag-filter-tab-panel';
 
 /** 候補の並び順。 */
 type SortOrder = 'count' | 'name';
@@ -244,13 +250,6 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     );
   };
 
-  const tabClass = (target: ModalTab) =>
-    `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
-      tab === target
-        ? 'border-blue-500 text-blue-400'
-        : 'border-transparent text-neutral-400 hover:text-neutral-200'
-    }`;
-
   return (
     <dialog
       {...dialogProps}
@@ -274,28 +273,40 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
           </button>
         </div>
 
-        <div role="tablist" className="flex border-b border-neutral-800 px-3">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'select'}
-            onClick={() => handleTabChange('select')}
-            className={tabClass('select')}
-          >
-            選んで絞り込む
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'expression'}
-            onClick={() => handleTabChange('expression')}
-            className={tabClass('expression')}
-          >
-            式で絞り込む(詳細設定)
-          </button>
-        </div>
+        <Tabs<ModalTab>
+          label="絞り込みの指定の方法"
+          items={[
+            {
+              id: 'select',
+              label: '選んで絞り込む',
+              elementId: `${TAB_ID_PREFIX}select`,
+              panelId: TAB_PANEL_ID,
+            },
+            {
+              id: 'expression',
+              label: '式で絞り込む(詳細設定)',
+              elementId: `${TAB_ID_PREFIX}expression`,
+              panelId: TAB_PANEL_ID,
+            },
+          ]}
+          selected={tab}
+          onSelect={handleTabChange}
+          className="flex border-b border-neutral-800 px-3"
+          tabClassName={(isSelected) =>
+            `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+              isSelected
+                ? 'border-blue-500 text-blue-400'
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`
+          }
+        />
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+        <div
+          id={TAB_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={`${TAB_ID_PREFIX}${tab}`}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5"
+        >
           {tab === 'select' ? (
             <>
               {chips.length > 0 && (
