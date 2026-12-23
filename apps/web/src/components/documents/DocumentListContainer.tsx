@@ -1,11 +1,4 @@
-import React, {
-  useRef,
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-  useTransition,
-} from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   EXPIRATION_APPROACHING_DAYS,
   EXPIRATION_GRACE_PERIOD_DAYS,
@@ -13,30 +6,20 @@ import {
   type DocumentListItem,
   type DocumentListResponse,
 } from '@patto-md/shared';
-import { fetchDocuments, getApiBaseUrl } from '../../lib/api';
-import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
-import {
-  getMyDocumentIds,
-  removeMyDocumentId,
-} from '../../lib/storage/myDocuments';
+import { getApiBaseUrl } from '../../lib/api';
+import { removeMyDocumentId } from '../../lib/storage/myDocuments';
 import {
   getDocumentTokens,
   removeDocumentTokens,
 } from '../../lib/storage/tokens';
-import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../lib/documents/headerNav';
-import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
 import { clearTagCandidates } from '../../lib/documents/tagCandidateCache';
 import {
   EMPTY_TAG_FILTER,
   isTagFilterActive,
-  parseTagFilterQuery,
-  tagFilterToQuery,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
 import {
-  applyDocumentListState,
   pageAfterRemoval,
-  parseDocumentListUrl,
   type DocumentListExpiry,
 } from '../../lib/documents/listUrl';
 import {
@@ -72,6 +55,7 @@ import { FolderScopeBar } from './FolderScopeBar';
 import { useBatchClaim } from './useBatchClaim';
 import { useBulkDownload } from './useBulkDownload';
 import { useDocumentSelection } from './useDocumentSelection';
+import { useDocumentList } from './useDocumentList';
 import { UnclaimedBanner } from './UnclaimedBanner';
 import { DocumentListPagination } from './DocumentListPagination';
 import {
@@ -91,9 +75,6 @@ type ActiveModal =
   | { kind: 'createFolder' }
   | { kind: 'organize' | 'renew' | 'delete'; document: DocumentListItem }
   | BulkAction;
-
-/** 一覧の対象の種別。`mine` は自分の文書だけに絞った一覧で、URL の `mine=1` に対応する。 */
-export type DocumentTab = 'all' | 'mine';
 
 /** ドキュメント一覧コンテナの `props` 定義。 */
 export interface DocumentListContainerProps {
@@ -125,27 +106,6 @@ interface FolderTarget {
   descendants: boolean;
 }
 
-/** 自分の文書の絞り込み(フォルダと有効期限の状態)。 */
-interface FolderScope extends FolderTarget {
-  /** 有効期限の状態での絞り込み。絞り込まないなら空。 */
-  expiry: DocumentListExpiry;
-}
-
-/** 初期データを持たない場合の、全体一覧の仮の内容。 */
-const EMPTY_LIST: DocumentListResponse = {
-  items: [],
-  page: 1,
-  limit: 12,
-  hasNext: false,
-};
-
-/** フォルダにも有効期限の状態にも絞り込まない状態。 */
-const NO_FOLDER_SCOPE: FolderScope = {
-  folder: '',
-  descendants: false,
-  expiry: '',
-};
-
 /** 有効期限の状態の絞り込みの選択肢。 */
 const EXPIRY_OPTIONS: ReadonlyArray<{
   value: Exclude<DocumentListExpiry, ''>;
@@ -165,57 +125,6 @@ const EXPIRY_OPTIONS: ReadonlyArray<{
 ];
 
 /**
- * 一覧を取得したときの絞り込みを表す鍵を作る。いまの絞り込みと違えば、取り直す。
- *
- * @param tag - タグの絞り込みの式。
- * @param scope - フォルダでの絞り込み。
- * @returns 絞り込みを区別する文字列。
- */
-function makeListKey(tag: string, scope: FolderScope): string {
-  return `${tag}\u0000${scope.folder}\u0000${scope.folder && scope.descendants ? 'tree' : 'self'}\u0000${scope.expiry}`;
-}
-
-/**
- * URLクエリパラメータと、自分の文書のみの絞り込み・ページ番号・タグとフォルダの絞り込みの状態を同期する。
- *
- * @param tab - 一覧の対象の種別。`mine` なら `mine=1` を付ける。
- * @param page - 現在のページ番号。
- * @param tagQuery - タグの絞り込みの式(`tag` パラメータの値)。空なら `tag` パラメータを消す。
- * @param scope - フォルダでの絞り込み。`mine` のときだけ URL へ載せる。
- * @param mode - 履歴の扱い。既定は新しい項目を積む。`replace` なら今の項目を置き換える。
- */
-function syncUrlState(
-  tab: DocumentTab,
-  page: number,
-  tagQuery = '',
-  scope: FolderScope = NO_FOLDER_SCOPE,
-  mode: 'push' | 'replace' = 'push',
-): void {
-  if (typeof window === 'undefined') return;
-
-  const params = applyDocumentListState(
-    new URLSearchParams(window.location.search),
-    {
-      mine: tab === 'mine',
-      page,
-      tag: tagQuery,
-      folder: scope.folder,
-      descendants: scope.descendants,
-      expiry: scope.expiry,
-    },
-  );
-  const queryString = params.toString();
-  const newUrl = `${window.location.pathname}${queryString ? `?${queryString}` : ''}`;
-  if (mode === 'replace') {
-    window.history.replaceState(null, '', newUrl);
-  } else {
-    window.history.pushState(null, '', newUrl);
-  }
-  // ヘッダーの強調を、書き換えた URL に合わせさせる。
-  window.dispatchEvent(new Event(DOCUMENT_LIST_URL_CHANGED_EVENT));
-}
-
-/**
  * ドキュメント一覧画面のメインインタラクティブコンポーネント。
  *
  * 全体公開ドキュメントと、自分の文書だけへの絞り込み(URL の `mine=1` と同期する)の切り替え、
@@ -229,48 +138,30 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   initialMine: initialMineProp,
   initialUser,
 }) => {
-  /** 初期データが無く、マウント後に API から取得するか。 */
-  const needsInitialLoad = initialData === undefined;
-  const initialMine =
-    initialMineProp ??
-    (needsInitialLoad && typeof window !== 'undefined'
-      ? parseDocumentListUrl(window.location.search).mine
-      : false);
-  const [activeTab, setActiveTab] = useState<DocumentTab>(
-    initialMine ? 'mine' : 'all',
-  );
-  const [currentPage, setCurrentPage] = useState<number>(
-    initialData?.page ?? 1,
-  );
+  const list = useDocumentList({
+    initialData,
+    apiBaseUrl,
+    initialMine: initialMineProp,
+    initialUser,
+  });
+  const {
+    view: { tab: activeTab, page: currentPage, tagFilter, scope: folderScope },
+    currentUser,
+    myDocumentIds,
+    data: currentData,
+    isDataStale,
+    isLoading,
+    errorMessage,
+    unclaimedDocs,
+    changeTab: handleTabChange,
+    changePage: handlePageChange,
+    applyScope,
+  } = list;
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [myDocumentIds, setMyDocumentIds] = useState<string[]>([]);
-  // 自分の文書で開くときは、マウント直後に読み込むため、最初から読み込み中として描画する。
-  const [isLoading, setIsLoading] = useState<boolean>(
-    initialMine || needsInitialLoad,
-  );
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  /** タグの絞り込みの状態。URL の `tag` と同期する。 */
-  const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER);
-  /**
-   * 全体の一覧を取得したときのタグの式。いまの絞り込みと違えば、取り直す。
-   * 自分の文書で開いた直後は、全体の一覧を取得していないため `null` とする。
-   */
-  const [allDataTag, setAllDataTag] = useState<string | null>(
-    initialMine || needsInitialLoad ? null : '',
-  );
-  /** 最後に始めた一覧の取得の番号。古い取得の結果を捨てるために使う。 */
-  const latestRequestRef = useRef(0);
-  /** 自分の文書の一覧を取得したときの、タグとフォルダの絞り込みを表す鍵。 */
-  const [mineDataKey, setMineDataKey] = useState<string>('');
-  /** 自分の文書のフォルダでの絞り込み。URL の `folder`、`descendants` と同期する。 */
-  const [folderScope, setFolderScope] = useState<FolderScope>(NO_FOLDER_SCOPE);
   /** 左のツリーで開いているフォルダの ID。 */
   const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(
     () => new Set(),
   );
-  /** いまの絞り込みの、API へ渡す式。絞り込んでいなければ空。 */
-  const tagQuery = tagFilterToQuery(tagFilter);
-
   // ブラウザのタブに出る題名を、一覧の対象に合わせる。
   useEffect(() => {
     document.title =
@@ -278,21 +169,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         ? 'マイ文書 - patto-md'
         : '公開ドキュメント一覧 - patto-md';
   }, [activeTab]);
-
-  /** 非同期の処理の完了後に参照する、いまの一覧の対象と絞り込み。 */
-  const currentListRef = useRef({
-    activeTab,
-    currentPage,
-    tagQuery,
-    folderScope,
-  });
-  useEffect(() => {
-    currentListRef.current = { activeTab, currentPage, tagQuery, folderScope };
-  }, [activeTab, currentPage, tagQuery, folderScope]);
-
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(
-    initialUser ?? null,
-  );
 
   /** 開いているモーダル。開いていなければ `null`。 */
   const [activeModal, setActiveModal] = useState<ActiveModal | null>(null);
@@ -303,168 +179,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   useEffect(() => {
     clearTagCandidates();
   }, [currentUserKey]);
-  const [allData, setAllData] = useState<DocumentListResponse>(
-    initialData ?? EMPTY_LIST,
-  );
-  const [mineData, setMineData] = useState<DocumentListResponse | null>(null);
-  const [unclaimedDocs, setUnclaimedDocs] = useState<DocumentListItem[]>([]);
-
-  const [, startTransition] = useTransition();
-
-  /**
-   * ドキュメント一覧データを API から取得する。
-   *
-   * 選択中のタブ種別に応じて以下の通りデータを取得・反映する。
-   * - `all`: 全体公開ドキュメントをページ単位で取得する。
-   * - `mine` (ログイン時): アカウント所有ドキュメントをページ単位で取得し、同時にローカルストレージ内の未統合ドキュメントを検出する。
-   * - `mine` (未ログイン時): ローカルストレージに保持されたドキュメント ID 群から一覧を取得する。
-   *
-   * @param tab - 表示対象のタブ種別。
-   * @param page - 取得対象のページ番号。
-   * @param targetIds - 絞り込み対象のドキュメント ID 群。
-   * @param user - ログイン中ユーザー情報(任意)。
-   * @param tag - タグの絞り込みの式(空なら絞り込まない)。
-   * @param scope - フォルダでの絞り込み。ログイン中の自分の文書でだけ使う。
-   */
-  const loadDocuments = useCallback(
-    async (
-      tab: DocumentTab,
-      page: number,
-      targetIds: string[],
-      user?: AuthUser | null,
-      tag = '',
-      scope: FolderScope = NO_FOLDER_SCOPE,
-    ) => {
-      const listKey = makeListKey(tag, scope);
-      // 後から始めた取得があれば、この取得の結果は捨てる (応答が追い越されても、新しい絞り込みの結果を残す)。
-      latestRequestRef.current += 1;
-      const requestId = latestRequestRef.current;
-      const isLatest = () => requestId === latestRequestRef.current;
-      setIsLoading(true);
-      setErrorMessage(null);
-
-      try {
-        if (tab === 'mine') {
-          const activeUser =
-            user !== undefined ? user : await fetchCurrentUserShared();
-          if (user === undefined) {
-            setCurrentUser(activeUser);
-          }
-          if (!isLatest()) return;
-
-          if (activeUser) {
-            const mineResult = await fetchDocuments({
-              page,
-              limit: 12,
-              mine: true,
-              tag,
-              folder: scope.folder || undefined,
-              descendants: scope.descendants,
-              expiry: scope.expiry || undefined,
-              baseUrl: apiBaseUrl,
-            });
-            if (!isLatest()) return;
-            setMineData(mineResult.data);
-            setMineDataKey(listKey);
-
-            if (targetIds.length > 0) {
-              try {
-                const allMineResult = await fetchDocuments({
-                  page: 1,
-                  limit: 100,
-                  mine: true,
-                  baseUrl: apiBaseUrl,
-                });
-                const ownedIdSet = new Set(
-                  allMineResult.data.items.map((item) => item.id),
-                );
-                const unclaimedIds = targetIds.filter(
-                  (id) => !ownedIdSet.has(id),
-                );
-
-                if (unclaimedIds.length > 0) {
-                  const localResult = await fetchDocuments({
-                    page: 1,
-                    limit: 50,
-                    ids: unclaimedIds,
-                    baseUrl: apiBaseUrl,
-                  });
-                  if (!isLatest()) return;
-                  setUnclaimedDocs(localResult.data.items);
-                } else {
-                  setUnclaimedDocs([]);
-                }
-              } catch {
-                setUnclaimedDocs([]);
-              }
-            } else {
-              setUnclaimedDocs([]);
-            }
-          } else {
-            setUnclaimedDocs([]);
-            if (targetIds.length === 0) {
-              setMineData({
-                items: [],
-                page: 1,
-                limit: 12,
-                hasNext: false,
-              });
-              setMineDataKey(listKey);
-              setIsLoading(false);
-              return;
-            }
-
-            const result = await fetchDocuments({
-              page,
-              limit: 12,
-              ids: targetIds,
-              tag,
-              baseUrl: apiBaseUrl,
-            });
-            if (!isLatest()) return;
-            setMineData(result.data);
-            setMineDataKey(listKey);
-          }
-        } else {
-          setUnclaimedDocs([]);
-          const result = await fetchDocuments({
-            page,
-            limit: 12,
-            tag,
-            baseUrl: apiBaseUrl,
-          });
-          if (!isLatest()) return;
-          setAllData(result.data);
-          setAllDataTag(tag);
-        }
-      } catch (error) {
-        if (!isLatest()) return;
-        console.error('ドキュメント一覧読み込みエラー:', error);
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : 'ドキュメント一覧の取得に失敗しました。',
-        );
-      } finally {
-        if (isLatest()) setIsLoading(false);
-      }
-    },
-    [apiBaseUrl],
-  );
-
-  /** 未保存の文書を、アカウントに保存した後に、一覧を取り直す。 */
-  const reloadAfterClaim = () => {
-    // 統合の処理中に絞り込みが変わっていることがあるため、押した時点ではなく、いまの状態で取り直す。
-    const latest = currentListRef.current;
-    loadDocuments(
-      latest.activeTab,
-      latest.currentPage,
-      myDocumentIds,
-      currentUser,
-      latest.tagQuery,
-      latest.folderScope,
-    );
-  };
   const {
     isClaiming: isClaimingAll,
     notice: claimNotice,
@@ -474,246 +188,22 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     isSignedIn: currentUser !== null,
     documents: unclaimedDocs,
     apiBaseUrl,
-    onClaimed: reloadAfterClaim,
+    // 統合の処理中に絞り込みが変わっていることがあるため、取り直しは、完了した時点の状態を使う。
+    onClaimed: () => list.reload(currentUser),
   });
 
-  useEffect(() => {
-    const ids = getMyDocumentIds();
-    setMyDocumentIds(ids);
-
-    const params = new URLSearchParams(window.location.search);
-    const parsed = parseDocumentListUrl(window.location.search);
-    const targetTag = parseTagFilterQuery(parsed.tag);
-    const targetTagQuery = parsed.tag;
-    const targetTab: DocumentTab = parsed.mine ? 'mine' : 'all';
-    const targetPage = parsed.page;
-    const targetScope: FolderScope = {
-      folder: parsed.folder,
-      descendants: parsed.descendants,
-      expiry: parsed.expiry,
-    };
-
-    // 旧形式の `tab` は、履歴を増やさず `mine` の形へ書き換える。
-    if (params.has('tab')) {
-      syncUrlState(
-        targetTab,
-        targetPage,
-        targetTagQuery,
-        targetScope,
-        'replace',
-      );
-    }
-
-    // 自分の文書の読み込みは、初期ユーザーが無ければ自らユーザーを取得して反映するため、ここでは取得しない。
-    if (initialUser !== undefined) {
-      setCurrentUser(initialUser);
-    } else if (targetTab !== 'mine') {
-      fetchCurrentUserShared()
-        .then((user) => {
-          setCurrentUser(user);
-        })
-        .catch((error) => {
-          console.warn(
-            'ログイン状態の取得に失敗。未ログインとして扱う。',
-            error,
-          );
-          setCurrentUser(null);
-        });
-    }
-
-    setTagFilter(targetTag);
-    setFolderScope(targetScope);
-    if (
-      needsInitialLoad ||
-      targetTab !== 'all' ||
-      targetPage !== initialData.page ||
-      targetTagQuery
-    ) {
-      setActiveTab(targetTab);
-      setCurrentPage(targetPage);
-      loadDocuments(
-        targetTab,
-        targetPage,
-        ids,
-        initialUser,
-        targetTagQuery,
-        targetScope,
-      );
-    }
-  }, [initialData?.page, needsInitialLoad, initialUser, loadDocuments]);
-
-  useEffect(() => {
-    const handlePopState = () => {
-      const parsed = parseDocumentListUrl(window.location.search);
-      const targetTag = parseTagFilterQuery(parsed.tag);
-      const targetTab: DocumentTab = parsed.mine ? 'mine' : 'all';
-      const targetPage = parsed.page;
-      const targetScope: FolderScope = {
-        folder: parsed.folder,
-        descendants: parsed.descendants,
-        expiry: parsed.expiry,
-      };
-
-      setActiveTab(targetTab);
-      setCurrentPage(targetPage);
-      setTagFilter(targetTag);
-      setFolderScope(targetScope);
-      const ids = getMyDocumentIds();
-      loadDocuments(
-        targetTab,
-        targetPage,
-        ids,
-        undefined,
-        tagFilterToQuery(targetTag),
-        targetScope,
-      );
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-    };
-  }, [loadDocuments]);
-
   /**
-   * 「自分の文書のみ」の切り替え時のハンドラー関数。
-   *
-   * 一覧の読み込み中は、取り直しの要否を古いデータで判断してしまうため、切り替えのボタンを無効にして呼ばせない。
-   *
-   * @param tab - 切り替え先の種別。
-   */
-  const handleTabChange = useCallback(
-    (tab: DocumentTab) => {
-      if (tab === activeTab) return;
-      setActiveTab(tab);
-      setCurrentPage(1);
-      // 切り替えでは、フォルダの絞り込みを外す (フォルダは自分の文書のみの中の絞り込み)。
-      setFolderScope(NO_FOLDER_SCOPE);
-      syncUrlState(tab, 1, tagQuery, NO_FOLDER_SCOPE);
-
-      if (tab === 'mine') {
-        // 表示するデータが 1 ページ目でない、または別の絞り込みで取得したものなら取り直す (「すべて」と同じ扱い)。
-        if (
-          mineData === null ||
-          mineData.page !== 1 ||
-          mineDataKey !== makeListKey(tagQuery, NO_FOLDER_SCOPE)
-        ) {
-          startTransition(() => {
-            loadDocuments(
-              'mine',
-              1,
-              myDocumentIds,
-              undefined,
-              tagQuery,
-              NO_FOLDER_SCOPE,
-            );
-          });
-        }
-      } else {
-        if (allData.page !== 1 || allDataTag !== tagQuery) {
-          startTransition(() => {
-            loadDocuments('all', 1, myDocumentIds, undefined, tagQuery);
-          });
-        }
-      }
-    },
-    [
-      activeTab,
-      allData.page,
-      allDataTag,
-      mineData,
-      mineDataKey,
-      myDocumentIds,
-      tagQuery,
-      loadDocuments,
-    ],
-  );
-
-  /**
-   * ページネーション変更時のハンドラー関数。
-   *
-   * @param newPage - 移動先のページ番号。
-   */
-  const handlePageChange = useCallback(
-    (newPage: number) => {
-      if (newPage === currentPage || newPage < 1) return;
-      setCurrentPage(newPage);
-      syncUrlState(activeTab, newPage, tagQuery, folderScope);
-      window.scrollTo({ top: 0, behavior: getPreferredScrollBehavior() });
-
-      startTransition(() => {
-        loadDocuments(
-          activeTab,
-          newPage,
-          myDocumentIds,
-          undefined,
-          tagQuery,
-          folderScope,
-        );
-      });
-    },
-    [
-      activeTab,
-      currentPage,
-      folderScope,
-      myDocumentIds,
-      tagQuery,
-      loadDocuments,
-    ],
-  );
-
-  /**
-   * タグの絞り込みを確定する。1 ページ目へ戻り、URL の `tag` を更新して、一覧を取り直す。
+   * タグの絞り込みを確定する。
    *
    * @param next - 新しい絞り込みの状態。
    */
-  const handleTagFilterApply = useCallback(
-    (next: TagFilterState) => {
-      const nextQuery = tagFilterToQuery(next);
-      // 閉じるのは、タグの絞り込みのモーダルだけ。
-      setActiveModal((current) =>
-        current?.kind === 'tagFilter' ? null : current,
-      );
-      setTagFilter(next);
-      setCurrentPage(1);
-      syncUrlState(activeTab, 1, nextQuery, folderScope);
-      startTransition(() => {
-        loadDocuments(
-          activeTab,
-          1,
-          myDocumentIds,
-          undefined,
-          nextQuery,
-          folderScope,
-        );
-      });
-    },
-    [activeTab, folderScope, myDocumentIds, loadDocuments],
-  );
-
-  /**
-   * 自分の文書の絞り込みを入れ替える。1 ページ目へ戻り、URL を更新して、一覧を取り直す。
-   *
-   * @param scope - 新しい絞り込み。今と同じなら何もしない。
-   */
-  const applyScope = useCallback(
-    (scope: FolderScope) => {
-      if (
-        scope.folder === folderScope.folder &&
-        scope.descendants === folderScope.descendants &&
-        scope.expiry === folderScope.expiry
-      ) {
-        return;
-      }
-      setFolderScope(scope);
-      setCurrentPage(1);
-      syncUrlState(activeTab, 1, tagQuery, scope);
-      startTransition(() => {
-        loadDocuments(activeTab, 1, myDocumentIds, undefined, tagQuery, scope);
-      });
-    },
-    [activeTab, folderScope, myDocumentIds, tagQuery, loadDocuments],
-  );
+  const handleTagFilterApply = (next: TagFilterState) => {
+    // 閉じるのは、タグの絞り込みのモーダルだけ。
+    setActiveModal((current) =>
+      current?.kind === 'tagFilter' ? null : current,
+    );
+    list.applyTagFilter(next);
+  };
 
   /**
    * フォルダでの絞り込みを変える。1 ページ目へ戻り、URL の `folder`、`descendants` を更新して、一覧を取り直す。
@@ -806,8 +296,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const isFolderActive = showFolderTree && folderScope.folder !== '';
   const isExpiryActive = showFolderTree && folderScope.expiry !== '';
 
-  /** 現在選択中のタブに応じたドキュメントレスポンスデータ。 */
-  const currentData = activeTab === 'all' ? allData : mineData;
   /** 一覧に表示するドキュメント配列。 */
   const items: DocumentListItem[] = currentData?.items ?? [];
 
@@ -895,7 +383,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       hasNext,
     );
     if (nextPage !== currentPage) {
-      syncUrlState(activeTab, nextPage, tagQuery, folderScope, 'replace');
+      list.replaceUrlPage(nextPage);
     }
     window.location.reload();
   };
@@ -906,14 +394,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     if (hasChanges) window.location.reload();
   };
 
-  /**
-   * 表示中のデータが、いまの絞り込みで取得したものではないか。
-   * 絞り込みの取得に失敗したとき、絞り込み前の古い一覧を、絞り込み中の表示として残さないために使う。
-   */
-  const isDataStale =
-    activeTab === 'all'
-      ? allDataTag !== tagQuery
-      : mineDataKey !== makeListKey(tagQuery, folderScope);
   /** タグで絞り込んでいるか。 */
   const isTagActive = isTagFilterActive(tagFilter);
   /** 絞り込みのボタンに添える、選んだ数。式のときは 1 とする。 */
@@ -1075,16 +555,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               <span>{errorMessage}</span>
               <button
                 type="button"
-                onClick={() =>
-                  loadDocuments(
-                    activeTab,
-                    currentPage,
-                    myDocumentIds,
-                    undefined,
-                    tagQuery,
-                    folderScope,
-                  )
-                }
+                onClick={() => list.reload()}
                 className="rounded bg-red-500/20 px-2.5 py-1 text-xs transition-colors hover:bg-red-500/30"
               >
                 再試行
