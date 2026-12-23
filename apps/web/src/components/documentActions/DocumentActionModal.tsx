@@ -1,11 +1,5 @@
-import {
-  useEffect,
-  useRef,
-  type FC,
-  type FormEvent,
-  type ReactNode,
-} from 'react';
-import { useModalFocus } from '../../lib/ui/modalFocus';
+import type { FC, FormEvent, ReactNode } from 'react';
+import { ModalShell } from '../ui/ModalShell';
 
 /** 文書の操作のモーダルの外枠の `props` 定義。 */
 export interface DocumentActionModalProps {
@@ -39,8 +33,7 @@ export interface DocumentActionModalProps {
  * 文書の延長と削除のモーダルが共有する外枠。
  *
  * 背景のぼかしの祖先に閉じ込められないよう、呼び出し側は `createPortal` で `document.body` へ描画すること。
- * 開いたらフォーカスをモーダルの中へ移し、閉じたら元の要素へ戻す。開いている間は、Tab キーの移動をモーダルの中に閉じ込め、背景を不活性 (`inert`) にする (`useModalFocus`)。
- * Esc と背景のクリックで閉じる (送信中を除く)。
+ * フォーカスの管理と閉じる操作は `ModalShell` が扱う。送信中は、閉じる操作を受け付けない。
  * 本文はダイアログの説明 (`aria-describedby`) に結び付け、確認の説明を支援技術が読み上げられるようにする。
  */
 export const DocumentActionModal: FC<DocumentActionModalProps> = ({
@@ -57,38 +50,8 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   initialFocusSelector,
   size = 'md',
 }) => {
-  /** モーダルの外枠 (背景を含む)。背景の不活性化と Tab キーの巡回の基準にする。 */
-  const rootRef = useRef<HTMLDivElement>(null);
-  /** モーダルのカード。開いたときの、フォーカスの移動先を探す範囲。 */
-  const dialogRef = useRef<HTMLDivElement>(null);
   /** 本文の入れ物の `id`。ダイアログの説明 (`aria-describedby`) に使う。 */
   const bodyId = `${titleId}-body`;
-  /** 背景の上で押し始めたか。中から外へドラッグして離したときに、閉じないようにする。 */
-  const isBackdropPressedRef = useRef(false);
-
-  useModalFocus(rootRef);
-
-  useEffect(() => {
-    const target =
-      (initialFocusSelector
-        ? dialogRef.current?.querySelector<HTMLElement>(initialFocusSelector)
-        : null) ??
-      dialogRef.current?.querySelector<HTMLElement>('input, select') ??
-      dialogRef.current?.querySelector<HTMLElement>('[data-cancel]');
-    target?.focus();
-    // 開いたときだけ、フォーカスを移す。
-  }, []);
-
-  useEffect(() => {
-    /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !isBusy) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isBusy, onClose]);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -96,30 +59,18 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   };
 
   return (
-    <div
-      ref={rootRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={bodyId}
-      tabIndex={-1}
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm focus:outline-none"
-      onMouseDown={(event) => {
-        isBackdropPressedRef.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (
-          event.target === event.currentTarget &&
-          isBackdropPressedRef.current &&
-          !isBusy
-        ) {
-          onClose();
-        }
-        isBackdropPressedRef.current = false;
-      }}
+    <ModalShell
+      labelledBy={titleId}
+      describedBy={bodyId}
+      onClose={onClose}
+      isBusy={isBusy}
+      initialFocusSelectors={[
+        ...(initialFocusSelector ? [initialFocusSelector] : []),
+        'input, select',
+        '[data-cancel]',
+      ]}
     >
       <div
-        ref={dialogRef}
         className={`max-h-full w-full ${size === 'lg' ? 'max-w-lg' : 'max-w-md'} overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl`}
       >
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
@@ -165,6 +116,6 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };
