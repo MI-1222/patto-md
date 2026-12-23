@@ -60,6 +60,7 @@ import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
+import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentDeleteModal = lazy(() =>
@@ -1003,21 +1004,25 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             <div className="mt-5 space-y-2.5">
               <a
                 ref={firstLoginLinkRef}
-                href={`${getApiBaseUrl()}/api/auth/github?return_to=${encodeURIComponent(
+                href={buildOAuthLoginUrl(
+                  getApiBaseUrl(),
+                  'github',
                   typeof window !== 'undefined'
                     ? window.location.pathname + window.location.hash
                     : '',
-                )}`}
+                )}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-neutral-800 px-4 py-2.5 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
               >
                 <span>GitHubでログインして保存</span>
               </a>
               <a
-                href={`${getApiBaseUrl()}/api/auth/discord?return_to=${encodeURIComponent(
+                href={buildOAuthLoginUrl(
+                  getApiBaseUrl(),
+                  'discord',
                   typeof window !== 'undefined'
                     ? window.location.pathname + window.location.hash
                     : '',
-                )}`}
+                )}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#5865F2]/20 px-4 py-2.5 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
               >
                 <span>Discordでログインして保存</span>

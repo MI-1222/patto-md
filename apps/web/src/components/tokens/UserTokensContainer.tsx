@@ -19,6 +19,7 @@ import { TokenCreateModal } from './TokenCreateModal';
 import { TokenList } from './TokenList';
 import { TokenRevealModal } from './TokenRevealModal';
 import { ClientSetupGuide } from './ClientSetupGuide';
+import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 
 /** トークン管理コンテナの `props` 定義。 */
 export interface UserTokensContainerProps {
@@ -191,13 +192,13 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <a
-            href={`${apiBaseUrl}/api/auth/github?return_to=${encodeURIComponent(returnToUrl)}`}
+            href={buildOAuthLoginUrl(apiBaseUrl, 'github', returnToUrl)}
             className="inline-flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-2 text-xs font-semibold text-neutral-100 transition-colors hover:bg-neutral-700 focus:ring-2 focus:ring-neutral-500 focus:outline-none"
           >
             <span>GitHubでログイン</span>
           </a>
           <a
-            href={`${apiBaseUrl}/api/auth/discord?return_to=${encodeURIComponent(returnToUrl)}`}
+            href={buildOAuthLoginUrl(apiBaseUrl, 'discord', returnToUrl)}
             className="inline-flex items-center gap-2 rounded-lg bg-[#5865F2]/20 px-4 py-2 text-xs font-semibold text-[#5865F2] transition-colors hover:bg-[#5865F2]/30 focus:ring-2 focus:ring-[#5865F2]/50 focus:outline-none"
           >
             <span>Discordでログイン</span>
@@ -235,7 +236,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
           <div className="flex items-center gap-2">
             {isSessionExpired ? (
               <a
-                href={`${apiBaseUrl}/api/auth/github?return_to=${encodeURIComponent(returnToUrl)}`}
+                href={buildOAuthLoginUrl(apiBaseUrl, 'github', returnToUrl)}
                 className="rounded bg-red-500/20 px-3 py-1 font-semibold text-red-200 transition-colors hover:bg-red-500/30"
               >
                 再ログイン

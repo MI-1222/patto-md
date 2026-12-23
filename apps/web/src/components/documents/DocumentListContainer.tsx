@@ -78,6 +78,7 @@ import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { TagFilterChips } from '../tags/TagFilterChips';
 import { TagFilterModal } from '../tags/TagFilterModal';
+import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 
 /** 一括の操作のモーダルの種類と、対象の文書。 */
 type BulkAction =
@@ -1355,21 +1356,25 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   {!currentUser && (
                     <div className="mt-4 flex items-center gap-3">
                       <a
-                        href={`${getApiBaseUrl()}/api/auth/github?return_to=${encodeURIComponent(
+                        href={buildOAuthLoginUrl(
+                          getApiBaseUrl(),
+                          'github',
                           typeof window !== 'undefined'
                             ? window.location.pathname + window.location.search
                             : '',
-                        )}`}
+                        )}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800/80 px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
                       >
                         <span>GitHubでログイン</span>
                       </a>
                       <a
-                        href={`${getApiBaseUrl()}/api/auth/discord?return_to=${encodeURIComponent(
+                        href={buildOAuthLoginUrl(
+                          getApiBaseUrl(),
+                          'discord',
                           typeof window !== 'undefined'
                             ? window.location.pathname + window.location.search
                             : '',
-                        )}`}
+                        )}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
                       >
                         <span>Discordでログイン</span>

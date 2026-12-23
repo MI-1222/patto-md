@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from '../../../lib/api/client';
+import { buildOAuthLoginUrl } from '../../../lib/api/oauthLogin';
 
 /**
  * 運用者の設定でログインしていない利用者が文書を公開できないことを知らせ、ログインへ誘導する案内。
@@ -8,11 +9,10 @@ import { getApiBaseUrl } from '../../../lib/api/client';
  */
 export function LoginRequiredNotice() {
   /** ログイン後に戻るパス。サーバーでの描画では空にする。 */
-  const returnTo = encodeURIComponent(
+  const returnTo =
     typeof window !== 'undefined'
       ? window.location.pathname + window.location.search
-      : '',
-  );
+      : '';
 
   return (
     <div
@@ -24,13 +24,13 @@ export function LoginRequiredNotice() {
       </p>
       <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
         <a
-          href={`${getApiBaseUrl()}/api/auth/github?return_to=${returnTo}`}
+          href={buildOAuthLoginUrl(getApiBaseUrl(), 'github', returnTo)}
           className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800/80 px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
         >
           GitHubでログイン
         </a>
         <a
-          href={`${getApiBaseUrl()}/api/auth/discord?return_to=${returnTo}`}
+          href={buildOAuthLoginUrl(getApiBaseUrl(), 'discord', returnTo)}
           className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
         >
           Discordでログイン
