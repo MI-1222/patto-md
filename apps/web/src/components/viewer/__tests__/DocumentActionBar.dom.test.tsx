@@ -1310,6 +1310,16 @@ describe('DocumentActionBar の文書の整理', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('URL の `#edit_token` を取り込んでから権限を決め、「整理」を出す。', async () => {
+    window.history.replaceState(null, '', `#edit_token=${EDIT_TOKEN}`);
+    stubApi({ user: null });
+
+    await renderBar();
+
+    expect(buttonLabels()).toContain('整理');
+    expect(window.location.hash).toBe('');
+  });
+
   it('共同編集のトークンだけでは、「整理」を出さない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { modifyToken: MODIFY_TOKEN });
     stubApi({ user: null });
