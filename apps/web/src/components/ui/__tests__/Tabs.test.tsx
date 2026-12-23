@@ -11,7 +11,13 @@ import { Tabs } from '../Tabs';
 const onSelect = vi.fn();
 
 /** 選択を持つ最小の呼び出し側。`isLocked` の場合は、切り替えを取り消す。 */
-function Harness({ isLocked = false }: { isLocked?: boolean }) {
+function Harness({
+  isLocked = false,
+  disabled = false,
+}: {
+  isLocked?: boolean;
+  disabled?: boolean;
+}) {
   const [selected, setSelected] = useState<'a' | 'b' | 'c'>('a');
   return (
     <Tabs
@@ -22,6 +28,7 @@ function Harness({ isLocked = false }: { isLocked?: boolean }) {
         { id: 'c', label: 'C', elementId: 'tab-c' },
       ]}
       selected={selected}
+      disabled={disabled}
       onSelect={(id) => {
         onSelect(id);
         if (!isLocked) setSelected(id);
@@ -87,6 +94,21 @@ describe('タブの並び (`Tabs`)', () => {
       await press(key);
       expect(document.activeElement).toBe(tab(id));
     }
+  });
+
+  it('無効の場合は、すべてのタブを無効にし、キー操作でも切り替えない。', async () => {
+    await act(async () => {
+      root.render(<Harness disabled />);
+    });
+    expect([tab('a').disabled, tab('b').disabled]).toEqual([true, true]);
+
+    await act(async () => {
+      tab('a').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+      );
+    });
+
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it('選択中のタブへ向かうキーでは通知せず、切り替えが取り消された場合はフォーカスを移さない。', async () => {

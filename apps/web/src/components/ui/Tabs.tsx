@@ -28,6 +28,8 @@ export interface TabsProps<T extends string> {
   selected: T;
   /** タブを選ぶ操作の通知。呼び出し側は、切り替えを取り消してもよい。 */
   onSelect: (id: T) => void;
+  /** すべてのタブを無効にするか。 */
+  disabled?: boolean;
   /** 並びのクラス。 */
   className: string;
   /** 各タブのクラス。 */
@@ -48,6 +50,7 @@ export function Tabs<T extends string>({
   items,
   selected,
   onSelect,
+  disabled,
   className,
   tabClassName,
 }: TabsProps<T>) {
@@ -59,7 +62,7 @@ export function Tabs<T extends string>({
       items.map((item) => item.id),
       event,
     );
-    if (next === null) {
+    if (next === null || disabled) {
       return;
     }
     event.preventDefault();
@@ -93,6 +96,7 @@ export function Tabs<T extends string>({
             aria-selected={isSelected}
             aria-controls={item.panelId}
             tabIndex={isSelected ? 0 : -1}
+            disabled={disabled}
             onClick={() => onSelect(item.id)}
             className={tabClassName(isSelected)}
           >

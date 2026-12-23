@@ -353,6 +353,24 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
     ).toBeNull();
   });
 
+  it('表示の切り替えはタブで、選択中のタブの名前が内容の領域に付く。', async () => {
+    await renderReconciled('notes/readme.md', '# 見出し\n', []);
+    const selectedTab = () =>
+      container.querySelector('[role="tab"][aria-selected="true"]')!;
+    const panel = () => container.querySelector('[role="tabpanel"]')!;
+    expect(selectedTab().textContent).toBe('ファイル構成');
+    expect(panel().getAttribute('aria-labelledby')).toBe(selectedTab().id);
+    expect(selectedTab().getAttribute('aria-controls')).toBe(panel().id);
+    expect(panel().textContent).toContain('Markdownドキュメント');
+
+    await clickTab('プレビュー');
+    expect(panel().textContent).toContain('見出し');
+
+    expect(selectedTab().textContent).toBe('プレビュー');
+    expect(panel().getAttribute('aria-labelledby')).toBe(selectedTab().id);
+    expect(selectedTab().getAttribute('aria-controls')).toBe(panel().id);
+  });
+
   it('見つからない画像は、プレビューで照合のパスとともに未解決と表示する。', async () => {
     await renderReconciled('notes/readme.md', '![図](img/none.png)\n', []);
 
