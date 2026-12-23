@@ -13,16 +13,16 @@ export const EXPIRING_SOON_MS = 24 * 60 * 60 * 1000;
  *
  * @param expiresAt - 有効期限(ISO 8601 形式)。無期限は `null`。
  * @param now - 現在時刻(ミリ秒)。既定は現在。
- * @returns `無期限`、`期限切れ`、`残り N 日`、`残り N 時間`、`残り N 分` のいずれか。
+ * @returns `無期限`、`期限切れ`、`残り N 日`、`残り N 時間`、`残り N 分` のいずれか。日時として読めない値は `-`。
  */
 export function formatRemainingTime(
   expiresAt: string | null,
   now: number = Date.now(),
 ): string {
-  if (!expiresAt) return '無期限';
+  if (expiresAt === null) return '無期限';
 
   const diffMs = new Date(expiresAt).getTime() - now;
-  if (Number.isNaN(diffMs)) return '無期限';
+  if (Number.isNaN(diffMs)) return '-';
   if (diffMs <= 0) return '期限切れ';
 
   const diffMinutes = Math.floor(diffMs / 60000);
