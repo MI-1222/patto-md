@@ -48,7 +48,6 @@ import {
 } from '../../lib/storage/myDocuments';
 import type { OrganizeTargetDocument } from '../documentActions/DocumentOrganizeModal';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
-import { saveBlob } from '../../lib/download/saveBlob';
 import {
   formatGraceNote,
   formatRemainingTime,
@@ -61,6 +60,7 @@ import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
 import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 import { useActionFeedback } from './useActionFeedback';
+import { useDocumentDownload } from './useDocumentDownload';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentDeleteModal = lazy(() =>
@@ -125,9 +125,6 @@ export interface DocumentActionBarProps {
   onDelete?: () => void;
 }
 
-/** 実行中のダウンロードの種別。 */
-type DownloadKind = 'archive' | 'markdown';
-
 /** `SwapLabel` の `props` 定義。 */
 interface SwapLabelProps {
   /** 完了の文言を見せるかどうかの真偽値。 */
@@ -187,6 +184,17 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     message: feedbackMessage,
     notify: triggerFeedback,
   } = useActionFeedback();
+  const {
+    downloading,
+    canDownloadArchive,
+    downloadArchive: handleDownloadArchive,
+    downloadMarkdown: handleDownloadMarkdown,
+  } = useDocumentDownload({
+    title,
+    rawMarkdown,
+    attachments,
+    notify: triggerFeedback,
+  });
   const [tokenRole, setTokenRole] = useState<DocumentTokenRole>(null);
   const [isMounted, setIsMounted] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -206,11 +214,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const [openDialog, setOpenDialog] = useState<
     'organize' | 'renew' | 'delete' | 'login' | null
   >(null);
-  /** 実行中のダウンロード。実行中は、どちらのダウンロードも受け付けない。 */
-  const [downloading, setDownloading] = useState<DownloadKind | null>(null);
-  /** 本文が、同梱できる添付の画像を参照しているか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
-  const [hasArchivableImages, setHasArchivableImages] = useState(false);
-
   /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
   const [isAuthResolved, setIsAuthResolved] = useState(false);
 
@@ -308,34 +311,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     }
   }, [folderAdminError]);
 
-  /** 添付があり、本文に同梱できる画像がある場合に真。 */
-  const canDownloadArchive = attachments.length > 0 && hasArchivableImages;
-
-  useEffect(() => {
-    let isCancelled = false;
-    // 添付が無い文書は、解析のライブラリを読み込まずに、zip を作れないと決める。
-    if (attachments.length === 0) return;
-    void import('../../lib/download/archive')
-      .then(({ hasArchivableAssets }) =>
-        hasArchivableAssets(rawMarkdown, attachments),
-      )
-      .then((canArchive) => {
-        if (!isCancelled) {
-          setHasArchivableImages(canArchive);
-        }
-      })
-      .catch((error) => {
-        // 判定できない場合は、zip のボタンを出さず、Markdown のダウンロードだけにする。
-        console.warn('画像を同梱できるかの判定に失敗。', error);
-        if (!isCancelled) {
-          setHasArchivableImages(false);
-        }
-      });
-    return () => {
-      isCancelled = true;
-    };
-  }, [rawMarkdown, attachments]);
-
   /** Markdown本文をクリップボードへコピーし、完了フィードバックを表示する。 */
   const handleCopyMarkdown = useCallback(async () => {
     try {
@@ -378,75 +353,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       triggerFeedback('admin-url', 'コピーに失敗しました。');
     }
   }, [documentId, triggerFeedback]);
-
-  /**
-   * 画像を同梱した zip を保存し、結果を通知する。
-   *
-   * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった件数を通知する。
-   * 失敗の通知は、ボタンの「保存完了」の表示を伴わないよう、対象のボタンを指定しない。
-   */
-  const handleDownloadArchive = useCallback(async () => {
-    if (downloading) return;
-    setDownloading('archive');
-    try {
-      const { createDocumentArchive, describeAssetFailure } =
-        await import('../../lib/download/archive');
-      const download = await createDocumentArchive({
-        title,
-        content: rawMarkdown,
-        attachments,
-        apiBaseUrl: getApiBaseUrl(),
-      });
-      saveBlob(download.blob, download.fileName);
-      const failureNotice = describeAssetFailure(download);
-      if (failureNotice) {
-        // 1 つも取得できなかった場合の案内は、保存したファイルにも触れているため、そのまま通知する。
-        triggerFeedback(
-          'action',
-          download.includedAssetCount === 0
-            ? failureNotice
-            : `${download.fileName} を保存しました。${failureNotice}`,
-        );
-      } else {
-        triggerFeedback(
-          'download-archive',
-          `${download.fileName} を保存しました。`,
-        );
-      }
-    } catch (error) {
-      console.error('zip のダウンロードに失敗。', error);
-      triggerFeedback('action', 'zipのダウンロードに失敗しました。');
-    } finally {
-      setDownloading(null);
-    }
-  }, [attachments, downloading, rawMarkdown, title, triggerFeedback]);
-
-  /**
-   * Markdown だけを保存し、結果を通知する。画像の参照は、API の絶対 URL にする。
-   */
-  const handleDownloadMarkdown = useCallback(async () => {
-    if (downloading) return;
-    setDownloading('markdown');
-    try {
-      const { createMarkdownDownload } =
-        await import('../../lib/download/archive');
-      const download = await createMarkdownDownload(
-        title,
-        rawMarkdown,
-        getApiBaseUrl(),
-      );
-      saveBlob(download.blob, download.fileName);
-      triggerFeedback(
-        'download-markdown',
-        `${download.fileName} を保存しました。`,
-      );
-    } catch (error) {
-      console.error('Markdown のダウンロードに失敗。', error);
-      triggerFeedback('action', 'Markdownのダウンロードに失敗しました。');
-    } finally {
-      setDownloading(null);
-    }
-  }, [downloading, rawMarkdown, title, triggerFeedback]);
 
   /** Markdown本文からBlob URLを生成し、別タブでプレーンテキストを開く。 */
   const handleOpenRaw = useCallback(() => {
