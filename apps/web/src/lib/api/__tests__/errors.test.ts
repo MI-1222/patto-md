@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, getErrorMessage, isUnauthorizedError } from '../errors';
+import {
+  ApiError,
+  getErrorMessage,
+  isTokenRejectedError,
+  isUnauthorizedError,
+} from '../errors';
+import { TOKEN_REJECTED_REASON } from '@patto-md/shared';
 
 describe('API 通信のエラー(src/lib/api/errors.ts)', () => {
   describe('getErrorMessage', () => {
@@ -56,6 +62,38 @@ describe('API 通信のエラー(src/lib/api/errors.ts)', () => {
 
     it('状態を持つだけの通常のオブジェクトは、`false` を返却。', () => {
       expect(isUnauthorizedError({ status: 401 })).toBe(false);
+    });
+  });
+
+  describe('isTokenRejectedError', () => {
+    it.each([401, 403])(
+      '理由がトークンの無効の ApiError(%d)は、`true` を返却。',
+      (status) => {
+        expect(
+          isTokenRejectedError(
+            new ApiError('理由', status, { reason: TOKEN_REJECTED_REASON }),
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it('別の理由の ApiError は、`false` を返却。', () => {
+      expect(
+        isTokenRejectedError(new ApiError('競合', 409, { reason: 'other' })),
+      ).toBe(false);
+    });
+
+    it('理由の無い ApiError は、文言が同じでも `false` を返却。', () => {
+      expect(
+        isTokenRejectedError(new ApiError('操作を行う権限がありません。', 403)),
+      ).toBe(false);
+    });
+
+    it('ApiError でない値は、`false` を返却。', () => {
+      expect(
+        isTokenRejectedError({ details: { reason: TOKEN_REJECTED_REASON } }),
+      ).toBe(false);
+      expect(isTokenRejectedError(null)).toBe(false);
     });
   });
 });

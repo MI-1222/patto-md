@@ -19,6 +19,7 @@ import {
   fetchDocumentOwnership,
   isDocumentModifiedError,
 } from '../../lib/api';
+import { isTokenRejectedError } from '../../lib/api/errors';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
@@ -50,40 +51,6 @@ import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from '../../lib/editor/uniqueFileNames';
 import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
 import { UpdateConflictPanel } from './UpdateConflictPanel';
-
-/**
- * 更新 API が、送ったトークンの無効を示すエラーとして返すメッセージ。
- *
- * 無効なトークンは 403、トークンの形式不正と未指定は 401 で返る。
- * 凍結された文書への更新も 403 で、保存の途中のストレージへの転送も 401 で失敗しうるため、
- * ステータスだけでは判定できない。`apps/api` の文書認可のミドルウェアが返す文言と一致させる。
- */
-const TOKEN_REJECTED_MESSAGES: ReadonlyMap<number, readonly string[]> = new Map(
-  [
-    [
-      401,
-      ['無効な認証トークン形式です。', '認証トークンが指定されていません。'],
-    ],
-    [403, ['操作を行う権限がありません。']],
-  ],
-);
-
-/**
- * 更新処理のエラーが、送ったトークンの無効によるものか判定する。
- *
- * 更新 API が、トークンの無効を示す文言で返した 401 と 403 が該当する。
- * 凍結、ストレージへの転送の失敗、通信エラーなど、トークンが有効でも起きるエラーは該当しない。
- *
- * @param error - 更新処理で発生したエラー。
- * @returns トークンが無効と判断できる場合は `true`。
- */
-function isTokenRejectedError(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    (TOKEN_REJECTED_MESSAGES.get(error.status)?.includes(error.message) ??
-      false)
-  );
-}
 
 /** 保存済みのトークンを破棄して手動入力の画面へ戻す際に表示する案内。 */
 const TOKEN_DISCARDED_NOTICE =

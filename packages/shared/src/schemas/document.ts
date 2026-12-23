@@ -441,6 +441,15 @@ export type DocumentListResponse = z.infer<typeof documentListResponseSchema>;
  */
 export const DOCUMENT_MODIFIED_REASON = 'document_modified';
 
+/**
+ * 文書の認可が、送られたトークンの無効 (形式の不正、未指定、ロールの不足) で断った応答 (401 と 403) で、
+ * `error.details.reason` に入る値。
+ *
+ * クライアントは、凍結やストレージへの転送の失敗など、トークンが有効でも起きる 401 と 403 と区別して、
+ * 保存済みのトークンの破棄と、入力のし直しへ進むために使う。文言には頼らない。
+ */
+export const TOKEN_REJECTED_REASON = 'token_rejected';
+
 /** ドキュメント更新要求(`PUT /api/documents/:id`)のバリデーションスキーマ。 */
 export const documentUpdateRequestSchema = z
   .object({

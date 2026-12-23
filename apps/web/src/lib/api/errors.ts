@@ -5,6 +5,7 @@
 
 import {
   DOCUMENT_MODIFIED_REASON,
+  TOKEN_REJECTED_REASON,
   type DocumentFolderSummary,
   type DocumentResponse,
   type FolderResponse,
@@ -64,6 +65,25 @@ export function isDocumentModifiedError(error: unknown): error is ApiError {
  */
 export function isUnauthorizedError(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 401;
+}
+
+/**
+ * 更新などの認可が、送ったトークンの無効 (形式の不正、未指定、ロールの不足) を理由に断られたエラーか判定する。
+ *
+ * API が示す `details.reason` で判定する。凍結、ストレージへの転送の失敗、通信エラーなど、
+ * トークンが有効でも起きる 401 と 403 は該当しない。
+ *
+ * @param error - 捕捉したエラー。
+ * @returns トークンの無効による断りなら `true`。
+ */
+export function isTokenRejectedError(error: unknown): error is ApiError {
+  if (!(error instanceof ApiError)) return false;
+  const details = error.details;
+  return (
+    typeof details === 'object' &&
+    details !== null &&
+    (details as { reason?: unknown }).reason === TOKEN_REJECTED_REASON
+  );
 }
 
 /**
