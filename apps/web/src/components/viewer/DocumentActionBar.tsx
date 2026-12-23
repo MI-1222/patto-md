@@ -648,7 +648,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           <span className="text-neutral-700">•</span>
           <div
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
-              expiresAt === null
+              expiresAt === null || remainingText === '-'
                 ? 'bg-neutral-800 text-neutral-300'
                 : remainingText === '期限切れ'
                   ? 'bg-red-500/10 text-red-400'

@@ -1158,6 +1158,27 @@ describe('DocumentActionBar 期限切れの後の猶予の表示', () => {
     expect(note?.getAttribute('title')).toContain('37 日後');
   });
 
+  it('読めない有効期限は、`-` を警告の色にせず表示。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          title="見出し"
+          rawMarkdown="# 見出し"
+          attachments={[]}
+          expiresAt="不正な値"
+          createdAt="2026-12-01T00:00:00.000Z"
+        />,
+      );
+    });
+
+    const badge = Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent === '-',
+    )?.parentElement;
+    expect(badge?.classList.contains('text-neutral-300')).toBe(true);
+    expect(badge?.classList.contains('text-amber-300')).toBe(false);
+  });
+
   it('期限の前の文書には、猶予の表示を出さない。', async () => {
     await renderWithExpiryOffsetDays(3);
 
