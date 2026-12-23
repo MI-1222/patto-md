@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type FC,
@@ -22,9 +23,13 @@ import {
   checkTagExpression,
   errorColumn,
   isTagFilterActive,
-  toggleTagChip,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
+import {
+  createTagFilterDraft,
+  tagFilterDraftReducer,
+  type TagFilterTab,
+} from '../../lib/documents/tagFilterDraft';
 import {
   clearTagCandidates,
   getTagCandidates,
@@ -62,9 +67,6 @@ export interface TagRemovalOptions {
   onRemoved: (tag: string, removedCount: number) => void;
 }
 
-/** モーダルのタブ。 */
-type ModalTab = 'select' | 'expression';
-
 /** タブの要素の `id` の接頭辞。 */
 const TAB_ID_PREFIX = 'tag-filter-tab-';
 /** タブの内容の領域の `id`。 */
@@ -101,15 +103,8 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [removalError, setRemovalError] = useState<string | null>(null);
-  const [tab, setTab] = useState<ModalTab>(
-    initial.expression.trim() ? 'expression' : 'select',
-  );
-  const [chips, setChips] = useState<string[]>(initial.chips);
-  const [expression, setExpression] = useState<string>(initial.expression);
-  /** 式が、選んだチップから自動で作ったもの(または空)で、利用者が手で書いたものではないか。 */
-  const [isExpressionDerived, setIsExpressionDerived] = useState<boolean>(
-    !initial.expression.trim(),
-  );
+  const [{ tab, chips, expression, isExpressionDerived }, dispatch] =
+    useReducer(tagFilterDraftReducer, initial, createTagFilterDraft);
   const [search, setSearch] = useState('');
   const [sortOrder, setSortOrder] = useState<SortOrder>('count');
   const [candidates, setCandidates] = useState<CandidateState>({
@@ -174,7 +169,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     try {
       const result = await removeFolderTag(removal.folderSlug, tag, apiBaseUrl);
       // 選んでいたタグが消えるため、選択から外す。候補は、取り直す。
-      setChips((current) => current.filter((chip) => chip !== tag));
+      dispatch({ type: 'tagRemoved', tag });
       setPendingRemoval(null);
       clearTagCandidates();
       loadCandidates();
@@ -201,31 +196,6 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     tab === 'select'
       ? chips.length > 0 || isTagFilterActive(initial)
       : expressionCheck.ok;
-
-  /**
-   * タブを切り替える。
-   *
-   * 式のタブへ移るとき、式がチップから自動で作ったもの(または空)なら、いまのチップで作り直す。
-   * 利用者が手で書いた式は、そのまま残す。
-   * 選ぶタブへ戻るとき、チップに戻せる式なら、チップへ引き継ぐ。
-   */
-  const handleTabChange = (next: ModalTab) => {
-    if (next === tab) return;
-    if (next === 'expression' && isExpressionDerived) {
-      setExpression(chips.join(' '));
-    }
-    if (next === 'select' && expressionCheck.ok && expressionCheck.chips) {
-      setChips(expressionCheck.chips);
-      setIsExpressionDerived(true);
-    }
-    setTab(next);
-  };
-
-  /** 式の入力。手で書いた式として扱い、チップからの自動の作り直しの対象から外す。空にしたときは、自動の作り直しへ戻す。 */
-  const handleExpressionChange = (value: string) => {
-    setExpression(value);
-    setIsExpressionDerived(!value.trim());
-  };
 
   /** 式のタブの式が、選ぶタブの適用では使えず、捨てられるか。 */
   const isExpressionDiscarded =
@@ -273,7 +243,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
           </button>
         </div>
 
-        <Tabs<ModalTab>
+        <Tabs<TagFilterTab>
           label="絞り込みの指定の方法"
           items={[
             {
@@ -290,7 +260,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
             },
           ]}
           selected={tab}
-          onSelect={handleTabChange}
+          onSelect={(next) => dispatch({ type: 'tabSelected', tab: next })}
           className="flex border-b border-neutral-800 px-3"
           tabClassName={(isSelected) =>
             `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
@@ -315,7 +285,9 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     <li key={chip}>
                       <button
                         type="button"
-                        onClick={() => setChips(toggleTagChip(chips, chip))}
+                        onClick={() =>
+                          dispatch({ type: 'chipToggled', tag: chip })
+                        }
                         aria-label={`${chip} を外す`}
                         className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
                       >
@@ -444,7 +416,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                               aria-pressed={selected}
                               disabled={disabled}
                               onClick={() =>
-                                setChips(toggleTagChip(chips, item.tag))
+                                dispatch({
+                                  type: 'chipToggled',
+                                  tag: item.tag,
+                                })
                               }
                               className={`flex min-w-0 flex-1 items-center justify-between gap-3 px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
                                 selected
@@ -507,7 +482,12 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                 id="tag-filter-expression"
                 type="text"
                 value={expression}
-                onChange={(event) => handleExpressionChange(event.target.value)}
+                onChange={(event) =>
+                  dispatch({
+                    type: 'expressionChanged',
+                    value: event.target.value,
+                  })
+                }
                 placeholder="(rust | go) -draft"
                 spellCheck={false}
                 autoComplete="off"
