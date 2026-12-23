@@ -1,18 +1,7 @@
 import { useState, useEffect, useRef, useCallback, type FC } from 'react';
 import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
-import {
-  EDIT_TOKEN_PATTERN,
-  MODIFY_TOKEN_PATTERN,
-  MAX_TITLE_LENGTH,
-  MAX_TOTAL_FILE_SIZE,
-} from '@patto-md/shared';
-import {
-  getDocumentTokens,
-  hasModifyPermission,
-  saveDocumentTokens,
-  discardCapabilityTokens,
-  consumeTokenFromUrlHash,
-} from '../../lib/storage';
+import { MAX_TITLE_LENGTH, MAX_TOTAL_FILE_SIZE } from '@patto-md/shared';
+import { getDocumentTokens } from '../../lib/storage';
 import { fetchDocument, isDocumentModifiedError } from '../../lib/api';
 import { isTokenRejectedError } from '../../lib/api/errors';
 import {
@@ -44,35 +33,18 @@ import {
 } from '../../lib/ui/useMarkdownPreview';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
-import { checkDocumentOwnership } from '../../lib/session/checkDocumentOwnership';
 import { TurnstileWidget } from '../turnstile';
 import { useTurnstileToken } from '../turnstile/useTurnstileToken';
-import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
+import { EditIcon, TrashIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from '../../lib/editor/uniqueFileNames';
 import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
 import { UpdateConflictPanel } from './UpdateConflictPanel';
-
-/** 保存済みのトークンを破棄して手動入力の画面へ戻す際に表示する案内。 */
-const TOKEN_DISCARDED_NOTICE =
-  '保存済みの編集トークンが無効だったため、破棄しました。有効なトークンを入力してください。';
-
-/** ログイン中のアカウントによる保存が、権限なしで拒否されたときに表示する案内。 */
-const SESSION_REJECTED_NOTICE =
-  'ログイン中のアカウントでは、この文書を編集できませんでした。ログインし直すか、有効なトークンを入力してください。';
+import { ManualTokenGate } from './ManualTokenGate';
+import { useEditAuthorization } from './useEditAuthorization';
 
 /** 無効なトークンを破棄した後に、所有者として編集を続けられる場合に、編集画面で表示する案内。 */
 const TOKEN_REPLACED_BY_SESSION_NOTICE =
   '保存済みのトークンが無効でした。ログイン中のアカウントで編集を続けます。内容は保存されていないため、もう一度保存してください。';
-
-/** 所有者の照会が、通信の失敗や API の障害に終わったときに表示する案内。 */
-const OWNERSHIP_CHECK_FAILED_NOTICE =
-  '所有者の確認に失敗しました。時間をおいて再読み込みするか、トークンを入力してください。';
-
-/** トークンの破棄の案内の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
-const MANUAL_TOKEN_NOTICE_ID = 'manual-token-notice';
-
-/** 手動入力のトークンのエラー表示の要素 ID。手動入力欄の `aria-describedby` から参照する。 */
-const MANUAL_TOKEN_ERROR_ID = 'manual-token-error';
 
 /** 最新の本文の取得を待つ時間の上限 (ミリ秒)。応答が無い間も編集が止まったままにならないようにする。 */
 const LATEST_DOCUMENT_FETCH_TIMEOUT_MS = 20_000;
@@ -157,31 +129,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   turnstileSiteKey,
   apiBaseUrl,
 }) => {
-  const [hasPermission, setHasPermission] = useState<boolean>(false);
-  const [isAuthChecked, setIsAuthChecked] = useState<boolean>(false);
-  /**
-   * トークンを持たず、ログイン中のアカウントが文書の所有者であるために編集を許可しているか。
-   * `true` の間は、保存と保護文書の取得を、トークンではなくセッションの Cookie で認可させる。
-   */
-  const [isSessionOwner, setIsSessionOwner] = useState<boolean>(false);
-  /**
-   * 無効なトークンを破棄した後に、所有者の照会をやり直すための連番。
-   * ログイン中の所有者は、トークンを失ってもセッションで編集を続けられる。
-   */
-  const [ownershipRecheckCount, setOwnershipRecheckCount] = useState<number>(0);
-  const [manualToken, setManualToken] = useState<string>('');
-  const [manualTokenError, setManualTokenError] = useState<string | null>(null);
-  /** 手動入力されたトークンを API で照合している間は `true`。 */
-  const [isVerifyingToken, setIsVerifyingToken] = useState<boolean>(false);
-  /** 保存済みのトークンを破棄して手動入力の画面へ戻した理由の案内。 */
-  const [tokenNotice, setTokenNotice] = useState<string | null>(null);
-
   /** 未保存変更の判定の基準となる文書。保護文書では、再取得した実体に置き換わる。 */
   const [baseDocument, setBaseDocument] =
     useState<DocumentResponse>(initialDocument);
-  /** 保護文書の再取得に失敗した場合のエラーメッセージ。 */
-  const [loadError, setLoadError] = useState<string | null>(null);
-
   const [title, setTitle] = useState<string>(initialDocument.title);
   const [markdownContent, setMarkdownContent] = useState<string>(
     initialDocument.content,
@@ -230,9 +180,6 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
-  /** トークンの手動入力欄への参照。 */
-  const manualTokenInputRef = useRef<HTMLInputElement>(null);
-
   /**
    * 編集を止めているか。
    * 保存の間と、更新の競合の統合の方法を選ぶ間は、統合の元にした内容が変わらないよう、編集を受け付けない。
@@ -253,152 +200,38 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     newFiles.length > 0 ||
     existingAttachments.length !== baseDocument.attachments.length;
 
-  /**
-   * 編集の権限を決める。
-   *
-   * 保持しているトークンがあれば、それで許可する。
-   * 無ければ、API にログイン中のアカウントが所有者かを問い合わせ、所有者であれば許可する。
-   * 照会が通信の失敗や 5xx に終わった場合は、所有者でないとは扱わず、確認に失敗した旨を案内する。
-   */
-  useEffect(() => {
-    consumeTokenFromUrlHash(initialDocument.id);
-    if (hasModifyPermission(initialDocument.id)) {
-      setHasPermission(true);
-      setIsAuthChecked(true);
-      return;
-    }
-
-    // 破棄の後の照会のやり直しでは、結果が出るまでトークンの入力画面を見せない。入力の途中で編集画面に切り替わるのを防ぐ。
-    if (ownershipRecheckCount > 0) {
-      setIsAuthChecked(false);
-    }
-
-    let isCancelled = false;
-    void (async () => {
-      const ownership = await checkDocumentOwnership(
-        initialDocument.id,
-        apiBaseUrl,
-      );
-      if (isCancelled) {
-        return;
-      }
-      // 確認できていない間は、以前の照会の結果を残さず、編集の権限を与えない。
-      const isOwner = ownership.status === 'owner';
-      setIsSessionOwner(isOwner);
-      setHasPermission(isOwner);
-      if (isOwner) {
-        setTokenNotice(null);
-        if (ownershipRecheckCount > 0) {
-          // 無効なトークンの破棄で保存や取得が止まったことを、見落とさせない。
-          setErrorMessage(TOKEN_REPLACED_BY_SESSION_NOTICE);
-        }
-      } else if (ownership.status === 'failed') {
-        console.error('所有者の照会エラー:', ownership.error);
-        setTokenNotice(OWNERSHIP_CHECK_FAILED_NOTICE);
-      }
-      setIsAuthChecked(true);
-    })();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [initialDocument.id, apiBaseUrl, ownershipRecheckCount]);
-
-  /**
-   * 保存済みのトークンを破棄して手動入力の画面へ切り替えたら、入力欄へフォーカスを移す。
-   * 保存ボタンなどフォーカスを持っていた要素が画面ごと消え、フォーカスが文書の先頭へ落ちるためである。
-   * 入力欄は破棄の案内を `aria-describedby` で参照するため、フォーカスの移動で案内も読み上げられる。
-   */
-  useEffect(() => {
-    if (isAuthChecked && !hasPermission && tokenNotice) {
-      manualTokenInputRef.current?.focus();
-    }
-  }, [isAuthChecked, hasPermission, tokenNotice]);
-
   /** 認可のうえで取得した保護文書の実体を、編集の初期状態として反映する。 */
   const applyUnlockedDocument = useCallback((unlocked: DocumentResponse) => {
     setBaseDocument(unlocked);
     setTitle(unlocked.title);
     setMarkdownContent(unlocked.content);
     setExistingAttachments(unlocked.attachments);
-    setLoadError(null);
   }, []);
 
-  /**
-   * 本文と添付が伏せられた保護文書を、編集トークン付きで再取得して編集の初期状態に置き換える。
-   * 再取得が済むまで編集画面は表示されないため、空の本文と添付なしで保存されることはない。
-   */
-  useEffect(() => {
-    if (!hasPermission || !baseDocument.isProtected) {
-      return;
-    }
+  /** 無効なトークンを破棄した後に、所有者として編集を続けられることを知らせる。 */
+  const notifySessionTakeover = useCallback(() => {
+    // 破棄で保存や取得が止まったことを、見落とさせない。
+    setErrorMessage(TOKEN_REPLACED_BY_SESSION_NOTICE);
+  }, []);
 
-    const tokens = getDocumentTokens(initialDocument.id);
-    const token = tokens?.editToken || tokens?.modifyToken;
-    if (!token && !isSessionOwner) {
-      return;
-    }
-
-    let isCancelled = false;
-    void (async () => {
-      try {
-        // 閲覧用の Cookie で認可されると無効なトークンを見逃すため、トークンがある場合はトークンだけで取得する。
-        // トークンを持たない所有者は、セッションの Cookie で認可させる。
-        const { document: unlocked } = await fetchDocument(
-          initialDocument.id,
-          apiBaseUrl,
-          undefined,
-          token
-            ? { token, omitCredentials: true, allowMasked: true }
-            : { includeCredentials: true, allowMasked: true },
-        );
-        if (isCancelled) {
-          return;
-        }
-        if (unlocked.isProtected && !token) {
-          // セッションが期限切れになった場合などで、所有者として認可されなかった。
-          setLoadError(null);
-          setManualToken('');
-          setTokenNotice(SESSION_REJECTED_NOTICE);
-          setIsSessionOwner(false);
-          setHasPermission(false);
-          return;
-        }
-        if (unlocked.isProtected) {
-          // 無効なトークンを残すと復旧できないため、破棄して入力し直せるようにする。
-          discardCapabilityTokens(initialDocument.id);
-          setLoadError(null);
-          setManualToken('');
-          setTokenNotice(TOKEN_DISCARDED_NOTICE);
-          setHasPermission(false);
-          setOwnershipRecheckCount((count) => count + 1);
-          return;
-        }
-        applyUnlockedDocument(unlocked);
-      } catch (error) {
-        if (isCancelled) {
-          return;
-        }
-        console.error('保護文書の再取得エラー:', error);
-        setLoadError(
-          error instanceof Error
-            ? error.message
-            : '文書の本文の取得に失敗しました。',
-        );
-      }
-    })();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [
-    hasPermission,
-    isSessionOwner,
-    baseDocument.isProtected,
-    initialDocument.id,
+  const {
+    phase: authorizationPhase,
+    notice: authorizationNotice,
+    loadError,
+    acceptManualToken,
+    rejectAuthorization,
+  } = useEditAuthorization({
+    documentId: initialDocument.id,
     apiBaseUrl,
-    applyUnlockedDocument,
-  ]);
+    isMasked: baseDocument.isProtected === true,
+    onUnlocked: applyUnlockedDocument,
+    onSessionTakeover: notifySessionTakeover,
+  });
+  /**
+   * トークンを持たず、ログイン中のアカウントが文書の所有者であるために編集を許可しているか。
+   * `true` の間は、保存と保護文書の取得を、トークンではなくセッションの Cookie で認可させる。
+   */
+  const isSessionOwner = authorizationPhase === 'grantedBySession';
 
   useBeforeUnloadGuard(() => isDirty && (!isSubmitting || isOpeningConflict));
 
@@ -410,80 +243,6 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       apiBaseUrl,
       enabled: !isNarrowLayout || activeTab === 'preview',
     });
-
-  /**
-   * 手動入力された認可トークンを検証・保存して適用するハンドラー。
-   *
-   * パスコード保護の文書は、保存の前に Bearer 付きの取得で照合し、無効なら保存しない。
-   * 保護されていない文書は、副作用なしで照合する手段が無いため、形式の検査のみで保存する。
-   * 保存済みの `editToken` と `modifyToken` は、入力した種類のトークンで置き換える。
-   */
-  const handleApplyManualToken = useCallback(async () => {
-    const trimmed = manualToken.trim();
-    if (!trimmed) {
-      setManualTokenError('トークンを入力してください。');
-      return;
-    }
-
-    if (
-      !EDIT_TOKEN_PATTERN.test(trimmed) &&
-      !MODIFY_TOKEN_PATTERN.test(trimmed)
-    ) {
-      setManualTokenError('無効なトークン形式です。');
-      return;
-    }
-
-    if (baseDocument.isProtected || baseDocument.visibility === 'protected') {
-      setManualTokenError(null);
-      setIsVerifyingToken(true);
-      try {
-        // 閲覧用の Cookie やセッションで認可されないよう、トークンだけで照合する。
-        const { document: verified } = await fetchDocument(
-          initialDocument.id,
-          apiBaseUrl,
-          undefined,
-          { token: trimmed, omitCredentials: true, allowMasked: true },
-        );
-        if (verified.isProtected) {
-          setManualTokenError('入力されたトークンは、この文書では無効です。');
-          return;
-        }
-        // 本文が伏せられたままの場合は、照合で取得した実体を使い、同じ取得を繰り返さない。
-        // 取得済みの場合は、編集中の内容を上書きしない。
-        if (baseDocument.isProtected) {
-          applyUnlockedDocument(verified);
-        }
-      } catch (error) {
-        console.error('手動入力のトークンの照合エラー:', error);
-        setManualTokenError(
-          error instanceof Error
-            ? error.message
-            : 'トークンの照合に失敗しました。',
-        );
-        return;
-      } finally {
-        setIsVerifyingToken(false);
-      }
-    }
-
-    const isEdit = EDIT_TOKEN_PATTERN.test(trimmed);
-    discardCapabilityTokens(initialDocument.id);
-    saveDocumentTokens(initialDocument.id, {
-      editToken: isEdit ? trimmed : undefined,
-      modifyToken: !isEdit ? trimmed : undefined,
-    });
-
-    setManualTokenError(null);
-    setTokenNotice(null);
-    setHasPermission(true);
-  }, [
-    manualToken,
-    initialDocument.id,
-    apiBaseUrl,
-    baseDocument.isProtected,
-    baseDocument.visibility,
-    applyUnlockedDocument,
-  ]);
 
   /** 画像ファイルのドラッグ＆ドロップを受け付けるハンドラー。 */
   const handleFileDrop = useCallback(
@@ -861,19 +620,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       }
       if (isTokenRejectedError(error)) {
         // 編集中の本文は state に残るため、トークンの入力し直しの後に保存を続けられる。
-        if (token) {
-          discardCapabilityTokens(initialDocument.id);
-          // ログイン中の所有者は、トークンを失ってもセッションで編集を続けられる。
-          setOwnershipRecheckCount((count) => count + 1);
-        }
-        setIsSessionOwner(false);
+        rejectAuthorization(Boolean(token));
         // 一覧を示さないまま同意が残らないように、未解決のまま保存する同意も外す。
         setAllowedMissingPaths(null);
-        setManualToken('');
-        setTokenNotice(
-          token ? TOKEN_DISCARDED_NOTICE : SESSION_REJECTED_NOTICE,
-        );
-        setHasPermission(false);
         setIsSubmitting(false);
         return;
       }
@@ -908,9 +657,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     takeTurnstileToken,
     apiBaseUrl,
     isSessionOwner,
+    rejectAuthorization,
   ]);
 
-  if (!isAuthChecked) {
+  if (authorizationPhase === 'checking') {
     return (
       <div className="flex min-h-75 items-center justify-center">
         <div className="size-8 animate-spin rounded-full border-2 border-neutral-600 border-t-neutral-100" />
@@ -918,81 +668,24 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     );
   }
 
-  if (!hasPermission) {
+  if (authorizationPhase === 'needsToken') {
     return (
-      <div className="mx-auto max-w-xl rounded-xl border border-neutral-800 bg-neutral-900/60 p-6 text-neutral-100 shadow-2xl backdrop-blur-sm sm:p-8">
-        <div className="flex items-center gap-3 border-b border-neutral-800 pb-4">
-          <KeyIcon className="size-6 text-amber-400" />
-          <h2 className="text-xl font-bold">編集権限がありません。</h2>
-        </div>
-
-        <p className="mt-4 text-sm leading-relaxed text-neutral-300">
-          このドキュメントを編集するには、編集権限（<code>edit</code> または{' '}
-          <code>modify</code> トークン）が必要です。
-          別のブラウザで公開した場合は、発行された管理URLからアクセスするか、トークンを手動で入力してください。
-        </p>
-
-        {tokenNotice && (
-          <p
-            id={MANUAL_TOKEN_NOTICE_ID}
-            role="alert"
-            className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/40 p-3 text-sm leading-relaxed text-rose-300"
-          >
-            {tokenNotice}
-          </p>
-        )}
-
-        <div className="mt-6 space-y-3 rounded-lg border border-neutral-800 bg-neutral-950/60 p-4">
-          <label
-            htmlFor="manual-token-input"
-            className="block text-xs font-medium text-neutral-400"
-          >
-            トークン手動入力
-          </label>
-          <input
-            ref={manualTokenInputRef}
-            id="manual-token-input"
-            type="text"
-            value={manualToken}
-            onChange={(e) => setManualToken(e.target.value)}
-            placeholder="pt_edt_... または pt_mod_..."
-            aria-invalid={manualTokenError ? true : undefined}
-            aria-describedby={
-              [
-                tokenNotice ? MANUAL_TOKEN_NOTICE_ID : null,
-                manualTokenError ? MANUAL_TOKEN_ERROR_ID : null,
-              ]
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
-            className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder-neutral-500 focus:border-blue-500 focus:outline-none"
-          />
-          {manualTokenError && (
-            <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-rose-400">
-              {manualTokenError}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleApplyManualToken()}
-            disabled={isVerifyingToken}
-            className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
-          >
-            {isVerifyingToken
-              ? 'トークンを照合中...'
-              : 'トークンを適用して編集を開始'}
-          </button>
-        </div>
-
-        <div className="mt-6 flex justify-end">
-          <a
-            href={`/p/${initialDocument.id}`}
-            className="rounded-md border border-neutral-700 px-4 py-2 text-sm text-neutral-300 transition-colors hover:bg-neutral-800"
-          >
-            閲覧画面へ戻る
-          </a>
-        </div>
-      </div>
+      <ManualTokenGate
+        documentId={initialDocument.id}
+        apiBaseUrl={apiBaseUrl}
+        notice={authorizationNotice}
+        requiresVerification={
+          baseDocument.isProtected === true ||
+          baseDocument.visibility === 'protected'
+        }
+        onVerified={(verified) => {
+          // 取得済みの場合は、編集中の内容を上書きしない。
+          if (baseDocument.isProtected) {
+            applyUnlockedDocument(verified);
+          }
+        }}
+        onAccepted={acceptManualToken}
+      />
     );
   }
 
