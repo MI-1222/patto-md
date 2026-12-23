@@ -1,0 +1,63 @@
+# lib/auth
+
+要求の利用者を、セッションの Cookie か PAT (パーソナルアクセストークン) から解決します。パスコードの照合、閲覧トークン、所有者の判定もここに置きます。
+
+## ファイル
+
+| ファイル          | 内容                                                                         |
+| :---------------- | :--------------------------------------------------------------------------- |
+| `bearer.ts`       | `Authorization` ヘッダーからの Bearer トークンの取り出し                     |
+| `ownership.ts`    | 文書やフォルダの行の所有者が、指定の利用者かの判定                           |
+| `passcode.ts`     | パスコードの `PBKDF2` ハッシュの生成と照合                                   |
+| `pat.ts`          | PAT の D1 との照合と、利用者 ID (`provider:providerUserId`) の組み立てと分解 |
+| `request-user.ts` | 要求の利用者をセッションか PAT から解決し、Hono のコンテキストに保存         |
+| `session.ts`      | セッション JWT の生成と検証、OAuth の `state` の生成、復帰先 URL の検査      |
+| `view-token.ts`   | パスコード照合後の閲覧トークンと Cookie、署名用の秘密鍵の解決                |
+
+## 関係図
+
+矢印は import の向きです。各要素は、このディレクトリを青の太い枠、ほかの場所を灰色の点線の枠で表します。
+
+```mermaid
+flowchart LR
+  Callers["呼び出し元<br>（middlewares・routes・lib）"]:::ext
+  RequestUser["request-user.ts"]:::own
+  Bearer["bearer.ts"]:::own
+  Pat["pat.ts"]:::own
+  Session["session.ts"]:::own
+  ViewToken["view-token.ts"]:::own
+  Passcode["passcode.ts"]:::own
+  Ownership["ownership.ts"]:::own
+
+  Callers --> RequestUser
+  Callers --> ViewToken
+  Callers --> Passcode
+  Callers --> Ownership
+  RequestUser --> Bearer
+  RequestUser --> Pat
+  RequestUser --> Session
+  RequestUser --> ViewToken
+
+  classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
+  classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
+```
+
+## 担当する範囲
+
+- セッションと PAT からの利用者の解決
+- パスコードのハッシュと、閲覧トークンの発行と検証
+- 署名に使う秘密鍵 (`JWT_SECRET`) の解決
+
+## 担当しない範囲
+
+- ログインと OAuth のコールバックのルートは [`routes/`](../../routes/README.md)、プロバイダとの通信は [`lib/oauth`](../oauth/README.md) が担当します
+- 文書とフォルダの閲覧や管理の可否は [`lib/documents`](../documents/README.md) と [`lib/folders`](../folders/README.md) で判定します
+- PAT の生成、ハッシュ、形式の検査は `packages/shared` にあります (`pat.ts` は再エクスポートします)
+
+## 注意
+
+- セッションの利用者は、PAT の解決より前に引きます。`resolvePatAuth` は、利用者が未設定の場合に PAT の利用者を `c.get('user')` にも保存します。順序を逆にすると、スコープの足りない PAT がログイン中の利用者として扱われます
+- `JWT_SECRET` の代用の鍵は、`ENVIRONMENT` が `development` の場合にだけ使います。それ以外で未設定なら例外を投げます
+- 保存済みのパスコードハッシュは反復回数を持ちません。`PASSCODE_PBKDF2_ITERATIONS` (50000) を変えると、既存のパスコードは照合できなくなります
+- 閲覧トークンの署名鍵はパスコードハッシュを含むため、パスコードを変えると発行済みのトークンは無効になります
+- テストは `apps/api/tests/` にあります
