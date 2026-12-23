@@ -8,6 +8,7 @@ import {
   pickDefaultRenewPreset,
 } from '../../lib/documents/renewPreset';
 import { DocumentActionModal } from './DocumentActionModal';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** 再公開の対象の文書。 */
 export interface RenewTargetDocument {
@@ -68,29 +69,21 @@ export const DocumentRenewModal: FC<DocumentRenewModalProps> = ({
   const [expiration, setExpiration] = useState<ExpirationPreset>(() =>
     pickDefaultRenewPreset(target.expiresAt, allowNever),
   );
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const {
+    isSubmitting,
+    error: submitError,
+    run,
+  } = useSubmitAction('文書の再公開に失敗しました。');
   const graceNote = formatGraceNote(target.expiresAt);
   const isShorter = isRenewShorter(expiration, target.expiresAt);
 
   const handleSubmit = useCallback(async () => {
-    setSubmitError(null);
-    setIsSubmitting(true);
-    let result: DocumentRenewResponse;
-    try {
-      result = await renewDocument(target.id, expiration, token, apiBaseUrl);
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error && error.message
-          ? error.message
-          : '文書の再公開に失敗しました。',
-      );
-      setIsSubmitting(false);
-      return;
-    }
-    // 成功した後は送信中の状態を保つ。呼び出し側の失敗を、再公開の失敗と取り違えないよう、`try` の外で呼ぶ。
-    onRenewed(result);
-  }, [target.id, expiration, token, apiBaseUrl, onRenewed]);
+    const outcome = await run(() =>
+      renewDocument(target.id, expiration, token, apiBaseUrl),
+    );
+    // 成功した後は送信中の状態を保つ。
+    if (outcome) onRenewed(outcome.value);
+  }, [run, target.id, expiration, token, apiBaseUrl, onRenewed]);
 
   return (
     <DocumentActionModal

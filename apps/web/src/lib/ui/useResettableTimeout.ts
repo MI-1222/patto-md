@@ -24,7 +24,8 @@ export interface ResettableTimeout {
  * 予約し直すたびに前の予約を取り消すタイマーを返す。
  *
  * 表示中に同じ操作をやり直したとき、前の操作のタイマーが後の表示を早く消すことを防ぐ。
- * アンマウントの際に、残っている予約を取り消す。
+ * アンマウントの際に、残っている予約を取り消す。アンマウントの後の予約は無視するため、
+ * 非同期の処理の完了後に呼んでも、タイマーは残らない。
  * 戻り値は描画をまたいで同じオブジェクトであり、`useCallback` などの依存に入れても値が変わらない。
  *
  * @returns 予約と取り消しを行うオブジェクト。
@@ -33,6 +34,8 @@ export function useResettableTimeout(): ResettableTimeout {
   const timerIdRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  /** アンマウント済みかどうか。 */
+  const isDisposedRef = useRef(false);
 
   const timeout = useMemo<ResettableTimeout>(() => {
     const cancel = () => {
@@ -42,6 +45,7 @@ export function useResettableTimeout(): ResettableTimeout {
     return {
       schedule(callback, delayMs) {
         cancel();
+        if (isDisposedRef.current) return;
         timerIdRef.current = setTimeout(() => {
           timerIdRef.current = undefined;
           callback();
@@ -51,7 +55,14 @@ export function useResettableTimeout(): ResettableTimeout {
     };
   }, []);
 
-  useEffect(() => timeout.cancel, [timeout]);
+  useEffect(() => {
+    // 開発時の二重実行では、後始末の後にもう一度呼ばれるため、ここで戻す。
+    isDisposedRef.current = false;
+    return () => {
+      isDisposedRef.current = true;
+      timeout.cancel();
+    };
+  }, [timeout]);
 
   return timeout;
 }

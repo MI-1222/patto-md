@@ -62,6 +62,37 @@ describe('MissingAssetsModal 不足画像のモーダル', () => {
     expect(transitionClasses).toEqual([]);
   });
 
+  it('開くと「閉じる」へフォーカスを移し、Esc キーで閉じる。背景のクリックでは閉じない。', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <MissingAssetsModal
+          isOpen={true}
+          onClose={onClose}
+          missingAssets={MISSING_ASSETS}
+          onAppendDrop={vi.fn()}
+          onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={vi.fn()}
+        />,
+      );
+    });
+    const overlay = container.querySelector('[role="dialog"]')!;
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'モーダルを閉じる',
+    );
+
+    await act(async () => {
+      overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      overlay.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('同名のファイルが複数ある画像には候補を並べ、選んだ候補を参照のパスとともに渡す。', async () => {
     const onSelectCandidate = vi.fn();
     await act(async () => {

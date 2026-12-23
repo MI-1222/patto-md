@@ -119,6 +119,17 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     expect(button('同時編集を始める')).toBeUndefined();
   });
 
+  it('URL の `#modify_token` を取り込んでから権限を確かめ、入口の確認を出す。', async () => {
+    window.history.replaceState(null, '', `#modify_token=${MODIFY_TOKEN}`);
+
+    await mount();
+
+    expect(container.querySelector('h1')?.textContent).toContain(
+      '「週次ふりかえり」を、同時に編集する',
+    );
+    expect(window.location.hash).toBe('');
+  });
+
   it('所有者のセッションなら、トークンが無くても、入口の確認を出す。', async () => {
     routes[`/api/documents/${DOC_ID}/ownership`] = () =>
       jsonResponse({ isOwner: true });

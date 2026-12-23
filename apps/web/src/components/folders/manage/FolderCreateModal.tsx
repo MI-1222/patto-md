@@ -1,20 +1,12 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FC,
-  type FormEvent,
-} from 'react';
+import { useMemo, useState, type FC, type FormEvent } from 'react';
 import {
   FOLDER_VISIBILITIES,
   generateRandomFolderSlug,
   MAX_FOLDER_TITLE_LENGTH,
   type FolderCreateResponse,
-  type FolderListItem,
   type FolderVisibility,
 } from '@patto-md/shared';
-import { createFolder, fetchOwnedFolders } from '../../../lib/api/folderAdmin';
+import { createFolder } from '../../../lib/api/folderAdmin';
 import {
   validateFolderCreateForm,
   type FolderFormErrors,
@@ -24,7 +16,18 @@ import {
   describeEffectiveVisibility,
   describeParentOptionReason,
 } from '../../../lib/folders/folderManage';
-import { FOLDER_VISIBILITY_LABELS } from '../../../lib/folders/folderView';
+import {
+  FOLDER_VISIBILITY_HINTS,
+  FOLDER_VISIBILITY_LABELS,
+} from '../../../lib/folders/folderView';
+import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
+import { useOwnedFolders } from '../useOwnedFolders';
+import {
+  FOLDER_FORM_INPUT_CLASS,
+  FOLDER_FORM_PRIMARY_BUTTON_CLASS,
+  FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+} from '../../ui/classes';
+import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
 
 /** フォルダの作成モーダルの `props` 定義。 */
 export interface FolderCreateModalProps {
@@ -37,13 +40,6 @@ export interface FolderCreateModalProps {
   /** フォルダを作れたときに呼ぶ。作成後は送信中の状態を保つため、呼び出し側がモーダルを閉じること。 */
   onCreated: (created: FolderCreateResponse) => void;
 }
-
-/** 公開範囲ごとの、選択肢の補足。 */
-const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
-  public: '一覧に載り、URLを知る人なら誰でも見られます。',
-  unlisted: '一覧には載らず、URLを知る人だけが見られます。',
-  protected: 'パスコードを知る人だけが見られます。',
-};
 
 /** 親の選択肢の字下げに使う文字。 */
 const INDENT = '\u3000';
@@ -60,65 +56,45 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
   onClose,
   onCreated,
 }) => {
-  const [folders, setFolders] = useState<FolderListItem[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const [parentId, setParentId] = useState<string | null>(initialParentId);
-  /** 初めの親が一覧に無かったために、最上位へ戻したときの知らせ。 */
-  const [parentNotice, setParentNotice] = useState<string | null>(null);
+  const {
+    folders: ownedFolders,
+    hasLoaded,
+    status,
+    error: fetchError,
+    retry,
+  } = useOwnedFolders(apiBaseUrl, true);
+  /** 読み込めるまでは `null`。 */
+  const folders = hasLoaded ? ownedFolders : null;
+  const loadError =
+    status !== 'error'
+      ? null
+      : fetchError instanceof Error && fetchError.message
+        ? fetchError.message
+        : 'フォルダ一覧の取得に失敗しました。';
+  const [chosenParentId, setParentId] = useState<string | null>(
+    initialParentId,
+  );
+  /** 初めの親が、読み込んだ一覧に無いか。 */
+  const isInitialParentMissing =
+    folders !== null &&
+    initialParentId !== null &&
+    !folders.some((item) => item.id === initialParentId);
+  /** 送る親の ID。初めの親が一覧に無いときは、最上位として扱う。 */
+  const parentId =
+    isInitialParentMissing && chosenParentId === initialParentId
+      ? null
+      : chosenParentId;
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [visibility, setVisibility] = useState<FolderVisibility>('public');
   const [passcode, setPasscode] = useState('');
   const [errors, setErrors] = useState<FolderFormErrors>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const titleRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadError(null);
-    fetchOwnedFolders(apiBaseUrl)
-      .then((items) => {
-        if (cancelled) return;
-        setFolders(items);
-        if (
-          initialParentId !== null &&
-          !items.some((item) => item.id === initialParentId)
-        ) {
-          setParentId(null);
-          setParentNotice(
-            '指定された親のフォルダが見つからないため、最上位を選んでいます。',
-          );
-        }
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setLoadError(
-          error instanceof Error && error.message
-            ? error.message
-            : 'フォルダ一覧の取得に失敗しました。',
-        );
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiBaseUrl, loadAttempt, initialParentId]);
-
-  useEffect(() => {
-    titleRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSubmitting, onClose]);
+  const {
+    isSubmitting,
+    error: submitError,
+    setError: setSubmitError,
+    run,
+  } = useSubmitAction('フォルダの作成に失敗しました。');
 
   const options = useMemo(
     () => (folders ? buildParentOptions(folders, {}) : []),
@@ -166,35 +142,17 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
       return;
     }
     setErrors({});
-    setSubmitError(null);
-    setIsSubmitting(true);
-    let created: FolderCreateResponse;
-    try {
-      created = await createFolder(checked.request, apiBaseUrl);
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'フォルダの作成に失敗しました。',
-      );
-      setIsSubmitting(false);
-      return;
-    }
-    onCreated(created);
+    const outcome = await run(() => createFolder(checked.request, apiBaseUrl));
+    if (outcome) onCreated(outcome.value);
   };
 
-  const inputClass =
-    'mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none';
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="folder-create-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !isSubmitting) onClose();
-      }}
+    <ModalShell
+      labelledBy="folder-create-title"
+      onClose={onClose}
+      isBusy={isSubmitting}
+      initialFocusSelectors={['#folder-create-title-input']}
+      className={STATIC_MODAL_OVERLAY_CLASS}
     >
       <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
@@ -230,7 +188,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               disabled={
                 (folders === null && loadError === null) || isSubmitting
               }
-              className={inputClass}
+              className={FOLDER_FORM_INPUT_CLASS}
             >
               <option value="">最上位 (親なし)</option>
               {folders === null && parentId !== null && (
@@ -264,16 +222,16 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 {loadError}
                 <button
                   type="button"
-                  onClick={() => setLoadAttempt((count) => count + 1)}
+                  onClick={retry}
                   className="ml-2 underline"
                 >
                   もう一度読み込む
                 </button>
               </p>
             )}
-            {parentNotice && (
+            {isInitialParentMissing && (
               <p role="status" className="mt-1 text-xs text-amber-300">
-                {parentNotice}
+                指定された親のフォルダが見つからないため、最上位を選んでいます。
               </p>
             )}
             {parentProblem && (
@@ -292,7 +250,6 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
             </label>
             <input
               id="folder-create-title-input"
-              ref={titleRef}
               type="text"
               value={title}
               onChange={(event) => {
@@ -302,7 +259,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               maxLength={MAX_FOLDER_TITLE_LENGTH}
               disabled={isSubmitting}
               aria-invalid={errors.title ? true : undefined}
-              className={inputClass}
+              className={FOLDER_FORM_INPUT_CLASS}
             />
             {errors.title && (
               <p role="alert" className="mt-1 text-xs text-red-400">
@@ -375,7 +332,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                   <span>
                     {FOLDER_VISIBILITY_LABELS[value]}
                     <span className="block text-xs text-neutral-500">
-                      {VISIBILITY_HINTS[value]}
+                      {FOLDER_VISIBILITY_HINTS[value]}
                     </span>
                   </span>
                 </label>
@@ -405,7 +362,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 }}
                 disabled={isSubmitting}
                 aria-invalid={errors.passcode ? true : undefined}
-                className={inputClass}
+                className={FOLDER_FORM_INPUT_CLASS}
               />
               {errors.passcode && (
                 <p role="alert" className="mt-1 text-xs text-red-400">
@@ -426,20 +383,20 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+              className={FOLDER_FORM_SECONDARY_BUTTON_CLASS}
             >
               キャンセル
             </button>
             <button
               type="submit"
               disabled={isSubmitting || isParentUnknown || !!parentProblem}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}
             >
               {isSubmitting ? '作成しています。' : '作成'}
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

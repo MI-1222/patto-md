@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { memo, useMemo } from 'react';
 import type { Definition, Image, Root, RootContent } from 'mdast';
 import { WarningSvg } from '../../svg/FileIcons';
 import { MermaidBlock } from '../../mermaid';
@@ -393,11 +393,12 @@ function renderAstNode(
  * 解決済みBlob URLを差し替えてMarkdownのローカルプレビューを描画するコンポーネント。
  * ※ 本コンポーネントはアップロード前の画像配置・突合状態を視覚確認するための軽量プレビュー。
  * 構文ハイライト、数式、アンカーの生成などの本格的な描画は行わない。これらは閲覧ページと、編集画面のプレビューで描画する。
+ * 本文が大きいと描画に時間がかかるため、`memo` にして、公開の設定の入力では描画し直さない。
  *
  * @param props - コンポーネントのプロパティ。
  * @returns プレビュー表示UI。
  */
-export function MarkdownPreview({
+export const MarkdownPreview = memo(function MarkdownPreview({
   title,
   ast,
   reconciliation,
@@ -435,4 +436,4 @@ export function MarkdownPreview({
       </article>
     </div>
   );
-}
+});

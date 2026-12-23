@@ -129,6 +129,17 @@ describe('usePublishDestination 投稿先の状態', () => {
     expect(state.ownedFolders).toEqual([]);
   });
 
+  it('ログアウトしたら、取得した自分のフォルダを捨てる。', async () => {
+    fetchOwnedFolders.mockResolvedValue([ownedItem('f1', 'first', 'い')]);
+    await render(true);
+    expect(state.ownedFolders).toHaveLength(1);
+
+    await render(false);
+
+    expect(state.ownedStatus).toBe('idle');
+    expect(state.ownedFolders).toEqual([]);
+  });
+
   it('自分のフォルダの取得に失敗したら、状態を error にして空にする。', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     fetchOwnedFolders.mockRejectedValue(new Error('失敗'));
@@ -359,6 +370,34 @@ describe('usePublishDestination 投稿先の状態', () => {
 
     expect(state.ownedFolders.map((folder) => folder.id)).toEqual(['f1', 'n1']);
     expect(state.folderId).toBe('n1');
+  });
+
+  it('ログアウトしたら、作成したフォルダも選択肢から外す。', async () => {
+    fetchOwnedFolders.mockResolvedValue([]);
+    await render(true);
+    act(() => state.addCreatedFolder(createdFolder('n1', '新しい')));
+    expect(state.ownedFolders).toHaveLength(1);
+
+    await render(false);
+
+    expect(state.ownedFolders).toEqual([]);
+    expect(state.folderId).toBeUndefined();
+  });
+
+  it('自分のフォルダの取得に失敗しても、作成したフォルダは選択肢に残し、失敗を警告する。', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchOwnedFolders.mockRejectedValue(new Error('失敗'));
+    await render(true);
+
+    act(() => state.addCreatedFolder(createdFolder('n1', '新しい')));
+
+    expect(state.ownedStatus).toBe('error');
+    expect(state.ownedFolders.map((folder) => folder.id)).toEqual(['n1']);
+    expect(warn).toHaveBeenCalledWith(
+      '自分のフォルダの取得に失敗。',
+      expect.any(Error),
+    );
+    warn.mockRestore();
   });
 
   it('選んだフォルダを外すと、folderId が空になる。', async () => {
@@ -658,6 +697,28 @@ describe('usePublishDestination 投稿先の状態', () => {
 
       await act(async () => {
         owned.resolve([]);
+      });
+
+      expect(state.referenceError).toBeNull();
+    });
+
+    it('自分のフォルダの取得に失敗したときも、「読み込んでいます」の案内を消す。', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let fail!: (error: Error) => void;
+      fetchOwnedFolders.mockReturnValue(
+        new Promise<FolderListItem[]>((_, reject) => {
+          fail = reject;
+        }),
+      );
+      await render(true);
+      act(() => state.setReferenceInput('other'));
+      await act(async () => {
+        await state.addReference();
+      });
+      expect(state.referenceError?.message).toContain('読み込んでいます');
+
+      await act(async () => {
+        fail(new Error('失敗'));
       });
 
       expect(state.referenceError).toBeNull();

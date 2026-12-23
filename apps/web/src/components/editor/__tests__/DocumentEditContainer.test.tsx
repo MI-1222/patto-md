@@ -165,6 +165,26 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     expect(container.textContent).toContain('figure.png');
   });
 
+  it('URL の `#edit_token` を取り込んでから権限を決め、編集画面を開く。', async () => {
+    window.history.replaceState(null, '', `#edit_token=${EDIT_TOKEN}`);
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={maskedDocument}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+
+    expect(
+      container.querySelector<HTMLTextAreaElement>('#markdown-editor-textarea')
+        ?.value,
+    ).toBe(unlockedDocument.content);
+    expect(window.location.hash).toBe('');
+  });
+
   it('再取得が済むまでは編集画面を表示せず、空の本文では保存できない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     // 再取得を保留し、読み込み中の表示を観測する。
@@ -692,6 +712,52 @@ describe('DocumentEditContainer 保護文書の編集', () => {
       vi.mocked(executeUpdatePipeline).mock.calls.at(-1)?.[0]
         .allowedMissingPaths,
     ).toBeUndefined();
+  });
+
+  it('狭い画面では、「プレビュー」のタブを開くまで、本文を変換しない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    vi.mocked(renderMarkdown).mockClear();
+    const wait = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+    await wait();
+    expect(renderMarkdown).not.toHaveBeenCalled();
+    const pressed = () =>
+      [
+        ...container.querySelectorAll(
+          '[role="group"][aria-label="表示の切り替え"] button',
+        ),
+      ].map((button) => button.getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['true', 'false']);
+
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'プレビュー')!
+        .click();
+    });
+    await wait();
+
+    expect(renderMarkdown).toHaveBeenCalledTimes(1);
+    expect(pressed()).toEqual(['false', 'true']);
   });
 
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {

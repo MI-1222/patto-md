@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
-import type { FolderListItem } from '@patto-md/shared';
+import { useMemo, useState, type FC, type FormEvent } from 'react';
 import {
   FolderConfirmRequiredError,
-  fetchOwnedFolders,
   moveFolder,
 } from '../../../lib/api/folderAdmin';
 import {
@@ -12,6 +10,13 @@ import {
   planMove,
   type MovePlanDescription,
 } from '../../../lib/folders/folderManage';
+import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
+import { useOwnedFolders } from '../useOwnedFolders';
+import {
+  FOLDER_FORM_PRIMARY_BUTTON_CLASS,
+  FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+} from '../../ui/classes';
+import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
 
 /** フォルダの移動モーダルの `props` 定義。 */
 export interface FolderMoveModalProps {
@@ -49,9 +54,21 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   onClose,
   onMoved,
 }) => {
-  const [folders, setFolders] = useState<FolderListItem[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
+  const {
+    folders: ownedFolders,
+    hasLoaded,
+    status,
+    error: fetchError,
+    retry,
+  } = useOwnedFolders(apiBaseUrl, true);
+  /** 読み込めるまでは `null`。取り直しの間は、直前の一覧を使う。 */
+  const folders = hasLoaded ? ownedFolders : null;
+  const loadError =
+    status !== 'error'
+      ? null
+      : fetchError instanceof Error && fetchError.message
+        ? fetchError.message
+        : 'フォルダ一覧の取得に失敗しました。';
   /** 選んだ移動先。まだ選んでいない間は `undefined` で、今の親を使う。 */
   const [chosenParentId, setChosenParentId] = useState<
     string | null | undefined
@@ -61,39 +78,12 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   const [serverLoosenedCount, setServerLoosenedCount] = useState<number | null>(
     null,
   );
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadError(null);
-    fetchOwnedFolders(apiBaseUrl)
-      .then((items) => {
-        if (!cancelled) setFolders(items);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setLoadError(
-          error instanceof Error && error.message
-            ? error.message
-            : 'フォルダ一覧の取得に失敗しました。',
-        );
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiBaseUrl, loadAttempt]);
-
-  useEffect(() => {
-    /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSubmitting, onClose]);
+  const {
+    isSubmitting,
+    error: submitError,
+    setError: setSubmitError,
+    run,
+  } = useSubmitAction('フォルダの移動に失敗しました。');
 
   const moving = folders?.find((item) => item.id === folder.id);
   const currentParentId = moving?.parentId ?? null;
@@ -132,44 +122,36 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!canSubmit) return;
-    setSubmitError(null);
-    setIsSubmitting(true);
-    try {
-      await moveFolder(
-        folder.slug,
-        requiresConfirm
-          ? { parentId: newParentId, confirm: true }
-          : { parentId: newParentId },
-        apiBaseUrl,
-      );
-    } catch (error) {
-      if (error instanceof FolderConfirmRequiredError) {
-        setServerLoosenedCount(error.loosenedCount);
-        setIsConfirmed(false);
-      } else {
-        setSubmitError(
-          error instanceof Error && error.message
-            ? error.message
-            : 'フォルダの移動に失敗しました。',
-        );
+    const outcome = await run(
+      () =>
+        moveFolder(
+          folder.slug,
+          requiresConfirm
+            ? { parentId: newParentId, confirm: true }
+            : { parentId: newParentId },
+          apiBaseUrl,
+        ),
+      (error) => {
+        if (error instanceof FolderConfirmRequiredError) {
+          setServerLoosenedCount(error.loosenedCount);
+          setIsConfirmed(false);
+          return true;
+        }
         // 競合や移動先の削除で失敗した可能性があるため、最新の一覧に取り直す。
-        setLoadAttempt((count) => count + 1);
-      }
-      setIsSubmitting(false);
-      return;
-    }
-    onMoved();
+        retry();
+        return false;
+      },
+    );
+    if (outcome) onMoved();
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="folder-move-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !isSubmitting) onClose();
-      }}
+    <ModalShell
+      labelledBy="folder-move-title"
+      onClose={onClose}
+      isBusy={isSubmitting}
+      initialFocusSelectors={['[data-cancel]']}
+      className={STATIC_MODAL_OVERLAY_CLASS}
     >
       <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
@@ -199,11 +181,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
           {loadError !== null && (
             <p role="alert" className="text-sm text-red-400">
               {loadError}
-              <button
-                type="button"
-                onClick={() => setLoadAttempt((count) => count + 1)}
-                className="ml-2 underline"
-              >
+              <button type="button" onClick={retry} className="ml-2 underline">
                 もう一度読み込む
               </button>
             </p>
@@ -295,22 +273,23 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
           <div className="flex justify-end gap-2 border-t border-neutral-800 pt-4">
             <button
               type="button"
+              data-cancel
               onClick={onClose}
               disabled={isSubmitting}
-              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+              className={FOLDER_FORM_SECONDARY_BUTTON_CLASS}
             >
               キャンセル
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}
             >
               {isSubmitting ? '移動しています。' : '移動'}
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

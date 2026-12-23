@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMediaQuery } from '../ui/useMediaQuery';
 
 /** 狭い画面とみなす幅の上限 (ピクセル)。Tailwind の `md` (768px) の手前までを、タブで切り替える配置にする。 */
 const NARROW_MAX_WIDTH_PX = 767;
@@ -8,32 +8,6 @@ const NARROW_QUERY = `(max-width: ${NARROW_MAX_WIDTH_PX}px)`;
 
 /** 閲覧のみの端末の条件。狭い画面で、かつ主な入力が指である (スマートフォン)。幅だけでは判断しない。 */
 const VIEW_ONLY_QUERY = `${NARROW_QUERY} and (pointer: coarse)`;
-
-/**
- * メディアクエリの一致を返す。
- *
- * サーバーでの描画と最初の描画では `false` を返し、画面を載せた後の判定で切り替える。
- * 条件の変化にも追従する。
- *
- * @param query - メディアクエリ。
- * @returns 一致していれば `true`。
- */
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(false);
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const list = window.matchMedia(query);
-    const update = () => setMatches(list.matches);
-    update();
-    list.addEventListener('change', update);
-    return () => list.removeEventListener('change', update);
-  }, [query]);
-
-  return matches;
-}
 
 /**
  * 画面の幅が狭く、タブで切り替える配置か (パソコンで幅を狭めた場合も含む) を返す。

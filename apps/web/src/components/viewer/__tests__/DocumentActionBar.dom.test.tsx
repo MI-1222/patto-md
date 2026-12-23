@@ -549,6 +549,26 @@ describe('DocumentActionBar の描画', () => {
       expect(document.activeElement).toBe(firstLink);
     });
 
+    it('ログインのリンクは、今のパスと URL の断片を、戻り先として付ける。', async () => {
+      const originalUrl = window.location.href;
+      window.history.replaceState(null, '', `/d/${DOCUMENT_ID}?q=1#heading`);
+      try {
+        await openLoginModal();
+
+        const hrefs = Array.from(
+          container.querySelectorAll('dialog a'),
+          (link) => link.getAttribute('href'),
+        );
+        const returnTo = encodeURIComponent(`/d/${DOCUMENT_ID}#heading`);
+        expect(hrefs).toEqual([
+          `${getApiBaseUrl()}/api/auth/github?return_to=${returnTo}`,
+          `${getApiBaseUrl()}/api/auth/discord?return_to=${returnTo}`,
+        ]);
+      } finally {
+        window.history.replaceState(null, '', originalUrl);
+      }
+    });
+
     it('「キャンセル」で閉じると、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。', async () => {
       const claimButton = await openLoginModal();
 
@@ -582,6 +602,7 @@ describe('DocumentActionBar の描画', () => {
       expect(modal).toBeInstanceOf(HTMLDialogElement);
 
       await act(async () => {
+        modal?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
         modal?.click();
       });
 
@@ -1291,6 +1312,35 @@ describe('DocumentActionBar の文書の整理', () => {
     ).toBe('メモ');
   });
 
+  it('整理のモーダルを閉じると、モーダルが消える。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    stubApi({ user: null });
+    await renderBar();
+    const organize = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => getVisibleLabel(candidate) === '整理',
+    );
+    await act(async () => organize!.click());
+
+    const cancel = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button',
+      ),
+    ).find((candidate) => candidate.textContent === 'キャンセル');
+    await act(async () => cancel!.click());
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('URL の `#edit_token` を取り込んでから権限を決め、「整理」を出す。', async () => {
+    window.history.replaceState(null, '', `#edit_token=${EDIT_TOKEN}`);
+    stubApi({ user: null });
+
+    await renderBar();
+
+    expect(buttonLabels()).toContain('整理');
+    expect(window.location.hash).toBe('');
+  });
+
   it('共同編集のトークンだけでは、「整理」を出さない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { modifyToken: MODIFY_TOKEN });
     stubApi({ user: null });
@@ -1365,12 +1415,16 @@ describe('DocumentActionBar の文書の整理', () => {
   });
 
   it('自分のフォルダの取得に失敗したときは、フォルダの管理者として扱わない。', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     stubApi({ user: USER, isOwner: false });
     fetchOwnedFolders.mockRejectedValue(new Error('失敗'));
     await renderBar();
 
     expect(fetchOwnedFolders).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      'フォルダの管理者かの確認に失敗。',
+      expect.any(Error),
+    );
     expect(buttonLabels()).not.toContain('整理');
   });
 
@@ -1381,6 +1435,22 @@ describe('DocumentActionBar の文書の整理', () => {
 
     expect(buttonLabels()).toContain('整理');
     expect(buttonLabels()).not.toContain('編集');
+  });
+
+  it('所属先のフォルダが変わったら、前のフォルダの管理者の判定を持ち越さない。', async () => {
+    stubApi({ user: USER, isOwner: false });
+    fetchOwnedFolders.mockResolvedValue([{ id: 'folder-1' }]);
+    await renderBar();
+    expect(buttonLabels()).toContain('整理');
+
+    // 次の確認が終わらない間。
+    fetchOwnedFolders.mockReturnValue(new Promise(() => {}));
+    await renderBar({ folder: { ...FOLDER, id: 'folder-2' } });
+    expect(buttonLabels()).not.toContain('整理');
+
+    // 元のフォルダに戻っても、確認が終わるまでは管理者として扱わない。
+    await renderBar();
+    expect(buttonLabels()).not.toContain('整理');
   });
 
   it('所有者でも所属先のフォルダの管理者でもないログイン中の閲覧者には、「整理」を出さない。', async () => {

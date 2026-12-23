@@ -9,7 +9,6 @@ import {
   fetchFolder,
   ProtectedFolderError,
 } from '../../lib/api/client';
-import { fetchOwnedFolders } from '../../lib/api/folderAdmin';
 import {
   buildOwnedDestinationFolders,
   createdFolderToListItem,
@@ -18,9 +17,10 @@ import {
   type DestinationFolder,
   type TagInputResult,
 } from '../../lib/publish/destination';
-
-/** 自分のフォルダの読み込みの状態。 */
-export type OwnedFoldersLoadStatus = 'idle' | 'loading' | 'loaded' | 'error';
+import {
+  useOwnedFolders,
+  type OwnedFoldersStatus,
+} from '../folders/useOwnedFolders';
 
 /** フォルダの指定が受け付けられなかったときの説明。 */
 export interface FolderReferenceError {
@@ -48,7 +48,7 @@ export interface PublishDestinationState {
   /** 自分のフォルダの選択肢 (階層の順)。 */
   ownedFolders: DestinationFolder[];
   /** 自分のフォルダの読み込みの状態。 */
-  ownedStatus: OwnedFoldersLoadStatus;
+  ownedStatus: OwnedFoldersStatus;
   /** 自分のフォルダ以外で、指定して加えた投稿先。無ければ `null`。 */
   extraFolder: DestinationFolder | null;
   /** 選んでいるフォルダの ID。フォルダに入れない場合は空文字列。 */
@@ -134,16 +134,23 @@ export function usePublishDestination(
     initialFolderId = '',
     initialTagsText = '',
   } = options;
-  /** 取得した自分のフォルダと、この画面で作ったフォルダ。選択肢はここから組み立てる。 */
-  const [ownedItems, setOwnedItems] = useState<FolderListItem[]>([]);
+  const {
+    folders: fetchedItems,
+    status: ownedStatus,
+    error: ownedError,
+  } = useOwnedFolders(apiBaseUrl, isSignedIn === true);
   /** この画面で作ったフォルダ。取得の結果に含まれなくても、選択肢に残すために持つ。 */
-  const createdItemsRef = useRef<FolderListItem[]>([]);
-  const ownedFolders = useMemo(
-    () => buildOwnedDestinationFolders(ownedItems),
-    [ownedItems],
-  );
-  const [ownedStatus, setOwnedStatus] =
-    useState<OwnedFoldersLoadStatus>('idle');
+  const [createdItems, setCreatedItems] = useState<FolderListItem[]>([]);
+  /** 自分のフォルダの選択肢。取得した一覧に、この画面で作ったフォルダを足したもの。 */
+  const ownedFolders = useMemo(() => {
+    // 未ログインでは、前のユーザーのフォルダを出さない。
+    if (isSignedIn === false) return [];
+    const fetchedIds = new Set(fetchedItems.map((item) => item.id));
+    return buildOwnedDestinationFolders([
+      ...fetchedItems,
+      ...createdItems.filter((item) => !fetchedIds.has(item.id)),
+    ]);
+  }, [isSignedIn, fetchedItems, createdItems]);
   const [extraFolder, setExtraFolder] = useState<DestinationFolder | null>(
     null,
   );
@@ -173,43 +180,19 @@ export function usePublishDestination(
     }
   }, [readQuery]);
 
-  useEffect(() => {
-    if (isSignedIn === null) return;
-    if (!isSignedIn) {
-      setOwnedItems([]);
-      setOwnedStatus('idle');
-      return;
-    }
-    let cancelled = false;
-    setOwnedStatus('loading');
-    fetchOwnedFolders(apiBaseUrl)
-      .then((items) => {
-        if (cancelled) return;
-        const fetchedIds = new Set(items.map((item) => item.id));
-        setOwnedItems([
-          ...items,
-          ...createdItemsRef.current.filter((item) => !fetchedIds.has(item.id)),
-        ]);
-        setOwnedStatus('loaded');
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        console.warn('自分のフォルダの取得に失敗。', error);
-        setOwnedItems([...createdItemsRef.current]);
-        setOwnedStatus('error');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isSignedIn, apiBaseUrl]);
+  // 読み込み中の案内は、読み込みが済んだら、描画の途中で消す。
+  if (
+    referenceError?.message === OWNED_LOADING_MESSAGE &&
+    (ownedStatus === 'loaded' || ownedStatus === 'error')
+  ) {
+    setReferenceError(null);
+  }
 
-  // 読み込み中の案内は、読み込みが済んだら消す。
   useEffect(() => {
-    if (ownedStatus !== 'loaded' && ownedStatus !== 'error') return;
-    setReferenceError((current) =>
-      current?.message === OWNED_LOADING_MESSAGE ? null : current,
-    );
-  }, [ownedStatus]);
+    if (ownedError !== null) {
+      console.warn('自分のフォルダの取得に失敗。', ownedError);
+    }
+  }, [ownedError]);
 
   /**
    * slug のフォルダを調べ、投稿先にできれば加えて選ぶ。
@@ -367,11 +350,7 @@ export function usePublishDestination(
   const addCreatedFolder = useCallback(
     (created: FolderCreateResponse) => {
       const item = createdFolderToListItem(created);
-      createdItemsRef.current = [
-        ...createdItemsRef.current.filter((folder) => folder.id !== item.id),
-        item,
-      ];
-      setOwnedItems((items) => [
+      setCreatedItems((items) => [
         ...items.filter((folder) => folder.id !== item.id),
         item,
       ]);

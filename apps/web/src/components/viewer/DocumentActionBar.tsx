@@ -30,11 +30,11 @@ import {
   UserCheckIcon,
   FolderIcon,
 } from '../svg/ActionIcons';
-import { claimDocument, getApiBaseUrl } from '../../lib/api/client';
+import { claimDocument } from '../../lib/api/client';
 import {
   fetchCurrentUserShared,
   fetchDocumentOwnershipShared,
-} from '../../lib/session/sharedSessionRequests';
+} from '../../lib/api/sharedSessionRequests';
 import {
   consumeTokenFromUrlHash,
   getDocumentTokenRole,
@@ -42,24 +42,23 @@ import {
   removeDocumentTokens,
   type DocumentTokenRole,
 } from '../../lib/storage';
-import { fetchOwnedFolders } from '../../lib/api/folderAdmin';
 import {
   addMyDocumentId,
   removeMyDocumentId,
 } from '../../lib/storage/myDocuments';
 import type { OrganizeTargetDocument } from '../documentActions/DocumentOrganizeModal';
 import type { DownloadAttachment } from '../../lib/download/archivePlan';
-import { saveBlob } from '../../lib/download/saveBlob';
 import {
   formatGraceNote,
   formatRemainingTime,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { formatDate } from '../../lib/format/dateTime';
-import { LOGIN_MODAL_TITLE_ID } from '../../lib/ui/elementIds';
-import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
-import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
+import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
+import { useActionFeedback } from './useActionFeedback';
+import { useDocumentDownload } from './useDocumentDownload';
+import { LoginRequiredDialog } from './LoginRequiredDialog';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentDeleteModal = lazy(() =>
@@ -88,9 +87,6 @@ const MODAL_LOADING_FALLBACK = (
     操作の画面を読み込んでいます。
   </p>
 );
-
-/** 通知を表示しておく時間 (ミリ秒)。 */
-const FEEDBACK_DISPLAY_MS = 2000;
 
 /** ドキュメント閲覧アクションバーの `Props` 定義。 */
 export interface DocumentActionBarProps {
@@ -126,20 +122,6 @@ export interface DocumentActionBarProps {
   /** 削除ボタン押下時のコールバック(任意)。 */
   onDelete?: () => void;
 }
-
-/** コピーおよび操作状態のフィードバック種別定義。 */
-type FeedbackTarget =
-  | 'markdown'
-  | 'url'
-  | 'admin-url'
-  | 'download-archive'
-  | 'download-markdown'
-  | 'action'
-  | 'claim'
-  | null;
-
-/** 実行中のダウンロードの種別。 */
-type DownloadKind = 'archive' | 'markdown';
 
 /** `SwapLabel` の `props` 定義。 */
 interface SwapLabelProps {
@@ -195,8 +177,22 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   onRenew,
   onDelete,
 }) => {
-  const [feedbackTarget, setFeedbackTarget] = useState<FeedbackTarget>(null);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const {
+    target: feedbackTarget,
+    message: feedbackMessage,
+    notify: triggerFeedback,
+  } = useActionFeedback();
+  const {
+    downloading,
+    canDownloadArchive,
+    downloadArchive: handleDownloadArchive,
+    downloadMarkdown: handleDownloadMarkdown,
+  } = useDocumentDownload({
+    title,
+    rawMarkdown,
+    attachments,
+    notify: triggerFeedback,
+  });
   const [tokenRole, setTokenRole] = useState<DocumentTokenRole>(null);
   const [isMounted, setIsMounted] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -212,50 +208,15 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     ownerUserId && ownerProvider ? { ownerUserId, ownerProvider } : null,
   );
   const [isClaiming, setIsClaiming] = useState(false);
-  const [showLoginModal, setShowLoginModal] = useState(false);
-  /** 実行中のダウンロード。実行中は、どちらのダウンロードも受け付けない。 */
-  const [downloading, setDownloading] = useState<DownloadKind | null>(null);
-  /** 本文が参照する添付があり、画像を同梱した zip を作れるか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
-  const [canDownloadArchive, setCanDownloadArchive] = useState(false);
-
-  /** 整理のモーダルを開いているか。 */
-  const [showOrganize, setShowOrganize] = useState(false);
-  /** 再公開のモーダルを出しているか。 */
-  const [showRenew, setShowRenew] = useState(false);
-  /** 削除のモーダルを出しているか。 */
-  const [showDelete, setShowDelete] = useState(false);
+  /** 開いているモーダル。同時に開くのは 1 つ。 */
+  const [openDialog, setOpenDialog] = useState<
+    'organize' | 'renew' | 'delete' | 'login' | null
+  >(null);
   /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
   const [isAuthResolved, setIsAuthResolved] = useState(false);
-  /**
-   * ログイン中のアカウントが、文書の所属先のフォルダの管理者であるか。
-   * 自分のフォルダの一覧に所属先が含まれるときだけ `true` になる。確かめられない場合は `false` のままとする。
-   */
-  const [isFolderAdmin, setIsFolderAdmin] = useState(false);
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
-  /** ログインのモーダルの `<dialog>` 要素。 */
-  const loginDialogRef = useRef<HTMLDialogElement>(null);
-  /** ログインのモーダルで最初に操作するリンク。開いたときにフォーカスを移す。 */
-  const firstLoginLinkRef = useRef<HTMLAnchorElement>(null);
-
-  /**
-   * ログインのモーダルを描画したら、`showModal()` で開き、最初のリンクへフォーカスを移す。
-   *
-   * モーダルとして開くため、最上位のレイヤーに出て、祖先の `backdrop-filter` の影響を受けない。
-   * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
-   */
-  useEffect(() => {
-    const dialog = loginDialogRef.current;
-    if (!showLoginModal || !dialog) {
-      return;
-    }
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-    firstLoginLinkRef.current?.focus();
-  }, [showLoginModal]);
-
   /**
    * ログインのモーダルの `close` イベントで、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。
    *
@@ -263,24 +224,9 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
    * Safari はクリックしたボタンへフォーカスを移さず、ブラウザの既定の復帰に頼れないため、明示的に戻す。
    */
   const handleLoginDialogClose = useCallback(() => {
-    setShowLoginModal(false);
+    setOpenDialog(null);
     claimButtonRef.current?.focus();
   }, []);
-
-  /**
-   * ログインのモーダルの背景のクリックで、モーダルを閉じる。
-   *
-   * `<dialog>` は画面全体を覆うため、対象が `<dialog>` 自身のクリックはカードの外側にあたる。
-   * カードの中のクリックでは閉じない。閉じた後の処理は `close` イベントの経路に任せる。
-   */
-  const handleLoginDialogClick = useCallback(
-    (event: React.MouseEvent<HTMLDialogElement>) => {
-      if (event.target === event.currentTarget) {
-        event.currentTarget.close();
-      }
-    },
-    [],
-  );
 
   useEffect(() => {
     consumeTokenFromUrlHash(documentId);
@@ -319,106 +265,37 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   }, [documentId]);
 
   const folderId = folder?.id;
-  useEffect(() => {
-    // 所有者として整理できる場合は、フォルダの管理者かを確かめる必要が無い。
-    // 所有者の照会が済む前に確かめると、所有者にも余分な取得をしてしまうため、済むまで待つ。
-    if (
-      !isAuthResolved ||
-      !currentUser ||
-      !folderId ||
-      tokenRole === 'edit' ||
-      isSessionOwner
-    ) {
-      setIsFolderAdmin(false);
-      return;
-    }
-    let isCancelled = false;
-    fetchOwnedFolders()
-      .then((items) => {
-        if (!isCancelled) {
-          setIsFolderAdmin(items.some((item) => item.id === folderId));
-        }
-      })
-      .catch((error) => {
-        console.warn('フォルダの管理者かの確認に失敗。', error);
-        if (!isCancelled) {
-          setIsFolderAdmin(false);
-        }
-      });
-    return () => {
-      isCancelled = true;
-    };
-  }, [isAuthResolved, currentUser, folderId, tokenRole, isSessionOwner]);
-
-  useEffect(() => {
-    let isCancelled = false;
-    // 添付が無い文書は、解析のライブラリを読み込まずに、zip を作れないと決める。
-    if (attachments.length === 0) {
-      setCanDownloadArchive(false);
-      return;
-    }
-    void import('../../lib/download/archive')
-      .then(({ hasArchivableAssets }) =>
-        hasArchivableAssets(rawMarkdown, attachments),
-      )
-      .then((canArchive) => {
-        if (!isCancelled) {
-          setCanDownloadArchive(canArchive);
-        }
-      })
-      .catch((error) => {
-        // 判定できない場合は、zip のボタンを出さず、Markdown のダウンロードだけにする。
-        console.warn('画像を同梱できるかの判定に失敗。', error);
-        if (!isCancelled) {
-          setCanDownloadArchive(false);
-        }
-      });
-    return () => {
-      isCancelled = true;
-    };
-  }, [rawMarkdown, attachments]);
-
-  /** 通知を消すタイマーと、同じ文言を入れ直すタイマーを兼ねる。予約は常に 1 つだけ持つ。 */
-  const feedbackTimeout = useResettableTimeout();
-  /**
-   * 表示中、または入れ直しを待っている通知の文言。
-   *
-   * 固定の `triggerFeedback` から、同じ文言の通知し直しかを判定するために持つ。
-   * 入れ直しを待つ間も文言を持ち続け、その間の同じ文言の通知でも、空の時間を置いてから入れ直す。
-   */
-  const feedbackMessageRef = useRef<string | null>(null);
-
-  /**
-   * 通知の文言と対象のボタンを設定し、一定時間の後に消す。
-   *
-   * 表示中に呼び直すと、前の通知を消す予約を取り消し、この呼び出しから数え直す。
-   * 表示中の文言と同じ文言で呼ぶと、文言をいったん空にし、少し後に入れ直す。
-   * 文言が変わらないとライブリージョンの変化にならず、スクリーンリーダーが読み上げ直さない場合があるためである。
-   * 対象のボタンの「コピー完了」の表示は、入れ直すまでの間も続ける。
-   */
-  const triggerFeedback = useCallback(
-    (target: FeedbackTarget, message: string) => {
-      const hideFeedback = () => {
-        feedbackMessageRef.current = null;
-        setFeedbackTarget(null);
-        setFeedbackMessage(null);
-      };
-      const showMessage = () => {
-        feedbackMessageRef.current = message;
-        setFeedbackMessage(message);
-        feedbackTimeout.schedule(hideFeedback, FEEDBACK_DISPLAY_MS);
-      };
-
-      setFeedbackTarget(target);
-      if (feedbackMessageRef.current === message) {
-        setFeedbackMessage(null);
-        feedbackTimeout.schedule(showMessage, LIVE_REGION_REANNOUNCE_DELAY_MS);
-        return;
-      }
-      showMessage();
-    },
-    [feedbackTimeout],
+  // 所有者として整理できる場合は、フォルダの管理者かを確かめる必要が無い。
+  // 所有者の照会が済む前に確かめると、所有者にも余分な取得をしてしまうため、済むまで待つ。
+  const needsFolderAdminCheck =
+    isAuthResolved &&
+    currentUser !== null &&
+    folderId !== undefined &&
+    tokenRole !== 'edit' &&
+    !isSessionOwner;
+  // 鍵にフォルダの ID を含め、所属先が変わったら一覧を取り直す。前の判定は持ち越さない。
+  const { folders: ownedFolders, error: folderAdminError } = useOwnedFolders(
+    undefined,
+    needsFolderAdminCheck,
+    needsFolderAdminCheck
+      ? JSON.stringify([
+          currentUser.provider,
+          currentUser.providerUserId,
+          folderId,
+        ])
+      : '',
   );
+  /**
+   * ログイン中のアカウントが、文書の所属先のフォルダの管理者か。
+   * 自分のフォルダの一覧に所属先が含まれるときだけ真。確かめられない場合は管理者にしない。
+   */
+  const isFolderAdmin = ownedFolders.some((item) => item.id === folderId);
+
+  useEffect(() => {
+    if (folderAdminError !== null) {
+      console.warn('フォルダの管理者かの確認に失敗。', folderAdminError);
+    }
+  }, [folderAdminError]);
 
   /** Markdown本文をクリップボードへコピーし、完了フィードバックを表示する。 */
   const handleCopyMarkdown = useCallback(async () => {
@@ -463,75 +340,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     }
   }, [documentId, triggerFeedback]);
 
-  /**
-   * 画像を同梱した zip を保存し、結果を通知する。
-   *
-   * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった件数を通知する。
-   * 失敗の通知は、ボタンの「保存完了」の表示を伴わないよう、対象のボタンを指定しない。
-   */
-  const handleDownloadArchive = useCallback(async () => {
-    if (downloading) return;
-    setDownloading('archive');
-    try {
-      const { createDocumentArchive, describeAssetFailure } =
-        await import('../../lib/download/archive');
-      const download = await createDocumentArchive({
-        title,
-        content: rawMarkdown,
-        attachments,
-        apiBaseUrl: getApiBaseUrl(),
-      });
-      saveBlob(download.blob, download.fileName);
-      const failureNotice = describeAssetFailure(download);
-      if (failureNotice) {
-        // 1 つも取得できなかった場合の案内は、保存したファイルにも触れているため、そのまま通知する。
-        triggerFeedback(
-          'action',
-          download.includedAssetCount === 0
-            ? failureNotice
-            : `${download.fileName} を保存しました。${failureNotice}`,
-        );
-      } else {
-        triggerFeedback(
-          'download-archive',
-          `${download.fileName} を保存しました。`,
-        );
-      }
-    } catch (error) {
-      console.error('zip のダウンロードに失敗。', error);
-      triggerFeedback('action', 'zipのダウンロードに失敗しました。');
-    } finally {
-      setDownloading(null);
-    }
-  }, [attachments, downloading, rawMarkdown, title, triggerFeedback]);
-
-  /**
-   * Markdown だけを保存し、結果を通知する。画像の参照は、API の絶対 URL にする。
-   */
-  const handleDownloadMarkdown = useCallback(async () => {
-    if (downloading) return;
-    setDownloading('markdown');
-    try {
-      const { createMarkdownDownload } =
-        await import('../../lib/download/archive');
-      const download = await createMarkdownDownload(
-        title,
-        rawMarkdown,
-        getApiBaseUrl(),
-      );
-      saveBlob(download.blob, download.fileName);
-      triggerFeedback(
-        'download-markdown',
-        `${download.fileName} を保存しました。`,
-      );
-    } catch (error) {
-      console.error('Markdown のダウンロードに失敗。', error);
-      triggerFeedback('action', 'Markdownのダウンロードに失敗しました。');
-    } finally {
-      setDownloading(null);
-    }
-  }, [downloading, rawMarkdown, title, triggerFeedback]);
-
   /** Markdown本文からBlob URLを生成し、別タブでプレーンテキストを開く。 */
   const handleOpenRaw = useCallback(() => {
     const blob = new Blob([rawMarkdown], {
@@ -565,7 +373,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     if (onRenew) {
       onRenew();
     } else {
-      setShowRenew(true);
+      setOpenDialog('renew');
     }
   }, [onRenew]);
 
@@ -574,14 +382,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     if (onDelete) {
       onDelete();
     } else {
-      setShowDelete(true);
+      setOpenDialog('delete');
     }
   }, [onDelete]);
 
   /** 匿名ドキュメントの所有権をアカウントへ移譲するハンドラー。 */
   const handleClaim = useCallback(async () => {
     if (!currentUser) {
-      setShowLoginModal(true);
+      setOpenDialog('login');
       return;
     }
 
@@ -610,19 +418,13 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   }, [currentUser, documentId, triggerFeedback]);
 
   /** 有効期限の残り時間表示テキスト。 */
-  const remainingText = useMemo(
-    () => formatRemainingTime(expiresAt),
-    [expiresAt],
-  );
+  const remainingText = formatRemainingTime(expiresAt);
 
   /** 猶予の期間中の文書に添える、猶予の残りの表示。猶予の期間中でなければ `null`。 */
-  const graceNote = useMemo(() => formatGraceNote(expiresAt), [expiresAt]);
+  const graceNote = formatGraceNote(expiresAt);
 
   /** 日本語ロケールで整形した公開日文字列。 */
-  const formattedCreatedDate = useMemo(
-    () => formatDate(createdAt),
-    [createdAt],
-  );
+  const formattedCreatedDate = formatDate(createdAt);
 
   const isOwner = tokenRole === 'edit';
   const isEditor = tokenRole === 'modify';
@@ -718,7 +520,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                 {canOrganize && (
                   <button
                     type="button"
-                    onClick={() => setShowOrganize(true)}
+                    onClick={() => setOpenDialog('organize')}
                     className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
                     title="フォルダへの移動とタグの付け替え"
                   >
@@ -934,7 +736,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
        * 整理のモーダルは、`document.body` へ描画する。
        * このバーは `backdrop-filter` を持つため、その中の `fixed` の要素は画面ではなくバーを基準にしてしまう。
        */}
-      {showOrganize &&
+      {openDialog === 'organize' &&
         organizeTarget &&
         createPortal(
           <Suspense fallback={MODAL_LOADING_FALLBACK}>
@@ -942,7 +744,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               document={organizeTarget}
               token={getDocumentTokens(documentId)?.editToken ?? null}
               isSignedIn={isAuthResolved ? currentUser !== null : null}
-              onClose={() => setShowOrganize(false)}
+              onClose={() => setOpenDialog(null)}
               onOrganized={() => window.location.reload()}
             />
           </Suspense>,
@@ -950,7 +752,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         )}
 
       {/* 再公開と削除のモーダルも、整理と同じ理由で `document.body` へ描画する。 */}
-      {showRenew &&
+      {openDialog === 'renew' &&
         createPortal(
           <Suspense fallback={MODAL_LOADING_FALLBACK}>
             <DocumentRenewModal
@@ -958,19 +760,19 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               token={getDocumentTokens(documentId)?.editToken ?? null}
               // 所有者のいる文書だけ、無期限にできる。
               allowNever={claimedOwner !== null || isSessionOwner}
-              onClose={() => setShowRenew(false)}
+              onClose={() => setOpenDialog(null)}
               onRenewed={() => window.location.reload()}
             />
           </Suspense>,
           document.body,
         )}
-      {showDelete &&
+      {openDialog === 'delete' &&
         createPortal(
           <Suspense fallback={MODAL_LOADING_FALLBACK}>
             <DocumentDeleteModal
               document={{ id: documentId, title }}
               token={getDocumentTokens(documentId)?.editToken ?? null}
-              onClose={() => setShowDelete(false)}
+              onClose={() => setOpenDialog(null)}
               onDeleted={() => {
                 // 削除した文書の、このブラウザの記録を消す。
                 removeDocumentTokens(documentId);
@@ -983,58 +785,8 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           document.body,
         )}
 
-      {showLoginModal && (
-        <dialog
-          ref={loginDialogRef}
-          aria-labelledby={LOGIN_MODAL_TITLE_ID}
-          onClose={handleLoginDialogClose}
-          onClick={handleLoginDialogClick}
-          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
-        >
-          <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
-            <h2
-              id={LOGIN_MODAL_TITLE_ID}
-              className="text-base font-semibold text-neutral-100"
-            >
-              アカウントに保存
-            </h2>
-            <p className="mt-2 text-xs text-neutral-400">
-              ドキュメントをアカウントに保存すると、別の端末からでも管理・編集できるようになります。
-            </p>
-            <div className="mt-5 space-y-2.5">
-              <a
-                ref={firstLoginLinkRef}
-                href={`${getApiBaseUrl()}/api/auth/github?return_to=${encodeURIComponent(
-                  typeof window !== 'undefined'
-                    ? window.location.pathname + window.location.hash
-                    : '',
-                )}`}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-neutral-800 px-4 py-2.5 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
-              >
-                <span>GitHubでログインして保存</span>
-              </a>
-              <a
-                href={`${getApiBaseUrl()}/api/auth/discord?return_to=${encodeURIComponent(
-                  typeof window !== 'undefined'
-                    ? window.location.pathname + window.location.hash
-                    : '',
-                )}`}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#5865F2]/20 px-4 py-2.5 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
-              >
-                <span>Discordでログインして保存</span>
-              </a>
-            </div>
-            <div className="mt-4 text-center">
-              <button
-                type="button"
-                onClick={() => loginDialogRef.current?.close()}
-                className="text-xs text-neutral-500 hover:text-neutral-300"
-              >
-                キャンセル
-              </button>
-            </div>
-          </div>
-        </dialog>
+      {openDialog === 'login' && (
+        <LoginRequiredDialog onClose={handleLoginDialogClose} />
       )}
     </div>
   );

@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FC,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import {
   MAX_TAG_COUNT_LIMIT,
   MAX_TAGS_PER_FOLDER,
@@ -14,6 +7,7 @@ import {
 import { fetchTagCounts } from '../../../lib/api';
 import { removeFolderTag } from '../../../lib/api/folderAdmin';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
+import { useAsyncResource } from '../../../lib/ui/useAsyncResource';
 
 /** フォルダのタグの管理の `props` 定義。 */
 export interface FolderTagManagerProps {
@@ -32,11 +26,8 @@ export interface FolderTagManagerProps {
 /** タグの件数の 1 件。 */
 type TagCountItem = TagCountResponse['items'][number];
 
-/** 件数の取得の状態。 */
-type LoadState =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; items: TagCountItem[] };
+/** 読み込めていない間に使う、空の一覧。 */
+const NO_ITEMS: TagCountItem[] = [];
 
 /**
  * フォルダと子孫の文書に使われているタグの管理。
@@ -51,7 +42,18 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
   apiBaseUrl,
   onRemoved,
 }) => {
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const { state, retry } = useAsyncResource(
+    JSON.stringify([slug, apiBaseUrl]),
+    async () => {
+      const result = await fetchTagCounts({
+        folder: slug,
+        descendants: true,
+        limit: MAX_TAG_COUNT_LIMIT,
+        baseUrl: apiBaseUrl,
+      });
+      return result.data.items;
+    },
+  );
   const [search, setSearch] = useState('');
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -59,43 +61,13 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(() => {
-    let cancelled = false;
-    setState({ status: 'loading' });
-    fetchTagCounts({
-      folder: slug,
-      descendants: true,
-      limit: MAX_TAG_COUNT_LIMIT,
-      baseUrl: apiBaseUrl,
-    }).then(
-      (result) => {
-        if (!cancelled) setState({ status: 'ready', items: result.data.items });
-      },
-      (error: unknown) => {
-        if (cancelled) return;
-        setState({
-          status: 'error',
-          message:
-            error instanceof Error && error.message
-              ? error.message
-              : 'タグの一覧の取得に失敗しました。',
-        });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [slug, apiBaseUrl]);
-
-  useEffect(() => load(), [load]);
-
   // 削除の確認を出したら、誤って確定しないよう「取り消す」へフォーカスを移す。
   useEffect(() => {
     if (pendingRemoval !== null) cancelButtonRef.current?.focus();
   }, [pendingRemoval]);
 
   const limit = tagLimit ?? MAX_TAGS_PER_FOLDER;
-  const items = state.status === 'ready' ? state.items : [];
+  const items = state.status === 'loaded' ? state.data : NO_ITEMS;
   /** 取得の上限で打ち切られていて、実際の種類数がこれ以上のときは真。 */
   const isTruncated = items.length >= MAX_TAG_COUNT_LIMIT;
   const used = items.length;
@@ -121,7 +93,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
         `タグ「${tag}」を、${result.removedCount} 件の文書から外しました。`,
       );
       onRemoved?.(tag, result.removedCount);
-      load();
+      retry();
     } catch (error) {
       setRemovalError(
         error instanceof Error && error.message
@@ -153,10 +125,14 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
           role="alert"
           className="flex items-center justify-between gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300"
         >
-          <span>{state.message}</span>
+          <span>
+            {state.error instanceof Error && state.error.message
+              ? state.error.message
+              : 'タグの一覧の取得に失敗しました。'}
+          </span>
           <button
             type="button"
-            onClick={load}
+            onClick={retry}
             className="shrink-0 rounded bg-red-500/20 px-2 py-1 hover:bg-red-500/30"
           >
             再試行
@@ -164,7 +140,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
         </div>
       )}
 
-      {state.status === 'ready' && (
+      {state.status === 'loaded' && (
         <>
           <div>
             <div className="flex items-center justify-between text-xs text-neutral-400">

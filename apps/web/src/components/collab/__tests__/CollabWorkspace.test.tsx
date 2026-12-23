@@ -185,6 +185,9 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       );
     });
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1].id).toBe('collab-tab-preview');
+    expect(tabs[1].getAttribute('aria-controls')).toBe('collab-panel-preview');
     expect(
       container
         .querySelector('#collab-panel-preview')
@@ -508,6 +511,14 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       });
       expect(onLeave).not.toHaveBeenCalled();
 
+      // 保存を待つ間は、Esc キーでは取りやめにならない。
+      await act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
+      });
+      expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+
       await act(async () => {
         vi.advanceTimersByTime(5_000);
       });
@@ -611,6 +622,47 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     expect(new TextDecoder().decode(meta!.slice(1))).toContain('新しい題名');
   });
 
+  it('題名は、入力が止まってから 500ms 後に送り、空の題名は送らない。', async () => {
+    await mount();
+    const input = container.querySelector('#collab-title') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!;
+    /** 題名の入力欄の値を変える。 */
+    const type = (value: string) =>
+      act(async () => {
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    /** 部屋へ送った題名の通知を返す。 */
+    const metaMessages = () =>
+      room.created
+        .flatMap((socket) => socket.sent)
+        .filter((message) => peekMessageType(message) === COLLAB_MESSAGE_META);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await type('   ');
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(metaMessages()).toHaveLength(0);
+
+      await type('次の題名');
+      await act(async () => {
+        vi.advanceTimersByTime(499);
+      });
+      expect(metaMessages()).toHaveLength(0);
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(metaMessages()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('確認のダイアログでは、Tab でダイアログの外へ出ず、閉じると元のボタンへフォーカスが戻る。', async () => {
     await mount();
     const leave = [...container.querySelectorAll('button')].find(
@@ -620,6 +672,11 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     await act(async () => {
       leave.click();
     });
+    expect(
+      container
+        .querySelector('[role="dialog"]')
+        ?.getAttribute('aria-describedby'),
+    ).toBe('collab-leave-body');
     const buttons = [
       ...container.querySelectorAll('[role="dialog"] button'),
     ] as HTMLButtonElement[];
@@ -664,6 +721,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       const invite = [...container.querySelectorAll('button')].find(
         (button) => button.textContent === '招待',
       ) as HTMLButtonElement;
+      invite.focus();
       await act(async () => {
         invite.click();
       });
@@ -676,6 +734,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
         '取り消せません',
       );
+      expect(document.activeElement?.textContent).toBe('閉じる');
       const copy = [
         ...container.querySelectorAll('[role="dialog"] button'),
       ].find(
@@ -688,9 +747,12 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       expect(container.textContent).toContain('招待のリンクをコピーしました。');
 
       await act(async () => {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
       });
       expect(container.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(invite);
     } finally {
       window.localStorage.clear();
     }

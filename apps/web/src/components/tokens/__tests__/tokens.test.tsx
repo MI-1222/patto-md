@@ -34,6 +34,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
   });
 
   describe('TokenList コンポーネント', () => {
@@ -209,6 +210,57 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
     });
 
+    it('開くと名前の入力欄へフォーカスを移し、Esc キーで閉じる。発行中は閉じない。', async () => {
+      const onClose = vi.fn();
+      const onCreateToken = vi.fn().mockReturnValue(new Promise(() => {}));
+      await act(async () => {
+        root.render(
+          <TokenCreateModal
+            isOpen={true}
+            onClose={onClose}
+            onCreateToken={onCreateToken}
+          />,
+        );
+      });
+      const input = container.querySelector<HTMLInputElement>('#token-name')!;
+      expect(document.activeElement).toBe(input);
+      const pressEscape = () =>
+        act(async () => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        });
+
+      await pressEscape();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      const clickBackdrop = () =>
+        act(async () => {
+          const overlay = container.querySelector('[role="dialog"]')!;
+          overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+          overlay.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+      await clickBackdrop();
+      expect(onClose).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set?.call(input, 'CLI');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        container
+          .querySelector('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+      expect(onCreateToken).toHaveBeenCalledTimes(1);
+
+      await pressEscape();
+      await clickBackdrop();
+      expect(onClose).toHaveBeenCalledTimes(2);
+    });
+
     it('isOpen が false の場合は何も描画しない。', async () => {
       await act(async () => {
         root.render(
@@ -278,6 +330,9 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         scopes: ['documents:read', 'documents:write'],
         expiration: '30days',
       });
+      // 親がダイアログを開いたままでも、発行の後は入力欄を初期値に戻して、続けて使える。
+      expect(input!.value).toBe('');
+      expect(input!.disabled).toBe(false);
     });
 
     it('キャンセル操作または非表示時にフォーム入力状態が初期値にリセットされる。', async () => {
@@ -335,6 +390,50 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       const newInput = container.querySelector<HTMLInputElement>('#token-name');
       expect(newInput?.value).toBe('');
     });
+
+    it('親が閉じてから開き直すと、入力とエラーの表示が初期値に戻る。', async () => {
+      const onCreateToken = vi
+        .fn()
+        .mockRejectedValue(new Error('発行できませんでした。'));
+      const renderModal = async (isOpen: boolean) => {
+        await act(async () => {
+          root.render(
+            <TokenCreateModal
+              isOpen={isOpen}
+              onClose={vi.fn()}
+              onCreateToken={onCreateToken}
+            />,
+          );
+        });
+      };
+      const nameInput = () =>
+        container.querySelector<HTMLInputElement>('#token-name');
+
+      await renderModal(true);
+      await act(async () => {
+        const nativeSetter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        nativeSetter?.call(nameInput(), 'Draft PAT Name');
+        nameInput()!.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        container
+          .querySelector('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+      expect(container.textContent).toContain('発行できませんでした。');
+
+      await renderModal(false);
+      expect(nameInput()).toBeNull();
+      await renderModal(true);
+
+      expect(nameInput()?.value).toBe('');
+      expect(container.textContent).not.toContain('発行できませんでした。');
+    });
   });
 
   describe('TokenRevealModal コンポーネント', () => {
@@ -356,6 +455,25 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
 
       const overlay = container.querySelector('[role="dialog"]');
       expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+    });
+
+    it('開くと平文トークンの欄へフォーカスを移し、Esc キーと背景のクリックでは閉じない。', async () => {
+      const onClose = vi.fn();
+      await act(async () => {
+        root.render(
+          <TokenRevealModal token={mockCreatedToken} onClose={onClose} />,
+        );
+      });
+      expect(document.activeElement?.id).toBe('revealed-token-input');
+
+      const overlay = container.querySelector('[role="dialog"]')!;
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        overlay.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it('有効期限を `YYYY/MM/DD` の形式で表示。', async () => {
@@ -417,6 +535,35 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         closeButton?.click();
       });
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('コピー完了の表示は、3 秒後に戻る。', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockResolvedValue(undefined) },
+        configurable: true,
+      });
+      await act(async () => {
+        root.render(
+          <TokenRevealModal token={mockCreatedToken} onClose={vi.fn()} />,
+        );
+      });
+      const copyButton = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent === 'コピー',
+      )!;
+
+      vi.useFakeTimers();
+      await act(async () => {
+        copyButton.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(2999);
+      });
+      expect(copyButton.textContent).toBe('コピー完了');
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(copyButton.textContent).toBe('コピー');
     });
 
     it('クリップボードコピー失敗時に手動コピーを促すエラー案内が表示される。', async () => {
@@ -597,6 +744,73 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       );
       expect(container.textContent).not.toContain('再ログイン');
       expect(container.textContent).toContain('再試行');
+    });
+
+    it('発行すると平文の表示へ切り替わり、背景を不活性にしたまま、閉じると発行のボタンへフォーカスを戻す。', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
+          Promise.resolve({
+            ok: true,
+            status: init?.method === 'POST' ? 201 : 200,
+            json: async () =>
+              init?.method === 'POST'
+                ? {
+                    id: 'tok-new',
+                    name: 'CLI',
+                    token: `pmd_pat_${'a'.repeat(32)}`,
+                    scopes: ['documents:read'],
+                    expiresAt: null,
+                    createdAt: '2026-11-01T00:00:00.000Z',
+                  }
+                : { tokens: [] },
+          } as unknown as Response),
+        ),
+      );
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+      const trigger = Array.from(container.querySelectorAll('button')).find(
+        (button) => button.textContent === '＋ 新規トークンを発行',
+      )!;
+      trigger.focus();
+      await act(async () => {
+        trigger.click();
+      });
+      const input = container.querySelector<HTMLInputElement>('#token-name')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set?.call(input, 'CLI');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        container
+          .querySelector('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+
+      expect(document.activeElement?.id).toBe('revealed-token-input');
+      expect(trigger.closest('[inert]')).not.toBeNull();
+
+      await act(async () => {
+        Array.from(container.querySelectorAll('button'))
+          .find((button) =>
+            button.textContent?.includes('トークンを保存しました'),
+          )!
+          .click();
+      });
+
+      expect(trigger.closest('[inert]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
     });
 
     it('認証済みユーザーの場合にトークン一覧を取得・表示する。', async () => {
@@ -784,6 +998,41 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       );
       expect(installCopyBtn?.textContent).toBe('コピー');
       expect(loginCopyBtn?.textContent).toBe('コピー完了');
+    });
+
+    it('同じボタンを続けて押すと、押し直した時点から 3 秒間、完了を表示する。', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockResolvedValue(undefined) },
+        configurable: true,
+      });
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide apiBaseUrl="https://api.patto.example.com" />,
+        );
+      });
+      const copyButton = container.querySelector<HTMLButtonElement>(
+        'button[title="インストールコマンドをコピー"]',
+      )!;
+
+      vi.useFakeTimers();
+      await act(async () => {
+        copyButton.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+      await act(async () => {
+        copyButton.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(2999);
+      });
+      expect(copyButton.textContent).toBe('コピー完了');
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(copyButton.textContent).toBe('コピー');
     });
 
     it('接続先 API の URL の末尾のスラッシュを除いてコマンドへ埋め込むこと。', async () => {

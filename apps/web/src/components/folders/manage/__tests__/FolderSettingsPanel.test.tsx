@@ -94,7 +94,8 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
   async function render(overrides: Partial<FolderSettingsPanelProps> = {}) {
     props = { ...props, ...overrides };
     await act(async () => {
-      root.render(<FolderSettingsPanel {...props} />);
+      // 呼び出し側と同じく、フォルダが変わると作り直す。
+      root.render(<FolderSettingsPanel key={props.slug} {...props} />);
     });
   }
 
@@ -249,13 +250,37 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     it('入力を変えると変更ありを、元へ戻すと変更なしを知らせる。', async () => {
       const onDirtyChange = vi.fn();
       await render({ onDirtyChange });
-      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+      expect(onDirtyChange).not.toHaveBeenCalled();
 
       await type('#folder-settings-title', '読書会');
       expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
       await type('#folder-settings-title', '勉強会');
       expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+      // 保存できない入力も、保存していない変更として扱う。
+      await type('#folder-settings-title', '');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it('「元に戻す」と保存の成功でも、変更なしを知らせる。', async () => {
+      mockedUpdateFolder.mockResolvedValue(folderResponse({ title: '読書会' }));
+      const onDirtyChange = vi.fn();
+      /** 保存の完了を親へ伝える時点の、最後の通知。 */
+      let dirtyAtSaved: unknown;
+      const onSaved = vi.fn(() => {
+        dirtyAtSaved = onDirtyChange.mock.lastCall?.[0];
+      });
+      await render({ onDirtyChange, onSaved });
+
+      await type('#folder-settings-title', '読書会');
+      await act(async () => button('元に戻す').click());
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+      await type('#folder-settings-title', '読書会');
+      await submit();
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(dirtyAtSaved).toBe(false);
     });
 
     it('取り外されるときは、変更なしとして知らせる。', async () => {
@@ -312,6 +337,11 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     expect(container.textContent).toContain('保存しました。');
     expect(props.onSaved).toHaveBeenCalledWith(updated);
     expect(button('変更を保存').disabled).toBe(true);
+    // 保存の後は、続けて編集できる。
+    expect(
+      container.querySelector<HTMLInputElement>('#folder-settings-title')!
+        .disabled,
+    ).toBe(false);
   });
 
   it('名前が空のまま保存すると、誤りを出し、保存を呼ばない。入力を直すと誤りを消す。', async () => {
@@ -497,6 +527,21 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     expect(container.textContent).toContain('別名 (2 / 5)');
     expect(find<HTMLInputElement>('#folder-settings-alias').value).toBe('');
     expect(container.textContent).toContain('変更はありません。');
+  });
+
+  it('保存で別名が増えたら一覧に出し、入力の途中の別名は保つ。', async () => {
+    mockedUpdateFolder.mockResolvedValue(
+      folderResponse({ slug: 'renamed', aliases: ['notes'] }),
+    );
+    await render();
+    expect(container.textContent).toContain('別名 (0 / 5)');
+    await type('#folder-settings-alias', 'memo');
+    await type('#folder-settings-slug', 'renamed');
+    await submit();
+
+    expect(container.textContent).toContain('別名 (1 / 5)');
+    expect(container.textContent).toContain('/f/notes');
+    expect(find<HTMLInputElement>('#folder-settings-alias').value).toBe('memo');
   });
 
   it('不正な別名は、通信せずに誤りを出し、入力を直すと誤りを消す。失敗は理由を出す。', async () => {

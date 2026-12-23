@@ -7,7 +7,7 @@ import {
 const fetchCurrentUser = vi.fn();
 const fetchDocumentOwnership = vi.fn();
 
-vi.mock('../../api/client', () => ({
+vi.mock('../client', () => ({
   fetchCurrentUser: (...args: unknown[]) => fetchCurrentUser(...args),
   fetchDocumentOwnership: (...args: unknown[]) =>
     fetchDocumentOwnership(...args),
@@ -47,6 +47,20 @@ describe('island 間で共有する権限の確認(sharedSessionRequests.ts)', (
     expect(fetchCurrentUser).toHaveBeenCalledTimes(1);
   });
 
+  it('接続先の違うログイン状態の取得は、別の要求にする。', async () => {
+    fetchCurrentUser.mockResolvedValue(null);
+
+    await Promise.all([
+      fetchCurrentUserShared('http://a.test'),
+      fetchCurrentUserShared('http://b.test'),
+    ]);
+
+    expect(fetchCurrentUser.mock.calls).toEqual([
+      ['http://a.test'],
+      ['http://b.test'],
+    ]);
+  });
+
   it('要求が終わった後の呼び出しは、結果を再利用せず、新しく要求する。', async () => {
     fetchCurrentUser.mockResolvedValueOnce(null).mockResolvedValueOnce({
       id: 'user-1',
@@ -79,6 +93,25 @@ describe('island 間で共有する権限の確認(sharedSessionRequests.ts)', (
     }
     expect(await fetchDocumentOwnershipShared('doc123456789')).toBe(true);
     expect(fetchDocumentOwnership).toHaveBeenCalledTimes(2);
+  });
+
+  it('ログイン状態の取得の失敗は、全員に返し、残さない。', async () => {
+    const deferred = createDeferred<null>();
+    fetchCurrentUser.mockReturnValueOnce(deferred.promise);
+    fetchCurrentUser.mockResolvedValueOnce(null);
+
+    const results = Promise.allSettled([
+      fetchCurrentUserShared(),
+      fetchCurrentUserShared(),
+    ]);
+    deferred.reject(new Error('取得に失敗'));
+
+    expect((await results).map((result) => result.status)).toEqual([
+      'rejected',
+      'rejected',
+    ]);
+    expect(await fetchCurrentUserShared()).toBeNull();
+    expect(fetchCurrentUser).toHaveBeenCalledTimes(2);
   });
 
   it('同じ文書の所有者の照会は、同時に呼ばれたら 1 回の要求にまとめる。', async () => {

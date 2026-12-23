@@ -1,7 +1,7 @@
 import type { FC } from 'react';
 import type { OwnedFolderRow } from '../../lib/folders/ownedFolders';
 import { ChevronRightIcon, FolderIcon } from '../svg/ActionIcons';
-import type { OwnedFoldersStatus } from './useOwnedFolders';
+import type { OwnedFoldersStatus } from '../folders/useOwnedFolders';
 
 /** 自分のフォルダのツリーの `props` 定義。 */
 export interface OwnedFolderTreeProps {

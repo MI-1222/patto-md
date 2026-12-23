@@ -2,12 +2,12 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type FC,
   type FormEvent,
   type KeyboardEvent,
-  type MouseEvent,
 } from 'react';
 import {
   MAX_TAG_COUNT_LIMIT,
@@ -23,14 +23,21 @@ import {
   checkTagExpression,
   errorColumn,
   isTagFilterActive,
-  toggleTagChip,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
+import {
+  createTagFilterDraft,
+  tagFilterDraftReducer,
+  type TagFilterTab,
+} from '../../lib/documents/tagFilterDraft';
 import {
   clearTagCandidates,
   getTagCandidates,
   type TagCandidateScope,
 } from '../../lib/documents/tagCandidateCache';
+import { useNativeDialog } from '../../lib/ui/useNativeDialog';
+import { Tabs } from '../ui/Tabs';
+import { TagRemovalConfirm } from './TagRemovalConfirm';
 
 /** タグの絞り込みのモーダルの `props` 定義。 */
 export interface TagFilterModalProps {
@@ -61,8 +68,10 @@ export interface TagRemovalOptions {
   onRemoved: (tag: string, removedCount: number) => void;
 }
 
-/** モーダルのタブ。 */
-type ModalTab = 'select' | 'expression';
+/** タブの要素の `id` の接頭辞。 */
+const TAB_ID_PREFIX = 'tag-filter-tab-';
+/** タブの内容の領域の `id`。 */
+const TAB_PANEL_ID = 'tag-filter-tab-panel';
 
 /** 候補の並び順。 */
 type SortOrder = 'count' | 'name';
@@ -95,36 +104,24 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [removalError, setRemovalError] = useState<string | null>(null);
-  const [tab, setTab] = useState<ModalTab>(
-    initial.expression.trim() ? 'expression' : 'select',
-  );
-  const [chips, setChips] = useState<string[]>(initial.chips);
-  const [expression, setExpression] = useState<string>(initial.expression);
-  /** 式が、選んだチップから自動で作ったもの(または空)で、利用者が手で書いたものではないか。 */
-  const [isExpressionDerived, setIsExpressionDerived] = useState<boolean>(
-    !initial.expression.trim(),
-  );
+  const [{ tab, chips, expression, isExpressionDerived }, dispatch] =
+    useReducer(tagFilterDraftReducer, initial, createTagFilterDraft);
   const [search, setSearch] = useState('');
   const [sortOrder, setSortOrder] = useState<SortOrder>('count');
   const [candidates, setCandidates] = useState<CandidateState>({
     status: 'loading',
   });
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  /** 削除の確認の「取り消す」。確認を出したときにフォーカスを移す。 */
+  // 削除の通信中は、閉じない。閉じると、削除の結果を呼び出し側へ伝えられなくなる。
+  const { dialogRef, dialogProps } = useNativeDialog(true, isRemoving);
+  /**
+   * 削除の確認の「取り消す」。確認を出したときと、対象のタグが替わったときにフォーカスを移す。
+   * タブの往復で確認が作り直されても移さないよう、effect はこのコンポーネントに置く。
+   */
   const cancelRemovalRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (pendingRemoval !== null) cancelRemovalRef.current?.focus();
   }, [pendingRemoval]);
-  /** 押下を始めた対象が `<dialog>` 自身(カードの外側)だったか。 */
-  const pressStartedOnBackdropRef = useRef(false);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) {
-      dialog.showModal();
-    }
-  }, []);
 
   /** 範囲の候補を、覚えていなければ 1 回だけ取得する。 */
   const loadCandidates = useCallback(() => {
@@ -176,7 +173,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     try {
       const result = await removeFolderTag(removal.folderSlug, tag, apiBaseUrl);
       // 選んでいたタグが消えるため、選択から外す。候補は、取り直す。
-      setChips((current) => current.filter((chip) => chip !== tag));
+      dispatch({ type: 'tagRemoved', tag });
       setPendingRemoval(null);
       clearTagCandidates();
       loadCandidates();
@@ -204,31 +201,6 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
       ? chips.length > 0 || isTagFilterActive(initial)
       : expressionCheck.ok;
 
-  /**
-   * タブを切り替える。
-   *
-   * 式のタブへ移るとき、式がチップから自動で作ったもの(または空)なら、いまのチップで作り直す。
-   * 利用者が手で書いた式は、そのまま残す。
-   * 選ぶタブへ戻るとき、チップに戻せる式なら、チップへ引き継ぐ。
-   */
-  const handleTabChange = (next: ModalTab) => {
-    if (next === tab) return;
-    if (next === 'expression' && isExpressionDerived) {
-      setExpression(chips.join(' '));
-    }
-    if (next === 'select' && expressionCheck.ok && expressionCheck.chips) {
-      setChips(expressionCheck.chips);
-      setIsExpressionDerived(true);
-    }
-    setTab(next);
-  };
-
-  /** 式の入力。手で書いた式として扱い、チップからの自動の作り直しの対象から外す。空にしたときは、自動の作り直しへ戻す。 */
-  const handleExpressionChange = (value: string) => {
-    setExpression(value);
-    setIsExpressionDerived(!value.trim());
-  };
-
   /** 式のタブの式が、選ぶタブの適用では使えず、捨てられるか。 */
   const isExpressionDiscarded =
     !isExpressionDerived &&
@@ -252,38 +224,11 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     );
   };
 
-  const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
-    if (
-      event.target === event.currentTarget &&
-      pressStartedOnBackdropRef.current &&
-      !isRemoving
-    ) {
-      event.currentTarget.close();
-    }
-  };
-
-  const handleDialogMouseDown = (event: MouseEvent<HTMLDialogElement>) => {
-    pressStartedOnBackdropRef.current = event.target === event.currentTarget;
-  };
-
-  const tabClass = (target: ModalTab) =>
-    `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
-      tab === target
-        ? 'border-blue-500 text-blue-400'
-        : 'border-transparent text-neutral-400 hover:text-neutral-200'
-    }`;
-
   return (
     <dialog
-      ref={dialogRef}
+      {...dialogProps}
       aria-labelledby={TITLE_ID}
       onClose={onClose}
-      // 削除の通信中は、Esc でも閉じない。閉じると、削除の結果を呼び出し側へ伝えられなくなる。
-      onCancel={(event) => {
-        if (isRemoving) event.preventDefault();
-      }}
-      onClick={handleDialogClick}
-      onMouseDown={handleDialogMouseDown}
       className="m-auto w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-0 text-neutral-100 shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[80vh] flex-col">
@@ -302,28 +247,40 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
           </button>
         </div>
 
-        <div role="tablist" className="flex border-b border-neutral-800 px-3">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'select'}
-            onClick={() => handleTabChange('select')}
-            className={tabClass('select')}
-          >
-            選んで絞り込む
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'expression'}
-            onClick={() => handleTabChange('expression')}
-            className={tabClass('expression')}
-          >
-            式で絞り込む(詳細設定)
-          </button>
-        </div>
+        <Tabs<TagFilterTab>
+          label="絞り込みの指定の方法"
+          items={[
+            {
+              id: 'select',
+              label: '選んで絞り込む',
+              elementId: `${TAB_ID_PREFIX}select`,
+              panelId: TAB_PANEL_ID,
+            },
+            {
+              id: 'expression',
+              label: '式で絞り込む(詳細設定)',
+              elementId: `${TAB_ID_PREFIX}expression`,
+              panelId: TAB_PANEL_ID,
+            },
+          ]}
+          selected={tab}
+          onSelect={(next) => dispatch({ type: 'tabSelected', tab: next })}
+          className="flex border-b border-neutral-800 px-3"
+          tabClassName={(isSelected) =>
+            `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+              isSelected
+                ? 'border-blue-500 text-blue-400'
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`
+          }
+        />
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+        <div
+          id={TAB_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={`${TAB_ID_PREFIX}${tab}`}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5"
+        >
           {tab === 'select' ? (
             <>
               {chips.length > 0 && (
@@ -332,7 +289,9 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     <li key={chip}>
                       <button
                         type="button"
-                        onClick={() => setChips(toggleTagChip(chips, chip))}
+                        onClick={() =>
+                          dispatch({ type: 'chipToggled', tag: chip })
+                        }
                         aria-label={`${chip} を外す`}
                         className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
                       >
@@ -406,41 +365,15 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     </p>
                   )}
                   {removal && pendingRemoval !== null && (
-                    <div
-                      role="alertdialog"
-                      aria-label="タグの削除の確認"
-                      className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200"
-                    >
-                      <p>
-                        タグ「{pendingRemoval}」を、フォルダ「
-                        {removal.folderTitle}
-                        」と、その子フォルダのすべての文書から外します。元に戻せません。
-                      </p>
-                      {removalError && (
-                        <p role="alert" className="text-red-300">
-                          {removalError}
-                        </p>
-                      )}
-                      <div className="flex justify-end gap-2">
-                        <button
-                          ref={cancelRemovalRef}
-                          type="button"
-                          onClick={() => setPendingRemoval(null)}
-                          disabled={isRemoving}
-                          className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
-                        >
-                          取り消す
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleConfirmRemoval}
-                          disabled={isRemoving}
-                          className="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500 disabled:opacity-50"
-                        >
-                          {isRemoving ? '削除しています...' : '削除する'}
-                        </button>
-                      </div>
-                    </div>
+                    <TagRemovalConfirm
+                      tag={pendingRemoval}
+                      folderTitle={removal.folderTitle}
+                      error={removalError}
+                      isRemoving={isRemoving}
+                      cancelRef={cancelRemovalRef}
+                      onCancel={() => setPendingRemoval(null)}
+                      onConfirm={handleConfirmRemoval}
+                    />
                   )}
                   {visibleCandidates.length === 0 ? (
                     <p className="text-xs text-neutral-500">
@@ -461,7 +394,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                               aria-pressed={selected}
                               disabled={disabled}
                               onClick={() =>
-                                setChips(toggleTagChip(chips, item.tag))
+                                dispatch({
+                                  type: 'chipToggled',
+                                  tag: item.tag,
+                                })
                               }
                               className={`flex min-w-0 flex-1 items-center justify-between gap-3 px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
                                 selected
@@ -524,7 +460,12 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                 id="tag-filter-expression"
                 type="text"
                 value={expression}
-                onChange={(event) => handleExpressionChange(event.target.value)}
+                onChange={(event) =>
+                  dispatch({
+                    type: 'expressionChanged',
+                    value: event.target.value,
+                  })
+                }
                 placeholder="(rust | go) -draft"
                 spellCheck={false}
                 autoComplete="off"

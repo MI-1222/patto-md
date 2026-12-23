@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   MAX_PAT_NAME_LENGTH,
   MIN_PAT_NAME_LENGTH,
@@ -7,6 +7,8 @@ import {
   type TokenExpirationPreset,
   type TokenScope,
 } from '@patto-md/shared';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
+import { ModalShell } from '../ui/ModalShell';
 
 /** トークン新規発行モーダルの `props` 定義。 */
 export interface TokenCreateModalProps {
@@ -45,9 +47,8 @@ const EXPIRATION_OPTIONS: { value: TokenExpirationPreset; label: string }[] = [
   { value: 'never', label: '無期限' },
 ];
 
-/** パーソナルアクセストークン(PAT)新規発行モーダルコンポーネント。 */
-export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
-  isOpen,
+/** 開いている間の発行フォーム。閉じると取り外され、入力とエラーの状態は捨てる。 */
+const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
   onClose,
   onCreateToken,
 }) => {
@@ -57,8 +58,13 @@ export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
     'documents:write',
   ]);
   const [expiration, setExpiration] = useState<TokenExpirationPreset>('30days');
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const {
+    isSubmitting,
+    error: errorMessage,
+    setError: setErrorMessage,
+    run,
+    finish,
+  } = useSubmitAction('トークンの発行に失敗しました。');
 
   /** フォーム入力状態およびエラーメッセージを初期値にリセットする。 */
   const resetForm = () => {
@@ -68,22 +74,12 @@ export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
     setErrorMessage(null);
   };
 
-  useEffect(() => {
-    if (!isOpen) {
-      resetForm();
-    }
-  }, [isOpen]);
-
   /** モーダルを閉じる際のハンドラー。 */
   const handleClose = () => {
     if (isSubmitting) return;
     resetForm();
     onClose();
   };
-
-  if (!isOpen) {
-    return null;
-  }
 
   const trimmedName = name.trim();
   const isNameValid =
@@ -114,38 +110,24 @@ export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
     e.preventDefault();
     if (!canSubmit) return;
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    try {
-      await onCreateToken({
+    const outcome = await run(() =>
+      onCreateToken({
         name: trimmedName,
         scopes: selectedScopes,
         expiration,
-      });
-      resetForm();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'トークンの発行に失敗しました。',
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
+      }),
+    );
+    if (!outcome) return;
+    resetForm();
+    finish();
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-token-title"
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) {
-          handleClose();
-        }
-      }}
+    <ModalShell
+      labelledBy="create-token-title"
+      onClose={handleClose}
+      isBusy={isSubmitting}
+      initialFocusSelectors={['#token-name']}
     >
       <div className="w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
@@ -295,6 +277,12 @@ export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };
+
+/** パーソナルアクセストークン(PAT)新規発行モーダルコンポーネント。 */
+export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
+  isOpen,
+  ...props
+}) => (isOpen ? <TokenCreateDialog {...props} /> : null);

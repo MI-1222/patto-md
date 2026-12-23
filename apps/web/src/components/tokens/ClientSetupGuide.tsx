@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { getApiBaseUrl } from '../../lib/api';
+import { useTransientValue } from '../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
 
 /** 外部クライアント設定ガイドの `props` 定義。 */
@@ -76,7 +77,8 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
   compact = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'cli' | 'mcp'>('cli');
-  const [copiedKey, setCopiedKey] = useState<CopyTarget | null>(null);
+  const { value: copiedKey, show: showCopiedKey } =
+    useTransientValue<CopyTarget>(3000);
 
   const rawToken = token || '<YOUR_PAT>';
   const normalizedApiBase = apiBaseUrl.replace(/\/+$/, '');
@@ -103,10 +105,7 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
   const handleCopy = async (text: string, key: CopyTarget) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setTimeout(() => {
-        setCopiedKey((prev) => (prev === key ? null : prev));
-      }, 3000);
+      showCopiedKey(key);
     } catch (error) {
       console.error('クリップボードへのコピーに失敗。', error);
     }

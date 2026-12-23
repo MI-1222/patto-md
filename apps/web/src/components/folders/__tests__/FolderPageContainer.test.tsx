@@ -77,7 +77,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
   /** URL ごとの応答。`fetchMock` が参照する。 */
-  let routes: Record<string, () => Response>;
+  let routes: Record<string, () => Response | Promise<Response>>;
 
   beforeEach(() => {
     (
@@ -1015,6 +1015,49 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         expect(window.location.search).toBe('?x=1');
       });
 
+      it('タグの削除の応答を待つ間に絞り込みが変わったら、変わった後の tag を保つ。', async () => {
+        routeTagCounts();
+        routes['/api/auth/me'] = () =>
+          jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
+        routes[
+          '/api/documents?page=1&limit=10&folder=r&tag=rust&descendants=true'
+        ] = () => jsonResponse(documents([]));
+        routes[
+          '/api/documents?page=1&limit=10&folder=r&tag=go&descendants=true'
+        ] = () => jsonResponse(documents([]));
+        let resolveRemoval: (response: Response) => void = () => {};
+        window.history.pushState(null, '', '/f/r?tag=rust');
+        const reload = vi
+          .spyOn(window.location, 'reload')
+          .mockImplementation(() => {});
+        await render({ initialDetail: ownedDetail(), initialTag: 'rust' });
+        await openTagModal();
+        routes['/api/folders/r/tags/remove'] = () =>
+          new Promise<Response>((resolve) => {
+            resolveRemoval = resolve;
+          });
+        await act(async () => (deleteButton() as HTMLElement).click());
+        const confirmButton = [...container.querySelectorAll('button')].find(
+          (button) => button.textContent === '削除する',
+        )!;
+        await act(async () => confirmButton.click());
+
+        window.history.pushState(null, '', '/f/r?tag=go');
+        await act(async () => {
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        await act(async () => {
+          resolveRemoval(
+            jsonResponse({ tag: 'rust', removedCount: 3, scope: 'subtree' }),
+          );
+          await Promise.resolve();
+        });
+
+        expect(window.location.search).toBe('?tag=go');
+        // 削除の完了が処理されたことを、モーダルを閉じた後の再読み込みで確かめる。
+        expect(reload).toHaveBeenCalledTimes(1);
+      });
+
       it('所有者でないときは、タグの削除を出さない。', async () => {
         routeTagCounts();
         routes['/api/auth/me'] = () =>
@@ -1247,6 +1290,33 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         container.querySelector<HTMLInputElement>('#folder-settings-title')
           ?.value,
       ).toBe('子 a');
+    });
+
+    it('設定の表示中に子へ切り替えると、読み込みの間は、前のフォルダの入力欄を出さない。', async () => {
+      routeForSettings();
+      routes['/api/folders/a'] = () => new Promise<Response>(() => {});
+      routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+        jsonResponse(documents([]));
+      await render({
+        initialDetail: {
+          ...ownedDetail(),
+          children: [child('a', 'r')],
+        } as FolderDetailResponse,
+        initialView: 'settings',
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('#folder-settings-title')).not.toBeNull();
+
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>('[role="tree"] [data-tree-key="f:a"]')
+          ?.click(),
+      );
+
+      expect(container.querySelector('#folder-settings-title')).toBeNull();
+      expect(container.textContent).toContain('設定を読み込んでいます。');
     });
 
     describe('保存していない設定の変更', () => {
@@ -1590,6 +1660,29 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       );
       await act(async () => cancel?.click());
       expect(container.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    it('戻る・進むの操作があっても、作成モーダルは開いたままにする。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        jsonResponse(documents([]));
+      routes['/api/auth/me'] = () =>
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        jsonResponse({ items: [], page: 1, limit: 50, hasNext: false });
+      await render({ initialDetail: ownedDetail() });
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="フォルダの管理"] button',
+          )
+          ?.click(),
+      );
+
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+
+      expect(container.querySelector('#folder-create-parent')).not.toBeNull();
     });
 
     it('移動を押すと、選んでいるフォルダの移動モーダルを開き、移せたらそのフォルダのページを開き直す。', async () => {

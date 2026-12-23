@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -14,6 +15,7 @@ import { ApiError, fetchDocument, getApiBaseUrl } from '../../lib/api/client';
 import { getErrorMessage } from '../../lib/api/errors';
 import { fetchRevision, fetchRevisionList } from '../../lib/api/revisions';
 import { formatShortDateTime } from '../../lib/format/dateTime';
+import { useMediaQuery } from '../../lib/ui/useMediaQuery';
 import { DiffTooLargeError, type DiffResult } from '../../lib/revisions/diff';
 import {
   DiffCancelledError,
@@ -26,6 +28,9 @@ import { RevisionDiffView, type DiffViewMode } from './RevisionDiffView';
 
 /** Split を使える画面の幅 (ピクセル)。これより狭い画面では、Unified に固定する。 */
 const SPLIT_MIN_WIDTH_PX = 768;
+
+/** Split を使える画面の条件。画面の幅を調べられない環境では、使えないものとして扱う。 */
+const SPLIT_QUERY = `(min-width: ${SPLIT_MIN_WIDTH_PX}px)`;
 
 /** 比較先に、現在の版を指す値。 */
 const CURRENT = 'current';
@@ -52,27 +57,6 @@ export interface RevisionHistoryPanelProps {
 /** 版の見出し。 */
 function labelOf(version: Version): string {
   return version === CURRENT ? '現在の版' : `版 ${version}`;
-}
-
-/** 画面の幅が、Split を使える幅かを返す。 */
-function useCanSplit(): boolean {
-  const query = `(min-width: ${SPLIT_MIN_WIDTH_PX}px)`;
-  const [matches, setMatches] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia(query).matches,
-  );
-  useEffect(() => {
-    // 画面の幅を調べられない環境では、Split を使えないものとして扱う。
-    if (typeof window.matchMedia !== 'function') return;
-    const list = window.matchMedia(query);
-    const update = () => setMatches(list.matches);
-    update();
-    list.addEventListener?.('change', update);
-    return () => list.removeEventListener?.('change', update);
-  }, [query]);
-  return matches;
 }
 
 /** 版の本文を取得する。 */
@@ -142,7 +126,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
   const [mode, setMode] = useState<DiffViewMode>('unified');
   /** 失敗した一覧の取得をやり直すための通し番号。 */
   const [listRetryCount, setListRetryCount] = useState(0);
-  const canSplit = useCanSplit();
+  const canSplit = useMediaQuery(SPLIT_QUERY);
   const effectiveMode: DiffViewMode = canSplit ? mode : 'unified';
 
   useEffect(() => {
@@ -203,12 +187,11 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
   const [diffState, setDiffState] = useState<DiffState | null>(null);
 
   /** 最新の計算の結果。同じ本文の組を再び選んだときに、同じ組の計算を重ねて走らせず、済んだ結果 (失敗を含む) を使い回すために読む。 */
-  const diffStateRef = useRef<DiffState | null>(null);
-  diffStateRef.current = diffState;
+  const readDiffState = useEffectEvent(() => diffState);
 
   useEffect(() => {
     if (oldText === undefined || newText === undefined) return;
-    const current = diffStateRef.current;
+    const current = readDiffState();
     if (
       current !== null &&
       current.oldText === oldText &&

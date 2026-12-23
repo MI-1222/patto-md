@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import type { CreatePatResponse } from '@patto-md/shared';
 import { formatDate } from '../../lib/format/dateTime';
+import { useTransientValue } from '../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
+import { ModalShell } from '../ui/ModalShell';
 import { ClientSetupGuide } from './ClientSetupGuide';
 
 /** ワンタイム平文トークン表示モーダルの `props` 定義。 */
@@ -22,7 +24,9 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
   token,
   onClose,
 }) => {
-  const [isCopied, setIsCopied] = useState<boolean>(false);
+  const { value: copiedState, show: showCopied } =
+    useTransientValue<true>(3000);
+  const isCopied = copiedState !== null;
   const [copyError, setCopyError] = useState<string | null>(null);
 
   /**
@@ -33,9 +37,8 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(token.token);
-      setIsCopied(true);
+      showCopied(true);
       setCopyError(null);
-      setTimeout(() => setIsCopied(false), 3000);
     } catch {
       const inputEl = document.getElementById(
         'revealed-token-input',
@@ -48,11 +51,10 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="reveal-token-title"
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+    <ModalShell
+      labelledBy="reveal-token-title"
+      initialFocusSelectors={['#revealed-token-input']}
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/80 p-4 backdrop-blur-sm focus:outline-none"
     >
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-neutral-700 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center gap-3 border-b border-neutral-800 pb-4">
@@ -162,6 +164,6 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 };

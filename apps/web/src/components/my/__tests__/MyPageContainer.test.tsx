@@ -68,6 +68,19 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     expect(container.textContent).not.toContain('マイドキュメント');
   });
 
+  it('静的な画面では、トークン管理とログアウトの欄で、ログイン状態の要求を 1 本にまとめる。', async () => {
+    window.history.replaceState(null, '', '/my?tab=tokens');
+
+    await act(async () => {
+      root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
+    });
+
+    const meRequests = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).includes('/api/auth/me'));
+    expect(meRequests).toHaveLength(1);
+  });
+
   it('マイ文書への導線を、`?mine=1` の文書一覧へのリンクとして表示する。', async () => {
     window.history.replaceState(null, '', '/my?tab=tokens');
 

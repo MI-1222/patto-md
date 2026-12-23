@@ -297,6 +297,33 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
       expect(container.textContent).toContain('選んで絞り込む形に戻せます');
     });
 
+    it('矢印キーでもタブを移り、内容の領域を選択中のタブで名付ける。', async () => {
+      await renderModal({ chips: ['rust'], expression: '' });
+      const tabs = () =>
+        container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+      const panel = () => container.querySelector('[role="tabpanel"]')!;
+      expect(panel().getAttribute('aria-labelledby')).toBe(tabs()[0].id);
+      tabs()[0].focus();
+
+      await act(async () => {
+        tabs()[0].dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'ArrowRight',
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+
+      expect(document.activeElement).toBe(tabs()[1]);
+      expect(panel().getAttribute('aria-labelledby')).toBe(tabs()[1].id);
+      expect(tabs()[1].getAttribute('aria-controls')).toBe(panel().id);
+      expect(
+        container.querySelector<HTMLInputElement>('#tag-filter-expression')
+          ?.value,
+      ).toBe('rust');
+    });
+
     it('選んだチップを持って式のタブへ移ると、チップを式にして引き継ぐ。', async () => {
       await renderModal({ chips: ['rust', 'go'], expression: '' });
       await click(findButton('式で絞り込む'));

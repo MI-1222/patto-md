@@ -51,6 +51,7 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
   async function renderWithDestination(
     isDestinationValid?: boolean,
     isDestinationPending?: boolean,
+    onPublishClick?: (params: { turnstileToken?: string }) => void,
   ) {
     const markdown = '# 題名\n\n本文。\n';
     const markdownFile = {
@@ -81,6 +82,7 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
           destinationFields={<div data-testid="destination">投稿先の欄</div>}
           isDestinationValid={isDestinationValid}
           isDestinationPending={isDestinationPending}
+          onPublishClick={onPublishClick}
         />,
       );
     });
@@ -136,6 +138,56 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
     await renderWithDestination(true);
 
     expect(findPublishButton()?.disabled).toBe(false);
+  });
+
+  it('公開の操作は、検証のトークンを渡し、使ったトークンを捨てる。', async () => {
+    turnstileToken = 'token';
+    const onPublishClick = vi.fn();
+    await renderWithDestination(true, false, onPublishClick);
+
+    await act(async () => {
+      findPublishButton()?.click();
+    });
+
+    expect(onPublishClick).toHaveBeenCalledWith(
+      expect.objectContaining({ turnstileToken: 'token' }),
+    );
+    // 代役のウィジェットは次のトークンを発行しないため、認証中の表示へ戻る。
+    expect(findPublishButton()).toBeUndefined();
+    expect(container.textContent).toContain('認証中');
+  });
+
+  it('公開の操作は、選んだ有効期限と公開範囲、前後の空白を除いたパスコードを渡す。', async () => {
+    turnstileToken = 'token';
+    const onPublishClick = vi.fn();
+    await renderWithDestination(true, false, onPublishClick);
+    /** 入力欄の値を変える。 */
+    const change = (selector: string, value: string) =>
+      act(async () => {
+        const element = container.querySelector(selector) as HTMLInputElement;
+        const setter = Object.getOwnPropertyDescriptor(
+          Object.getPrototypeOf(element),
+          'value',
+        )!.set!;
+        setter.call(element, value);
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+
+    await change('#expiration-select', '30days');
+    await change('#visibility-select', 'protected');
+    await change('input[type="password"]', '  secret-passcode  ');
+    await act(async () => {
+      findPublishButton()?.click();
+    });
+
+    expect(onPublishClick).toHaveBeenCalledWith({
+      expiration: '30days',
+      visibility: 'protected',
+      passcode: 'secret-passcode',
+      allowIncompletePublish: false,
+      turnstileToken: 'token',
+    });
   });
 
   it('投稿先が無効なら、検証済みでも公開のボタンを押せない。', async () => {

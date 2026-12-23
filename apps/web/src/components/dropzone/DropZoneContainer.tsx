@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { fetchCurrentUser, getApiBaseUrl } from '../../lib/api/client';
+import { getApiBaseUrl } from '../../lib/api/client';
+import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import { useFileDrop } from './files/useFileDrop';
 import { useMarkdownReconcile } from './files/useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
@@ -88,7 +89,7 @@ export function DropZoneContainer() {
   const [isSignedIn, setIsSignedIn] = useState<boolean | null>(null);
   useEffect(() => {
     let isActive = true;
-    fetchCurrentUser()
+    fetchCurrentUserShared()
       .then((user) => user !== null)
       .catch((error) => {
         console.warn('ログイン状態の取得に失敗。未ログインとして扱う。', error);

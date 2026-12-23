@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchCurrentUser } from '../../../lib/api/client';
+import { fetchCurrentUserShared } from '../../../lib/api/sharedSessionRequests';
 import { isFolderOwner } from '../../../lib/folders/folderManage';
 
 /** フォルダの所有者の識別子。匿名で作られたフォルダでは、両方とも `null`。 */
@@ -33,7 +33,7 @@ export function useFolderOwnership(
   useEffect(() => {
     let cancelled = false;
     if (!ownerUserId || !ownerProvider) return;
-    fetchCurrentUser(apiBaseUrl)
+    fetchCurrentUserShared(apiBaseUrl)
       .then((user) => {
         if (cancelled) return;
         setConfirmedKey(

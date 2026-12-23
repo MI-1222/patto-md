@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchCurrentUser } from '../api/client';
+import { fetchCurrentUserShared } from '../api/sharedSessionRequests';
 import { fetchUserProfile } from '../api/userProfile';
 
 /** ログイン中のユーザーの、表示名の元になる情報。 */
@@ -35,7 +35,7 @@ export function useCollabIdentity(apiBaseUrl: string): CollabIdentity {
     let cancelled = false;
     void (async () => {
       const [user, profile] = await Promise.all([
-        fetchCurrentUser(apiBaseUrl).catch(() => null),
+        fetchCurrentUserShared(apiBaseUrl).catch(() => null),
         fetchUserProfile(apiBaseUrl).catch(() => null),
       ]);
       if (cancelled) {

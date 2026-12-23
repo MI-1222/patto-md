@@ -186,5 +186,19 @@ describe('フォルダの表のツールバー(`FolderToolbar`)', () => {
       render({ searchQuery: '' });
       expect(input()?.value).toBe('');
     });
+
+    it('入力の途中で実行中の検索語が変わったら、入力を捨てて新しい検索語にする。', () => {
+      render({ searchQuery: '設計' });
+      const input = () =>
+        container.querySelector<HTMLInputElement>(
+          'input[aria-label="題名で検索"]',
+        );
+      type('入力中');
+      // 検索語が変わらない再描画では、入力を保つ。
+      render({ searchQuery: '設計' });
+      expect(input()?.value).toBe('入力中');
+      render({ searchQuery: '仕様' });
+      expect(input()?.value).toBe('仕様');
+    });
   });
 });

@@ -30,6 +30,7 @@ import {
   type FolderPageView,
 } from '../../lib/folders/folderView';
 import { buildPublishHref } from '../../lib/publish/destination';
+import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import { TagFilterModal } from '../tags/TagFilterModal';
 import {
   FolderContentsTable,
@@ -108,11 +109,25 @@ const FolderWorkspace: FC<{
   const [tagFilter, setTagFilter] = useState<TagFilterState>(() =>
     parseTagFilterQuery(initialTag),
   );
-  const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  /** 絞り込みの最新の値。通信の後に呼ばれるハンドラーが、呼び出し元の描画の時点の値を使わないように持つ。 */
+  const tagFilterRef = useRef(tagFilter);
+  /** 絞り込みを差し替える。最新の値の控えも同時に更新するため、`setTagFilter` は直接呼ばない。 */
+  const changeTagFilter = useCallback((next: TagFilterState) => {
+    tagFilterRef.current = next;
+    setTagFilter(next);
+  }, []);
+  /** 開いているモーダル。タグの絞り込み、子フォルダの作成、フォルダの移動のうち、同時に開くのは 1 つ。 */
+  const [openModal, setOpenModal] = useState<
+    'tagFilter' | 'create' | 'move' | null
+  >(null);
+  const isTagModalOpen = openModal === 'tagFilter';
+  /** タグの絞り込みのモーダルを閉じる。作成と移動のモーダルは、開いたままにする。 */
+  const closeTagModal = useCallback(
+    () => setOpenModal((current) => (current === 'tagFilter' ? null : current)),
+    [],
+  );
   /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
   const [hasRemovedTag, setHasRemovedTag] = useState(false);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
   const isOwner = useFolderOwnership(detail, apiBaseUrl);
   const [requestedView, setRequestedView] = useState<FolderPageView>(() =>
@@ -170,57 +185,57 @@ const FolderWorkspace: FC<{
   }, []);
 
   // 閉じる、再読み込みなどでページを離れるときも、保存していない設定の変更を確認させる。
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!settingsDirtyRef.current) return;
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, []);
+  useBeforeUnloadGuard(() => settingsDirtyRef.current);
 
-  const selectFolder = useCallback(
-    (folderId: string) => {
-      // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
-      if (folderId !== selectedId && !confirmDiscardSettings()) return;
-      setSelectedId(folderId);
-      expand(folderId);
-    },
-    [expand, selectedId, confirmDiscardSettings],
-  );
+  const selectFolder = (folderId: string) => {
+    // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
+    if (folderId !== selectedId && !confirmDiscardSettings()) return;
+    setSelectedId(folderId);
+    expand(folderId);
+  };
 
   /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
-  const applyTagFilter = useCallback((next: TagFilterState) => {
-    setIsTagModalOpen(false);
-    setTagFilter(next);
-    const search = withTagQuery(window.location.search, tagFilterToQuery(next));
-    window.history.pushState(null, '', `${window.location.pathname}${search}`);
-  }, []);
+  const applyTagFilter = useCallback(
+    (next: TagFilterState) => {
+      closeTagModal();
+      changeTagFilter(next);
+      const search = withTagQuery(
+        window.location.search,
+        tagFilterToQuery(next),
+      );
+      window.history.pushState(
+        null,
+        '',
+        `${window.location.pathname}${search}`,
+      );
+    },
+    [changeTagFilter, closeTagModal],
+  );
 
   /**
    * タグを削除できたときに、絞り込みから、削除したタグを外す。
    * 絞り込みの式にそのタグが含まれる場合は、式を使えなくなるため、絞り込みを解除する。
    * 表は、モーダルを閉じたときに、再読み込みして合わせる。
    */
-  const handleTagRemoved = useCallback((tag: string) => {
-    setHasRemovedTag(true);
-    setTagFilter((current) => {
+  const handleTagRemoved = useCallback(
+    (tag: string) => {
+      setHasRemovedTag(true);
+      const current = tagFilterRef.current;
       const next = removeTagFromFilter(current, tag);
-      if (next !== current) {
-        const search = withTagQuery(
-          window.location.search,
-          tagFilterToQuery(next),
-        );
-        window.history.replaceState(
-          null,
-          '',
-          `${window.location.pathname}${search}`,
-        );
-      }
-      return next;
-    });
-  }, []);
+      if (next === current) return;
+      changeTagFilter(next);
+      const search = withTagQuery(
+        window.location.search,
+        tagFilterToQuery(next),
+      );
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${search}`,
+      );
+    },
+    [changeTagFilter],
+  );
 
   // タグを削除していたら、モーダルや設定の表示がどの経路で閉じても、表のタグを合わせるため、再読み込みする。
   useEffect(() => {
@@ -269,8 +284,8 @@ const FolderWorkspace: FC<{
           new URLSearchParams(window.location.search).get('view'),
         ),
       );
-      setIsTagModalOpen(false);
-      setTagFilter(
+      closeTagModal();
+      changeTagFilter(
         parseTagFilterQuery(
           new URLSearchParams(window.location.search).get('tag') ?? '',
         ),
@@ -278,7 +293,7 @@ const FolderWorkspace: FC<{
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [changeTagFilter, closeTagModal]);
 
   const flat = useFolderDocuments({
     enabled: isFlat,
@@ -344,8 +359,8 @@ const FolderWorkspace: FC<{
         manageActions={
           isOwner
             ? {
-                onCreateChild: () => setIsCreateModalOpen(true),
-                onMove: () => setIsMoveModalOpen(true),
+                onCreateChild: () => setOpenModal('create'),
+                onMove: () => setOpenModal('move'),
               }
             : undefined
         }
@@ -382,14 +397,14 @@ const FolderWorkspace: FC<{
                 onSaved={handleSettingsSaved}
                 onDeleted={handleFolderDeleted}
                 onTagRemoved={handleTagRemoved}
-                onMove={() => setIsMoveModalOpen(true)}
+                onMove={() => setOpenModal('move')}
                 onDirtyChange={handleSettingsDirtyChange}
               />
             ) : (
               <>
                 <FolderToolbar
                   tagFilter={tagFilter}
-                  onOpenTagFilter={() => setIsTagModalOpen(true)}
+                  onOpenTagFilter={() => setOpenModal('tagFilter')}
                   onChangeTagFilter={applyTagFilter}
                   searchQuery={searchQuery}
                   onSubmitSearch={setSearchQuery}
@@ -409,24 +424,24 @@ const FolderWorkspace: FC<{
           </div>
         </div>
       </div>
-      {isCreateModalOpen && (
+      {openModal === 'create' && (
         <FolderCreateModal
           initialParentId={entry.folder.id}
           apiBaseUrl={apiBaseUrl}
-          onClose={() => setIsCreateModalOpen(false)}
+          onClose={() => setOpenModal(null)}
           onCreated={(created) => {
-            setIsCreateModalOpen(false);
+            setOpenModal(null);
             window.location.href = buildFolderPath(created.slug);
           }}
         />
       )}
-      {isMoveModalOpen && (
+      {openModal === 'move' && (
         <FolderMoveModal
           folder={entry.folder}
           apiBaseUrl={apiBaseUrl}
-          onClose={() => setIsMoveModalOpen(false)}
+          onClose={() => setOpenModal(null)}
           onMoved={() => {
-            setIsMoveModalOpen(false);
+            setOpenModal(null);
             // 移せたため、開き直すときに、ページを離れる確認を出さない。
             settingsDirtyRef.current = false;
             window.location.href = buildFolderPath(entry.folder.slug);
@@ -442,7 +457,7 @@ const FolderWorkspace: FC<{
           }}
           apiBaseUrl={apiBaseUrl}
           onApply={applyTagFilter}
-          onClose={() => setIsTagModalOpen(false)}
+          onClose={closeTagModal}
           removal={
             isOwner
               ? {

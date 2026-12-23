@@ -1,8 +1,5 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
-import { getApiBaseUrl } from '../../lib/api';
-import { fetchMarkdownDocument } from '../../lib/documents/fetchMarkdown';
-import { saveBlob } from '../../lib/download/saveBlob';
 import {
   formatGraceNote,
   formatRemainingTime,
@@ -30,6 +27,7 @@ import {
   RowActionMenu,
   type RowActionMenuItem,
 } from '../documentActions/RowActionMenu';
+import { useRowDocumentActions } from './useRowDocumentActions';
 
 /**
  * 文書の一覧の 1 行の `props` 定義。
@@ -127,14 +125,6 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   onRenew,
   onDelete,
 }) => {
-  const [urlCopied, setUrlCopied] = useState<boolean>(false);
-  const [markdownCopied, setMarkdownCopied] = useState<boolean>(false);
-  const [isCopyingMarkdown, setIsCopyingMarkdown] = useState<boolean>(false);
-  const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
-  const [isDownloading, setIsDownloading] = useState<boolean>(false);
-  /** 本文の取得、画像の取得、ダウンロードの失敗の案内。次の操作を始めると消す。 */
-  const [fetchNotice, setFetchNotice] = useState<string | null>(null);
-
   const documentUrl = `/p/${doc.id}`;
   /** ダウンロードのボタンの説明。添付がある文書は、本文が参照する画像を zip に同梱することを示す。 */
   const downloadTitle =
@@ -142,113 +132,16 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
       ? 'Markdownをダウンロード (画像を参照する場合はzip)'
       : 'Markdownをダウンロード';
 
-  /**
-   * ドキュメントの共有URLをクリップボードにコピーする。
-   */
-  const handleCopyUrl = useCallback(async () => {
-    try {
-      const fullUrl = `${window.location.origin}${documentUrl}`;
-      await navigator.clipboard.writeText(fullUrl);
-      setUrlCopied(true);
-      setTimeout(() => setUrlCopied(false), 2000);
-    } catch (error) {
-      console.error('URLコピーに失敗。', error);
-    }
-  }, [documentUrl]);
+  const {
+    completedAction,
+    fetchNotice,
+    copyUrl,
+    copyMarkdown,
+    downloadMarkdown,
+  } = useRowDocumentActions(doc, documentUrl);
 
-  /**
-   * ドキュメントのMarkdown本文を取得する。
-   *
-   * パスコード保護の文書で本文が伏せられたままの場合は、空の本文を返さず、
-   * パスコードが必要な旨を案内して `null` を返す。
-   *
-   * @returns Markdown 本文と添付。取得できなかった場合は `null`。
-   */
-  const fetchMarkdown = useCallback(async () => {
-    const fetched = await fetchMarkdownDocument(doc.id);
-    if (fetched === null) {
-      setFetchNotice(
-        'パスコードで保護されています。文書のページでパスコードを入力してから取得してください。',
-      );
-    }
-    return fetched;
-  }, [doc.id]);
-
-  /**
-   * ドキュメントのMarkdown本文を取得し、クリップボードにコピーする。
-   */
-  const handleCopyMarkdown = useCallback(async () => {
-    if (isCopyingMarkdown) return;
-    setIsCopyingMarkdown(true);
-    setFetchNotice(null);
-
-    try {
-      const fetched = await fetchMarkdown();
-      if (fetched === null) {
-        return;
-      }
-      await navigator.clipboard.writeText(fetched.content);
-      setMarkdownCopied(true);
-      setTimeout(() => setMarkdownCopied(false), 2000);
-    } catch (error) {
-      console.error('Markdownコピーに失敗。', error);
-    } finally {
-      setIsCopyingMarkdown(false);
-    }
-  }, [fetchMarkdown, isCopyingMarkdown]);
-
-  /**
-   * ドキュメントを取得し、ローカルファイルとしてダウンロードする。
-   *
-   * 本文が参照する添付がある場合は、画像を同梱した zip を保存する。
-   * 参照する添付が無い場合は、画像の参照を API の絶対 URL にした Markdown だけを保存する。
-   * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった件数を案内する。
-   */
-  const handleDownloadMarkdown = useCallback(async () => {
-    if (isDownloading) return;
-    setIsDownloading(true);
-    setFetchNotice(null);
-
-    try {
-      const fetched = await fetchMarkdown();
-      if (fetched === null) {
-        return;
-      }
-      // 本文の解析と圧縮のライブラリは、ダウンロードするときに読み込む。
-      const { createDocumentArchive, describeAssetFailure } =
-        await import('../../lib/download/archive');
-      const download = await createDocumentArchive({
-        title: doc.title,
-        content: fetched.content,
-        attachments: fetched.attachments,
-        apiBaseUrl: getApiBaseUrl(),
-      });
-      saveBlob(download.blob, download.fileName);
-
-      const failureNotice = describeAssetFailure(download);
-      if (failureNotice) {
-        setFetchNotice(failureNotice);
-      }
-      setIsDownloaded(true);
-      setTimeout(() => setIsDownloaded(false), 2000);
-    } catch (error) {
-      console.error('Markdownダウンロードに失敗。', error);
-      setFetchNotice(
-        'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
-      );
-    } finally {
-      setIsDownloading(false);
-    }
-  }, [doc.title, fetchMarkdown, isDownloading]);
-
-  const remaining = useMemo(
-    () => formatRemainingTime(doc.expiresAt),
-    [doc.expiresAt],
-  );
-  const graceNote = useMemo(
-    () => formatGraceNote(doc.expiresAt),
-    [doc.expiresAt],
-  );
+  const remaining = formatRemainingTime(doc.expiresAt);
+  const graceNote = formatGraceNote(doc.expiresAt);
   const isNearExpiry = isExpiringSoon(doc.expiresAt);
 
   const { visible: visibleTags, hiddenCount: hiddenTagCount } = foldTags(
@@ -256,13 +149,14 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   );
 
   /** コピーかダウンロードが完了したばかりか。「⋯」のボタンのアイコンをチェックにして示す。 */
-  const isActionDone = urlCopied || markdownCopied || isDownloaded;
+  const isActionDone = completedAction !== null;
   /** 「⋯」のボタンの説明。完了の直後は、完了した操作を示す。 */
-  const actionTriggerTitle = isDownloaded
-    ? 'ダウンロード完了'
-    : urlCopied || markdownCopied
-      ? 'コピー完了'
-      : 'その他の操作';
+  const actionTriggerTitle =
+    completedAction === 'download'
+      ? 'ダウンロード完了'
+      : completedAction
+        ? 'コピー完了'
+        : 'その他の操作';
 
   /** メニューの項目。操作の権限を持たない行には、整理、再公開、削除を出さない。 */
   const menuItems: RowActionMenuItem[] = [
@@ -292,20 +186,20 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
       key: 'copy-url',
       label: 'URLをコピー',
       icon: <LinkIcon className="size-4 text-neutral-400" />,
-      onSelect: () => void handleCopyUrl(),
+      onSelect: () => void copyUrl(),
     },
     {
       key: 'copy-markdown',
       label: 'Markdownをコピー',
       icon: <MarkdownCopyIcon className="size-4 text-neutral-400" />,
-      onSelect: () => void handleCopyMarkdown(),
+      onSelect: () => void copyMarkdown(),
     },
     {
       key: 'download-markdown',
       label: 'Markdownをダウンロード',
       description: downloadTitle,
       icon: <DownloadIcon className="size-4 text-neutral-400" />,
-      onSelect: () => void handleDownloadMarkdown(),
+      onSelect: () => void downloadMarkdown(),
     },
     ...(onDelete
       ? [

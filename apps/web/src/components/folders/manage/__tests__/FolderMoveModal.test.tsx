@@ -143,6 +143,11 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     container.remove();
   });
 
+  it('開くと、「キャンセル」へフォーカスを移す。', async () => {
+    await render();
+    expect(document.activeElement).toBe(button('キャンセル'));
+  });
+
   it('今の親を選んだ状態で開き、今の親に印を付け、自分と子孫は選べなくする。', async () => {
     await render();
     const select = find<HTMLSelectElement>('#folder-move-parent');
@@ -287,6 +292,31 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(2);
   });
 
+  it('一覧を取り直している間と、取り直しに失敗した後も、直前の選択肢と移動先を残す。', async () => {
+    mockedMoveFolder.mockRejectedValue(new ApiError('競合しました。', 409));
+    await render();
+    await choose('sib');
+    let fail!: (error: Error) => void;
+    mockedFetchOwnedFolders.mockReturnValue(
+      new Promise<FolderListItem[]>((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    await act(async () => {
+      find('form').dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('sib');
+    expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain('読み込んでいます');
+
+    await act(async () => fail(new Error('取り直しに失敗しました。')));
+
+    expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('sib');
+    expect(container.textContent).toContain('取り直しに失敗しました。');
+  });
+
   it('API が確認を求めたときは、API の件数で警告を出し、確認後に確認付きで送り直す。', async () => {
     mockedMoveFolder
       .mockRejectedValueOnce(new FolderConfirmRequiredError('確認が必要。', 4))
@@ -303,6 +333,9 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     );
     expect(props.onMoved).not.toHaveBeenCalled();
     expect(button('移動').disabled).toBe(true);
+    // 確認の要求は誤りではないため、一覧を取り直さず、誤りの文言も出さない。
+    expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain('確認が必要。');
     await toggleConfirm();
     await act(async () => {
       find('form').dispatchEvent(
@@ -340,9 +373,18 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     expect(container.textContent).not.toContain('移動に失敗しました。');
   });
 
+  /** 背景の上で押して離す。 */
+  async function clickBackdrop() {
+    await act(async () => {
+      const backdrop = find('[role="dialog"]');
+      backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      backdrop.click();
+    });
+  }
+
   it('背景のクリックで閉じる。送信中は閉じない。', async () => {
     await render();
-    await act(async () => find('[role="dialog"]').click());
+    await clickBackdrop();
     expect(props.onClose).toHaveBeenCalledTimes(1);
     mockedMoveFolder.mockReturnValue(new Promise(() => {}));
     await choose('sib');
@@ -351,7 +393,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
         new Event('submit', { bubbles: true, cancelable: true }),
       );
     });
-    await act(async () => find('[role="dialog"]').click());
+    await clickBackdrop();
     expect(props.onClose).toHaveBeenCalledTimes(1);
     expect(button('✕').disabled).toBe(true);
   });

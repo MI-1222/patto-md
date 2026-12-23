@@ -82,6 +82,51 @@ describe('useDocumentPublish 投稿先の受け渡し', () => {
     expect(params.tags).toEqual(['設計', 'メモ']);
   });
 
+  it('公開の処理の間だけ、ページを離れる前の確認を出す。', async () => {
+    let finish!: (response: DocumentCommitResponse) => void;
+    executePublishPipeline.mockImplementation(async (params) => {
+      (params as { onProgress: (p: object) => void }).onProgress({
+        stage: 'uploading',
+        percent: 50,
+        message: 'アップロード中...',
+      });
+      return new Promise<DocumentCommitResponse>((resolve) => {
+        finish = resolve;
+      });
+    });
+    const isWarned = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    act(() => root.render(<Probe />));
+    expect(isWarned()).toBe(false);
+
+    let published!: Promise<unknown>;
+    /** 遷移に当たる `onSuccess` の時点で、警告が出たか。 */
+    let warnedOnSuccess: boolean | null = null;
+    await act(async () => {
+      published = latest!.publish({
+        parsedFiles: {} as ParsedFiles,
+        reconciliation: null,
+        parseResult: null,
+        markdownContent: '# テスト',
+        expiration: '7days',
+        onSuccess: () => {
+          warnedOnSuccess = isWarned();
+        },
+      });
+    });
+    expect(isWarned()).toBe(true);
+
+    await act(async () => {
+      finish(COMMIT_RESPONSE);
+      await published;
+    });
+    expect(warnedOnSuccess).toBe(false);
+    expect(isWarned()).toBe(false);
+  });
+
   describe('公開の後の遷移', () => {
     const originalLocation = window.location;
     /** 文書の ID の形式 (12 文字) を満たす、コミット成功の応答。 */

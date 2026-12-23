@@ -11,6 +11,13 @@ export const FOLDER_VISIBILITY_LABELS: Record<FolderVisibility, string> = {
   protected: 'パスコード保護',
 };
 
+/** 公開範囲ごとの、選択肢の補足。 */
+export const FOLDER_VISIBILITY_HINTS: Record<FolderVisibility, string> = {
+  public: '一覧に載り、URLを知る人なら誰でも見られます。',
+  unlisted: '一覧には載らず、URLを知る人だけが見られます。',
+  protected: 'パスコードを知る人だけが見られます。',
+};
+
 /**
  * 根から指定のフォルダまでの経路を返す。
  *

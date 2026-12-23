@@ -11,6 +11,7 @@ import {
   parseFolderSlugFromPath,
   describeFolderCounts,
   findFolderPath,
+  FOLDER_VISIBILITY_HINTS,
   FOLDER_VISIBILITY_LABELS,
   parseFolderView,
   withTagQuery,
@@ -123,6 +124,16 @@ describe('公開範囲の表示名(`FOLDER_VISIBILITY_LABELS`)', () => {
       public: '全体公開',
       unlisted: '限定公開',
       protected: 'パスコード保護',
+    });
+  });
+});
+
+describe('公開範囲の補足(`FOLDER_VISIBILITY_HINTS`)', () => {
+  it('公開範囲ごとに、選択肢の補足を持つ。', () => {
+    expect(FOLDER_VISIBILITY_HINTS).toEqual({
+      public: '一覧に載り、URLを知る人なら誰でも見られます。',
+      unlisted: '一覧には載らず、URLを知る人だけが見られます。',
+      protected: 'パスコードを知る人だけが見られます。',
     });
   });
 });

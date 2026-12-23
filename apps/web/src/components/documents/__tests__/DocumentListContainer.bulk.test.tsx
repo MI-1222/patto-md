@@ -192,6 +192,59 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     expect(selectButton('b').getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('一覧から外れた文書は選択から外し、一覧に戻っても選ばないままにする。', async () => {
+    await renderList([item('a'), item('b')]);
+    await toggle('a');
+    await toggle('b');
+
+    /** 戻る操作などで、指定の文書を持つ一覧を取り直す。 */
+    const reloadList = async (items: DocumentListItem[], url: string) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) =>
+          String(url).includes('/api/auth/me')
+            ? Response.json({ user: USER })
+            : Response.json({ items, page: 1, limit: 12, hasNext: false }),
+        ),
+      );
+      await act(async () => {
+        window.history.replaceState(null, '', url);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+    };
+
+    await reloadList([item('b')], '/documents?mine=1&page=2');
+    expect(bar().textContent).toContain('1 件を選択中');
+
+    await reloadList([item('a'), item('b')], '/documents?mine=1');
+    expect(selectButton('a').getAttribute('aria-pressed')).toBe('false');
+    expect(selectButton('b').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('検索で隠れた文書は、選択の件数に含めず、検索を解くと選択に戻る。', async () => {
+    await renderList([item('a'), item('b')]);
+    await toggle('a');
+    await toggle('b');
+    const input = container.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!;
+    /** 検索欄の値を変える。 */
+    const search = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+    await search('文書 a');
+    expect(bar().textContent).toContain('1 件を選択中');
+
+    await search('');
+    expect(bar().textContent).toContain('2 件を選択中');
+  });
+
   it('管理できない文書を含む選択では、整理、再公開、削除を押せず、ダウンロードは押せる。', async () => {
     window.history.replaceState(null, '', '/documents');
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });

@@ -3,20 +3,16 @@ import {
   FOLDER_VISIBILITIES,
   generateRandomFolderSlug,
   MAX_DESCRIPTION_LENGTH,
-  MAX_FOLDER_ALIASES,
   MAX_FOLDER_TITLE_LENGTH,
   MAX_TAGS_PER_FOLDER,
-  folderSlugSchema,
   type FolderListItem,
   type FolderResponse,
   type FolderVisibility,
 } from '@patto-md/shared';
 import { fetchFolder } from '../../../lib/api/client';
 import {
-  addFolderAlias,
   deleteFolder,
   fetchOwnedFolders,
-  removeFolderAlias,
   updateFolder,
 } from '../../../lib/api/folderAdmin';
 import { describeEffectiveVisibility } from '../../../lib/folders/folderManage';
@@ -29,9 +25,19 @@ import {
 } from '../../../lib/folders/folderSettingsForm';
 import {
   buildFolderPath,
+  FOLDER_VISIBILITY_HINTS,
   FOLDER_VISIBILITY_LABELS,
 } from '../../../lib/folders/folderView';
+import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
+import { AliasManager } from './AliasManager';
+import { DeleteFolderSection } from './DeleteFolderSection';
+import { FolderFieldError } from './FolderFieldError';
 import { FolderTagManager } from './FolderTagManager';
+import {
+  FOLDER_FORM_INPUT_CLASS,
+  FOLDER_FORM_PRIMARY_BUTTON_CLASS,
+  FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+} from '../../ui/classes';
 
 /** フォルダの設定の画面の `props` 定義。 */
 export interface FolderSettingsPanelProps {
@@ -48,8 +54,8 @@ export interface FolderSettingsPanelProps {
   /** 「場所」の節の「別のフォルダへ移す」を押したときに呼ぶ。省くとボタンを出さない。 */
   onMove?: () => void;
   /**
-   * 保存していない変更の有無が変わったときに呼ぶ。取り外されるときは `false` で呼ぶ。
-   * 離れる操作の前の確認に使う。再描画のたびに呼び直さないよう、安定した関数を渡すこと。
+   * 入力を変えるたびに、保存していない変更の有無を渡して呼ぶ。取り外されるときは `false` で呼ぶ。
+   * 離れる操作の前の確認に使う。取り外しの通知が余分に起きないよう、安定した関数を渡すこと。
    */
   onDirtyChange?: (isDirty: boolean) => void;
 }
@@ -67,13 +73,6 @@ interface LoadedSettings {
     effectiveVisibility: FolderVisibility;
   } | null;
 }
-
-/** 公開範囲ごとの、選択肢の補足。 */
-const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
-  public: '一覧に載り、URLを知る人なら誰でも見られます。',
-  unlisted: '一覧には載らず、URLを知る人だけが見られます。',
-  protected: 'パスコードを知る人だけが見られます。',
-};
 
 /**
  * 更新後のフォルダから、設定の画面が編集の起点にする値を取り出す。
@@ -97,6 +96,7 @@ function toOriginal(folder: FolderResponse): FolderSettingsOriginal {
  *
  * 変えた項目だけを保存し、保存の前に項目ごとの誤りを示す。変更の有無は、保存バーに出す。
  * 親の公開範囲が厳しいときは、実効の公開範囲がこれより緩くならない旨を添える。
+ * 入力中の値はこの部品が持つため、呼び出し側は `key` に `slug` を渡し、別のフォルダへ切り替わるときに作り直す。
  */
 export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   slug,
@@ -112,31 +112,25 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [values, setValues] = useState<FolderSettingsValues | null>(null);
   const [shownErrors, setShownErrors] = useState<FolderSettingsErrors>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  const {
+    isSubmitting: isSaving,
+    error: submitError,
+    setError: setSubmitError,
+    run: runSave,
+    finish: finishSave,
+  } = useSubmitAction('フォルダの保存に失敗しました。');
   const [savedNotice, setSavedNotice] = useState(false);
-  /** 別名の一覧。追加と削除は、保存バーを通さず、その場で反映する。 */
+  /** 別名の一覧。保存でも増えるため、ここで持つ。 */
   const [aliases, setAliases] = useState<string[]>([]);
-  const [aliasInput, setAliasInput] = useState('');
-  const [aliasError, setAliasError] = useState<string | null>(null);
-  const [isAliasBusy, setIsAliasBusy] = useState(false);
-  /** 削除の確認を出しているか。 */
-  const [isDeleteConfirming, setIsDeleteConfirming] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const {
+    isSubmitting: isDeleting,
+    error: deleteError,
+    setError: setDeleteError,
+    run: runDelete,
+  } = useSubmitAction('フォルダの削除に失敗しました。');
 
   useEffect(() => {
     let cancelled = false;
-    // 別のフォルダへ切り替わったときは、前のフォルダの値を編集できないように消す。
-    setLoaded(null);
-    setValues(null);
-    setAliases([]);
-    setAliasInput('');
-    setAliasError(null);
-    setShownErrors({});
-    setSubmitError(null);
-    setSavedNotice(false);
-    setLoadError(null);
     Promise.all([
       fetchFolder({ slug, baseUrl: apiBaseUrl }),
       fetchOwnedFolders(apiBaseUrl),
@@ -181,11 +175,23 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   );
   const isDirty = result !== null && (!result.ok || result.request !== null);
 
-  // 保存していない変更の有無を、親へ知らせる。取り外されるときは、変更なしとして知らせる。
-  useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+  // 取り外されるときは、変更なしとして親へ知らせる。
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  /**
+   * 入力値を差し替え、保存していない変更の有無を親へ知らせる。
+   *
+   * @param original - 比べる相手となる、保存済みの値。
+   * @param next - 新しい入力値。
+   */
+  const changeValues = (
+    original: FolderSettingsOriginal,
+    next: FolderSettingsValues,
+  ) => {
+    setValues(next);
+    const built = buildFolderUpdate(original, next);
+    onDirtyChange?.(!built.ok || built.request !== null);
+  };
 
   /**
    * 入力値を更新する。直した項目の誤りの表示と、保存の完了の表示は消す。
@@ -197,7 +203,9 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     patch: Partial<FolderSettingsValues>,
     errorKey?: keyof FolderSettingsErrors,
   ) => {
-    setValues((current) => (current ? { ...current, ...patch } : current));
+    if (loaded && values) {
+      changeValues(loaded.original, { ...values, ...patch });
+    }
     setSavedNotice(false);
     setSubmitError(null);
     if (errorKey) {
@@ -212,7 +220,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   /** 入力を、今のフォルダの値へ戻す。 */
   const handleReset = () => {
     if (!loaded) return;
-    setValues(toSettingsValues(loaded.original));
+    changeValues(loaded.original, toSettingsValues(loaded.original));
     setShownErrors({});
     setSubmitError(null);
     setSavedNotice(false);
@@ -225,102 +233,28 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
       setShownErrors(result.errors);
       return;
     }
-    if (result.request === null) return;
+    const { request } = result;
+    if (request === null) return;
     setShownErrors({});
-    setSubmitError(null);
-    setIsSaving(true);
-    let updated: FolderResponse;
-    try {
-      updated = await updateFolder(slug, result.request, apiBaseUrl);
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'フォルダの保存に失敗しました。',
-      );
-      setIsSaving(false);
-      return;
-    }
+    const outcome = await runSave(() =>
+      updateFolder(slug, request, apiBaseUrl),
+    );
+    if (!outcome) return;
+    const updated = outcome.value;
     const original = toOriginal(updated);
     setLoaded((current) => (current ? { ...current, original } : current));
-    setValues(toSettingsValues(original));
+    changeValues(original, toSettingsValues(original));
     setAliases(updated.aliases);
     setSavedNotice(true);
-    setIsSaving(false);
+    finishSave();
     onSaved(updated);
-  };
-
-  /**
-   * 別名を追加する。入力は共有のスキーマで検査し、成功したら一覧を更新する。
-   */
-  const handleAddAlias = async () => {
-    if (
-      isAliasBusy ||
-      aliasInput.trim() === '' ||
-      aliases.length >= MAX_FOLDER_ALIASES
-    ) {
-      return;
-    }
-    const checked = folderSlugSchema.safeParse(aliasInput);
-    if (!checked.success) {
-      setAliasError(checked.error.issues[0]?.message ?? null);
-      return;
-    }
-    setAliasError(null);
-    setIsAliasBusy(true);
-    try {
-      const updated = await addFolderAlias(slug, checked.data, apiBaseUrl);
-      setAliases(updated.aliases);
-      setAliasInput('');
-    } catch (error) {
-      setAliasError(
-        error instanceof Error && error.message
-          ? error.message
-          : '別名の追加に失敗しました。',
-      );
-    }
-    setIsAliasBusy(false);
-  };
-
-  /**
-   * 別名を削除する。成功したら一覧を更新する。
-   *
-   * @param alias - 削除する別名。
-   */
-  const handleRemoveAlias = async (alias: string) => {
-    if (isAliasBusy) return;
-    setAliasError(null);
-    setIsAliasBusy(true);
-    try {
-      const updated = await removeFolderAlias(slug, alias, apiBaseUrl);
-      setAliases(updated.aliases);
-    } catch (error) {
-      setAliasError(
-        error instanceof Error && error.message
-          ? error.message
-          : '別名の削除に失敗しました。',
-      );
-    }
-    setIsAliasBusy(false);
   };
 
   /** フォルダを削除する。文書や子フォルダが残っていると、API が理由つきで拒否する。 */
   const handleDelete = async () => {
-    if (isDeleting) return;
-    setDeleteError(null);
-    setIsDeleting(true);
-    try {
-      await deleteFolder(slug, apiBaseUrl);
-    } catch (error) {
-      setDeleteError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'フォルダの削除に失敗しました。',
-      );
-      setIsDeleting(false);
-      return;
-    }
-    onDeleted(loaded?.parent?.slug ?? null);
+    const outcome = await runDelete(() => deleteFolder(slug, apiBaseUrl));
+    // 削除した後は送信中の状態を保つ。
+    if (outcome) onDeleted(loaded?.parent?.slug ?? null);
   };
 
   if (loadError !== null) {
@@ -329,7 +263,10 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         {loadError}
         <button
           type="button"
-          onClick={() => setLoadAttempt((count) => count + 1)}
+          onClick={() => {
+            setLoadError(null);
+            setLoadAttempt((count) => count + 1);
+          }}
           className="ml-2 underline"
         >
           もう一度読み込む
@@ -349,16 +286,8 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     values.visibility,
     loaded.parent,
   );
-  const inputClass =
-    'mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none';
   const sectionClass =
     'space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4';
-  const errorText = (message: string | undefined) =>
-    message ? (
-      <p role="alert" className="mt-1 text-xs text-red-400">
-        {message}
-      </p>
-    ) : null;
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -434,9 +363,9 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             maxLength={MAX_FOLDER_TITLE_LENGTH}
             disabled={isSaving}
             aria-invalid={shownErrors.title ? true : undefined}
-            className={inputClass}
+            className={FOLDER_FORM_INPUT_CLASS}
           />
-          {errorText(shownErrors.title)}
+          <FolderFieldError message={shownErrors.title} />
         </div>
         <div>
           <label
@@ -455,9 +384,9 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             maxLength={MAX_DESCRIPTION_LENGTH}
             disabled={isSaving}
             aria-invalid={shownErrors.description ? true : undefined}
-            className={inputClass}
+            className={FOLDER_FORM_INPUT_CLASS}
           />
-          {errorText(shownErrors.description)}
+          <FolderFieldError message={shownErrors.description} />
         </div>
       </section>
 
@@ -498,77 +427,14 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           <p className="mt-1 text-xs text-neutral-500">
             URLを変えても、今のURLは別名として残ります。
           </p>
-          {errorText(shownErrors.slug)}
+          <FolderFieldError message={shownErrors.slug} />
         </div>
-        <div>
-          <p className="text-xs font-semibold text-neutral-300">
-            別名 ({aliases.length} / {MAX_FOLDER_ALIASES})
-          </p>
-          {aliases.length > 0 && (
-            <ul className="mt-1.5 space-y-1">
-              {aliases.map((alias) => (
-                <li
-                  key={alias}
-                  className="flex items-center justify-between gap-2 rounded border border-neutral-800 px-2 py-1 text-sm text-neutral-200"
-                >
-                  <span className="min-w-0 truncate">/f/{alias}</span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRemoveAlias(alias)}
-                    disabled={isAliasBusy}
-                    aria-label={`別名 ${alias} を削除`}
-                    className="shrink-0 text-xs text-red-300 hover:text-red-200 disabled:opacity-50"
-                  >
-                    削除
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-2 flex items-center gap-2">
-            <label htmlFor="folder-settings-alias" className="sr-only">
-              追加する別名
-            </label>
-            <input
-              id="folder-settings-alias"
-              type="text"
-              value={aliasInput}
-              onChange={(event) => {
-                setAliasInput(event.target.value);
-                setAliasError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  void handleAddAlias();
-                }
-              }}
-              placeholder="追加する別名"
-              disabled={isAliasBusy}
-              aria-invalid={aliasError ? true : undefined}
-              className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => void handleAddAlias()}
-              disabled={
-                isAliasBusy ||
-                aliasInput.trim() === '' ||
-                aliases.length >= MAX_FOLDER_ALIASES
-              }
-              className="shrink-0 rounded border border-neutral-700 px-2.5 py-2 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
-            >
-              追加
-            </button>
-          </div>
-          {aliases.length >= MAX_FOLDER_ALIASES && (
-            <p className="mt-1 text-xs text-neutral-500">
-              別名は {MAX_FOLDER_ALIASES}{' '}
-              件までです。追加するには、別名を削除してください。
-            </p>
-          )}
-          {errorText(aliasError ?? undefined)}
-        </div>
+        <AliasManager
+          slug={slug}
+          apiBaseUrl={apiBaseUrl}
+          aliases={aliases}
+          onChange={setAliases}
+        />
       </section>
 
       <section
@@ -599,7 +465,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               <span>
                 {FOLDER_VISIBILITY_LABELS[value]}
                 <span className="block text-xs text-neutral-500">
-                  {VISIBILITY_HINTS[value]}
+                  {FOLDER_VISIBILITY_HINTS[value]}
                 </span>
               </span>
             </label>
@@ -628,9 +494,9 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               }
               disabled={isSaving}
               aria-invalid={shownErrors.passcode ? true : undefined}
-              className={inputClass}
+              className={FOLDER_FORM_INPUT_CLASS}
             />
-            {errorText(shownErrors.passcode)}
+            <FolderFieldError message={shownErrors.passcode} />
           </div>
         )}
         <p className="text-xs text-neutral-400">
@@ -695,13 +561,13 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             placeholder={`空欄なら既定の ${MAX_TAGS_PER_FOLDER} 件`}
             disabled={isSaving}
             aria-invalid={shownErrors.tagLimit ? true : undefined}
-            className={inputClass}
+            className={FOLDER_FORM_INPUT_CLASS}
           />
           <p className="mt-1 text-xs text-neutral-500">
             このフォルダと子孫の文書で使えるタグの種類の上限です。0 から{' '}
             {MAX_TAGS_PER_FOLDER} の間で指定します。
           </p>
-          {errorText(shownErrors.tagLimit)}
+          <FolderFieldError message={shownErrors.tagLimit} />
         </div>
 
         <FolderTagManager
@@ -713,57 +579,14 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         />
       </section>
 
-      <section
-        aria-labelledby="folder-settings-danger"
-        className="space-y-3 rounded-xl border border-red-900/60 bg-red-950/10 p-4"
-      >
-        <h2
-          id="folder-settings-danger"
-          className="text-sm font-semibold text-red-300"
-        >
-          危険な操作
-        </h2>
-        <p className="text-xs text-neutral-400">
-          フォルダを削除すると、元に戻せません。文書や子フォルダが残っているフォルダは、削除できません。
-        </p>
-        {isDeleteConfirming ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className="mr-auto text-sm text-red-200">
-              「{loaded.original.title}」を削除します。よろしいですか。
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setIsDeleteConfirming(false);
-                setDeleteError(null);
-              }}
-              disabled={isDeleting}
-              autoFocus
-              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
-            >
-              削除しない
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDelete()}
-              disabled={isDeleting || isSaving}
-              className="rounded-lg bg-red-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50"
-            >
-              {isDeleting ? '削除しています。' : '削除する'}
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setIsDeleteConfirming(true)}
-            disabled={isSaving}
-            className="rounded-lg border border-red-800 px-3 py-1.5 text-sm text-red-300 hover:bg-red-950/40 disabled:opacity-50"
-          >
-            このフォルダを削除
-          </button>
-        )}
-        {errorText(deleteError ?? undefined)}
-      </section>
+      <DeleteFolderSection
+        title={loaded.original.title}
+        isDeleting={isDeleting}
+        isSaving={isSaving}
+        error={deleteError}
+        onDismissError={() => setDeleteError(null)}
+        onDelete={() => void handleDelete()}
+      />
 
       <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3">
         <p role="status" className="mr-auto text-xs text-neutral-400">
@@ -782,14 +605,14 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           type="button"
           onClick={handleReset}
           disabled={!isDirty || isSaving || isDeleting}
-          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+          className={FOLDER_FORM_SECONDARY_BUTTON_CLASS}
         >
           元に戻す
         </button>
         <button
           type="submit"
           disabled={!isDirty || isSaving || isDeleting}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+          className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}
         >
           {isSaving ? '保存しています。' : '変更を保存'}
         </button>

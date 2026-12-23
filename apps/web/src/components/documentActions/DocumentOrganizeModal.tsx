@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FC } from 'react';
+import { useCallback, useEffect, type FC } from 'react';
 import type { DocumentOrganizeResponse } from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { organizeDocument } from '../../lib/api/documentAdmin';
 import { KEEP_FOLDER_VALUE, planOrganize } from '../../lib/publish/destination';
 import { PublishDestinationFields } from '../destination/PublishDestinationFields';
 import { usePublishDestination } from '../destination/usePublishDestination';
-import { useModalFocus } from '../../lib/ui/modalFocus';
+import { ModalShell } from '../ui/ModalShell';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** 整理の対象の文書。 */
 export interface OrganizeTargetDocument {
@@ -64,31 +65,18 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
     initialFolderId: KEEP_FOLDER_VALUE,
     initialTagsText: currentTags.join(' '),
   });
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  /** モーダルの外枠 (背景を含む)。背景の不活性化と Tab キーの巡回の基準にする。 */
-  const rootRef = useRef<HTMLDivElement>(null);
-  /** モーダルのカード。開いたときにフォーカスを移す先を探す。 */
-  const dialogRef = useRef<HTMLDivElement>(null);
-  /** 背景の上で押し始めたか。カードの中から外へドラッグして離したときに、閉じないようにする。 */
-  const isBackdropPressedRef = useRef(false);
-
-  // 開いている間は Tab キーの移動と背景を閉じ込め、閉じたら、開く前の要素へフォーカスを戻す。
-  useModalFocus(rootRef);
-
-  // 開いたら、モーダルの中へフォーカスを移す。
-  useEffect(() => {
-    const first =
-      dialogRef.current?.querySelector<HTMLElement>('select, input') ??
-      dialogRef.current?.querySelector<HTMLElement>('button');
-    first?.focus();
-  }, []);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const {
+    isSubmitting,
+    error: submitError,
+    setError: setSubmitError,
+    run,
+  } = useSubmitAction('文書の整理に失敗しました。');
 
   // 入力を直したら、直前の失敗の表示は消す。
   const { selectedFolderId, tagsText } = destination;
   useEffect(() => {
     setSubmitError(null);
-  }, [selectedFolderId, tagsText]);
+  }, [selectedFolderId, tagsText, setSubmitError]);
 
   const plan = planOrganize({
     selectedFolderId: destination.selectedFolderId,
@@ -100,44 +88,18 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
   const canSubmit =
     plan.request !== null && destination.isValid && !isSubmitting;
 
-  useEffect(() => {
-    /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSubmitting, onClose]);
-
   const handleSubmit = useCallback(
     async (event: React.FormEvent) => {
       event.preventDefault();
       if (!canSubmit || plan.request === null) return;
-      setSubmitError(null);
-      setIsSubmitting(true);
-      let result: DocumentOrganizeResponse;
-      try {
-        result = await organizeDocument(
-          target.id,
-          plan.request,
-          token,
-          apiBaseUrl,
-        );
-      } catch (error) {
-        setSubmitError(
-          error instanceof Error && error.message
-            ? error.message
-            : '文書の整理に失敗しました。',
-        );
-        setIsSubmitting(false);
-        return;
-      }
-      // 整理した後は送信中の状態を保つ。呼び出し側の失敗を、保存の失敗と取り違えないよう、`try` の外で呼ぶ。
-      onOrganized(result);
+      const request = plan.request;
+      const outcome = await run(() =>
+        organizeDocument(target.id, request, token, apiBaseUrl),
+      );
+      // 整理した後は送信中の状態を保つ。
+      if (outcome) onOrganized(outcome.value);
     },
-    [canSubmit, plan.request, target.id, token, apiBaseUrl, onOrganized],
+    [run, canSubmit, plan.request, target.id, token, apiBaseUrl, onOrganized],
   );
 
   const keepLabel = currentFolder
@@ -147,31 +109,13 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
       : '今のまま';
 
   return (
-    <div
-      ref={rootRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="document-organize-title"
-      tabIndex={-1}
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm focus:outline-none"
-      onMouseDown={(event) => {
-        isBackdropPressedRef.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (
-          event.target === event.currentTarget &&
-          isBackdropPressedRef.current &&
-          !isSubmitting
-        ) {
-          onClose();
-        }
-        isBackdropPressedRef.current = false;
-      }}
+    <ModalShell
+      labelledBy="document-organize-title"
+      onClose={onClose}
+      isBusy={isSubmitting}
+      initialFocusSelectors={['select, input', 'button']}
     >
-      <div
-        ref={dialogRef}
-        className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl"
-      >
+      <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
           <h2
             id="document-organize-title"
@@ -229,6 +173,6 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

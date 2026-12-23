@@ -222,6 +222,55 @@ describe('ReportModal 通報モーダル', () => {
       expect(document.activeElement).toBe(status);
     });
 
+    it('通報の完了後、1.5 秒で自動的に閉じる。', async () => {
+      await openModal();
+      const form = container.querySelector('dialog form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1499);
+      });
+      expect(container.querySelector('dialog')).not.toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(container.querySelector('dialog')).toBeNull();
+    });
+
+    it('送信の完了を待つ間に表示が消えても、タイマーを残さない。', async () => {
+      let finish!: () => void;
+      vi.mocked(reportDocument).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ success: true, message: '通報を受け付けました。' });
+        }),
+      );
+      await openModal();
+      const form = container.querySelector('dialog form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+      await act(async () => {
+        root.unmount();
+      });
+      vi.clearAllTimers();
+
+      await act(async () => {
+        finish();
+      });
+
+      expect(vi.getTimerCount()).toBe(0);
+      // `afterEach` の 2 回目のアンマウントに備え、空の root を作り直す。
+      root = createRoot(container);
+    });
+
     it('理由の選択肢を fieldset と legend でまとめ、各選択肢を label に結び付ける。', async () => {
       await openModal();
 

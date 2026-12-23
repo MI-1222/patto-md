@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import type {
   DocumentCommitResponse,
   DocumentVisibility,
@@ -10,11 +10,13 @@ import {
 } from '../../lib/api/pipeline/publish';
 import { ApiError } from '../../lib/api/client';
 import { addMyDocumentId, saveDocumentTokens } from '../../lib/storage';
+import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import type {
   MarkdownParseResult,
   ReconciliationResult,
 } from '../../lib/markdown';
 import type { ParsedFiles } from '../../lib/publish/types';
+import { useLatest } from '../../lib/ui/useLatest';
 
 /** アップロードおよびコミット処理の進行状態。 */
 export type PublishStatus =
@@ -98,24 +100,10 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
     status === 'uploading' ||
     status === 'committing';
 
-  const isPublishingRef = useRef(isPublishing);
-  isPublishingRef.current = isPublishing;
+  /** 公開の成功後は、遷移の前に偽にして、離脱の確認を出さない。 */
+  const isPublishingRef = useLatest(isPublishing);
 
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (isPublishingRef.current) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('beforeunload', handleBeforeUnload);
-      return () => {
-        window.removeEventListener('beforeunload', handleBeforeUnload);
-      };
-    }
-  }, []);
+  useBeforeUnloadGuard(() => isPublishingRef.current);
 
   const resetPublishState = useCallback(() => {
     setStatus('idle');

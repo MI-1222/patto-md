@@ -190,6 +190,8 @@ describe('タグの絞り込みのモーダルのタグの削除 (`TagFilterModa
       'button[aria-label="閉じる"]',
     )!;
     expect(closeButton.disabled).toBe(true);
+    expect(findButton('取り消す').disabled).toBe(true);
+    expect(findButton('削除しています...').disabled).toBe(true);
     const dialog = container.querySelector('dialog')!;
     const cancel = new Event('cancel', { cancelable: true });
     dialog.dispatchEvent(cancel);
@@ -207,5 +209,28 @@ describe('タグの絞り込みのモーダルのタグの削除 (`TagFilterModa
     await click(removeButton('rust')!);
 
     expect(document.activeElement?.textContent).toBe('取り消す');
+  });
+
+  it('確認の対象を替えたら、「取り消す」へフォーカスを移し直す。', async () => {
+    await renderModal(true);
+    await click(removeButton('rust')!);
+    removeButton('go')!.focus();
+
+    await click(removeButton('go')!);
+
+    expect(document.activeElement?.textContent).toBe('取り消す');
+  });
+
+  it('確認を出したままタブを往復しても、フォーカスを「取り消す」へ移さない。', async () => {
+    await renderModal(true);
+    await click(removeButton('rust')!);
+
+    await click(findButton('式で絞り込む(詳細設定)'));
+    const selectTab = findButton('選んで絞り込む');
+    selectTab.focus();
+    await click(selectTab);
+
+    expect(container.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(document.activeElement).toBe(selectTab);
   });
 });

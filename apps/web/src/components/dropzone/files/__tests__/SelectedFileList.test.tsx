@@ -353,6 +353,24 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
     ).toBeNull();
   });
 
+  it('表示の切り替えはタブで、選択中のタブの名前が内容の領域に付く。', async () => {
+    await renderReconciled('notes/readme.md', '# 見出し\n', []);
+    const selectedTab = () =>
+      container.querySelector('[role="tab"][aria-selected="true"]')!;
+    const panel = () => container.querySelector('[role="tabpanel"]')!;
+    expect(selectedTab().textContent).toBe('ファイル構成');
+    expect(panel().getAttribute('aria-labelledby')).toBe(selectedTab().id);
+    expect(selectedTab().getAttribute('aria-controls')).toBe(panel().id);
+    expect(panel().textContent).toContain('Markdownドキュメント');
+
+    await clickTab('プレビュー');
+    expect(panel().textContent).toContain('見出し');
+
+    expect(selectedTab().textContent).toBe('プレビュー');
+    expect(panel().getAttribute('aria-labelledby')).toBe(selectedTab().id);
+    expect(selectedTab().getAttribute('aria-controls')).toBe(panel().id);
+  });
+
   it('見つからない画像は、プレビューで照合のパスとともに未解決と表示する。', async () => {
     await renderReconciled('notes/readme.md', '![図](img/none.png)\n', []);
 
@@ -442,6 +460,59 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
       'ファイルエラーを解消してください。',
     );
     expect(container.querySelector('#allow-incomplete')).not.toBeNull();
+  });
+
+  it('本文から参照されない問題のあるファイルは、除外することを知らせ、バッジを目立たせない。', async () => {
+    const markdown = '![無い](img/none.png)\n';
+    const markdownFile = createVirtualFile(
+      'notes/readme.md',
+      markdown,
+      'text/markdown',
+    );
+    const assetFiles = new Map([
+      [
+        'notes/memo.pdf',
+        {
+          ...createVirtualFile('notes/memo.pdf', 'pdf', 'application/pdf'),
+          isTypeUnsupported: true,
+        },
+      ],
+    ]);
+    const parsed = await parseMarkdown(markdown, {
+      basePath: 'notes/readme.md',
+    });
+
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={{
+            markdownFile,
+            assetFiles,
+            otherMarkdownFiles: [],
+            totalSize: 0,
+          }}
+          reconciliation={reconcileAssets(parsed.imageRefs, assetFiles)}
+          previewUrlMap={new Map()}
+          ast={parsed.ast}
+          title={parsed.title}
+          isResolving={false}
+          isReadyToPublish={false}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain(
+      '非対応の形式またはサイズ超過のファイルが 1 件ありますが、本文から参照されていないため公開から除外します。',
+    );
+    expect(container.textContent).toContain(
+      'ドキュメント内で参照されている画像が見つかりません。',
+    );
+    const badge = Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent === '非対応形式',
+    );
+    expect(badge?.className).toContain('bg-neutral-800');
   });
 
   it('照合が古い間も、照合のやり直しで解消しない本文のサイズ超過は、ファイルの問題として示す。', async () => {

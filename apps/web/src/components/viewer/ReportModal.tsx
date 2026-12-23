@@ -1,12 +1,4 @@
-import {
-  useState,
-  useEffect,
-  useRef,
-  type FC,
-  type FormEvent,
-  type MouseEvent,
-  type SyntheticEvent,
-} from 'react';
+import { useState, useEffect, useRef, type FC, type FormEvent } from 'react';
 import {
   ABUSE_REPORT_REASONS,
   ABUSE_REPORT_REASON_LABELS,
@@ -15,15 +7,19 @@ import {
 } from '@patto-md/shared';
 import { FlagIcon, CheckIcon } from '../svg/ActionIcons';
 import { TurnstileWidget } from '../turnstile/TurnstileWidget';
+import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { reportDocument } from '../../lib/api/client';
 import {
   isDocumentReported,
   addReportedDocumentId,
 } from '../../lib/storage/reports';
+import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
 import {
   REPORT_DETAILS_INPUT_ID,
   REPORT_MODAL_TITLE_ID,
 } from '../../lib/ui/elementIds';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
+import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 
 /** `ReportModal` コンポーネントのプロパティ定義。 */
 export interface ReportModalProps {
@@ -43,40 +39,32 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   const [isReported, setIsReported] = useState(false);
   const [reason, setReason] = useState<AbuseReportReason>('spam');
   const [details, setDetails] = useState('');
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const {
+    token: turnstileToken,
+    widgetProps: turnstileProps,
+    clear: clearTurnstileToken,
+  } = useTurnstileToken();
+  const {
+    isSubmitting,
+    error: errorMessage,
+    setError: setErrorMessage,
+    run,
+    finish,
+  } = useSubmitAction('通報の送信に失敗しました。');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   /** 通報モーダルを開くボタン。モーダルを閉じたときにフォーカスを戻す。 */
   const openButtonRef = useRef<HTMLButtonElement>(null);
   /** 通報済みの表示。通報の完了後は開くボタンが無くなるため、モーダルを閉じたときのフォーカスの戻り先にする。 */
   const reportedStatusRef = useRef<HTMLSpanElement>(null);
-  /** 通報モーダルの `<dialog>` 要素。 */
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  /** 押下を始めた対象が `<dialog>` 自身 (カードの外側) だったかどうか。 */
-  const isPressStartedOnBackdropRef = useRef(false);
+  const { dialogRef, dialogProps } = useNativeDialog(isOpen, isSubmitting);
+  /** 通報の完了後に、モーダルを自動で閉じるタイマー。 */
+  const closeTimeout = useResettableTimeout();
 
   // マウント時に当ブラウザでの通報履歴を確認する。
   useEffect(() => {
     setIsReported(isDocumentReported(documentId));
   }, [documentId]);
-
-  /**
-   * モーダルを描画したら、`showModal()` で開く。
-   *
-   * モーダルとして開くため、最上位のレイヤーに出て、祖先の `overflow` や `backdrop-filter` の影響を受けない。
-   * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
-   */
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!isOpen || !dialog) {
-      return;
-    }
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  }, [isOpen]);
 
   /**
    * モーダルの `close` イベントで、モーダルを描画から外し、開いたボタンへフォーカスを戻す。
@@ -93,33 +81,6 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
     (openButtonRef.current ?? reportedStatusRef.current)?.focus();
   };
 
-  /** 送信中の Esc キーによる `cancel` を取り消し、モーダルを開いたままにする。 */
-  const handleDialogCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
-    if (isSubmitting) {
-      event.preventDefault();
-    }
-  };
-
-  /**
-   * モーダルの背景のクリックで、モーダルを閉じる。
-   *
-   * `<dialog>` は画面全体を覆うため、対象が `<dialog>` 自身のクリックはカードの外側にあたる。
-   * 送信中は閉じない。
-   */
-  const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
-    const isBackdropClick =
-      event.target === event.currentTarget &&
-      isPressStartedOnBackdropRef.current;
-    if (isBackdropClick && !isSubmitting) {
-      event.currentTarget.close();
-    }
-  };
-
-  /** 押下の開始位置を記録する。入力欄の文字選択のドラッグが背景の上で終わったときに、誤って閉じないための判定に使う。 */
-  const handleDialogMouseDown = (event: MouseEvent<HTMLDialogElement>) => {
-    isPressStartedOnBackdropRef.current = event.target === event.currentTarget;
-  };
-
   // モーダルオープン時の状態リセット。
   const handleOpen = () => {
     if (isReported) {
@@ -127,7 +88,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
     }
     setReason('spam');
     setDetails('');
-    setTurnstileToken(null);
+    clearTurnstileToken();
     setErrorMessage(null);
     setSuccessMessage(null);
     setIsOpen(true);
@@ -149,34 +110,25 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
       return;
     }
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    try {
-      const response = await reportDocument(
+    const outcome = await run(() =>
+      reportDocument(
         documentId,
         {
           reason,
           details: details.trim().length > 0 ? details.trim() : undefined,
         },
         turnstileToken,
-      );
+      ),
+    );
+    if (!outcome) return;
 
-      addReportedDocumentId(documentId);
-      setIsReported(true);
-      setSuccessMessage(response.message || '通報を受け付けました。');
+    addReportedDocumentId(documentId);
+    setIsReported(true);
+    setSuccessMessage(outcome.value.message || '通報を受け付けました。');
+    finish();
 
-      // 1.5秒後にモーダルを自動クローズ。
-      setTimeout(() => {
-        dialogRef.current?.close();
-      }, 1500);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : '通報の送信に失敗しました。';
-      setErrorMessage(message);
-    } finally {
-      setIsSubmitting(false);
-    }
+    // 1.5秒後にモーダルを自動クローズ。
+    closeTimeout.schedule(() => dialogRef.current?.close(), 1500);
   };
 
   return (
@@ -210,12 +162,9 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
       */}
       {isOpen && (
         <dialog
-          ref={dialogRef}
+          {...dialogProps}
           aria-labelledby={REPORT_MODAL_TITLE_ID}
           onClose={handleDialogClose}
-          onCancel={handleDialogCancel}
-          onMouseDown={handleDialogMouseDown}
-          onClick={handleDialogClick}
           className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-neutral-950/80 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
           <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
@@ -304,9 +253,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                 </div>
 
                 <div className="flex justify-center">
+                  {/* 検証の失敗では、保持しているトークンを捨てない。 */}
                   <TurnstileWidget
-                    onSuccess={(token) => setTurnstileToken(token)}
-                    onExpire={() => setTurnstileToken(null)}
+                    onSuccess={turnstileProps.onSuccess}
+                    onExpire={turnstileProps.onExpire}
                     theme="dark"
                     size="flexible"
                   />
