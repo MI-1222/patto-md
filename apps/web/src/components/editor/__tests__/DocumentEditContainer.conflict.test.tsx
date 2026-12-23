@@ -40,21 +40,26 @@ vi.mock('../../turnstile', async () => {
   return {
     TurnstileWidget: forwardRef<
       { reset: () => void },
-      { onSuccess: (token: string) => void }
-    >(function TurnstileWidgetStub({ onSuccess }, ref) {
+      { onSuccess: (token: string) => void; onError: () => void }
+    >(function TurnstileWidgetStub({ onSuccess, onError }, ref) {
       useImperativeHandle(ref, () => ({
         reset: () => {
           turnstile.resetCount.value++;
         },
       }));
       return (
-        <button
-          type="button"
-          data-turnstile-stub
-          onClick={() => onSuccess(`token-${++turnstile.tokenCount.value}`)}
-        >
-          検証
-        </button>
+        <>
+          <button
+            type="button"
+            data-turnstile-stub
+            onClick={() => onSuccess(`token-${++turnstile.tokenCount.value}`)}
+          >
+            検証
+          </button>
+          <button type="button" onClick={onError}>
+            検証を失敗させる
+          </button>
+        </>
       );
     }),
   };
@@ -559,6 +564,18 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
 
     expect(saveButton().disabled).toBe(false);
     expect(saveButton().textContent).toContain('更新を保存');
+  });
+
+  it('ボット検証に失敗したら、保存のボタンの近くで知らせ、スピナーを止めることに成功。', async () => {
+    await renderContainer(baseDocument, 'site-key');
+
+    await clickButton('検証を失敗させる');
+
+    expect(container.textContent).toContain('認証できません');
+    expect(container.textContent).not.toContain('認証中...');
+    expect(container.textContent).toContain(
+      '画面の下の欄から再試行してください。',
+    );
   });
 
   it('開始と終了の行だけを消して、区切りの行が残った本文は、保存を止めることに成功。', async () => {

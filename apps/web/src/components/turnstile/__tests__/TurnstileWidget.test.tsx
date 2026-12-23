@@ -61,4 +61,134 @@ describe('TurnstileWidget', () => {
     expect(render).toHaveBeenCalledTimes(1);
     expect(consoleError).not.toHaveBeenCalled();
   });
+
+  it('スクリプトの読み込みが時間内に終わらない場合は、失敗を通知して再試行を出すことに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onError = vi.fn();
+
+    await act(async () => {
+      root.render(<TurnstileWidget onSuccess={() => {}} onError={onError} />);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(10_200);
+    });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'ボット検証の読み込みに失敗しました。',
+    );
+    expect(container.querySelector('button')?.textContent).toBe('再試行');
+  });
+
+  /** API を読み込み済みにして描画し、ウィジェットに渡されたオプションを返す。 */
+  async function renderLoaded(
+    props: Partial<React.ComponentProps<typeof TurnstileWidget>> = {},
+  ) {
+    const options: TurnstileRenderOptions[] = [];
+    const reset = vi.fn();
+    (window as WindowWithTurnstile).turnstile = {
+      render: (_: HTMLElement, next: TurnstileRenderOptions) => {
+        options.push(next);
+        return 'widget-id';
+      },
+      reset,
+      remove: vi.fn(),
+    };
+    await act(async () => {
+      root.render(<TurnstileWidget onSuccess={() => {}} {...props} />);
+    });
+    return { options, reset };
+  }
+
+  /** 表示中の再試行のボタンを押す。 */
+  async function clickRetry() {
+    await act(async () => {
+      container.querySelector('button')?.click();
+    });
+  }
+
+  it('検証の失敗で再試行を出し、押すとウィジェットをリセットすることに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onRetry = vi.fn();
+    const { options, reset } = await renderLoaded({ onRetry });
+
+    await act(async () => {
+      options[0]['error-callback']?.('110200');
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'ボット検証に失敗しました。',
+    );
+    await clickRetry();
+
+    expect(reset).toHaveBeenCalledWith('widget-id');
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('自動の再試行が成功したら、失敗の表示を消すことに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { options } = await renderLoaded();
+
+    await act(async () => {
+      options[0]['error-callback']?.();
+    });
+    await act(async () => {
+      options[0].callback?.('token');
+    });
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('読み込みの再試行でスクリプトを取得し直し、読み込めたら描画することに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const appendChild = vi
+      .spyOn(document.head, 'appendChild')
+      .mockImplementation((node) => node);
+
+    await act(async () => {
+      root.render(<TurnstileWidget onSuccess={() => {}} />);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(10_200);
+    });
+    await clickRetry();
+
+    const script = appendChild.mock.calls[0]?.[0] as HTMLScriptElement;
+    expect(script.src).toContain('challenges.cloudflare.com/turnstile/');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    const render = vi.fn(() => 'widget-id');
+    (window as WindowWithTurnstile).turnstile = {
+      render,
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it('時間切れの後に読み込めた場合は、失敗の表示を消して描画することに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await act(async () => {
+      root.render(<TurnstileWidget onSuccess={() => {}} />);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(10_200);
+    });
+
+    const render = vi.fn(() => 'widget-id');
+    (window as WindowWithTurnstile).turnstile = {
+      render,
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
 });

@@ -60,6 +60,17 @@ describe('Turnstile のトークンの保持 (`useTurnstileToken`)', () => {
     },
   );
 
+  it.each(['onRetry', 'onSuccess'] as const)(
+    '`onError` で失敗の状態にし、`%s` で解くことに成功。',
+    (name) => {
+      act(() => latest.widgetProps.onError());
+      expect(latest.failed).toBe(true);
+
+      act(() => latest.widgetProps[name]('token-1'));
+      expect(latest.failed).toBe(false);
+    },
+  );
+
   it('`clear` は、リセットせずにトークンを捨てる。', () => {
     act(() => latest.widgetProps.onSuccess('token-1'));
     act(() => latest.clear());

@@ -11,12 +11,16 @@ export interface TurnstileTokenWidgetProps {
   onExpire: () => void;
   /** 検証の失敗で、トークンを捨てる。 */
   onError: () => void;
+  /** 検証のやり直しで、失敗の状態を解く。 */
+  onRetry: () => void;
 }
 
 /** Turnstile のトークンと、その操作。 */
 export interface TurnstileTokenState {
   /** 保持しているトークン。無ければ `null`。 */
   token: string | null;
+  /** 読み込みか検証に失敗し、やり直しを待っているか。 */
+  failed: boolean;
   /** `TurnstileWidget` に渡す `props`。描画をまたいで同じオブジェクトである。 */
   widgetProps: TurnstileTokenWidgetProps;
   /**
@@ -41,6 +45,7 @@ export function useTurnstileToken(): TurnstileTokenState {
   const [token, setToken] = useState<string | null>(null);
   const tokenRef = useRef<string | null>(null);
   const widgetRef = useRef<TurnstileWidgetHandle>(null);
+  const [failed, setFailed] = useState(false);
 
   const update = useCallback((next: string | null) => {
     tokenRef.current = next;
@@ -59,12 +64,19 @@ export function useTurnstileToken(): TurnstileTokenState {
   const widgetProps = useMemo<TurnstileTokenWidgetProps>(
     () => ({
       ref: widgetRef,
-      onSuccess: update,
+      onSuccess: (next) => {
+        setFailed(false);
+        update(next);
+      },
       onExpire: clear,
-      onError: clear,
+      onError: () => {
+        setFailed(true);
+        clear();
+      },
+      onRetry: () => setFailed(false),
     }),
     [update, clear],
   );
 
-  return { token, widgetProps, take, clear };
+  return { token, failed, widgetProps, take, clear };
 }
