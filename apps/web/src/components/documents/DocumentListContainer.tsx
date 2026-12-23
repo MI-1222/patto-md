@@ -212,31 +212,25 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
    *
    * @param next - 新しい絞り込み。`folder` が空なら、フォルダで絞り込まない。
    */
-  const handleFolderScopeChange = useCallback(
-    (next: FolderTarget) => {
-      applyScope({
-        folder: next.folder,
-        descendants: next.folder ? next.descendants : false,
-        expiry: folderScope.expiry,
-      });
-    },
-    [applyScope, folderScope.expiry],
-  );
+  const handleFolderScopeChange = (next: FolderTarget) => {
+    applyScope({
+      folder: next.folder,
+      descendants: next.folder ? next.descendants : false,
+      expiry: folderScope.expiry,
+    });
+  };
 
   /**
    * 有効期限の状態での絞り込みを変える。同じ値を選ぶと解除する。フォルダでの絞り込みは引き継ぐ。
    *
    * @param next - 選んだ状態。
    */
-  const handleExpiryChange = useCallback(
-    (next: Exclude<DocumentListExpiry, ''>) => {
-      applyScope({
-        ...folderScope,
-        expiry: folderScope.expiry === next ? '' : next,
-      });
-    },
-    [applyScope, folderScope],
-  );
+  const handleExpiryChange = (next: Exclude<DocumentListExpiry, ''>) => {
+    applyScope({
+      ...folderScope,
+      expiry: folderScope.expiry === next ? '' : next,
+    });
+  };
 
   /** 自分のフォルダの一覧を、ログイン中の自分の文書のときだけ 1 回取得する。 */
   const {

@@ -209,6 +209,21 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     expect(findToggle()?.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('切り替えて戻る先の一覧が、同じ絞り込みの 1 ページ目なら取り直さない。', async () => {
+    await renderList();
+    await act(async () => {
+      findToggle()?.click();
+    });
+    fetchMock.mockClear();
+
+    await act(async () => {
+      findToggle()?.click();
+    });
+
+    expect(findToggle()?.getAttribute('aria-pressed')).toBe('false');
+    expect(documentUrls()).toEqual([]);
+  });
+
   it('戻る操作で URL が変わると、自分の文書のみの状態も追従する。', async () => {
     await renderList();
     await act(async () => {
