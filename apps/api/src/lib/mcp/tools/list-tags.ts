@@ -1,5 +1,7 @@
 /**
  * `list_tags` ツール。自分が管理する文書のタグを、件数の多い順に返す。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

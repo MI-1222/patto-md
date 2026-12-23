@@ -1,7 +1,9 @@
 /**
- * スマートフォンの幅で、編集、プレビュー、参加者を切り替えるタブ。
+ * 狭い画面で、編集、プレビュー、参加者を切り替えるタブ。
  *
  * 矢印キーと `Home` `End` で移動する。画面の上部に固定し、内容を送っても切り替えられる。
+ *
+ * @module
  */
 
 import { Tabs } from '../ui/Tabs';
@@ -28,7 +30,9 @@ export function collabPanelId(id: CollabTabId): string {
 
 /** `CollabTabBar` の `props`。 */
 export interface CollabTabBarProps {
+  /** 選択中のタブ。 */
   active: CollabTabId;
+  /** タブを選んだときに呼ぶ。引数は選んだタブの識別子。 */
   onChange: (id: CollabTabId) => void;
 }
 

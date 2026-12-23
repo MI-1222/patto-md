@@ -1,5 +1,7 @@
 /**
  * `delete_document` ツール。文書を論理削除する。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

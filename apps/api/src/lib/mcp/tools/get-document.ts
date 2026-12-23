@@ -1,5 +1,7 @@
 /**
  * `get_document` ツール。文書の Markdown 本文、メタデータ、添付の一覧を返す。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

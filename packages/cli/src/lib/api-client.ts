@@ -65,6 +65,7 @@ export async function resolveApiUrl(
  * @param cliApiUrl - コマンドライン引数から渡されたAPI URL。
  * @param customConfigPath - テスト用等の明示的な設定ファイルパス。
  * @returns 解決された正規化済み API ベースURL。
+ * @throws 接続先がどこにも指定されていない場合。
  */
 export async function requireApiUrl(
   cliApiUrl?: string,
@@ -127,9 +128,14 @@ export async function resolveFrontendUrl(
 
 /** API通信エラーを表現するカスタムエラークラス。 */
 export class CliApiError extends Error {
+  /**
+   * @param message - エラーの文言。
+   */
   constructor(
     message: string,
+    /** HTTP のステータス。通信に失敗した場合と、フォルダの解決の応答を解釈できない場合は `0`。 */
     public readonly statusCode: number,
+    /** API が返したエラーの詳細。無い場合は `undefined`。 */
     public readonly details?: unknown,
   ) {
     super(message);
@@ -195,6 +201,8 @@ async function readApiError(
  * @param pat - パーソナルアクセストークン。
  * @param apiUrl - APIベースURL。
  * @returns 署名発行レスポンス。
+ * @throws {CliApiError} 通信に失敗した場合と、応答が成功でない場合。
+ * @throws 成功の応答の本文が JSON でない場合。
  */
 export async function requestUploadSign(
   files: UploadSignFileItem[],
@@ -239,6 +247,7 @@ export async function requestUploadSign(
  * @param uploadUrl - 署名済みPUT URL。
  * @param body - アップロードするバイナリデータ (`Buffer` または `Uint8Array`)。
  * @param mimeType - 署名時と同一のMIMEタイプ。
+ * @throws {CliApiError} 通信に失敗した場合と、応答が成功でない場合。
  */
 export async function uploadDirectToR2(
   uploadUrl: string,
@@ -273,6 +282,8 @@ export async function uploadDirectToR2(
  * @param pat - パーソナルアクセストークン。
  * @param apiUrl - APIベースURL。
  * @returns 確定コミットレスポンス。
+ * @throws {CliApiError} 通信に失敗した場合と、応答が成功でない場合。
+ * @throws 成功の応答の本文が JSON でない場合。
  */
 export async function commitDocument(
   payload: DocumentCommitRequest,

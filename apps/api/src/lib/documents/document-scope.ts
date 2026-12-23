@@ -2,6 +2,8 @@
  * 文書の一覧が使う、対象の文書を絞る条件。
  *
  * 同じ範囲の文書を数える処理でも使えるよう、一覧のルートから取り出した。
+ *
+ * @module
  */
 
 import { type FolderRecord, getSubtreePathRange } from '@patto-md/shared';

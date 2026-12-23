@@ -15,7 +15,7 @@ const ACCEPTED_IMAGE_TYPES = [
 ].join(',');
 
 /** 未解決画像追加入力モーダルのプロパティ定義。 */
-interface MissingAssetsModalProps {
+export interface MissingAssetsModalProps {
   /** 開閉状態。 */
   isOpen: boolean;
   /** モーダルを閉じるハンドラー。 */

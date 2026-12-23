@@ -69,14 +69,41 @@ export interface ExecutePublishPipelineParams {
 /**
  * Direct Uploadおよびドキュメント確定コミットの全体パイプラインを実行する。
  *
- * 次の一連の処理を実行する。
- * 1. 解決済み画像群およびMarkdown本文の一括署名取得 (`POST /api/upload/sign`)。
- * 2. Markdown本文中の画像URLを永続パス (`/api/assets/${r2Key}`) へ一括置換。
- * 3. R2ストレージへの並列直接アップロード (ブラウザ Direct PUT)。
- * 4. メタデータの確定コミットおよびパーマリンク発行 (`POST /api/documents`)。
+ * ブラウザ、API、R2 の間のやり取りを次の図に示す。上限は、圧縮後の 1 ファイルの大きさと、合計の 30MB である。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant Browser as ブラウザ
+ *   participant API
+ *   participant R2
+ *   Browser->>Browser: 入力と照合の結果を検査
+ *   Browser->>Browser: 画像を最適化し、上限を検査
+ *   opt 公開範囲が保護でなく、<br>ogpImageAllowed が true
+ *     Browser->>Browser: OGP 画像を生成（失敗は画像なし）
+ *   end
+ *   Browser->>API: POST /api/upload/sign
+ *   API-->>Browser: 署名付き URL とキー
+ *   Browser->>Browser: 本文の画像 URL を永続パスへ置換
+ *   par 画像と本文
+ *     Browser->>R2: PUT（並列）
+ *   and OGP 画像（失敗は画像なし）
+ *     Browser->>R2: PUT
+ *   end
+ *   Browser->>API: POST /api/documents
+ *   opt 保護を理由に<br>OGP 画像を断られた（400）
+ *     API-->>Browser: エラー
+ *     Browser->>API: POST /api/documents（画像なし）
+ *   end
+ *   API-->>Browser: 確定の結果
+ * ```
  *
  * @param params - 公開実行パラメータ。
  * @returns 確定コミットレスポンス。
+ * @throws {Error} Markdown ファイルか照合の結果が無い場合、照合の結果が古い場合、制約に違反するファイルがある場合、
+ *   `allowIncompletePublish` を指定せずに未解決の画像がある場合、圧縮後の画像が 1 ファイルの上限を超える場合、
+ *   アップロードの合計が 30MB を超える場合。
+ * @throws {ImageMetadataError} 画像のメタデータを取り除けない場合。
+ * @throws {ApiError} 署名の発行、R2 への転送、確定の要求のいずれかに失敗した場合。
  */
 export async function executePublishPipeline(
   params: ExecutePublishPipelineParams,

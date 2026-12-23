@@ -1,5 +1,7 @@
 /**
  * パスコード、閲覧トークン、OAuth セッションに関する定数。
+ *
+ * @module
  */
 
 /**
@@ -23,7 +25,11 @@ export const PASSCODE_AUTH_COOKIE_PREFIX = 'patto_doc_auth_';
 /** OAuth対応プロバイダの選択肢リスト。 */
 export const OAUTH_PROVIDERS = ['discord', 'github'] as const;
 
-/** OAuth対応プロバイダ種別の型。 */
+/**
+ * OAuth対応プロバイダ種別の型。
+ *
+ * @useDeclaredType
+ */
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
 /** OAuthセッション認証 `Cookie` 名。 */

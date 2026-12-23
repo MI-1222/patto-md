@@ -3,6 +3,8 @@
  *
  * 名前と色は、awareness の `user` 項目として、各自が申告する。部屋は内容を検証しないため、
  * 申告された名前は、他の参加者になりすませる。役割などの信頼できる表示には使わない。
+ *
+ * @module
  */
 
 import type { Awareness } from 'y-protocols/awareness';

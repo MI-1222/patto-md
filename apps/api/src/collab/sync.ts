@@ -5,6 +5,8 @@
  * `y-protocols` の `Awareness` は、期限切れの検査にタイマー (`setInterval`) を持つ。
  * タイマーがあると Durable Objects が休止できないため、awareness は自前の最小の中継で実装する。
  * メッセージの形式は `y-protocols` と同じで、`y-codemirror.next` などの既存のクライアントがそのまま使える。
+ *
+ * @module
  */
 
 import * as decoding from 'lib0/decoding';
@@ -419,8 +421,9 @@ export class CollabSync {
   }
 
   /**
-   * 文書の更新を購読する。取り込み元の接続の識別子が `origin` に入る。
-   * 保存済みの状態の復元 (`restore`) と、初期の本文の投入 (`seed`) は、文字列の `origin` で区別する。
+   * 文書の更新を購読する。接続から取り込んだ更新は、`origin` に接続の識別子が入る。
+   * 初期の本文の投入の更新は、`origin` が文字列の `seed` になる。
+   * 保存済みの状態の復元はコンストラクターで行うため、購読者へは通知しない。
    *
    * @param listener - 更新のたびに呼ぶ関数。
    * @returns 購読を解除する関数。

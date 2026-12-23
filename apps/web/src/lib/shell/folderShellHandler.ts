@@ -5,6 +5,8 @@
  * Free プランの CPU 時間の上限 (1 リクエスト 10ms) に収めるための経路である。
  * 閲覧ページの殻 (`viewerShellHandler.ts`) と同じ環境変数 `VIEWER_SHELL` で有効にする。
  * 殻で扱えない場合は `null` を返し、呼び出し側が従来の SSR の処理へ渡す。
+ *
+ * @module
  */
 
 import { ApiError, fetchFolder, ProtectedFolderError } from '../api/client';
@@ -53,10 +55,11 @@ const DEFAULT_IMAGE_PATH = '/ogp.jpeg';
  * 存在しないフォルダは、静的な 404 のページを、状態 404 で返す。
  * 別名で開かれたときは、保護のフォルダを含め、検索条件を保って、正規の slug へ恒久的に転送する。
  * 受けた要求の認証情報は API へ中継しない。保護のフォルダは、名前だけの応答から、伏せた殻を作る。
+ * `workers.dev` で受けたフォルダのページの要求は、正規のオリジンが設定されていれば、API を呼ばずに転送の応答を返す。
  *
  * @param request - 受けた要求。
  * @param env - Worker の環境。
- * @returns 殻の応答。扱わない場合は `null`。
+ * @returns 応答 (正規のオリジンへの転送を含む)。扱わない場合は `null`。
  */
 export async function handleFolderShell(
   request: Request,

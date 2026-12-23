@@ -1,5 +1,7 @@
 /**
  * `whoami` ツール。PAT の所有者情報と認可スコープの一覧を返す。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

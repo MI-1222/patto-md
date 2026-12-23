@@ -1,8 +1,7 @@
 /**
- * 文書の同時編集の入口。
+ * 文書の同時編集の入口 (チケットの発行、添付の登録、WebSocket の接続)。
  *
- * チケットの発行 (`POST /:id/collab/ticket`) で既存の認可を確かめ、WebSocket の昇格 (`GET /:id/collab`) では、
- * チケットを検証して、文書ごとの Durable Object (`CollabRoom`) へ要求を渡す。
+ * @module
  */
 
 import {
@@ -61,7 +60,60 @@ import {
   errorBody,
 } from '../lib/http/responses.ts';
 
-/** 同時編集の入口のルーター。 */
+/**
+ * 同時編集の入口のルーター。
+ *
+ * チケットの発行で既存の認可を確かめ、WebSocket の昇格では、チケットを検証して、
+ * 文書ごとの Durable Object (`CollabRoom`) へ要求を渡す。
+ *
+ * 接続を確立するまでの流れは次のとおり。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant Browser as ブラウザ
+ *   participant Api as API（Worker）
+ *   participant Room as CollabRoom
+ *   Browser->>Api: POST .../collab/ticket
+ *   Note over Api: 権限、有効期限、閲覧の認証、<br>稼働時間と部屋の数の上限
+ *   alt 条件を満たさない
+ *     Api-->>Browser: 401、403、404、503 など
+ *   else 条件を満たす
+ *     Api-->>Browser: チケット（有効期間は60秒）
+ *   end
+ *   Browser->>Api: GET .../collab（WebSocket、ticket 付き）
+ *   Note over Api: Upgrade、Origin、文書、チケット
+ *   alt 検証に失敗
+ *     Api-->>Browser: 401、403、404、426 など
+ *   else 検証に成功
+ *     Api->>Room: 文書の ID と本文の R2 キーを付けて転送
+ *     alt 接続の数が60に達している
+ *       Room-->>Browser: 101の直後に4503で閉じる
+ *     else 空きがある
+ *       Room->>Room: 部屋の準備と貸出の記録（失敗は500）
+ *       Room-->>Browser: 101（編集者が30人なら読み取り専用）
+ *     end
+ *   end
+ * ```
+ *
+ * ### `POST /api/documents/:id/collab/ticket` (チケットの発行)
+ *
+ * `edit` か `modify` の権限と、閲覧の認証を要する。公開中で有効期限内の文書に限る。
+ * 1 日の稼働時間の上限に達した場合と、新しい部屋を始めるときに部屋の数が上限の場合は、503 を返す。
+ *
+ * ### `POST /api/documents/:id/collab/attachments` (添付の登録)
+ *
+ * 同時編集中は、本文のキーを変える更新 (`PUT`) を断るため、画像の添付は、この経路で 1 件ずつ登録する。
+ * 署名付き URL で R2 へ置いた画像を、実体の大きさと型、キーの形式、件数と合計の上限、所有者の保存容量を確かめて、
+ * `attachments` へ 1 行追加する。本文 (`documents`) は変えない。
+ * `edit` と `modify` のどちらのトークン (所有者のセッションを含む) でも登録できる。
+ * 文書が公開中で有効期限内であること、他の文書が参照する R2 キーでないことが条件で、満たさなければ何も書き込まない。
+ *
+ * ### `GET /api/documents/:id/collab` (WebSocket の接続)
+ *
+ * クエリの `ticket` を検証する。`Origin` を持つ要求は、許可されたオリジンに限る。
+ * 昇格の要求でなければ 426、許可の無いオリジンは 403、チケットが無いか無効なら 401、
+ * 文書が無いか編集できない状態なら 404 を返す。
+ */
 export const collabRouter = new Hono<AppEnv>();
 
 /** 接続を受け付ける文書か。公開中で、有効期限を過ぎていないこと。 */
@@ -160,15 +212,6 @@ collabRouter.post(
   },
 );
 
-/**
- * 同時編集中の添付の登録 (`POST /:id/collab/attachments`)。
- *
- * 同時編集中は、本文のキーを変える更新 (`PUT`) を断るため、画像の添付は、この経路で 1 件ずつ登録する。
- * 署名付き URL で R2 へ置いた画像を、実体の大きさと型、キーの形式、件数と合計の上限、所有者の保存容量を確かめて、
- * `attachments` へ 1 行追加する。本文 (`documents`) は変えない。
- * `edit` と `modify` のどちらのトークン (所有者のセッションを含む) でも登録できる。
- * 文書が公開中で有効期限内であること、他の文書が参照する R2 キーでないことが条件で、満たさなければ何も書き込まない。
- */
 collabRouter.post(
   '/:id/collab/attachments',
   createRateLimitMiddleware({
@@ -399,8 +442,8 @@ collabRouter.get('/:id/collab', async (c) => {
   }
 
   // 部屋が信頼する情報は、クライアントの値ではなく、ここで確かめた値で上書きする。
-  // チケットを持つ接続は、`edit` と `modify` のどちらも書き込める。読み取り専用の接続は、人数の上限などの、
-  // 運用の判断で、ここで `1` を付ける。
+  // チケットを持つ接続は、`edit` と `modify` のどちらも書き込めるため、読み取り専用の指定は常に `0` とする。
+  // 編集できる人数の上限による読み取り専用は、部屋が接続を受けるときに判定する。
   const headers = new Headers(c.req.raw.headers);
   headers.set(COLLAB_DOCUMENT_ID_HEADER, doc.id);
   headers.set(COLLAB_CONTENT_KEY_HEADER, doc.content_r2_key);

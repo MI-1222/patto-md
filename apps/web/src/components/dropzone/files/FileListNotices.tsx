@@ -7,7 +7,7 @@ import type {
 import type { PublishFileAssessment } from '../../../lib/api/pipeline/publishFiles';
 
 /** `FileListNotices` のプロパティ。 */
-interface FileListNoticesProps {
+export interface FileListNoticesProps {
   /** アップロードするファイル、除外するファイル、公開を止める問題の判定。 */
   assessment: PublishFileAssessment;
   /** 利用者が直すべきファイルの問題があるか。 */

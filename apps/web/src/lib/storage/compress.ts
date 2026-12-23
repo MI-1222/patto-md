@@ -1,9 +1,11 @@
 /**
  * クライアントサイド画像圧縮・WebP変換エンジン。
  *
- * ブラウザのハードウェアアクセラレーション (`OffscreenCanvas` / Canvas API) を活用し、
+ * ブラウザの Canvas API (`OffscreenCanvas`、無い場合は `HTMLCanvasElement`) を使い、
  * R2ストレージ容量の消費を抑制するため、長辺最大1920pxリサイズおよびWebP変換を実施する。
  * 定数、見積り、スキップの判定、寸法とファイル名の決定は、`compressPolicy.ts` に置く。
+ *
+ * @module
  */
 
 import {

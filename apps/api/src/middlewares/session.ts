@@ -1,4 +1,8 @@
-/** OAuth認証セッション解決およびガード用 Hono ミドルウェア。 */
+/**
+ * OAuth認証セッション解決およびガード用 Hono ミドルウェア。
+ *
+ * @module
+ */
 import type { MiddlewareHandler } from 'hono';
 import { resolveSessionUser } from '../lib/auth/request-user.ts';
 import type { AppEnv } from '../types.ts';
@@ -18,7 +22,11 @@ export function authSessionMiddleware(): MiddlewareHandler<AppEnv> {
   };
 }
 
-/** ログイン済みセッションを必須とし、未認証リクエストを `401` で遮断するガードミドルウェア。 */
+/**
+ * ログイン済みセッションを必須とし、未認証リクエストを `401` で遮断するガードミドルウェア。
+ *
+ * Cookie は検証せず、`c.get('user')` だけを見る。`authSessionMiddleware` の後に置く。
+ */
 export function requireAuthMiddleware(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const user = c.get('user');

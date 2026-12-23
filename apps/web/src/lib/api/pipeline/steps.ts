@@ -1,5 +1,7 @@
 /**
  * 公開と更新のパイプラインが共有する工程。
+ *
+ * @module
  */
 import type {
   DocumentAttachmentCommit,
@@ -56,7 +58,8 @@ export type PipelineProgressHandler = (progress: PipelineProgressInfo) => void;
  * @param assets - アップロードする画像 (同じファイルは 1 つにまとめてあること)。
  * @param onProgress - 進捗の通知先。
  * @returns 相対パスから圧縮結果を引く表。
- * @throws {Error} 圧縮に失敗した場合と、圧縮後の画像が 1 ファイルの上限を超える場合。
+ * @throws {ImageMetadataError} 画像のメタデータを取り除けない場合。
+ * @throws {Error} 圧縮後の画像が 1 ファイルの上限を超える場合。
  */
 export async function optimizeAssets(
   assets: readonly ResolvedAsset[],

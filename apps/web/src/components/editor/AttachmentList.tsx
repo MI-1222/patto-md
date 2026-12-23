@@ -1,5 +1,7 @@
 /**
  * 編集画面の添付の一覧。
+ *
+ * @module
  */
 
 import { TrashIcon } from '../svg';

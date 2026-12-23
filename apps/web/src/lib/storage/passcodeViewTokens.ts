@@ -3,6 +3,8 @@
  *
  * Web と API が別オリジンの構成でも SSR に認可が届くよう、Web 側の `document.cookie` を用いる。
  * 文書の閲覧トークンは、`localStorage` のトークンマップ(`documentTokens.ts`)にも退避する。
+ *
+ * @module
  */
 import {
   PASSCODE_AUTH_COOKIE_PREFIX,
@@ -18,8 +20,8 @@ import {
 /**
  * パスコード照合によって取得した閲覧用署名トークン(`JWT`)を保存する。
  *
- * Cloudflare Pages と Workers の別オリジン構成でも SSR 側のリクエストに `Cookie` が中継されるよう、
- * フロントエンド(Pages)側の `document.cookie` に設定し、同時に `localStorage` にも退避する。
+ * Web と API が別オリジンの構成でも SSR 側のリクエストに `Cookie` が中継されるよう、
+ * Web 側の `document.cookie` に設定し、同時に `localStorage` にも退避する。
  *
  * @param documentId - 対象のドキュメントID(`slug`)。
  * @param token - パスコード照合APIから発行された閲覧用 `JWT`。

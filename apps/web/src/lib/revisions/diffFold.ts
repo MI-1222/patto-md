@@ -2,6 +2,8 @@
  * 差分の行の折りたたみ。
  *
  * 変更の無い行が続く部分を、変更の行の前後だけ残して隠す。差分そのものの計算は `diff.ts` に置く。
+ *
+ * @module
  */
 
 import type { DiffContextRow, DiffRow } from './diff';

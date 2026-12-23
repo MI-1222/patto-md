@@ -4,6 +4,8 @@
  * Astro の SSR を通さず、API のメタデータと、ビルドで作った静的な殻の HTML だけで応答する。
  * Free プランの CPU 時間の上限 (1 リクエスト 10ms) に収めるための経路である。
  * 殻で扱えない場合は `null` を返し、呼び出し側が従来の SSR の処理へ渡す。
+ *
+ * @module
  */
 
 import { SLUG_PATTERN } from '@patto-md/shared';
@@ -37,9 +39,11 @@ export type ViewerShellEnv = ShellEnv;
  * - 文書のメタデータの取得に失敗した場合 (404 を含む)。従来の SSR が、同じ URL で 404 や 500 の画面を描画する。
  * - 殻の HTML を取得できない場合や、殻の組み立てで例外が出た場合。
  *
+ * `workers.dev` で受けた閲覧ページの要求は、正規のオリジンが設定されていれば、API を呼ばずに転送の応答を返す。
+ *
  * @param request - 受けた要求。
  * @param env - Worker の環境。
- * @returns 殻の応答。扱わない場合は `null`。
+ * @returns 応答 (正規のオリジンへの転送を含む)。扱わない場合は `null`。
  */
 export async function handleViewerShell(
   request: Request,

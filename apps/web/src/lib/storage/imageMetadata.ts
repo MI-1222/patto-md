@@ -12,6 +12,8 @@
  * - 残すもの: 色の再現に要る ICC プロファイル、JFIF、Adobe (APP14)、画素データ
  * - EXIF の Orientation が 2〜8 の場合は、Orientation だけを持つ最小の EXIF に置き換えて
  *   表示の向きを保つ
+ *
+ * @module
  */
 
 /** 判別できる画像形式。 */

@@ -3,6 +3,8 @@
  *
  * 更新の統合で添付の一覧が変わると、統合した本文が、一覧に無い添付を参照することがある。
  * 参照先の添付は配信されないため、画像が表示されなくなる。保存の前に利用者へ知らせるために使う。
+ *
+ * @module
  */
 
 /** 本文の添付の参照を拾うパターン。空白、閉じ括弧、引用符、山括弧、クエリとフラグメントの手前で終わる。 */
@@ -49,7 +51,7 @@ export function findDanglingAssetReferences(
 }
 
 /** 添付のうち、キーの付け替えの対応づけに使う部分。 */
-interface KeyedAttachment {
+export interface KeyedAttachment {
   /** 添付の識別子。 */
   id: string;
   /** ストレージのキー。 */

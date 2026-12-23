@@ -2,6 +2,8 @@
  * ブラウザの `localStorage` を用いた作成済みドキュメントID管理ユーティリティ。
  *
  * 匿名ユーザーが当ブラウザから公開したドキュメント履歴を追跡・保持する。
+ *
+ * @module
  */
 import { SLUG_PATTERN } from '@patto-md/shared';
 

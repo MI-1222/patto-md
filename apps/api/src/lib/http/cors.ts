@@ -1,5 +1,7 @@
 /**
  * CORS (Cross-Origin Resource Sharing) オリジン判定ユーティリティ。
+ *
+ * @module
  */
 import { resolveFrontendOrigin } from './origin.ts';
 

@@ -3,6 +3,8 @@
  *
  * 固定ウィンドウの計数を、保持ストア (Cache API、テスト用のメモリ) に対して行う。
  * Hono のミドルウェアは `middlewares/rate-limit.ts`、IP の集計単位は `client-ip.ts` に置く。
+ *
+ * @module
  */
 
 /** レートリミット判定結果の型定義。 */
@@ -52,7 +54,7 @@ interface MemorySlotData {
  * Cloudflare Workers のアイソレート内メモリを用いた軽量レートリミットストア。
  *
  * 外部通信やデータベース書き込みクォータを一切消費せず、0ms に近い極小のレイテンシで動作する。
- * 定期的な期限切れスロットのパージおよび最大件数制限により、メモリリークを防止する。
+ * `increment` のたびの期限切れスロットのパージと、最大件数の制限により、メモリリークを防止する。
  */
 export class InMemoryRateLimitStore implements RateLimitStore {
   /** メモリ内に保持するエントリスロットのマップ。 */

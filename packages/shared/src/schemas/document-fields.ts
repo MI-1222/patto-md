@@ -3,6 +3,8 @@
  *
  * REST API と MCP は同じ制約を使うが、エラーの文言の文体が異なるため、文言は呼び出し側が渡す。
  * `index.ts` からは公開しない。
+ *
+ * @module
  */
 
 import { z } from 'zod';

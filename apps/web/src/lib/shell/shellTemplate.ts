@@ -4,6 +4,8 @@
  * 殻はビルド時に作られ、題名や画像の位置に、文書によらない目印の文字列 (`SHELL_TOKENS`) を入れてある。
  * Worker は、文書のメタデータから決めた値で、目印を置き換えて返す。
  * Astro で描画せず、文字列の置き換えだけで済ませるため、CPU 時間は小さい。
+ *
+ * @module
  */
 
 import type { OgpMetadata } from '../ogp';

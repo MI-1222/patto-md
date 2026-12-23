@@ -1,4 +1,8 @@
-/** Cloudflare Workers API の型定義。 */
+/**
+ * Cloudflare Workers API の型定義。
+ *
+ * @module
+ */
 
 import type {
   AuthUser,

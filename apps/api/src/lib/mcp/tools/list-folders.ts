@@ -1,5 +1,7 @@
 /**
  * `list_folders` ツール。自分が所有するフォルダの一覧を返す。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

@@ -1,5 +1,7 @@
 /**
  * 編集画面の認可と、保護文書の本文の取得。
+ *
+ * @module
  */
 
 import { useCallback, useEffect, useReducer, useState } from 'react';

@@ -1,5 +1,7 @@
 /**
  * パスコードの照合 (`POST /:id/verify-passcode`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -28,16 +30,16 @@ import {
   errorBody,
 } from '../../lib/http/responses.ts';
 
-export const verifyPasscodeRouter = new Hono<AppEnv>();
-
 /**
- * パスコード照合エンドポイント(`POST /api/documents/:id/verify-passcode`)。
+ * パスコードの照合 (`POST /api/documents/:id/verify-passcode`) のルーター。
  *
  * 入力されたパスコードを保存済み `PBKDF2` ハッシュと定数時間比較で照合し、
  * 成功時に短期署名付き閲覧 `Cookie`(`JWT`) およびトークンを返却する。
  * 総当たりを抑えるため、IP(IPv6 は /64)とドキュメント ID の組ごとにレートリミットを適用する。
  * カウンタは `CacheRateLimitStore` の制約を持ち、試行回数の上限は保証しない。
  */
+export const verifyPasscodeRouter = new Hono<AppEnv>();
+
 verifyPasscodeRouter.post(
   '/:id/verify-passcode',
   createRateLimitMiddleware({

@@ -1,5 +1,7 @@
 /**
  * 文書一覧の、フォルダでの絞り込みの帯。
+ *
+ * @module
  */
 
 import { buildFolderPath } from '../../lib/folders/folderView';

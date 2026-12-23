@@ -1,8 +1,10 @@
 /**
  * MCP (Model Context Protocol) 連携用ユーティリティ群。
  *
- * Markdown 本文内の画像のパスの置換と、Base64 画像デコードを提供する。
+ * 添付画像の Base64 のデコードと R2 への保存、本文の画像のパスの置換と警告の組み立て、公開 URL の解決を提供する。
  * 画像のファイル名のサニタイズは、shared の `sanitizeFileName` を使う。
+ *
+ * @module
  */
 
 import { Buffer } from 'node:buffer';
@@ -49,8 +51,8 @@ export function isAssetReferenced(markdown: string, r2Key: string): boolean {
  *
  * `data:image/png;base64,...` のような Data URL プレフィックスが含まれる場合は除去し、
  * LLM や一部エンコーダが付与する改行(`\n`, `\r\n`)や空白文字を正規化除去する。
- * Cloudflare Workers の `nodejs_compat` ネイティブ機能である `Buffer.from` を活用して、
- * V8 C++ ネイティブ実装により JavaScript のループを完全に排除して CPU 時間消費を 99% 以上削減する。
+ * CPU 時間を抑えるため、JavaScript のループを使わず、
+ * Cloudflare Workers の `nodejs_compat` が提供する `Buffer.from` でデコードする。
  *
  * @param base64Data - Base64 エンコードされた文字列。
  * @returns デコード後のバイナリデータ。
@@ -296,11 +298,12 @@ export async function rollbackUploadedR2Objects(
  *
  * Cloudflare Workers の 128MB メモリ制限下でのOut of Memoryを防止するため、
  * 全件の一括デコードや配列へのバッファ保持を排除し、
- * 1画像ごとに「デコード → バリデーション → R2保存 → Base64メモリ解放」を逐次処理する。
+ * 1画像ごとに「デコード → 大きさの検査 → Base64 の参照の解除 → R2保存」を逐次処理する。
  * 処理途中でエラーが発生した場合は、それまでにアップロードされたR2オブジェクトを自動ロールバックする。
  *
  * @param bucket - 保存先R2バケットインスタンス。
- * @param images - アップロード対象の画像アイテム配列。
+ * @param images - アップロード対象の画像アイテム配列。大きさの検査を通った要素の `base64Data` は、
+ *   メモリを解放するため空文字に書き換える (呼び出し元の配列の中身が変わる)。
  * @param expectedPrefix - 有効期限プリセット等から導出されたR2キープレフィックス。
  * @param maxSingleFileSize - 単一ファイルの許容最大サイズ(既定値: `MAX_SINGLE_FILE_SIZE`)。
  * @returns 処理結果オブジェクト。

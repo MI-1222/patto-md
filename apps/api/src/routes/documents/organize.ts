@@ -1,5 +1,7 @@
 /**
  * 文書の整理 (`PATCH /:id/organize`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -32,10 +34,8 @@ import {
   errorBody,
 } from '../../lib/http/responses.ts';
 
-export const organizeRouter = new Hono<AppEnv>();
-
 /**
- * 文書の整理エンドポイント(`PATCH /api/documents/:id/organize`)。
+ * 文書の整理 (`PATCH /api/documents/:id/organize`) のルーター。
  *
  * フォルダへの移動 (`folderId`。`null` でフォルダから外す) と、タグの付け替え (`tags`。指定した内容で置き換える)
  * を、本文を送らずに行う。文書の `edit` 権限 (特権トークン、所有者のセッションと PAT) の持ち主に加え、
@@ -47,6 +47,8 @@ export const organizeRouter = new Hono<AppEnv>();
  * 文書が削除された場合や、移動先のフォルダが無い場合は 404 を返す。
  * 回数は、IP と PAT の利用者の単位で制限する。
  */
+export const organizeRouter = new Hono<AppEnv>();
+
 organizeRouter.patch(
   '/:id/organize',
   createRateLimitMiddleware({

@@ -2,6 +2,8 @@
  * ブラウザの `localStorage` を用いた通報済みドキュメントID管理ユーティリティ。
  *
  * 同一ブラウザからの重複通報送信をUIレベルで抑止する。
+ *
+ * @module
  */
 import { SLUG_PATTERN } from '@patto-md/shared';
 

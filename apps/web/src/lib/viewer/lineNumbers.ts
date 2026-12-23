@@ -4,6 +4,8 @@
  * Markdown原本の行番号に基づくパーマリンク生成、
  * 対象要素へのスクロール、および視覚的ハイライト表示を提供する。
  * URL のハッシュの解析と構築は、`lineHash.ts` に置く。
+ *
+ * @module
  */
 
 import { getPreferredScrollBehavior } from '../ui/scrollBehavior';

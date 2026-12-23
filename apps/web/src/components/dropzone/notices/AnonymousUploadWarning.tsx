@@ -7,6 +7,7 @@ export const ANONYMOUS_UPLOAD_WARNING_TEXT =
  * 悪質な文書は削除することがあると知らせる、小さな赤い注意書き。
  * 表示するかどうかは呼び出し側が決める。
  *
+ * @param props - 配置の指定。
  * @param props.className - 配置のための追加のクラス。
  * @returns 注意書きの要素。
  */

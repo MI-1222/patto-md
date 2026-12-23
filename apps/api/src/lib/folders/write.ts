@@ -3,6 +3,8 @@
  *
  * slug と別名は 1 つの名前空間を共有する。重複は、D1 の一意制約とトリガーが拒否する。
  * 件数の上限は、確認と書き込みの間に他の要求が割り込まないよう、書き込みの SQL の条件に含める。
+ *
+ * @module
  */
 
 import {
@@ -47,7 +49,7 @@ import {
   visibilityLiteral,
 } from './visibility-sql.ts';
 
-/** ランダムな slug が衝突した場合に、引き直す最大回数。 */
+/** ランダムな slug が衝突する場合の、最大の試行回数 (初回を含む)。 */
 export const MAX_FOLDER_SLUG_RETRIES = 5;
 
 /**
@@ -146,7 +148,7 @@ async function throwFolderCreateRefusedError(
 /**
  * フォルダを D1 へ作成する。
  *
- * `slug` を省くと、ランダムな slug を発行し、重複した場合は `MAX_FOLDER_SLUG_RETRIES` 回まで引き直す。
+ * `slug` を省くと、ランダムな slug を発行し、重複した場合は引き直して、初回を含めて `MAX_FOLDER_SLUG_RETRIES` 回まで試す。
  * `slug` を指定した場合は、重複したときに引き直さずに失敗する。
  * 所有者のフォルダ数の上限は、書き込みの SQL の条件で確かめる。
  *

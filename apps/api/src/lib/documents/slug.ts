@@ -9,8 +9,9 @@ const BASE62_CHARACTERS =
  *
  * 剰余バイアス(Modulo Bias)を排除するため、256のうち62の最大倍数(248)未満のバイト値のみを採用する。
  *
- * @param length 生成するSlugの文字数(デフォルトは12文字)。
+ * @param length 生成するSlugの文字数(デフォルトは12文字)。生成結果を `SLUG_PATTERN` (12文字) で検査するため、ほかの値は指定できない。
  * @returns 生成されたBase62文字列。
+ * @throws {Error} `length` に 12 以外を指定するなど、生成結果が `SLUG_PATTERN` に合わない場合。
  */
 export function generateSlug(length: number = SLUG_LENGTH): string {
   let result = '';

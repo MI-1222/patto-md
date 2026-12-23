@@ -1,5 +1,7 @@
 /**
  * 編集の権限が無いときの、トークンの手動入力の画面。
+ *
+ * @module
  */
 
 import { useEffect, useRef, useState } from 'react';

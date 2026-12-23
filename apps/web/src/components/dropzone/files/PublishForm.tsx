@@ -88,7 +88,7 @@ export interface PublishFormOptions {
 }
 
 /** `PublishForm` のプロパティ。 */
-interface PublishFormProps extends PublishFormOptions {
+export interface PublishFormProps extends PublishFormOptions {
   /** 本文にする Markdown。含まれていない場合は `null`。 */
   markdownFile: VirtualFile | null;
   /** 突合結果。 */
@@ -107,6 +107,20 @@ interface PublishFormProps extends PublishFormOptions {
  * 公開の設定 (公開範囲、有効期限、パスコード) と、公開の操作を表示する。
  *
  * 要素で囲まずに返すため、間隔は呼び出し側が決める。
+ *
+ * 公開できない場合に表示する理由は、次の順に調べて、最初に該当した 1 つを選ぶ。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Login(["ログインが必要"]) -- 該当 --> M1["ログインを促す"]
+ *   Login -- 該当しない --> Files(["ファイルの不足や誤り"])
+ *   Files -- 該当 --> M2["次の順で最初の 1 つ<br>Markdown が無い<br>同意していない未解決の画像<br>ファイルのエラー"]
+ *   Files -- 該当しない --> Settings(["公開の設定の不足"])
+ *   Settings -- 該当 --> M3["次の順で最初の 1 つ<br>パスコードの長さ<br>必須のフォルダが未選択<br>投稿先が確認中か不正"]
+ *   Settings -- 該当しない --> Turnstile(["ファイルが揃い、<br>ボット検証のトークンが無い"])
+ *   Turnstile -- 該当 --> M4["認証中か、認証の失敗"]
+ *   Turnstile -- 該当しない --> M5["ファイルを解決中"]
+ * ```
  *
  * @param props - コンポーネントのプロパティ。
  * @returns 公開の欄。

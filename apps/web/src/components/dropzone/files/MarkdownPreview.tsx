@@ -10,7 +10,7 @@ import {
 } from '../../../lib/markdown';
 
 /** ローカルプレビューコンポーネントのプロパティ定義。 */
-interface MarkdownPreviewProps {
+export interface MarkdownPreviewProps {
   /** ドキュメントのタイトル。 */
   title: string | null;
   /** 原本のAST (`reconciliation` を求めた解析結果と同じ構文木)。 */
@@ -394,9 +394,6 @@ function renderAstNode(
  * ※ 本コンポーネントはアップロード前の画像配置・突合状態を視覚確認するための軽量プレビュー。
  * 構文ハイライト、数式、アンカーの生成などの本格的な描画は行わない。これらは閲覧ページと、編集画面のプレビューで描画する。
  * 本文が大きいと描画に時間がかかるため、`memo` にして、公開の設定の入力では描画し直さない。
- *
- * @param props - コンポーネントのプロパティ。
- * @returns プレビュー表示UI。
  */
 export const MarkdownPreview = memo(function MarkdownPreview({
   title,

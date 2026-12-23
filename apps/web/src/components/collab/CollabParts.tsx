@@ -1,5 +1,7 @@
 /**
  * 同時編集の画面の、小さな表示部品 (状態のチップ、参加者、帯)。
+ *
+ * @module
  */
 
 import type { ReactNode } from 'react';
@@ -143,6 +145,7 @@ export const BANNER_ACTION_LABELS: Record<
 
 /** 帯の操作の `props`。 */
 export interface BannerViewProps {
+  /** 画面に出す帯の内容。 */
   banner: BannerSpec;
   /** 操作の描画。操作ごとに、ボタンまたはリンクを返す。 */
   renderAction: (action: BannerSpec['actions'][number]) => ReactNode;

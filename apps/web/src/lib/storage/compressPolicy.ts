@@ -3,6 +3,8 @@
  *
  * ブラウザの API (`Canvas`、`File` の読み出しなど) に触れない純粋な処理だけを置く。
  * 実際の圧縮は `compress.ts` が行う。
+ *
+ * @module
  */
 
 import {

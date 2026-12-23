@@ -167,7 +167,7 @@ export async function findReferencedR2Keys(
   return new Set(results.map((row) => row.r2_key));
 }
 
-/** Slug 衝突時の最大リトライ回数。 */
+/** Slug が衝突する場合の、最大の試行回数 (初回を含む)。 */
 export const MAX_SLUG_COLLISION_RETRIES = 3;
 
 /**
@@ -182,9 +182,11 @@ export const MAX_SLUG_COLLISION_RETRIES = 3;
  * @param db D1データベースインスタンス。
  * @param input ドキュメント永続化に必要な入力パラメータ。
  * @returns 永続化されたドキュメントのメタデータおよび平文トークン。
- * @throws {SlugCollisionError} Slug の衝突によりリトライ上限を超過した場合。
+ * @throws {SlugCollisionError} 試行回数の上限まで Slug が衝突した場合。
  * @throws {DuplicateAttachmentIdError} 添付ファイル ID が重複した場合。
  * @throws {R2KeyInUseError} 他の文書が参照する R2 キーを指定した場合。
+ * @throws {Error} `visibility` が `protected` で、パスコードが無いか、長さが範囲外の場合。
+ * @throws {Error} フォルダのタグの種類の上限を超え、D1 が書き込みを拒否した場合 (`isFolderTagLimitError` で判別)。
  * @throws フォルダが存在しない場合 (外部キー制約の違反)。呼び出し側で、存在の確認を済ませておく。
  */
 export async function createDocument(

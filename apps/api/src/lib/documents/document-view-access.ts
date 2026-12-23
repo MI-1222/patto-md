@@ -1,10 +1,12 @@
 /**
  * 文書の本文を閲覧できる要求かの判定。
  *
- * 文書の詳細の取得と、リビジョンの取得が、同じ規則で閲覧を許可するための共通処理。
+ * 文書の詳細の取得、リビジョンの取得、同時編集のチケットの発行が、同じ規則で閲覧を許可するための共通処理。
  * 有効期限を過ぎた文書 (猶予の期間内に限る)、パスコード保護のフォルダの継承、
  * 文書自身のパスコード保護の順に確かめる。
  * 応答の組み立てと `Cache-Control` の設定は、呼び出し側が結果に応じて行う。
+ *
+ * @module
  */
 
 import {
@@ -294,14 +296,39 @@ async function satisfiesDocumentProtection(
  * 要求が、文書の本文を閲覧できるかを判定する。
  *
  * 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダ管理者にだけ許可する。
- * パスコード保護のフォルダに所属する文書は、フォルダの閲覧認証、フォルダ管理者、文書の特権トークン、
- * 文書の所有者のいずれかを要求する。文書自身がパスコード保護の場合は、特権トークン、閲覧認証、
- * 所有者のいずれかを要求する。
+ * パスコード保護のフォルダに所属する文書は、フォルダの閲覧認証、フォルダ管理者、文書の特権トークンか更新トークン、
+ * 文書の所有者 (セッション、または `documents:read` を持つ PAT) のいずれかを要求する。
+ * 文書自身がパスコード保護の場合は、文書の特権トークンか更新トークン、閲覧認証、
+ * 文書の所有者 (セッション、または `documents:read` を持つ PAT) のいずれかを要求する。
+ *
+ * 有効期限、フォルダの保護、文書の保護を判定する順序と、それぞれで返す `status` を次の図に示す。
+ * フォルダと文書の両方が保護されている場合は、両方の条件を満たす必要がある。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Expired{"有効期限を過ぎた"} -->|"はい"| Grace{"猶予の期間内の文書を<br>取得できる要求"}
+ *   Grace -->|"確認で例外"| LookupError["lookup-error"]
+ *   Grace -->|"いいえ"| NotFound["not-found"]
+ *   Grace -->|"はい"| Find{"パスコード保護の<br>フォルダを継承"}
+ *   Expired -->|"いいえ"| Find
+ *   Find -->|"フォルダが無い"| NotFound
+ *   Find -->|"フォルダの取得に失敗"| LookupError
+ *   Find -->|"継承する"| FolderAuth{"フォルダの保護を満たす"}
+ *   FolderAuth -->|"いいえ"| FolderProtected["folder-protected"]
+ *   FolderAuth -->|"はい"| Visibility{"文書の公開範囲が<br>protected"}
+ *   Find -->|"継承しない"| Visibility
+ *   Visibility -->|"いいえ"| Granted["granted"]
+ *   Visibility -->|"はい"| DocumentAuth{"文書の保護を満たす"}
+ *   DocumentAuth -->|"いいえ"| DocumentProtected["document-protected"]
+ *   DocumentAuth -->|"はい"| Granted
+ * ```
  *
  * @param c - 要求のコンテキスト。
  * @param doc - 判定する文書。公開中で、猶予の期間も過ぎていないものを渡す。
  * @param now - 有効期限の判定に使う現在日時。
- * @returns 判定の結果。D1 の参照に失敗した場合は `lookup-error`。
+ * @returns 判定の結果。期限切れの文書の権限の確認と、所属するフォルダの取得で、D1 の参照に失敗した場合は `lookup-error`。
+ * @throws {Error} フォルダの閲覧認証の確認で、パスコードの境界のフォルダの取得に失敗した場合。
+ * @throws {Error} 保護の確認で、署名用の秘密鍵を解決できない場合 (`resolveJwtSecret`)。
  */
 export async function resolveDocumentViewAccess(
   c: Context<AppEnv>,
@@ -332,7 +359,7 @@ export async function resolveDocumentViewAccess(
 
   // パスコード保護のフォルダに所属する文書は、フォルダの保護を継承する。
   // 文書自身の保護とは別に、フォルダの閲覧認証かフォルダ管理者の認証も要る。
-  // 文書の所有者と、文書の特権トークンの持ち主は、フォルダのパスコードなしで読める。
+  // 文書の所有者と、文書の特権トークンか更新トークンの持ち主は、フォルダのパスコードなしで読める。
   const folderLookup = await findProtectedFolder(c, doc);
   if (!folderLookup.ok) {
     return folderLookup.access;

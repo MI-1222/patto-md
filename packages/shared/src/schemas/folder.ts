@@ -1,4 +1,8 @@
-/** フォルダと別名のバリデーションスキーマおよび型定義。 */
+/**
+ * フォルダと別名のバリデーションスキーマおよび型定義。
+ *
+ * @module
+ */
 
 import { z } from 'zod';
 import {
@@ -122,7 +126,11 @@ export const folderSubmissionSettingsSchema = z.object({
   acceptSubmissions: z.boolean(),
 });
 
-/** フォルダの投稿設定の型。 */
+/**
+ * フォルダの投稿設定の型。
+ *
+ * @interface
+ */
 export type FolderSubmissionSettings = z.infer<
   typeof folderSubmissionSettingsSchema
 >;
@@ -155,7 +163,7 @@ export const folderCreateRequestSchema = z
     /** 公開範囲。 */
     visibility: z.enum(FOLDER_VISIBILITIES).default('public'),
 
-    /** 保護の公開範囲で使う平文パスコード。 */
+    /** 保護の公開範囲で使う平文パスコード。文字列で指定する。前後の空白を除くと空になる値は、未指定として扱う。 */
     passcode: optionalFolderPasscodeSchema,
 
     /** 他のユーザーからの投稿を受け付けるか。 */
@@ -169,7 +177,11 @@ export const folderCreateRequestSchema = z
     path: ['passcode'],
   });
 
-/** フォルダ作成要求の型 (入力側)。 */
+/**
+ * フォルダ作成要求の型 (入力側)。
+ *
+ * @interface
+ */
 export type FolderCreateRequest = z.input<typeof folderCreateRequestSchema>;
 
 /**
@@ -192,7 +204,7 @@ export const folderUpdateRequestSchema = z
     /** 公開範囲。 */
     visibility: z.enum(FOLDER_VISIBILITIES).optional(),
 
-    /** 平文パスコード。 */
+    /** 平文パスコード。文字列で指定する。前後の空白を除くと空になる値は、未指定として扱う。 */
     passcode: optionalFolderPasscodeSchema,
 
     /** 他のユーザーからの投稿を受け付けるか。 */
@@ -226,7 +238,11 @@ export const folderUpdateRequestSchema = z
     },
   );
 
-/** フォルダ更新要求の型。 */
+/**
+ * フォルダ更新要求の型。
+ *
+ * @interface
+ */
 export type FolderUpdateRequest = z.infer<typeof folderUpdateRequestSchema>;
 
 /**
@@ -242,7 +258,11 @@ export const folderMoveRequestSchema = z.object({
   confirm: z.boolean().default(false),
 });
 
-/** フォルダの移動要求の型 (入力側)。 */
+/**
+ * フォルダの移動要求の型 (入力側)。
+ *
+ * @interface
+ */
 export type FolderMoveRequest = z.input<typeof folderMoveRequestSchema>;
 
 /**
@@ -254,7 +274,11 @@ export const folderTagRemoveRequestSchema = z.object({
   tag: tagSchema,
 });
 
-/** フォルダの管理者によるタグの削除要求の型 (入力側)。 */
+/**
+ * フォルダの管理者によるタグの削除要求の型 (入力側)。
+ *
+ * @interface
+ */
 export type FolderTagRemoveRequest = z.input<
   typeof folderTagRemoveRequestSchema
 >;
@@ -271,7 +295,11 @@ export const folderTagRemoveResponseSchema = z.object({
   scope: z.enum(['subtree', 'folder']),
 });
 
-/** フォルダの管理者によるタグの削除の応答の型。 */
+/**
+ * フォルダの管理者によるタグの削除の応答の型。
+ *
+ * @interface
+ */
 export type FolderTagRemoveResponse = z.infer<
   typeof folderTagRemoveResponseSchema
 >;
@@ -282,7 +310,11 @@ export const folderAliasCreateRequestSchema = z.object({
   alias: folderSlugSchema,
 });
 
-/** 別名の追加要求の型。 */
+/**
+ * 別名の追加要求の型。
+ *
+ * @interface
+ */
 export type FolderAliasCreateRequest = z.infer<
   typeof folderAliasCreateRequestSchema
 >;
@@ -338,7 +370,11 @@ export const folderResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
-/** フォルダの詳細の応答の型。 */
+/**
+ * フォルダの詳細の応答の型。
+ *
+ * @interface
+ */
 export type FolderResponse = z.infer<typeof folderResponseSchema>;
 
 /** 祖先 (パンくず) の 1 件のスキーマ。 */
@@ -353,7 +389,11 @@ export const folderSummarySchema = z.object({
   title: z.string(),
 });
 
-/** 祖先 (パンくず) の 1 件の型。 */
+/**
+ * 祖先 (パンくず) の 1 件の型。
+ *
+ * @interface
+ */
 export type FolderSummary = z.infer<typeof folderSummarySchema>;
 
 /** フォルダ作成の応答のスキーマ。管理用トークンは、この応答でだけ返す。 */
@@ -367,7 +407,11 @@ export const folderCreateResponseSchema = folderResponseSchema.extend({
     .regex(EDIT_TOKEN_PATTERN, '無効な Edit Token 形式です。'),
 });
 
-/** フォルダ作成の応答の型。 */
+/**
+ * フォルダ作成の応答の型。
+ *
+ * @interface
+ */
 export type FolderCreateResponse = z.infer<typeof folderCreateResponseSchema>;
 
 /** フォルダ削除の応答のスキーマ。 */
@@ -379,7 +423,11 @@ export const folderDeleteResponseSchema = z.object({
   id: z.string(),
 });
 
-/** フォルダ削除の応答の型。 */
+/**
+ * フォルダ削除の応答の型。
+ *
+ * @interface
+ */
 export type FolderDeleteResponse = z.infer<typeof folderDeleteResponseSchema>;
 
 /** フォルダ一覧の 1 件のスキーマ。 */
@@ -418,7 +466,11 @@ export const folderListItemSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
-/** フォルダ一覧の 1 件の型。 */
+/**
+ * フォルダ一覧の 1 件の型。
+ *
+ * @interface
+ */
 export type FolderListItem = z.infer<typeof folderListItemSchema>;
 
 /** 子フォルダの 1 件のスキーマ。一覧の項目に、子の数を加える。 */
@@ -427,7 +479,11 @@ export const folderChildSchema = folderListItemSchema.extend({
   childCount: z.number().int().nonnegative(),
 });
 
-/** 子フォルダの 1 件の型。 */
+/**
+ * 子フォルダの 1 件の型。
+ *
+ * @interface
+ */
 export type FolderChild = z.infer<typeof folderChildSchema>;
 
 /**
@@ -445,7 +501,11 @@ export const folderDetailResponseSchema = folderResponseSchema.extend({
   children: z.array(folderChildSchema),
 });
 
-/** フォルダの取得の応答の型。 */
+/**
+ * フォルダの取得の応答の型。
+ *
+ * @interface
+ */
 export type FolderDetailResponse = z.infer<typeof folderDetailResponseSchema>;
 
 /** フォルダ一覧の応答 (`GET /api/folders`) のスキーマ。 */
@@ -463,7 +523,11 @@ export const folderListResponseSchema = z.object({
   hasNext: z.boolean(),
 });
 
-/** フォルダ一覧の応答の型。 */
+/**
+ * フォルダ一覧の応答の型。
+ *
+ * @interface
+ */
 export type FolderListResponse = z.infer<typeof folderListResponseSchema>;
 
 /** 別名の解決の応答のスキーマ。要求の slug から、正規の slug を導く。 */
@@ -481,7 +545,11 @@ export const folderResolveResponseSchema = z.object({
   isAlias: z.boolean(),
 });
 
-/** 別名の解決の応答の型。 */
+/**
+ * 別名の解決の応答の型。
+ *
+ * @interface
+ */
 export type FolderResolveResponse = z.infer<typeof folderResolveResponseSchema>;
 
 /**
@@ -500,7 +568,11 @@ export const folderVerifyPasscodeResponseSchema =
     folderId: z.string(),
   });
 
-/** フォルダのパスコード照合レスポンスの型。 */
+/**
+ * フォルダのパスコード照合レスポンスの型。
+ *
+ * @interface
+ */
 export type FolderVerifyPasscodeResponse = z.infer<
   typeof folderVerifyPasscodeResponseSchema
 >;

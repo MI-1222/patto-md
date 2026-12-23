@@ -1,5 +1,7 @@
 /**
  * パスコードで保護された文書とフォルダの、解除のフォームの部品。
+ *
+ * @module
  */
 
 import { useState, type FC } from 'react';

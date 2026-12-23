@@ -2,7 +2,7 @@ import { useState, type FC } from 'react';
 import { FolderFieldError } from './FolderFieldError';
 
 /** `DeleteFolderSection` のプロパティ。 */
-interface DeleteFolderSectionProps {
+export interface DeleteFolderSectionProps {
   /** 削除するフォルダの名前。 */
   title: string;
   /** 削除の送信中か。 */
@@ -21,9 +21,6 @@ interface DeleteFolderSectionProps {
  * フォルダの削除の節。削除の前に確認を出す。
  *
  * 送信の状態は、画面の他の操作も止めるため、呼び出し側が持つ。
- *
- * @param props - コンポーネントのプロパティ。
- * @returns 削除の節。
  */
 export const DeleteFolderSection: FC<DeleteFolderSectionProps> = ({
   title,

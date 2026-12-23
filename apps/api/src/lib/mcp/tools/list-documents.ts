@@ -1,5 +1,7 @@
 /**
  * `list_documents` ツール。自分が管理する文書の一覧を返す。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

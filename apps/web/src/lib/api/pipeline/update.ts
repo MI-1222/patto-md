@@ -170,17 +170,40 @@ export function resolveUpdateExpiration(params: {
 /**
  * Direct Uploadおよびドキュメント更新コミットのパイプラインを実行する。
  *
- * 次の一連の処理を実行する。
- * 1. Markdown本文のAST解析および新規画像参照の突合。
- * 2. 新規追加画像群および更新後Markdown本文の一括署名取得 (`POST /api/upload/sign`)。
- * 3. 本文中の新規画像URLを永続パス (`/api/assets/${r2Key}`) へ一括置換。
- * 4. 新規画像および更新後Markdown本文のR2直接アップロード (Direct PUT)。
- * 5. 既存アセットと新規アセットを統合したメタデータの更新コミット (`PUT /api/documents/:id`)。
+ * 検査の順序と中止する条件を次の図に示す。題名か本文が空の場合は、最初に中止する。
+ * OGP 画像は、署名の前に準備する (`ogpImageAllowed` が `false` の場合は作らない)。
+ * 上限は、圧縮後の 1 ファイルの大きさと、既存の添付と新しい画像を合わせた 30MB である。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Parse["本文の画像を<br>照合"]
+ *   Parse --> Unused{{"未参照の<br>ファイルがある"}}
+ *   Unused -->|"はい"| UnusedError["UnreferencedImagesError"]
+ *   Unused -->|"いいえ"| Raw{{"追加の合計が<br>100MB 超"}}
+ *   Raw -->|"はい"| RawError["Error"]
+ *   Raw -->|"いいえ"| Missing{{"許可のない<br>未解決がある"}}
+ *   Missing -->|"はい"| MissingError["UnresolvedImagesError"]
+ *   Missing -->|"いいえ"| Size{{"最適化後に<br>上限を超える"}}
+ *   Size -->|"はい"| SizeError["Error"]
+ *   Size -->|"いいえ"| Upload["署名し、<br>URL を置換して<br>R2 へ送る"]
+ *   Upload --> Put["PUT /api/documents/:id"]
+ *   Put -->|"成功"| Done["結果を返す"]
+ *   Put -->|"保護を理由に<br>OGP 画像を断られた"| Retry["画像なしで<br>送り直す"]
+ *   Retry -->|"成功"| Done
+ * ```
+ *
+ * 参照していないファイルの検査は、未解決の画像の検査より先に行う。
+ * `UnreferencedImagesError` で中止すると画面の同意が取り消されるため、同意を求めた後には中止しない。
  *
  * @param params - 更新実行パラメータ。
  * @returns ドキュメント更新レスポンス。
  * @throws {UnreferencedImagesError} 本文から参照していない新しい画像がある場合。
  * @throws {UnresolvedImagesError} 本文の画像が見つからず、そのまま保存することが許可されていない場合。
+ * @throws {Error} 題名か本文が空の場合、新しいファイルの合計が 100MB を超える場合、
+ *   圧縮後の画像が 1 ファイルの上限を超える場合、添付の合計が 30MB を超える場合。
+ * @throws {ImageMetadataError} 画像のメタデータを取り除けない場合。
+ * @throws {ApiError} 署名の発行、R2 への転送、更新の要求のいずれかに失敗した場合。
+ *   `expectedUpdatedAt` が保存済みの版と食い違う場合は 409。
  */
 export async function executeUpdatePipeline(
   params: ExecuteUpdatePipelineParams,

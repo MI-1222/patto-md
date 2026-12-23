@@ -3,6 +3,8 @@
  *
  * 署名を許す条件 (有効期限内か、無期限か) は、判定ごとに異なる。
  * 文書の取得と、トークンの照合だけを共通にする。
+ *
+ * @module
  */
 
 import { verifyTokenHash } from '@patto-md/shared';

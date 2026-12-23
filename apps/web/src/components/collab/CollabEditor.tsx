@@ -4,6 +4,8 @@
  * CodeMirror は大きいため、この部品は `React.lazy` で読み込み、同時編集の画面だけに載せる。
  * 本文の変更と他の参加者のカーソルは、`y-codemirror.next` が文書 (`Y.Text`) と awareness へ結び付ける。
  * 取り消しとやり直しも、自分の変更だけを対象に、`y-codemirror.next` が受け持つ。
+ *
+ * @module
  */
 
 import { defaultKeymap } from '@codemirror/commands';

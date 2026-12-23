@@ -56,7 +56,7 @@ export interface ReconcileOptions {
   /**
    * 利用者が選んだ候補の表 (キー: 参照のパス `cleanPath`、値: 採用するファイルの `relativePath`)。
    * 同名のファイルが複数あって決まらない参照だけに使い、パスやファイル名だけで決まる参照には使わない。
-   * キーと値は、参照のパスと同じ規則 (NFC への正規化、`\` から `/` への置き換え、前後の空白の除去) で正規化して突き合わせる。
+   * キーと値は、参照のパスと同じ規則 (NFC への正規化、`` \ `` から `/` への置き換え、前後の空白の除去) で正規化して突き合わせる。
    * 値のファイルが同名の候補に無い選択は無視する。
    */
   selections?: ReadonlyMap<string, string>;
@@ -82,14 +82,25 @@ export interface ReconciliationResult {
 
 /**
  * Markdown ASTから抽出された画像参照群と、ドロップされた仮想ファイルマップを突合する。
- * 優先順位:
- * 1. 完全相対パス一致
- * 2. パス末尾サフィックス一致(ルートフォルダ差異の吸収)
- * 3. 大文字小文字無視一致
- * 4. ファイル名(ベース名)単体一致(同名が1件の場合のみ救済)
  *
- * 同名のファイルが複数ある場合は、利用者が候補から選んだファイル (`options.selections`) で解決する。
- * 選択が無い場合や、選んだファイルが候補に無い場合は、曖昧として未解決にする。
+ * 参照のパスごとの照合の順序と、未解決になる条件を次の図に示す。
+ * 末尾の一致は、ドロップしたルートフォルダの違いを吸収する。利用者の選択は `options.selections` で渡す。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Ref["参照のパス（cleanPath）"] --> Exact{{"相対パスが<br>完全に一致"}}
+ *   Exact -->|"はい"| ExactDone["解決（exact）"]
+ *   Exact -->|"いいえ"| Suffix{{"末尾の一致が<br>1 件"}}
+ *   Suffix -->|"はい"| SuffixDone["解決（suffix）"]
+ *   Suffix -->|"0 件か複数"| Case{{"大小を無視した<br>一致が 1 件"}}
+ *   Case -->|"はい"| CaseDone["解決（case-insensitive）"]
+ *   Case -->|"0 件か複数"| Base{{"同じファイル名の数"}}
+ *   Base -->|"1 件"| BaseDone["解決（basename）"]
+ *   Base -->|"0 件"| NotFound["未解決（not_found）"]
+ *   Base -->|"複数"| Selected{{"利用者の選択が<br>候補にある"}}
+ *   Selected -->|"はい"| SelectedDone["解決（selected）"]
+ *   Selected -->|"いいえ"| Ambiguous["未解決（ambiguous_basename）"]
+ * ```
  *
  * @param imageRefs - AST走査で抽出された画像参照リスト。
  * @param assetFiles - ドロップされた添付アセットファイルマップまたは配列。

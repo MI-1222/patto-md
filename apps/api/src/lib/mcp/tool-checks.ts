@@ -2,6 +2,8 @@
  * MCP ツールの実行前後に使う、権限と容量の確認。
  *
  * REST と同じ判定を呼び、拒否や失敗の理由をツールのエラーの文言として返す。
+ *
+ * @module
  */
 
 import { Buffer } from 'node:buffer';

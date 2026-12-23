@@ -25,7 +25,7 @@ const VIEW_TAB_ID_PREFIX = 'file-list-tab-';
 const VIEW_PANEL_ID = 'file-list-tab-panel';
 
 /** 選択済みファイル一覧プレビューコンポーネントのプロパティ定義。 */
-interface SelectedFileListProps extends PublishFormOptions {
+export interface SelectedFileListProps extends PublishFormOptions {
   /** パース済みファイル群。 */
   parsedFiles: ParsedFiles;
   /** 突合結果オブジェクト。 */
@@ -42,7 +42,7 @@ interface SelectedFileListProps extends PublishFormOptions {
   hostedAssetUrls?: string[];
   /** 突合・解析中フラグ。 */
   isResolving: boolean;
-  /** 公開準備完了フラグ。 */
+  /** 公開の準備ができたか。このコンポーネントの表示には使わない。 */
   isReadyToPublish: boolean;
   /** 不足画像モーダル表示ハンドラー。 */
   onOpenMissingModal: () => void;

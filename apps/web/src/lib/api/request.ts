@@ -3,6 +3,8 @@
  *
  * 要求にはセッションの Cookie を含める (API は別のオリジンにあるため)。
  * 失敗の応答は `{ error: { message, details, code } }` の形で読み、メッセージには API の理由を使う。
+ *
+ * @module
  */
 
 import { ApiError, parseRetryAfterSeconds } from './errors';

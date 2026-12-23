@@ -1,4 +1,8 @@
-/** パスコード保護ドキュメントの閲覧ロック解除カードコンポーネント。 */
+/**
+ * パスコード保護ドキュメントの閲覧ロック解除カードコンポーネント。
+ *
+ * @module
+ */
 
 import { useState, type FC, type FormEvent } from 'react';
 import { ApiError, verifyPasscode } from '../../lib/api/client';
@@ -16,9 +20,6 @@ export interface PasscodeUnlockCardProps {
 
 /**
  * パスコード保護されたドキュメントの閲覧権限解除フォームを表示するコンポーネント。
- *
- * @param props - コンポーネントプロパティ。
- * @returns パスコード入力および解除UI。
  */
 export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
   documentId,

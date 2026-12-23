@@ -1,5 +1,7 @@
 /**
  * 文書の削除 (`DELETE /:id`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -15,15 +17,15 @@ import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { errorBody } from '../../lib/http/responses.ts';
 
-export const deleteRouter = new Hono<AppEnv>();
-
 /**
- * ドキュメント削除エンドポイント(`DELETE /api/documents/:id`)。
+ * 文書の削除 (`DELETE /api/documents/:id`) のルーター。
  *
  * 特権 `edit` 権限の持ち主に加え、文書が所属するフォルダの管理者も、投稿された文書を削除できる。
  * 対象レコードを `status = 'deleted'` に更新する論理削除を行い、以降の閲覧・更新を遮断する。
  * 認可の後に文書の所属が変わった場合は、削除せずに 409 を返す。
  */
+export const deleteRouter = new Hono<AppEnv>();
+
 deleteRouter.delete(
   '/:id',
   createRateLimitMiddleware({

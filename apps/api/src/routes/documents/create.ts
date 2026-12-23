@@ -1,5 +1,7 @@
 /**
  * 文書の登録 (`POST /`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -60,10 +62,37 @@ import {
   verifyContentObject,
 } from '../../lib/documents/upload-verification.ts';
 
-export const createRouter = new Hono<AppEnv>();
-
 /**
- * ドキュメントコミットエンドポイント。
+ * 文書の登録 (`POST /api/documents`) のルーター。
+ *
+ * 文書を公開する流れの全体は次のとおり。署名の発行は `uploadRouter` が担う。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant Client as クライアント
+ *   participant Api as API（Worker）
+ *   participant R2
+ *   participant D1
+ *   Client->>Api: POST /api/upload/sign（名前、型、大きさ）
+ *   Note over Api: 回数の制限、PAT か Turnstile、<br>匿名の可否
+ *   Api-->>Client: R2 のキーと署名付き URL
+ *   Client->>R2: PUT（本文、添付、OGP 画像）
+ *   Client->>Api: POST /api/documents（キー、題名、公開の設定）
+ *   Note over Api: 所有者の特定（PAT、セッション、匿名）
+ *   alt 匿名の禁止、投稿の権限、匿名の無期限、キーの形式
+ *     Api-->>Client: 400、401、403、404（R2 は読まない）
+ *   else 受け付ける
+ *     Api->>R2: 実体の大きさと型を確認
+ *     alt 実体が無い、または申告と違う
+ *       Api-->>Client: 400
+ *     else 一致する
+ *       Api->>D1: 所有者の容量を確認し、slug を採番して登録
+ *       Api-->>Client: 201（URL、editToken、modifyToken）
+ *     end
+ *   end
+ * ```
+ *
+ * 所有者の容量の超過は 403、R2 のキーや添付の ID の重複は 409 を返し、何も登録しない。
  *
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
@@ -78,6 +107,8 @@ export const createRouter = new Hono<AppEnv>();
  * 存在しなければ 404、投稿できなければ 403 または 401 を、R2 の確認より前に返す。
  * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
  */
+export const createRouter = new Hono<AppEnv>();
+
 createRouter.post(
   '/',
   createRateLimitMiddleware({

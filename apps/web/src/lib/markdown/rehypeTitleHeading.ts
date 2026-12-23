@@ -2,6 +2,8 @@
  * 文書のタイトルと重なる先頭の見出しに、印を付ける `rehype` プラグイン。
  *
  * 画面はタイトルを本文の上に出すため、同じ文言の先頭の H1 は隠す。文言が異なる H1 は、利用者が書いた内容として残す。
+ *
+ * @module
  */
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
 

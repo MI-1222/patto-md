@@ -1,11 +1,17 @@
 /**
  * 文書の有効期限、猶予期間、R2 のライフサイクルに関する定数。
+ *
+ * @module
  */
 
 /** 有効期限プリセットの選択肢リスト。 */
 export const EXPIRATION_PRESETS = ['1day', '7days', '30days', 'never'] as const;
 
-/** 有効期限プリセットの型。 */
+/**
+ * 有効期限プリセットの型。
+ *
+ * @useDeclaredType
+ */
 export type ExpirationPreset = (typeof EXPIRATION_PRESETS)[number];
 
 /** 各有効期限プリセットに対応する秒数マッピング(neverはnull)。 */
@@ -17,7 +23,7 @@ export const EXPIRATION_SECONDS_MAP: Record<ExpirationPreset, number | null> = {
 };
 
 /**
- * 有効期限 (`expires_at`) を過ぎた文書を、所有者とフォルダ管理者だけが扱える猶予の日数。
+ * 有効期限 (`expires_at`) を過ぎた文書を、所有者とフォルダ管理者が閲覧できる猶予の日数。
  *
  * 一般の閲覧は、有効期限を過ぎた時点で遮断する。R2 の物理削除だけを、この日数だけ遅らせる。
  */

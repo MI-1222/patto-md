@@ -1,7 +1,7 @@
 /**
  * OAuth2認証およびセッション管理サブルーター。
  *
- * GitHub および Discord を認可プロバイダー（IdP）とする認可コードグラントフローと、
+ * GitHub および Discord を認可プロバイダー (IdP) とする認可コードグラントフローと、
  * 署名付き JWT によるステートレスセッションのライフサイクルを提供する。
  *
  * 【クロスオリジンCookie伝搬に関する設計方針】:
@@ -9,6 +9,8 @@
  * (`credentials: true`) の許可を自分のフロントエンドのオリジンに限り、Cookie は `SameSite=Lax` とする。
  * Cookie が送られるには、両者が同一サイトでなければならない。同じアカウントの `*.workers.dev`、
  * または同一の `eTLD+1` を持つカスタムドメインでの運用を前提とする。
+ *
+ * @module
  */
 import {
   AUTH_SESSION_COOKIE_NAME,
@@ -45,11 +47,34 @@ import type { AppEnv } from '../types.ts';
 import { resolvePatAuth } from '../lib/auth/request-user.ts';
 import { errorBody } from '../lib/http/responses.ts';
 
-/** OAuth認証ルーター。 */
+/**
+ * OAuth認証ルーター。
+ *
+ * ### `GET /api/auth/me`
+ *
+ * Cookie のセッション JWT または Bearer PAT を検証し、認証済みユーザー情報を返却する。未認証時は `user: null`。
+ *
+ * ### `POST /api/auth/logout`
+ *
+ * セッション Cookie を破棄 (`Max-Age=0`) する。
+ *
+ * ### `GET /api/auth/:provider` (認可の開始)
+ *
+ * CSRF 防止用の短命な `state` を生成・Cookie 保存し、指定プロバイダーの認可画面へリダイレクトする。
+ * 外部 API の制限の消費と過剰な要求を抑えるため、レートリミットを適用する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
+ *
+ * ### `GET /api/auth/:provider/callback` (認可のコールバック)
+ *
+ * プロバイダーからの認可コードを受信し、`state` の CSRF 検証、トークン交換、
+ * ユーザープロファイル取得、セッション JWT 発行を行い、フロントエンドへ復帰させる。
+ * 総当たりを抑えるため、レートリミットを適用する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
+ */
 export const authRouter = new Hono<AppEnv>();
 
 /**
- * コールバック受信 URL（`redirect_uri`）を解決する。
+ * コールバック受信 URL (`redirect_uri`) を解決する。
  *
  * @param env - Workers 環境変数。
  * @param requestUrl - リクエスト URL 文字列。
@@ -74,11 +99,6 @@ function resolveRedirectUri(
   return `${baseUrl}/api/auth/${provider}/callback`;
 }
 
-/**
- * ログイン中ユーザー情報取得エンドポイント(`GET /api/auth/me`)。
- *
- * Cookie のセッション JWT または Bearer PAT を検証し、認証済みユーザー情報を返却する。未認証時は `user: null`。
- */
 authRouter.get('/me', authSessionMiddleware(), async (c) => {
   let user = c.get('user') ?? null;
   const hasAuthHeader = Boolean(c.req.header('Authorization'));
@@ -101,11 +121,6 @@ authRouter.get('/me', authSessionMiddleware(), async (c) => {
   return c.json(responsePayload, 200);
 });
 
-/**
- * ログアウトエンドポイント（`POST /api/auth/logout`）。
- *
- * セッション Cookie を破棄（`Max-Age=0`）する。
- */
 authRouter.post('/logout', (c) => {
   const isSecure = c.req.url.startsWith('https:');
   deleteCookie(c, AUTH_SESSION_COOKIE_NAME, {
@@ -117,13 +132,6 @@ authRouter.post('/logout', (c) => {
   return c.json(responsePayload, 200);
 });
 
-/**
- * 認可開始エンドポイント（`GET /api/auth/:provider`）。
- *
- * CSRF 防止用の短命な `state` を生成・Cookie 保存し、指定プロバイダーの認可画面へリダイレクトする。
- * 外部 API の制限の消費と過剰な要求を抑えるため、レートリミットを適用する。
- * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
- */
 authRouter.get(
   '/:provider',
   createRateLimitMiddleware({
@@ -182,14 +190,6 @@ authRouter.get(
   },
 );
 
-/**
- * 認可コールバック受信エンドポイント（`GET /api/auth/:provider/callback`）。
- *
- * プロバイダーからの認可コードを受信し、`state` の CSRF 検証、トークン交換、
- * ユーザープロファイル取得、セッション JWT 発行を行い、フロントエンドへ復帰させる。
- * 総当たりを抑えるため、レートリミットを適用する。
- * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
- */
 authRouter.get(
   '/:provider/callback',
   createRateLimitMiddleware({

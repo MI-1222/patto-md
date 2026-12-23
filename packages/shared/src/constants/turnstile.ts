@@ -1,4 +1,8 @@
-/** Cloudflare Turnstile ボット防御に関する定数定義。 */
+/**
+ * Cloudflare Turnstile ボット防御に関する定数定義。
+ *
+ * @module
+ */
 
 /** Turnstile トークンを伝達するためのカスタム HTTP リクエストヘッダー名。 */
 export const TURNSTILE_TOKEN_HEADER = 'x-turnstile-token';

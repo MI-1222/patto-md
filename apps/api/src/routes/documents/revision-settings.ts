@@ -1,5 +1,7 @@
 /**
  * 履歴の保存の設定変更 (`PATCH /:id/revisions`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -17,10 +19,8 @@ import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { parseJsonBody, errorBody } from '../../lib/http/responses.ts';
 
-export const revisionSettingsRouter = new Hono<AppEnv>();
-
 /**
- * 履歴の保存の設定変更エンドポイント(`PATCH /api/documents/:id/revisions`)。
+ * 履歴の保存の設定変更 (`PATCH /api/documents/:id/revisions`) のルーター。
  *
  * 文書の更新で置き換えられる版を、リビジョンとして残すかどうかを切り替える。既定は無効。
  * 特権 `edit` 権限 (特権トークン、所有者のセッションと PAT) の持ち主だけが実行できる。
@@ -29,6 +29,8 @@ export const revisionSettingsRouter = new Hono<AppEnv>();
  * 削除した件数は `deletedCount` で返す。文書が削除された場合は 404 を返す。
  * 回数は、IP と PAT の利用者の単位で制限する。
  */
+export const revisionSettingsRouter = new Hono<AppEnv>();
+
 revisionSettingsRouter.patch(
   '/:id/revisions',
   createRateLimitMiddleware({

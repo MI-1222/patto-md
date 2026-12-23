@@ -103,6 +103,7 @@ export async function fetchSiteConfig(
  *   無期限の署名では必須で、匿名の作成を禁止するサイトでは、更新の署名を認めさせるために要る。
  * @param ogpImage - OGP 画像の署名の要求。添付とは別に署名される。
  * @returns 署名発行レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function requestUploadSign(
   files: UploadSignFileItem[],
@@ -171,6 +172,7 @@ export async function requestUploadSign(
  * @param uploadUrl - 署名済みPUT URL。
  * @param fileOrBlob - アップロード対象のファイルまたはBlob実体。
  * @param mimeType - ファイルのMIMEタイプ。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、R2 が失敗の応答を返した場合。
  */
 export async function uploadToR2(
   uploadUrl: string,
@@ -206,6 +208,7 @@ export async function uploadToR2(
  * @param payload - コミット要求パラメータ。
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @returns 確定コミットレスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function commitDocument(
   payload: DocumentCommitRequest,
@@ -259,6 +262,8 @@ export async function commitDocument(
  * @param token - 認可トークン(`edit` または `modify` トークン)。トークンを持たないログイン中の所有者は `null` とし、セッションの Cookie で認可させる。
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @returns ドキュメント更新レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
+ *   `payload.expectedUpdatedAt` が保存済みの版と食い違う場合は 409 (`isDocumentModifiedError` で判定する)。
  */
 export async function updateDocument(
   id: string,
@@ -342,6 +347,8 @@ export interface FetchDocumentResult {
  *   `allowMasked` を指定すると、本文が伏せられた保護文書の 401 を、例外にせず `isProtected` の文書として返す。
  *   `metaOnly` を指定すると、本文の全体と添付を読まず、題名や OGP の材料だけを求める (`content` は空文字列)。
  * @returns ドキュメント詳細および `Cache-Control` ヘッダー値を含むオブジェクト。
+ * @throws {ProtectedDocumentError} パスコード保護の文書が認可されず (401)、`options.allowMasked` を指定しない場合。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、その他の失敗の応答の場合。
  */
 export async function fetchDocument(
   id: string,
@@ -446,6 +453,7 @@ export async function fetchDocument(
  * @param passcode - 入力されたパスコード文字列。
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @returns パスコード照合レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function verifyPasscode(
   id: string,
@@ -548,6 +556,7 @@ export interface FetchDocumentsResult {
  *
  * @param params - 取得オプション。
  * @returns 一覧データおよび `Cache-Control` ヘッダー値を含むオブジェクト。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function fetchDocuments(
   params: FetchDocumentsParams = {},
@@ -677,6 +686,7 @@ export interface FetchTagCountsResult {
  *
  * @param params - 取得オプション。
  * @returns 件数の一覧および `Cache-Control` ヘッダー値を含むオブジェクト。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function fetchTagCounts(
   params: FetchTagCountsParams = {},
@@ -887,6 +897,7 @@ export async function verifyFolderPasscode(
  * @param editToken - 特権管理トークン(`edit_token`)。
  * @param baseUrl - 接続先APIのベースURL。
  * @returns 所有権移譲完了レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function claimDocument(
   id: string,
@@ -1044,6 +1055,7 @@ export async function fetchDocumentOwnership(
  *
  * @param baseUrl - 接続先APIのベースURL。
  * @returns ログアウト結果。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function logout(
   baseUrl: string = getApiBaseUrl(),
@@ -1076,6 +1088,7 @@ export async function logout(
  * @param turnstileToken - Turnstile検証トークン。
  * @param baseUrl - 接続先APIのベースURL。
  * @returns 通報受付レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function reportDocument(
   id: string,
@@ -1127,6 +1140,7 @@ export async function reportDocument(
  * @param baseUrl - 接続先APIのベースURL。
  * @param customFetch - SSR実行時等に使用するカスタムfetch関数。
  * @returns 発行済みトークン一覧レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function fetchUserTokens(
   baseUrl: string = getApiBaseUrl(),
@@ -1171,6 +1185,7 @@ export async function fetchUserTokens(
  * @param baseUrl - 接続先APIのベースURL。
  * @param customFetch - SSR実行時等に使用するカスタムfetch関数。
  * @returns 平文トークンを含む新規発行レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function createUserToken(
   payload: CreatePatRequest,
@@ -1219,6 +1234,7 @@ export async function createUserToken(
  * @param baseUrl - 接続先APIのベースURL。
  * @param customFetch - SSR実行時等に使用するカスタムfetch関数。
  * @returns 削除完了レスポンス。
+ * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
  */
 export async function deleteUserToken(
   id: string,

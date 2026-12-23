@@ -4,6 +4,8 @@
  * ブラウザの WebSocket は `Authorization` ヘッダーを付けられない。
  * そのため、既存の認可 (編集用トークン、またはログイン中の所有者のセッション) で、
  * 短い期限のチケットを取得し、接続の URL へ付ける。
+ *
+ * @module
  */
 
 import type { CollabTicketResponse } from '@patto-md/shared';

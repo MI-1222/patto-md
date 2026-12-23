@@ -1,5 +1,7 @@
 /**
  * パスコードの検証ユーティリティ。
+ *
+ * @module
  */
 
 import { MAX_PASSCODE_LENGTH, MIN_PASSCODE_LENGTH } from '../constants/auth.ts';

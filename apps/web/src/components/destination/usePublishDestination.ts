@@ -122,6 +122,7 @@ function readFolderQuery(): FolderQuery {
  *
  * @param isSignedIn - ログインしているか。確かめる前は `null`。
  * @param apiBaseUrl - 接続先 API のベース URL。
+ * @param options - URL の指定を読むかと、フォルダとタグの初期値。
  * @returns 投稿先の状態と操作。
  */
 export function usePublishDestination(

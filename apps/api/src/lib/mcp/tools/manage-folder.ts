@@ -1,5 +1,7 @@
 /**
  * `manage_folder` ツール。フォルダを作成し、自分が所有するフォルダの名前と説明を変更する。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

@@ -9,6 +9,8 @@
  *
  * 部屋の負荷を抑えるため、本文の更新は短い間隔で束ね、カーソルの更新は間引いて送る。
  * 状態は、`useSyncExternalStore` で購読できる不変のスナップショットで公開する。
+ *
+ * @module
  */
 
 import {
@@ -60,7 +62,10 @@ export const RECONNECT_MAX_MS = 30_000;
 /** 権限が変わった (4401) 後と、部屋の準備が済んでいない (4500) ときの、再接続までの待ち時間 (ミリ秒)。 */
 export const QUICK_RECONNECT_MS = 500;
 
-/** メッセージの処理の失敗が、この回数だけ続いたら、再接続せずに終了する。 */
+/**
+ * メッセージの処理の失敗がこの回数に達したら、再接続せずに終了する。
+ * 失敗の回数は、`RAPID_CLOSE_MS` 以上続いた接続が閉じたときに 0 に戻る。
+ */
 export const MAX_HANDLER_FAILURES = 3;
 
 /** 接続してからこの時間 (ミリ秒) より早く閉じられた場合は、すぐ閉じられる接続の繰り返しとして数える。 */
@@ -180,7 +185,47 @@ function resolveCapacityReason(
   return code === COLLAB_ERROR_DAILY_LIMIT ? 'daily-limit' : null;
 }
 
-/** 部屋への接続。 */
+/**
+ * 部屋への接続。
+ *
+ * 接続の状態 (`CollabSnapshot.state`) の遷移を次の図に示す。`closed` になった接続は、再び使えない。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   [*] --> connecting
+ *   connecting --> connecting : 失敗して再試行
+ *   connecting --> connected : WebSocket が開く
+ *   connecting --> closed : 再試行しない失敗、<br>または disconnect
+ *   connected --> reconnecting : 再試行できる切断
+ *   connected --> closed : 終了する切断、<br>または disconnect
+ *   reconnecting --> reconnecting : 失敗して再試行
+ *   reconnecting --> connected : WebSocket が開く
+ *   reconnecting --> closed : 再試行しない失敗、<br>または disconnect
+ *   closed --> [*]
+ * ```
+ *
+ * チケットの取得の失敗と、接続の切断の扱いを次の図に示す。終了の理由は `CollabCloseReason` である。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Ticket["チケットの取得の失敗"] --> Status{{"応答の状態"}}
+ *   Status -->|"401・403・404"| Unauthorized["終了（unauthorized）"]
+ *   Status -->|"503 で枠の上限のコード"| Capacity["終了<br>rooms-full<br>daily-limit"]
+ *   Status -->|"その他"| Backoff["間隔を倍にして<br>再接続"]
+ *   Close["接続の切断"] --> Code{{"close code"}}
+ *   Code -->|"4409・4410"| Document["終了<br>document-changed<br>document-gone"]
+ *   Code -->|"4400"| Protocol["終了（protocol）"]
+ *   Code -->|"4503・4504・4505・4506"| Limit["終了<br>room-full・idle<br>session-limit<br>daily-limit-closed"]
+ *   Code -->|"4401・4500"| Rapid{{"短時間の切断が<br>連続 3 回以下"}}
+ *   Rapid -->|"はい"| Quick["500 ミリ秒後に再接続"]
+ *   Rapid -->|"いいえ"| Backoff
+ *   Code -->|"その他"| Backoff
+ * ```
+ *
+ * チケットの取得が 429 の場合は、`Retry-After` が示す時間より早くは再接続しない。
+ * 接続先の URL が不正などで `WebSocket` を作れない場合は `connect-failed`、
+ * 受信したメッセージの処理の失敗が `MAX_HANDLER_FAILURES` 回に達した場合は `protocol` で終了する。
+ */
 export class CollabConnection {
   private snapshot: CollabSnapshot = {
     state: 'connecting',

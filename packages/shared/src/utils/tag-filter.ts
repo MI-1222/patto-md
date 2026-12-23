@@ -10,6 +10,8 @@
  *
  * 全角の括弧、縦棒、ハイフンマイナス、空白も、半角と同じ記号として受け付ける。
  * タグ自体は `validateTag` で正規化して検証する。タグに括弧と縦棒、先頭のハイフンを使えないため、記号と区別が付く。
+ *
+ * @module
  */
 
 import {
@@ -268,6 +270,28 @@ function parseAtom(state: ParserState, depth: number): TagFilterNode {
  * タグは正規化する。入れ子の同じ種類の AND と OR は 1 つにまとめ、要素が 1 つのグループは、その要素にする。
  * 除外だけの式 (`-古い`) も、正しい式である。
  * 同じタグの重複は、そのまま残し、`MAX_TAG_FILTER_TERMS` の数にも数える。
+ *
+ * 次の図は、式を読む順序と文法の段、各段で返す失敗の理由を示す。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Input["式"] --> Length{{"長さが上限以内か"}}
+ *   Length -- "超える" --> TooLong["too-long"]
+ *   Length -- "以内" --> Lex["字句解析<br>括弧、縦棒、除外の記号、タグに分け、<br>タグを正規化して検証"]
+ *   Lex -- "失敗" --> LexError["unexpected-token<br>too-many-terms<br>invalid-tag"]
+ *   Lex -- "成功" --> Empty{{"字句があるか"}}
+ *   Empty -- "無い" --> EmptyError["empty"]
+ *   Empty -- "有る" --> Or["OR の式<br>AND の式を縦棒でつなぐ"]
+ *   Or -- "対応の無い閉じ括弧" --> Stray["unbalanced-parenthesis"]
+ *   Or --> And["AND の式<br>単項を 1 つ以上並べる"]
+ *   And -- "単項が無い" --> Missing["missing-operand"]
+ *   And --> Unary["単項<br>原子（直前に - があれば除外）"]
+ *   Unary --> Atom{{"原子の種類"}}
+ *   Atom -- "タグ" --> Tag["タグの節"]
+ *   Atom -- "開き括弧" --> Group["OR の式と閉じ括弧"]
+ *   Group -. "入れ子" .-> Or
+ *   Group -- "失敗" --> GroupError["too-deep<br>empty-group<br>unbalanced-parenthesis"]
+ * ```
  *
  * @param input - 利用者が入力した式。
  * @returns 構文木、または失敗の理由と位置。位置は入力の UTF-16 のコード単位の位置 (0 始まり) である。

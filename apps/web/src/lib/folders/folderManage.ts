@@ -3,6 +3,8 @@
  *
  * 自分のフォルダの一覧 (親子の関係と公開範囲を持つ) から、親の選択肢と移動の見込みを作る。
  * 配置の計算は、API と同じ規則の `@patto-md/shared` の関数を使う。
+ *
+ * @module
  */
 import {
   computeFolderPlacement,

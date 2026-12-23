@@ -1,5 +1,7 @@
 /**
  * 同時編集から退出する (自分だけなら終える) 前の確認。
+ *
+ * @module
  */
 
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../ui/ModalShell';

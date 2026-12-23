@@ -3,6 +3,8 @@
  *
  * 2 つの版の Markdown 本文から、行単位の差分と、変更された行の中の単語単位の差分を求める。
  * 画面の描画は行わず、描画に必要な行の並びと統計だけを返す。
+ *
+ * @module
  */
 
 import { diffArrays, diffWordsWithSpace } from 'diff';

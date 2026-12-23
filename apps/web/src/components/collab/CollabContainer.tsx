@@ -3,6 +3,8 @@
  *
  * 権限の確認 (保存済みのトークン、または所有者のセッション)、表示名の決定、
  * 始める前の確認を行い、確認の後に同時編集の画面本体へ進む。
+ *
+ * @module
  */
 
 import { useCallback, useEffect, useId, useState } from 'react';
@@ -64,6 +66,26 @@ function readToken(documentId: string): string | null {
 
 /**
  * 同時編集の入口。
+ *
+ * 権限の確認から、画面本体までの段階は次のとおりである。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   state "権限の確認" as Checking
+ *   state "権限が無い案内" as Denied
+ *   state "確認の失敗の案内" as Failed
+ *   state "始める前の確認" as Entry
+ *   state "画面本体（CollabWorkspace）" as Joined
+ *   [*] --> Checking
+ *   Checking --> Entry: 保存済みのトークンがある、または所有者
+ *   Checking --> Denied: 所有者でない
+ *   Checking --> Failed: 照会に失敗
+ *   Failed --> Checking: もう一度確認する
+ *   Entry --> Entry: ゲストの表示名が不正
+ *   Entry --> Joined: 始める
+ *   Joined --> Joined: 接続を作り直す
+ *   Joined --> [*]: 退出して閲覧ページへ
+ * ```
  *
  * @param props - 文書の ID と題名、接続先。
  */

@@ -1,4 +1,8 @@
-/** 閲覧認証トークン(`JWT`)の生成、検証、`Cookie` 処理を行うユーティリティ。 */
+/**
+ * 閲覧認証トークン(`JWT`)の生成、検証、`Cookie` 処理を行うユーティリティ。
+ *
+ * @module
+ */
 
 import {
   PASSCODE_AUTH_COOKIE_PREFIX,

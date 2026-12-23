@@ -59,8 +59,29 @@ export interface DocumentEditContainerProps {
 /**
  * ドキュメント編集画面の統合コンテナコンポーネント。
  *
- * クライアントサイドでの認可ガード（トークン検証）、タイトル・Markdown本文の編集、
- * 新規画像の追加ドロップ、リアルタイムプレビュー、および更新パイプラインの実行を統合制御する。
+ * 認可の確認 (保持しているトークン、またはログイン中の所有者)、タイトルと Markdown の本文の編集、
+ * 新規画像の追加、リアルタイムプレビュー、更新パイプラインの実行をまとめて扱う。
+ * 編集の開始後に文書が更新されたために保存を断られた場合は、最新の本文との統合の方法を選ばせる。
+ *
+ * 保存の流れは次のとおりである。中止や失敗の後も、編集中の内容は残る。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Start["保存の操作"] --> Check{"題名と本文があり、<br>衝突の印が残っていないか"}
+ *   Check -- いいえ --> Stop["理由を表示して中止"]
+ *   Check -- はい --> Auth{"edit か modify のトークンがあるか、<br>ログイン中の所有者か"}
+ *   Auth -- いいえ --> Stop
+ *   Auth -- はい --> Run["更新パイプラインを実行<br>（executeUpdatePipeline）"]
+ *   Run -- 成功 --> View["閲覧ページへ移動"]
+ *   Run -- "編集の開始後に更新されていた" --> Fetch["最新の本文を取得"]
+ *   Run -- トークンの拒否 --> Reauth["認可の確認へ戻る"]
+ *   Run -- 見つからない画像 --> Consent["一覧を表示して中止"]
+ *   Run -- "参照していない画像、<br>そのほかの失敗" --> Stop
+ *   Fetch -- 成功 --> Panel["統合の方法を選ぶパネル"]
+ *   Fetch -- 失敗 --> Stop
+ *   Consent -. 同意して保存し直す .-> Start
+ *   Panel -. 選んでから保存し直す .-> Start
+ * ```
  */
 export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   initialDocument,

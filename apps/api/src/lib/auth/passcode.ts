@@ -1,4 +1,8 @@
-/** パスコードのハッシュ化および検証ユーティリティ。 */
+/**
+ * パスコードのハッシュ化および検証ユーティリティ。
+ *
+ * @module
+ */
 
 import { bytesToHex, hexToBytes, timingSafeEqualHex } from '@patto-md/shared';
 

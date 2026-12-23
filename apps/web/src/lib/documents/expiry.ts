@@ -2,6 +2,8 @@
  * 文書の有効期限の表示用ヘルパー。
  *
  * 現在時刻を引数で受け取れるため、テストでは固定の時刻を使える。
+ *
+ * @module
  */
 import { calculateGraceEndsAt, resolveExpiryState } from '@patto-md/shared';
 

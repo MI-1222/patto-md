@@ -6,6 +6,8 @@
  *
  * 覚えた結果はモジュール全体で共有するため、ブラウザ専用とする(サーバー側で使うと、利用者の間で混ざる)。
  * ログイン中のユーザーが変わったときは、`clearTagCandidates` で捨てる。
+ *
+ * @module
  */
 import type { TagCountResponse } from '@patto-md/shared';
 

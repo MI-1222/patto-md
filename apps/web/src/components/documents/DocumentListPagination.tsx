@@ -1,5 +1,7 @@
 /**
  * 文書一覧のページ送り。
+ *
+ * @module
  */
 
 /** `DocumentListPagination` の `props`。 */

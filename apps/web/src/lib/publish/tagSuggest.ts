@@ -2,6 +2,8 @@
  * タグの入力欄で、入力中の語に合う候補を出すための純粋なロジック。
  *
  * 入力中の語の範囲の判定、候補の絞り込み、候補の確定だけを持つ。通信と描画は呼び出し側が行う。
+ *
+ * @module
  */
 import { normalizeTag, splitTagList } from '@patto-md/shared';
 

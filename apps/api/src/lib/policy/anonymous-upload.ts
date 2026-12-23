@@ -3,6 +3,8 @@
  *
  * 設定は環境変数 `ALLOW_ANONYMOUS_UPLOAD` で、未設定なら従来どおり許す (`lib/policy/site-config.ts`)。
  * 拒否するのは文書の「作成」だけで、編集用・更新用のトークンによる既存の文書の更新は拒否しない。
+ *
+ * @module
  */
 
 import {

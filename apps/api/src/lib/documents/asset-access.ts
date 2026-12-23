@@ -1,5 +1,7 @@
 /**
  * アセットの配信の可否を、D1 の文書の状態から判定する。
+ *
+ * @module
  */
 
 import { calculateGraceCutoff, type FolderRecord } from '@patto-md/shared';

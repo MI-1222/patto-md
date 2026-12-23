@@ -1,5 +1,7 @@
 /**
  * 文書一覧に表示する文書が無いときの案内。
+ *
+ * @module
  */
 
 import { getApiBaseUrl } from '../../lib/api/client';

@@ -1,5 +1,7 @@
 /**
  * 所有者の照会 (`GET /:id/ownership`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -16,14 +18,21 @@ import { resolveSessionUser } from '../../lib/auth/request-user.ts';
 import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 import { isOwnedBy } from '../../lib/auth/ownership.ts';
 
+/**
+ * 所有者の照会 (`GET /api/documents/:id/ownership`) のルーター。
+ *
+ * 要求のセッション (Cookie) のユーザーが、文書の所有者であるかを返す。
+ * トークンを持たない端末で、ログイン中の所有者に編集の権限を与えるかを、Web が決めるために使う。
+ * 未ログイン、所有者の無い文書、所有者以外は `isOwner: false` を返す。
+ * 所有者はプロバイダとプロバイダ側のユーザー ID の両方が一致する場合に限る。
+ * セッションごとに結果が変わるため、共有キャッシュには保存させない。
+ * 存在しない文書と削除済みの文書は 404 を返す。
+ * IP 単位のレートリミット (閲覧とは別の枠) は、`cf-connecting-ip` を持つ要求だけを数える。
+ */
 export const ownershipRouter = new Hono<AppEnv>();
 
-/**
- * 所有者の照会に、IP 単位のレートリミットを適用する。
- *
- * 閲覧と同じく、`cf-connecting-ip` を持つ要求 (ブラウザからの呼び出し) だけを数える。
- * 数える枠は閲覧とは分け、閲覧の回数を所有者の照会で使い切らないようにする。
- */
+// 閲覧と同じく、`cf-connecting-ip` を持つ要求 (ブラウザからの呼び出し) だけを数える。
+// 数える枠は閲覧とは分け、閲覧の回数を所有者の照会で使い切らないようにする。
 ownershipRouter.get(
   '/:id/ownership',
   createRateLimitMiddleware({
@@ -34,16 +43,6 @@ ownershipRouter.get(
   }),
 );
 
-/**
- * 文書の所有者の照会エンドポイント (`GET /api/documents/:id/ownership`)。
- *
- * 要求のセッション (Cookie) のユーザーが、文書の所有者であるかを返す。
- * トークンを持たない端末で、ログイン中の所有者に編集の権限を与えるかを、Web が決めるために使う。
- * 未ログイン、所有者の無い文書、所有者以外は `isOwner: false` を返す。
- * 所有者はプロバイダとプロバイダ側のユーザー ID の両方が一致する場合に限る。
- * セッションごとに結果が変わるため、共有キャッシュには保存させない。
- * 存在しない文書と削除済みの文書は 404 を返す。
- */
 ownershipRouter.get('/:id/ownership', async (c) => {
   c.header('Cache-Control', 'private, no-cache, no-store');
   const id = c.req.param('id');

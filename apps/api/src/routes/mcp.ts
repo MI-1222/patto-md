@@ -12,6 +12,8 @@
  * 要求の回数は利用者単位で制限し、`get_document` のパスコード照合はさらに文書ごとに制限する。
  * 1 回の要求で複数回の呼び出しができる JSON-RPC のバッチは受け付けない。
  * カウンタは `CacheRateLimitStore` の制約を持ち、上限は保証しない。
+ *
+ * @module
  */
 
 import {
@@ -42,7 +44,22 @@ import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';
 
-/** MCP 関連エンドポイントのサブルーター。 */
+/**
+ * MCP 関連エンドポイントのサブルーター (`/api/mcp` と `/mcp`)。
+ *
+ * 全リクエストに PAT の認証を必須とし、要求の回数は利用者単位で制限する。
+ *
+ * ### `GET`
+ *
+ * 本サーバーは Cloudflare Workers の完全ステートレス運用を維持するため、
+ * 常時持続ストリーム(SSE)を排し、Streamable HTTP POST のみを受け付ける。
+ *
+ * ### `POST`
+ *
+ * リクエスト毎に使い捨ての `McpServer` および `WebStandardStreamableHTTPServerTransport` を構築し、
+ * 単一の JSON-RPC 2.0 リクエストを処理してレスポンスを返却する。
+ * バッチは 400、大きすぎる本文は 413 になる。
+ */
 export const mcpRouter = new Hono<AppEnv>();
 
 mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
@@ -58,12 +75,6 @@ mcpRouter.use(
   }),
 );
 
-/**
- * GET リクエストの拒否ハンドラー。
- *
- * 本サーバーは Cloudflare Workers の完全ステートレス運用を維持するため、
- * 常時持続ストリーム(SSE)を排し、Streamable HTTP POST のみを受け付ける。
- */
 mcpRouter.get('/', (c) => {
   return c.text(
     'Method Not Allowed: patto-md MCP はステートレス HTTP POST のみ対応しています。',
@@ -151,13 +162,6 @@ async function readMcpMessage(req: Request): Promise<McpMessageResult> {
   return { message };
 }
 
-/**
- * MCP リクエスト処理ハンドラー。
- *
- * リクエスト毎に使い捨ての `McpServer` および `WebStandardStreamableHTTPServerTransport` を構築し、
- * 単一の JSON-RPC 2.0 リクエストを処理してレスポンスを返却する。
- * バッチは 400、大きすぎる本文は 413 になる。
- */
 mcpRouter.post('/', async (c) => {
   const patUser = c.get('patUser');
   if (!patUser) {

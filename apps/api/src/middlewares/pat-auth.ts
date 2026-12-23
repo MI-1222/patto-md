@@ -1,4 +1,8 @@
-/** パーソナルアクセストークン(PAT)認可ミドルウェアおよびスコープ検証。 */
+/**
+ * パーソナルアクセストークン(PAT)認可ミドルウェアおよびスコープ検証。
+ *
+ * @module
+ */
 
 import { CAPABILITY_TOKEN_PATTERN, type TokenScope } from '@patto-md/shared';
 import type { Context, MiddlewareHandler } from 'hono';

@@ -3,6 +3,8 @@
  *
  * 同時編集中は本文を更新できないため、画像は、署名付き URL で R2 へ置いた後に、添付だけを登録する。
  * 本文への参照の挿入は、登録に成功した画像に限って呼び出し側が行う。
+ *
+ * @module
  */
 
 import {
@@ -84,10 +86,12 @@ export interface CollabImageFailure {
  *
  * 署名は、画像をまとめて 1 回で求める (Turnstile のトークンは 1 回しか使えない)。
  * 転送と登録は、画像ごとに順に行い、1 件の失敗が他の画像を止めない。
+ * 最適化で画像のメタデータを取り除けない場合は、失敗の一覧を返さず例外を投げ、どの画像もアップロードしない。
  * 登録に成功した画像だけを、`onUploaded` で通知する。
  *
  * @param options - アップロードの設定。
  * @returns 失敗した画像の一覧。すべて成功した場合は空。署名の発行に失敗した場合は、処理できなかった画像すべてを含む。
+ * @throws {ImageMetadataError} いずれかの画像のメタデータを取り除けない場合。
  */
 export async function uploadCollabImages(
   options: UploadCollabImagesOptions,

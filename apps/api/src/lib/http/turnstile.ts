@@ -86,6 +86,9 @@ export function isLocalOrPrivateIp(ip: string): boolean {
 /**
  * Turnstile Siteverify API を呼び出してトークンを検証する。
  *
+ * 公式のテスト用の鍵は、API を呼ばずに判定する。`TURNSTILE_TEST_SECRET_KEY_BLOCK` の秘密鍵と、
+ * `TURNSTILE_TEST_SITE_KEY_BLOCK` と同じ値のトークンは失敗、`TURNSTILE_TEST_SECRET_KEY_PASS` の秘密鍵は成功とする。
+ *
  * @param params - 検証パラメータ。
  * @param params.secretKey - Turnstile シークレットキー。
  * @param params.token - クライアントから送信されたレスポンストークン。

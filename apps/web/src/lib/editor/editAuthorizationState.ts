@@ -1,5 +1,7 @@
 /**
  * 編集画面の認可の状態遷移。
+ *
+ * @module
  */
 
 /** 認可の段階。 */
@@ -55,6 +57,23 @@ export const INITIAL_EDIT_AUTHORIZATION: EditAuthorizationState = {
 
 /**
  * 認可の状態を、イベントに応じて進める。
+ *
+ * 段階 (`phase`) の遷移とイベントを次の図に示す。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   [*] --> checking
+ *   checking --> grantedByToken : tokenFound
+ *   checking --> grantedBySession : ownerConfirmed
+ *   checking --> needsToken : ownerDenied、<br>ownerCheckFailed
+ *   needsToken --> checking : recheckStarted
+ *   needsToken --> grantedByToken : tokenFound、<br>manualTokenAccepted
+ *   grantedByToken --> needsToken : tokenRejected、<br>sessionRejected
+ *   grantedBySession --> needsToken : tokenRejected、<br>sessionRejected
+ * ```
+ *
+ * `ownerCheckFailed`、`sessionRejected`、`tokenRejected` は、手動入力の画面で示す案内 (`notice`) を設定する。
+ * `tokenRejected` は、所有者の照会をやり直す回数 (`recheckCount`) も増やす。
  *
  * @param state - 現在の状態。
  * @param event - 起きたイベント。

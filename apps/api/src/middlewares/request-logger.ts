@@ -1,4 +1,8 @@
-/** リクエストの記録用 Hono ミドルウェア。 */
+/**
+ * リクエストの記録用 Hono ミドルウェア。
+ *
+ * @module
+ */
 import type { MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../types.ts';
 

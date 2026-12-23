@@ -2,8 +2,10 @@
  * クライアント側の `localStorage` を用いたケイパビリティトークンの永続化および管理ユーティリティ。
  *
  * 匿名ユーザーが公開・更新したドキュメントの特権トークン(`editToken`)および
- * 本文更新専用トークン(`modifyToken`)を安全にブラウザへ保持し、権限ロールを判定する。
+ * 本文更新専用トークン(`modifyToken`)をブラウザへ保持し、権限ロールを判定する。
  * パスコード保護の閲覧用署名トークンの保存と取得は、`passcodeViewTokens.ts` に置く。
+ *
+ * @module
  */
 import {
   EDIT_TOKEN_PATTERN,
@@ -18,8 +20,10 @@ export const DOCUMENT_TOKENS_STORAGE_KEY = 'patto_md_document_tokens';
 /**
  * 閲覧トークンのみの記録の最大保持件数(LRUパージ上限)。
  *
- * 編集トークンや共同編集トークンを持つ記録は、この上限の対象にしない。
+ * 編集トークンや共同編集トークンを持つ記録は、LRU パージの対象にしない。
  * 失うと匿名で公開した文書を編集・管理できなくなり、取り戻す手段が無いためである。
+ * 別のオリジンからの取り込み (`mergeImportedDocumentTokens`) では、この値を、
+ * 編集用か更新用のトークンを持つ記録の上限にも使う。
  */
 const MAX_STORED_COUNT = 100;
 
@@ -476,6 +480,7 @@ export function clearStaleTokens(validIds: string[]): void {
  * 正当な形式であれば `localStorage` へ取り込んだ上でアドレスバーからハッシュを消去する。
  *
  * 画面共有やURLコピーによるトークン漏洩を防止するセキュリティ自己サニタイズ処理。
+ * ハッシュのキーは、`edit_token` と `modify_token` のほか、`editToken` と `modifyToken` の表記も受け付ける。
  *
  * @param documentId - 対象のドキュメントID(`slug`)。
  * @returns インポートに成功したトークンオブジェクト。検出されなかった場合は `null`。

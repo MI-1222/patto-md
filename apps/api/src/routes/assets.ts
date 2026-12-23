@@ -43,11 +43,8 @@ function calculatePrivateAssetCacheControl(
     : 'private, no-cache';
 }
 
-/** アセット配信用のサブルーター。 */
-export const assetsRouter = new Hono<AppEnv>();
-
 /**
- * R2オブジェクトアセット配信エンドポイント。
+ * アセット配信用のサブルーター (`GET /api/assets/:key`)。
  *
  * Markdown本文に埋め込まれた画像などのアセットをストリーミング配信する。
  *
@@ -69,6 +66,8 @@ export const assetsRouter = new Hono<AppEnv>();
  * フォルダの閲覧トークン (Cookie または Bearer)、フォルダの管理者の認証、文書の所有者 (セッションまたは PAT) のいずれかを要求し、
  * 無い場合は 401 を返す。応答は共有キャッシュに保存させない (`private`)。
  */
+export const assetsRouter = new Hono<AppEnv>();
+
 assetsRouter.get('/:key{.+}', async (c) => {
   /** リクエストパスから抽出したR2オブジェクトキー。 */
   const key = c.req.param('key');

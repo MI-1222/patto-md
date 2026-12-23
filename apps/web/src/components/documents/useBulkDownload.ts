@@ -1,5 +1,7 @@
 /**
  * 選択した文書の、zip でのダウンロード。
+ *
+ * @module
  */
 
 import { useState } from 'react';
@@ -51,5 +53,12 @@ export function useBulkDownload() {
   /** 案内を閉じる。 */
   const dismissNotice = () => setNotice(null);
 
-  return { progress, notice, download, dismissNotice };
+  return {
+    /** 処理済みの件数と全体の件数。処理中でなければ `null`。 */
+    progress,
+    /** ダウンロードの結果の案内。無ければ `null`。 */
+    notice,
+    download,
+    dismissNotice,
+  };
 }

@@ -33,11 +33,10 @@ import {
   errorBody,
 } from '../lib/http/responses.ts';
 
-/** ファイルアップロード関連のサブルーター。 */
-export const uploadRouter = new Hono<AppEnv>();
-
 /**
- * R2 直接アップロード用 Presigned PUT URL 発行エンドポイント。
+ * ファイルアップロード関連のサブルーター (`POST /api/upload/sign`)。
+ *
+ * 署名の発行から文書の登録までの流れの図は、`createRouter` にある。
  *
  * クライアントから受け取ったファイルメタデータを検証し、
  * ブラウザから R2 へ直接 PUT するための短命な署名付き URL を発行する。
@@ -52,6 +51,8 @@ export const uploadRouter = new Hono<AppEnv>();
  * ただし、公開中で有効期限内の文書の ID と、その文書の編集用・更新用のトークンを指定した要求は、
  * 既存の文書の更新として匿名でも許す。設定の値が不正な場合は 500 を返す。
  */
+export const uploadRouter = new Hono<AppEnv>();
+
 uploadRouter.post(
   '/sign',
   createRateLimitMiddleware({

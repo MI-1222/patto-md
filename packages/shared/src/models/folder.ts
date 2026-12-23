@@ -1,9 +1,17 @@
-/** フォルダ、別名、タグの D1 エンティティ型定義。 */
+/**
+ * フォルダ、別名、タグの D1 エンティティ型定義。
+ *
+ * @module
+ */
 
 import type { DOCUMENT_VISIBILITIES } from '../constants/document.ts';
 import type { OwnerProvider } from './document.ts';
 
-/** フォルダの公開範囲を表す型。文書の公開範囲と同じ値を使う。 */
+/**
+ * フォルダの公開範囲を表す型。文書の公開範囲と同じ値を使う。
+ *
+ * @useDeclaredType
+ */
 export type FolderVisibility = (typeof DOCUMENT_VISIBILITIES)[number];
 
 /** D1 `folders` テーブルのレコード型。 */

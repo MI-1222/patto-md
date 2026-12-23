@@ -1,5 +1,7 @@
 /**
  * このブラウザの記録にあり、アカウントに保存していない文書の案内。
+ *
+ * @module
  */
 
 import type { DocumentListItem } from '@patto-md/shared';

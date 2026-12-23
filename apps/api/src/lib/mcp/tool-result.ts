@@ -2,6 +2,8 @@
  * MCP ツールの応答の組み立てと、スコープの確認。
  *
  * 各ツールが同じ形の応答 (`isError` つきのエラー、本文だけの成功) を返すため、ここに集める。
+ *
+ * @module
  */
 
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';

@@ -4,6 +4,8 @@
  * Discord などの展開で、文書ごとの題名が見える画像にするための処理である。
  * 描画と PNG への変換はブラウザの Canvas で行い、Workers の CPU 時間を使わない。
  * 画像は付加的な情報のため、生成に失敗した場合は `null` を返し、公開や更新を止めない。
+ *
+ * @module
  */
 import { MAX_OGP_IMAGE_SIZE } from '@patto-md/shared';
 

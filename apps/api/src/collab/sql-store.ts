@@ -6,6 +6,8 @@
  * Durable Objects の SQLite は、書き込んだ行数に日次の上限がある (Free プラン)。
  * 保存は編集中に数秒ごとに繰り返されるため、保存先の現在の中身と比べ、変わった行だけを書く。
  * 読み出しの行数にも上限はあるが、書き込みに比べて大きく余裕があるため、比較のために読む。
+ *
+ * @module
  */
 
 import type { CommitMeta, RoomSnapshot, RoomStore } from './room.ts';

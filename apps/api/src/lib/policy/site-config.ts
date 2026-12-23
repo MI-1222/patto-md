@@ -1,13 +1,15 @@
-import {
-  MAX_EDIT_PROTECTED_FOLDERS,
-  validateFolderSlug,
-} from '@patto-md/shared';
-
 /**
  * 運用者がデプロイ時の環境変数で設定する、サイト全体の動作。
  *
  * 判定は環境変数の参照だけで行い、D1 や KV を読まない。
+ *
+ * @module
  */
+
+import {
+  MAX_EDIT_PROTECTED_FOLDERS,
+  validateFolderSlug,
+} from '@patto-md/shared';
 
 /** 匿名のアップロードの可否を指定する環境変数の名前。 */
 export const ALLOW_ANONYMOUS_UPLOAD_ENV_NAME = 'ALLOW_ANONYMOUS_UPLOAD';

@@ -3,6 +3,8 @@
  *
  * Durable Objects の API (`cloudflare:workers`) に依存せず、保存先と接続を引数の形で受け取る。
  * そのため、Node.js の単体テストで、接続、同期、保存、復元を検査できる。
+ *
+ * @module
  */
 
 import {
@@ -98,7 +100,10 @@ export type Admission =
 
 /** メッセージを受けた結果。 */
 export interface ReceiveOutcome {
-  /** 利用者の操作とみなせるか。本文の更新、題名と保存の要求。 */
+  /**
+   * 利用者の操作とみなせるか。
+   * 読み取り専用でない接続の、同期のメッセージ (同期の開始を含む)、題名と概要、保存の要求が当たる。
+   */
   readonly activity: boolean;
   /** 取り込んだ awareness の内容の指紋。awareness でない、または取り込んだ項目が無ければ `null`。 */
   readonly awarenessFingerprint: string | null;
@@ -156,6 +161,27 @@ export interface CommitRequest {
 
 /**
  * 同時編集の部屋。
+ *
+ * 部屋の状態は次のように移る。「未確定」は、文書へ確定していない編集があることを指す。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   state "準備前" as Unready
+ *   state "準備済み" as Ready {
+ *     state "確定済み" as Committed
+ *     state "未確定の編集あり" as Uncommitted
+ *     Committed --> Uncommitted : 本文、題名、概要の変更
+ *     Uncommitted --> Committed : markCommitted（確定中の編集なし）
+ *     Uncommitted --> Uncommitted : markCommitted（確定中に編集あり）
+ *   }
+ *   [*] --> Unready
+ *   Unready --> Committed : prepare / restore
+ *   Unready --> Uncommitted : prepare / restore（未確定の編集を復元）
+ *   Ready --> Unready : discard / prepare での作り直し
+ * ```
+ *
+ * `disconnectAll` は接続だけを閉じ、状態を変えない。
+ * 部屋の状態の保存の要否は、未確定とは別に管理する (`isDirty` と `flush`)。
  */
 export class CollabRoomCore {
   private sync: CollabSync | null = null;
@@ -387,7 +413,7 @@ export class CollabRoomCore {
    *
    * @param connectionId - 送信元の接続の識別子。
    * @param data - 受信したバイト列。
-   * @returns 操作とみなせるか (`activity`。本文の更新、題名と保存の要求) と、awareness の指紋。
+   * @returns 操作とみなせるか (`activity`。同期、題名と概要、保存の要求のメッセージ) と、awareness の指紋。
    *   読み取り専用の接続のメッセージは、操作にならない。awareness の状態が変わったかは、
    *   呼び出し側が指紋を、接続ごとの直前の値と比べて判断する。
    */

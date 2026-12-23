@@ -1,5 +1,7 @@
 /**
  * `publish_document` ツール。Markdown と添付画像を新規に公開し、閲覧用の URL を発行する。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

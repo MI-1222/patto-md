@@ -120,7 +120,7 @@ function rehypeResolveAssetUrls() {
 
 /**
  * モジュールスコープで初期化し、イミュータブルに凍結した `unified` プロセッサ。
- * リクエストごとのプラグイン再登録処理を省き、Cloudflare Workers や Cloudflare Pages での実行負荷を抑える。
+ * リクエストごとのプラグイン再登録処理を省き、Cloudflare Workers での実行負荷を抑える。
  */
 const markdownProcessor = unified()
   .use(remarkParse)

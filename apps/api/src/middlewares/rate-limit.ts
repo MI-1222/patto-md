@@ -2,6 +2,8 @@
  * レートリミットの Hono ミドルウェア。
  *
  * 判定の本体は `lib/http/rate-limit.ts`、集計単位の IP は `lib/http/client-ip.ts` にある。
+ *
+ * @module
  */
 
 import { RATE_LIMIT_EXCEEDED_MESSAGE } from '@patto-md/shared';

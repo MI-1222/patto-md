@@ -1,7 +1,7 @@
 import type { FC, Ref } from 'react';
 
 /** `TagRemovalConfirm` の `props` 定義。 */
-interface TagRemovalConfirmProps {
+export interface TagRemovalConfirmProps {
   /** 削除するタグ。 */
   tag: string;
   /** タグを削除するフォルダの名前。 */
@@ -23,9 +23,6 @@ interface TagRemovalConfirmProps {
 
 /**
  * タグの削除の確認。
- *
- * @param props - コンポーネントのプロパティ。
- * @returns 確認の表示。
  */
 export const TagRemovalConfirm: FC<TagRemovalConfirmProps> = ({
   tag,

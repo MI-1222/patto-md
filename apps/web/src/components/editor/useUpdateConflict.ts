@@ -1,5 +1,7 @@
 /**
  * 編集画面の更新の競合。最新の本文との統合と、選んだ方法の適用を扱う。
+ *
+ * @module
  */
 
 import { useCallback, useState } from 'react';
@@ -178,6 +180,23 @@ export interface UseUpdateConflictOptions {
  * 更新の競合の、最新の本文の取得、統合、衝突の印の検査を扱う。
  *
  * 編集の内容は呼び出し側が持ち、`resolve` の戻り値を反映する。
+ * `mine` と `latest` は、確認の画面で取りやめると、何も反映せずにパネルを残す。
+ * 題名は、自分が変更していれば自分のものを、していなければ最新のものを使う。
+ * 添付は、最新の一覧から、自分が外したものだけを除く。
+ *
+ * `open` で取得と統合を行い、`resolve` で選んだ内容を返す。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Open["open"] --> Fetch["最新の本文を取得<br>（キャッシュを使わない）"]
+ *   Fetch -- "失敗、認可されない" --> Error["エラーの文言を返す"]
+ *   Fetch -- 成功 --> Merge["3 つの本文を統合し、<br>差分を計算する"]
+ *   Merge --> Choice{"パネルの操作"}
+ *   Choice -- "resolve の merged" --> Merged["統合した本文、題名、添付<br>（衝突の印が残る間は<br>hasUnresolvedConflict が true）"]
+ *   Choice -- "resolve の mine" --> Mine["自分の本文と、<br>統合した題名、添付"]
+ *   Choice -- "resolve の latest" --> Latest["最新の内容<br>（追加した画像は破棄）"]
+ *   Choice -- close --> Closed["何も反映しない"]
+ * ```
  *
  * @param options - 対象の文書と、編集中の本文。
  * @returns 競合の状態と操作。
@@ -339,8 +358,11 @@ export function useUpdateConflict({
   }, []);
 
   return {
+    /** 更新の競合の統合の状態。競合が無ければ `null`。 */
     conflict,
+    /** 最新の本文を取得し、統合を計算している間か。 */
     isOpening,
+    /** 統合を取り込んだ後の案内。無ければ `null`。 */
     mergeNotice,
     hasUnresolvedConflict,
     open,

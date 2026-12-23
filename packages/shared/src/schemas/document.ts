@@ -87,7 +87,11 @@ export const documentAttachmentCommitSchema = documentAttachmentSchema.extend({
   ),
 });
 
-/** 登録と更新の要求に含まれる添付ファイルのメタデータ型。 */
+/**
+ * 登録と更新の要求に含まれる添付ファイルのメタデータ型。
+ *
+ * @interface
+ */
 export type DocumentAttachmentCommit = z.infer<
   typeof documentAttachmentCommitSchema
 >;
@@ -101,7 +105,11 @@ export const collabAttachmentRequestSchema = z.object({
   attachment: documentAttachmentCommitSchema,
 });
 
-/** 同時編集中の添付の登録の要求の型。 */
+/**
+ * 同時編集中の添付の登録の要求の型。
+ *
+ * @interface
+ */
 export type CollabAttachmentRequest = z.infer<
   typeof collabAttachmentRequestSchema
 >;
@@ -112,7 +120,11 @@ export const collabAttachmentResponseSchema = z.object({
   attachment: documentAttachmentSchema,
 });
 
-/** 同時編集中の添付の登録の応答の型。 */
+/**
+ * 同時編集中の添付の登録の応答の型。
+ *
+ * @interface
+ */
 export type CollabAttachmentResponse = z.infer<
   typeof collabAttachmentResponseSchema
 >;
@@ -154,7 +166,11 @@ export const documentOgpImageSchema = z.object({
     ),
 });
 
-/** 登録と更新の要求に含まれる OGP 画像の型。 */
+/**
+ * 登録と更新の要求に含まれる OGP 画像の型。
+ *
+ * @interface
+ */
 export type DocumentOgpImage = z.infer<typeof documentOgpImageSchema>;
 
 /** 文書の所属先のフォルダの ID のスキーマ。 */
@@ -225,7 +241,11 @@ export const documentCommitRequestSchema = z
     },
   );
 
-/** ドキュメント確定コミット要求の型。 */
+/**
+ * ドキュメント確定コミット要求の型。
+ *
+ * @interface
+ */
 export type DocumentCommitRequest = z.input<typeof documentCommitRequestSchema>;
 
 /** ドキュメント確定コミットレスポンス(`POST /api/documents`)のスキーマ。 */
@@ -256,7 +276,11 @@ export const documentCommitResponseSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
-/** ドキュメント確定コミットレスポンスの型。 */
+/**
+ * ドキュメント確定コミットレスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentCommitResponse = z.infer<
   typeof documentCommitResponseSchema
 >;
@@ -281,7 +305,11 @@ export const documentFolderSummarySchema = z.object({
   accessRootId: z.string().optional(),
 });
 
-/** 文書の所属先として応答に含める、フォルダの要約の型。 */
+/**
+ * 文書の所属先として応答に含める、フォルダの要約の型。
+ *
+ * @interface
+ */
 export type DocumentFolderSummary = z.infer<typeof documentFolderSummarySchema>;
 
 /** ドキュメント詳細閲覧レスポンス(`GET /api/documents/:id`)のスキーマ。 */
@@ -375,7 +403,11 @@ export const documentResponseSchema = z.object({
   ogpImageAllowed: z.boolean().optional(),
 });
 
-/** ドキュメント詳細閲覧レスポンスの型。 */
+/**
+ * ドキュメント詳細閲覧レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentResponse = z.infer<typeof documentResponseSchema>;
 
 /** ドキュメント一覧の単一項目スキーマ。 */
@@ -412,7 +444,11 @@ export const documentListItemSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
-/** ドキュメント一覧の単一要素型。 */
+/**
+ * ドキュメント一覧の単一要素型。
+ *
+ * @interface
+ */
 export type DocumentListItem = z.infer<typeof documentListItemSchema>;
 
 /** ドキュメント一覧取得レスポンス(`GET /api/documents`)のスキーマ。 */
@@ -430,7 +466,11 @@ export const documentListResponseSchema = z.object({
   hasNext: z.boolean(),
 });
 
-/** ドキュメント一覧取得レスポンスの型。 */
+/**
+ * ドキュメント一覧取得レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentListResponse = z.infer<typeof documentListResponseSchema>;
 
 /**
@@ -510,7 +550,11 @@ export const documentUpdateRequestSchema = z
     },
   );
 
-/** ドキュメント更新要求の型。 */
+/**
+ * ドキュメント更新要求の型。
+ *
+ * @interface
+ */
 export type DocumentUpdateRequest = z.infer<typeof documentUpdateRequestSchema>;
 
 /** ドキュメント更新レスポンス(`PUT /api/documents/:id`)のスキーマ。 */
@@ -540,7 +584,11 @@ export const documentUpdateResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
-/** ドキュメント更新レスポンスの型。 */
+/**
+ * ドキュメント更新レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentUpdateResponse = z.infer<
   typeof documentUpdateResponseSchema
 >;
@@ -563,7 +611,11 @@ export const documentOrganizeRequestSchema = z
     message: 'folderId または tags のどちらかを指定する必要がある。',
   });
 
-/** 文書の整理要求の型。 */
+/**
+ * 文書の整理要求の型。
+ *
+ * @interface
+ */
 export type DocumentOrganizeRequest = z.infer<
   typeof documentOrganizeRequestSchema
 >;
@@ -583,7 +635,11 @@ export const documentOrganizeResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
-/** 文書の整理レスポンスの型。 */
+/**
+ * 文書の整理レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentOrganizeResponse = z.infer<
   typeof documentOrganizeResponseSchema
 >;
@@ -596,7 +652,11 @@ export const documentRenewRequestSchema = z.object({
   }),
 });
 
-/** ドキュメント再公開・有効期限延長要求の型。 */
+/**
+ * ドキュメント再公開・有効期限延長要求の型。
+ *
+ * @interface
+ */
 export type DocumentRenewRequest = z.infer<typeof documentRenewRequestSchema>;
 
 /** ドキュメント再公開・有効期限延長レスポンス(`POST /api/documents/:id/renew`)のスキーマ。 */
@@ -614,7 +674,11 @@ export const documentRenewResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
-/** ドキュメント再公開・有効期限延長レスポンスの型。 */
+/**
+ * ドキュメント再公開・有効期限延長レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentRenewResponse = z.infer<typeof documentRenewResponseSchema>;
 
 /** ドキュメント削除レスポンス(`DELETE /api/documents/:id`)のスキーマ。 */
@@ -626,7 +690,11 @@ export const documentDeleteResponseSchema = z.object({
   id: z.string(),
 });
 
-/** ドキュメント削除レスポンスの型。 */
+/**
+ * ドキュメント削除レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentDeleteResponse = z.infer<
   typeof documentDeleteResponseSchema
 >;
@@ -637,7 +705,11 @@ export const documentVerifyPasscodeRequestSchema = z.object({
   passcode: passcodeInputSchema.min(1, 'パスコードは必須である。'),
 });
 
-/** パスコード照合要求の型。 */
+/**
+ * パスコード照合要求の型。
+ *
+ * @interface
+ */
 export type DocumentVerifyPasscodeRequest = z.infer<
   typeof documentVerifyPasscodeRequestSchema
 >;
@@ -654,7 +726,11 @@ export const documentVerifyPasscodeResponseSchema = z.object({
   expiresAt: z.iso.datetime().optional(),
 });
 
-/** パスコード照合レスポンスの型。 */
+/**
+ * パスコード照合レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentVerifyPasscodeResponse = z.infer<
   typeof documentVerifyPasscodeResponseSchema
 >;
@@ -698,7 +774,11 @@ export const documentProtectedInfoSchema = z.object({
   attachments: z.array(documentAttachmentSchema).default([]),
 });
 
-/** 保護ドキュメントの未認証時情報の型。 */
+/**
+ * 保護ドキュメントの未認証時情報の型。
+ *
+ * @interface
+ */
 export type DocumentProtectedInfo = z.infer<typeof documentProtectedInfoSchema>;
 
 /**
@@ -721,7 +801,11 @@ export const documentProtectedResponseSchema = z.object({
   folder: documentFolderSummarySchema.optional(),
 });
 
-/** 閲覧の認証が無い要求への 401 の応答の型。 */
+/**
+ * 閲覧の認証が無い要求への 401 の応答の型。
+ *
+ * @interface
+ */
 export type DocumentProtectedResponse = z.infer<
   typeof documentProtectedResponseSchema
 >;
@@ -734,7 +818,11 @@ export const documentClaimRequestSchema = z.object({
     .regex(EDIT_TOKEN_PATTERN, '無効な管理トークン形式です。'),
 });
 
-/** ドキュメント所有権移譲要求の型。 */
+/**
+ * ドキュメント所有権移譲要求の型。
+ *
+ * @interface
+ */
 export type DocumentClaimRequest = z.infer<typeof documentClaimRequestSchema>;
 
 /** ドキュメント所有権移譲レスポンス(`POST /api/documents/:id/claim`)のスキーマ。 */
@@ -755,7 +843,11 @@ export const documentClaimResponseSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
-/** ドキュメント所有権移譲レスポンスの型。 */
+/**
+ * ドキュメント所有権移譲レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentClaimResponse = z.infer<typeof documentClaimResponseSchema>;
 
 /** 文書の所有者の照会レスポンス (`GET /api/documents/:id/ownership`) の `Zod` スキーマ。 */
@@ -764,7 +856,11 @@ export const documentOwnershipResponseSchema = z.object({
   isOwner: z.boolean(),
 });
 
-/** 文書の所有者の照会レスポンスの型。 */
+/**
+ * 文書の所有者の照会レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentOwnershipResponse = z.infer<
   typeof documentOwnershipResponseSchema
 >;

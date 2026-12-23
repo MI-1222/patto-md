@@ -2,6 +2,8 @@
  * 描画済みの本文 (`<article>`) に、閲覧ページの機能を取り付ける処理。
  *
  * サーバーで描画した本文と、ブラウザの Web Worker で描画した本文の、どちらにも同じ処理を適用する。
+ *
+ * @module
  */
 
 import { MATH_SOURCE_CLASS, renderAllMathBlocks } from '../math';
@@ -11,6 +13,8 @@ import { initLineNumbersViewer } from './lineNumbers';
 
 /**
  * 描画済みの本文に、行番号リンク、Mermaid、数式の描画を適用する。
+ *
+ * 行番号リンクは `article` に付ける。Mermaid と数式は、`article` に限らず、文書 (`document`) 全体の要素を描画する。
  *
  * @param article - 描画済みの本文の要素。
  * @returns 行番号リンクのイベントリスナーを解除するクリーンアップ関数。

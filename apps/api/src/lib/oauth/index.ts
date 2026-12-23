@@ -1,4 +1,8 @@
-/** OAuth2認証プロバイダモジュールの集約およびエクスポート。 */
+/**
+ * OAuth2認証プロバイダモジュールの集約およびエクスポート。
+ *
+ * @module
+ */
 import type { OwnerProvider } from '@patto-md/shared';
 import { discordOAuthStrategy } from './discord.ts';
 import { githubOAuthStrategy } from './github.ts';

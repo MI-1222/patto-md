@@ -7,11 +7,15 @@ import { readConfigFile } from './config.ts';
  * 優先順位:
  * 1. CLIコマンドライン引数(`--token`)
  * 2. 環境変数(`PATTO_PAT`, `PATTO_TOKEN`, `PATTO_API_KEY`)
- * 3. ローカル設定ファイル(`~/.config/patto-md/config.json`)
+ * 3. ローカル設定ファイル(場所は `getConfigFilePath` が決める)
+ *
+ * 環境変数は、上の順で値が空でない最初の 1 つだけを調べる。
+ * 環境変数と設定ファイルの値の形式が不正な場合は、エラーにせず次の候補へ進む。
  *
  * @param cliToken - コマンドライン引数から渡されたトークン文字列。
  * @param customConfigPath - テスト用等の明示的な設定ファイルパス。
  * @returns 解決された有効なトークン文字列。見つからない場合は `null`。
+ * @throws コマンドライン引数のトークンの形式が不正な場合。
  */
 export async function resolvePat(
   cliToken?: string,
@@ -56,6 +60,7 @@ export async function resolvePat(
  * @param cliToken - コマンドライン引数から渡されたトークン文字列。
  * @param customConfigPath - テスト用等の明示的な設定ファイルパス。
  * @returns 解決された有効なトークン文字列。
+ * @throws 有効なトークンが見つからない場合と、コマンドライン引数のトークンの形式が不正な場合。
  */
 export async function requirePat(
   cliToken?: string,

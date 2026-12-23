@@ -1,5 +1,7 @@
 /**
  * 公開する Markdown と添付ファイルを扱う型定義。
+ *
+ * @module
  */
 
 /**
@@ -9,7 +11,7 @@
 export interface VirtualFile {
   /** ファイル実体。 */
   file: File;
-  /** 相対パス(例: "images/screenshot.png" または "README.md")。 */
+  /** 相対パス (例: `images/screenshot.png` または `README.md`)。 */
   relativePath: string;
   /** 単一ファイルサイズ制約エラーの有無。 */
   isSizeExceeded: boolean;

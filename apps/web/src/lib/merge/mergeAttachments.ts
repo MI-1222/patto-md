@@ -3,10 +3,12 @@
  *
  * 更新の要求は添付の一覧を丸ごと送るため、本文だけを統合すると、最新の側で追加された添付が一覧から外れる。
  * 最新の一覧を土台にし、自分が外した添付だけを取り除いて、双方の変更を取り込む。
+ *
+ * @module
  */
 
 /** 統合できる添付。識別子を持つ。 */
-interface IdentifiedAttachment {
+export interface IdentifiedAttachment {
   /** 添付の識別子。 */
   id: string;
 }

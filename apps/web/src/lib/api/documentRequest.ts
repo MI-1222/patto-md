@@ -3,6 +3,8 @@
  *
  * 認可は、文書の `edit` トークン、またはセッションの Cookie で行う。
  * 文書の管理と、リビジョン履歴の API クライアントが共有する。
+ *
+ * @module
  */
 
 import { request as sendApiRequest } from './request';

@@ -1,5 +1,7 @@
 /**
  * このブラウザの未保存の文書を、アカウントにまとめて保存する処理。
+ *
+ * @module
  */
 
 import { useState } from 'react';
@@ -91,5 +93,12 @@ export function useBatchClaim({
   /** 案内を閉じる。 */
   const dismissNotice = () => setNotice(null);
 
-  return { isClaiming, notice, claimAll, dismissNotice };
+  return {
+    /** 保存の処理中か。 */
+    isClaiming,
+    /** 保存の結果の案内。無ければ `null`。 */
+    notice,
+    claimAll,
+    dismissNotice,
+  };
 }
