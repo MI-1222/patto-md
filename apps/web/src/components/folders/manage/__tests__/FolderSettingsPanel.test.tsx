@@ -529,6 +529,21 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     expect(container.textContent).toContain('変更はありません。');
   });
 
+  it('保存で別名が増えたら一覧に出し、入力の途中の別名は保つ。', async () => {
+    mockedUpdateFolder.mockResolvedValue(
+      folderResponse({ slug: 'renamed', aliases: ['notes'] }),
+    );
+    await render();
+    expect(container.textContent).toContain('別名 (0 / 5)');
+    await type('#folder-settings-alias', 'memo');
+    await type('#folder-settings-slug', 'renamed');
+    await submit();
+
+    expect(container.textContent).toContain('別名 (1 / 5)');
+    expect(container.textContent).toContain('/f/notes');
+    expect(find<HTMLInputElement>('#folder-settings-alias').value).toBe('memo');
+  });
+
   it('不正な別名は、通信せずに誤りを出し、入力を直すと誤りを消す。失敗は理由を出す。', async () => {
     await render();
     await type('#folder-settings-alias', 'Bad_Alias');
