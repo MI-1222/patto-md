@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useId, useState } from 'react';
 import { displayNameSchema } from '@patto-md/shared';
-import { ApiError, fetchDocumentOwnership } from '../../lib/api/client';
+import { checkDocumentOwnership } from '../../lib/session/checkDocumentOwnership';
 import {
   loadGuestName,
   resolveDisplayName,
@@ -106,23 +106,15 @@ export function CollabContainer({
     }
     let cancelled = false;
     setAccess({ phase: 'checking' });
-    void (async () => {
-      try {
-        const isOwner = await fetchDocumentOwnership(documentId, apiBaseUrl);
-        if (!cancelled) {
-          setAccess({ phase: isOwner ? 'allowed' : 'denied' });
-        }
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-        // 401、403、404 は、所有者でないことを示す通常の結果。それ以外は、確認の失敗として区別する。
-        const isServiceFailure =
-          !(error instanceof ApiError) ||
-          ![401, 403, 404].includes(error.status);
-        setAccess({ phase: isServiceFailure ? 'failed' : 'denied' });
-      }
-    })();
+    void checkDocumentOwnership(documentId, apiBaseUrl).then(({ status }) => {
+      if (cancelled) return;
+      const phases = {
+        owner: 'allowed',
+        notOwner: 'denied',
+        failed: 'failed',
+      } as const;
+      setAccess({ phase: phases[status] });
+    });
     return () => {
       cancelled = true;
     };

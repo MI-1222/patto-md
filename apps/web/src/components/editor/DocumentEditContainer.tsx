@@ -13,12 +13,7 @@ import {
   discardCapabilityTokens,
   consumeTokenFromUrlHash,
 } from '../../lib/storage';
-import {
-  ApiError,
-  fetchDocument,
-  fetchDocumentOwnership,
-  isDocumentModifiedError,
-} from '../../lib/api';
+import { fetchDocument, isDocumentModifiedError } from '../../lib/api';
 import { isTokenRejectedError } from '../../lib/api/errors';
 import {
   executeUpdatePipeline,
@@ -47,6 +42,7 @@ import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
 import { renderAllMathBlocks } from '../../lib/math';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
+import { checkDocumentOwnership } from '../../lib/session/checkDocumentOwnership';
 import { TurnstileWidget } from '../turnstile';
 import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
@@ -281,44 +277,28 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
     let isCancelled = false;
     void (async () => {
-      try {
-        const isOwner = await fetchDocumentOwnership(
-          initialDocument.id,
-          apiBaseUrl,
-        );
-        if (isCancelled) {
-          return;
-        }
-        setIsSessionOwner(isOwner);
-        setHasPermission(isOwner);
-        if (isOwner) {
-          setTokenNotice(null);
-          if (ownershipRecheckCount > 0) {
-            // 無効なトークンの破棄で保存や取得が止まったことを、見落とさせない。
-            setErrorMessage(TOKEN_REPLACED_BY_SESSION_NOTICE);
-          }
-        }
-      } catch (error) {
-        if (isCancelled) {
-          return;
-        }
-        // 401、403、404 は、所有者でないことを示す通常の結果として、案内を出さない。
-        // 通信の失敗、5xx、レート制限の 429 などは、所有者でないとは区別して案内する。
-        const isServiceFailure =
-          !(error instanceof ApiError) ||
-          ![401, 403, 404].includes(error.status);
-        // 以前の照会の結果を残さず、確認できていない間は編集の権限を与えない。
-        setIsSessionOwner(false);
-        setHasPermission(false);
-        if (isServiceFailure) {
-          console.error('所有者の照会エラー:', error);
-          setTokenNotice(OWNERSHIP_CHECK_FAILED_NOTICE);
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsAuthChecked(true);
-        }
+      const ownership = await checkDocumentOwnership(
+        initialDocument.id,
+        apiBaseUrl,
+      );
+      if (isCancelled) {
+        return;
       }
+      // 確認できていない間は、以前の照会の結果を残さず、編集の権限を与えない。
+      const isOwner = ownership.status === 'owner';
+      setIsSessionOwner(isOwner);
+      setHasPermission(isOwner);
+      if (isOwner) {
+        setTokenNotice(null);
+        if (ownershipRecheckCount > 0) {
+          // 無効なトークンの破棄で保存や取得が止まったことを、見落とさせない。
+          setErrorMessage(TOKEN_REPLACED_BY_SESSION_NOTICE);
+        }
+      } else if (ownership.status === 'failed') {
+        console.error('所有者の照会エラー:', ownership.error);
+        setTokenNotice(OWNERSHIP_CHECK_FAILED_NOTICE);
+      }
+      setIsAuthChecked(true);
     })();
 
     return () => {
