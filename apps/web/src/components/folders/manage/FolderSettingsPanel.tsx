@@ -97,6 +97,7 @@ function toOriginal(folder: FolderResponse): FolderSettingsOriginal {
  *
  * 変えた項目だけを保存し、保存の前に項目ごとの誤りを示す。変更の有無は、保存バーに出す。
  * 親の公開範囲が厳しいときは、実効の公開範囲がこれより緩くならない旨を添える。
+ * 入力中の値はこの部品が持つため、呼び出し側は `key` に `slug` を渡し、別のフォルダへ切り替わるときに作り直す。
  */
 export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   slug,
@@ -127,16 +128,6 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    // 別のフォルダへ切り替わったときは、前のフォルダの値を編集できないように消す。
-    setLoaded(null);
-    setValues(null);
-    setAliases([]);
-    setAliasInput('');
-    setAliasError(null);
-    setShownErrors({});
-    setSubmitError(null);
-    setSavedNotice(false);
-    setLoadError(null);
     Promise.all([
       fetchFolder({ slug, baseUrl: apiBaseUrl }),
       fetchOwnedFolders(apiBaseUrl),
@@ -329,7 +320,10 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         {loadError}
         <button
           type="button"
-          onClick={() => setLoadAttempt((count) => count + 1)}
+          onClick={() => {
+            setLoadError(null);
+            setLoadAttempt((count) => count + 1);
+          }}
           className="ml-2 underline"
         >
           もう一度読み込む

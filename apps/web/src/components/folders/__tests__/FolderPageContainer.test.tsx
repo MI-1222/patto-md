@@ -1292,6 +1292,33 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       ).toBe('子 a');
     });
 
+    it('設定の表示中に子へ切り替えると、読み込みの間は、前のフォルダの入力欄を出さない。', async () => {
+      routeForSettings();
+      routes['/api/folders/a'] = () => new Promise<Response>(() => {});
+      routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+        jsonResponse(documents([]));
+      await render({
+        initialDetail: {
+          ...ownedDetail(),
+          children: [child('a', 'r')],
+        } as FolderDetailResponse,
+        initialView: 'settings',
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.querySelector('#folder-settings-title')).not.toBeNull();
+
+      await act(async () =>
+        container
+          .querySelector<HTMLElement>('[role="tree"] [data-tree-key="f:a"]')
+          ?.click(),
+      );
+
+      expect(container.querySelector('#folder-settings-title')).toBeNull();
+      expect(container.textContent).toContain('設定を読み込んでいます。');
+    });
+
     describe('保存していない設定の変更', () => {
       /** 設定の画面を開き、題名を書き換えて、保存していない変更を作る。 */
       async function openDirtySettings() {

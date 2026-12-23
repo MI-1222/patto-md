@@ -94,7 +94,8 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
   async function render(overrides: Partial<FolderSettingsPanelProps> = {}) {
     props = { ...props, ...overrides };
     await act(async () => {
-      root.render(<FolderSettingsPanel {...props} />);
+      // 呼び出し側と同じく、フォルダが変わると作り直す。
+      root.render(<FolderSettingsPanel key={props.slug} {...props} />);
     });
   }
 
