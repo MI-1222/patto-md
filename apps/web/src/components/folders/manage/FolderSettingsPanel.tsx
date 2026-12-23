@@ -29,6 +29,7 @@ import {
 } from '../../../lib/folders/folderSettingsForm';
 import {
   buildFolderPath,
+  FOLDER_VISIBILITY_HINTS,
   FOLDER_VISIBILITY_LABELS,
 } from '../../../lib/folders/folderView';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
@@ -73,13 +74,6 @@ interface LoadedSettings {
     effectiveVisibility: FolderVisibility;
   } | null;
 }
-
-/** 公開範囲ごとの、選択肢の補足。 */
-const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
-  public: '一覧に載り、URLを知る人なら誰でも見られます。',
-  unlisted: '一覧には載らず、URLを知る人だけが見られます。',
-  protected: 'パスコードを知る人だけが見られます。',
-};
 
 /**
  * 更新後のフォルダから、設定の画面が編集の起点にする値を取り出す。
@@ -600,7 +594,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               <span>
                 {FOLDER_VISIBILITY_LABELS[value]}
                 <span className="block text-xs text-neutral-500">
-                  {VISIBILITY_HINTS[value]}
+                  {FOLDER_VISIBILITY_HINTS[value]}
                 </span>
               </span>
             </label>

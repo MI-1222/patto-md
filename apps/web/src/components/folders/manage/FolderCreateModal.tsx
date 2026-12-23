@@ -16,7 +16,10 @@ import {
   describeEffectiveVisibility,
   describeParentOptionReason,
 } from '../../../lib/folders/folderManage';
-import { FOLDER_VISIBILITY_LABELS } from '../../../lib/folders/folderView';
+import {
+  FOLDER_VISIBILITY_HINTS,
+  FOLDER_VISIBILITY_LABELS,
+} from '../../../lib/folders/folderView';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { useOwnedFolders } from '../useOwnedFolders';
 import {
@@ -37,13 +40,6 @@ export interface FolderCreateModalProps {
   /** フォルダを作れたときに呼ぶ。作成後は送信中の状態を保つため、呼び出し側がモーダルを閉じること。 */
   onCreated: (created: FolderCreateResponse) => void;
 }
-
-/** 公開範囲ごとの、選択肢の補足。 */
-const VISIBILITY_HINTS: Record<FolderVisibility, string> = {
-  public: '一覧に載り、URLを知る人なら誰でも見られます。',
-  unlisted: '一覧には載らず、URLを知る人だけが見られます。',
-  protected: 'パスコードを知る人だけが見られます。',
-};
 
 /** 親の選択肢の字下げに使う文字。 */
 const INDENT = '\u3000';
@@ -336,7 +332,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                   <span>
                     {FOLDER_VISIBILITY_LABELS[value]}
                     <span className="block text-xs text-neutral-500">
-                      {VISIBILITY_HINTS[value]}
+                      {FOLDER_VISIBILITY_HINTS[value]}
                     </span>
                   </span>
                 </label>
