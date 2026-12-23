@@ -6,6 +6,7 @@ import { saveBlob } from '../../lib/download/saveBlob';
 import {
   formatGraceNote,
   formatRemainingTime,
+  isExpiringSoon,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { foldTags } from '../../lib/documents/tagFold';
@@ -247,9 +248,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     () => formatGraceNote(doc.expiresAt),
     [doc.expiresAt],
   );
-  const isExpiringSoon =
-    doc.expiresAt !== null &&
-    new Date(doc.expiresAt).getTime() - Date.now() < 1000 * 60 * 60 * 24;
+  const isNearExpiry = isExpiringSoon(doc.expiresAt);
 
   const { visible: visibleTags, hiddenCount: hiddenTagCount } = foldTags(
     doc.tags,
@@ -428,7 +427,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 md:flex-col md:items-start">
           <span
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] whitespace-nowrap ${
-              isExpiringSoon
+              isNearExpiry
                 ? 'border-amber-500/20 bg-amber-500/10 text-amber-300'
                 : 'border-neutral-700/60 bg-neutral-800/80 text-neutral-300'
             }`}
