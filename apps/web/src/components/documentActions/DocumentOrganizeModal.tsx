@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FC } from 'react';
+import { useCallback, useEffect, useRef, type FC } from 'react';
 import type { DocumentOrganizeResponse } from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { organizeDocument } from '../../lib/api/documentAdmin';
@@ -6,6 +6,7 @@ import { KEEP_FOLDER_VALUE, planOrganize } from '../../lib/publish/destination';
 import { PublishDestinationFields } from '../destination/PublishDestinationFields';
 import { usePublishDestination } from '../destination/usePublishDestination';
 import { useModalFocus } from '../../lib/ui/modalFocus';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** 整理の対象の文書。 */
 export interface OrganizeTargetDocument {
@@ -64,7 +65,12 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
     initialFolderId: KEEP_FOLDER_VALUE,
     initialTagsText: currentTags.join(' '),
   });
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const {
+    isSubmitting,
+    error: submitError,
+    setError: setSubmitError,
+    run,
+  } = useSubmitAction('文書の整理に失敗しました。');
   /** モーダルの外枠 (背景を含む)。背景の不活性化と Tab キーの巡回の基準にする。 */
   const rootRef = useRef<HTMLDivElement>(null);
   /** モーダルのカード。開いたときにフォーカスを移す先を探す。 */
@@ -82,13 +88,12 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
       dialogRef.current?.querySelector<HTMLElement>('button');
     first?.focus();
   }, []);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // 入力を直したら、直前の失敗の表示は消す。
   const { selectedFolderId, tagsText } = destination;
   useEffect(() => {
     setSubmitError(null);
-  }, [selectedFolderId, tagsText]);
+  }, [selectedFolderId, tagsText, setSubmitError]);
 
   const plan = planOrganize({
     selectedFolderId: destination.selectedFolderId,
@@ -115,29 +120,14 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
     async (event: React.FormEvent) => {
       event.preventDefault();
       if (!canSubmit || plan.request === null) return;
-      setSubmitError(null);
-      setIsSubmitting(true);
-      let result: DocumentOrganizeResponse;
-      try {
-        result = await organizeDocument(
-          target.id,
-          plan.request,
-          token,
-          apiBaseUrl,
-        );
-      } catch (error) {
-        setSubmitError(
-          error instanceof Error && error.message
-            ? error.message
-            : '文書の整理に失敗しました。',
-        );
-        setIsSubmitting(false);
-        return;
-      }
-      // 整理した後は送信中の状態を保つ。呼び出し側の失敗を、保存の失敗と取り違えないよう、`try` の外で呼ぶ。
-      onOrganized(result);
+      const request = plan.request;
+      const outcome = await run(() =>
+        organizeDocument(target.id, request, token, apiBaseUrl),
+      );
+      // 整理した後は送信中の状態を保つ。
+      if (outcome) onOrganized(outcome.value);
     },
-    [canSubmit, plan.request, target.id, token, apiBaseUrl, onOrganized],
+    [run, canSubmit, plan.request, target.id, token, apiBaseUrl, onOrganized],
   );
 
   const keepLabel = currentFolder

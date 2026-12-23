@@ -1,7 +1,8 @@
-import { useCallback, useState, type FC } from 'react';
+import { useCallback, type FC } from 'react';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { updateRevisionSettings } from '../../lib/api/revisions';
 import { DocumentActionModal } from '../documentActions/DocumentActionModal';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** 履歴の保存の設定のモーダルの `props` 定義。 */
 export interface RevisionSettingsModalProps {
@@ -33,32 +34,19 @@ export const RevisionSettingsModal: FC<RevisionSettingsModalProps> = ({
   onClose,
   onChanged,
 }) => {
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const {
+    isSubmitting,
+    error: submitError,
+    run,
+  } = useSubmitAction('履歴の設定の変更に失敗しました。');
 
   const handleSubmit = useCallback(async () => {
-    setSubmitError(null);
-    setIsSubmitting(true);
-    let result: { enabled: boolean; deletedCount: number };
-    try {
-      result = await updateRevisionSettings(
-        documentId,
-        nextEnabled,
-        token,
-        apiBaseUrl,
-      );
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error && error.message
-          ? error.message
-          : '履歴の設定の変更に失敗しました。',
-      );
-      setIsSubmitting(false);
-      return;
-    }
-    // 成功した後は送信中の状態を保つ。呼び出し側の失敗を、変更の失敗と取り違えないよう、`try` の外で呼ぶ。
-    onChanged(result);
-  }, [documentId, nextEnabled, token, apiBaseUrl, onChanged]);
+    const outcome = await run(() =>
+      updateRevisionSettings(documentId, nextEnabled, token, apiBaseUrl),
+    );
+    // 成功した後は送信中の状態を保つ。
+    if (outcome) onChanged(outcome.value);
+  }, [run, documentId, nextEnabled, token, apiBaseUrl, onChanged]);
 
   return (
     <DocumentActionModal
