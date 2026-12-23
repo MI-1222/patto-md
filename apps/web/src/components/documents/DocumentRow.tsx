@@ -10,6 +10,7 @@ import {
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { foldTags } from '../../lib/documents/tagFold';
 import { buildFolderPath } from '../../lib/folders/folderView';
+import { formatRelativeTime } from '../../lib/format/relativeTime';
 import {
   LinkIcon,
   MarkdownCopyIcon,
@@ -58,37 +59,6 @@ export interface DocumentRowProps {
    * 渡した場合だけ、削除の項目をメニューに出す。
    */
   onDelete?: () => void;
-}
-
-/**
- * 作成日時を相対時間(または絶対日付)に変換する。
- *
- * @param dateString - 作成日時を示すISO 8601形式の日時文字列。
- * @returns 相対時間または整形された日付文字列。
- */
-function formatRelativeTime(dateString: string): string {
-  try {
-    const diffMs = Date.now() - new Date(dateString).getTime();
-    const diffMinutes = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMinutes / 60);
-    const diffDays = Math.floor(diffHours / 24);
-
-    if (diffMinutes < 1) {
-      return 'たった今';
-    }
-    if (diffMinutes < 60) {
-      return `${diffMinutes}分前`;
-    }
-    if (diffHours < 24) {
-      return `${diffHours}時間前`;
-    }
-    if (diffDays < 7) {
-      return `${diffDays}日前`;
-    }
-    return new Date(dateString).toLocaleDateString('ja-JP');
-  } catch {
-    return dateString;
-  }
 }
 
 /** 重ねたアイコンの層に共通のクラス。同じグリッドのセルに置き、不透明度・拡大縮小・ぼかしを補間する。 */
