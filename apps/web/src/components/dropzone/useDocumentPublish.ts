@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import type {
   DocumentCommitResponse,
   DocumentVisibility,
@@ -10,6 +10,7 @@ import {
 } from '../../lib/api/pipeline/publish';
 import { ApiError } from '../../lib/api/client';
 import { addMyDocumentId, saveDocumentTokens } from '../../lib/storage';
+import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import type {
   MarkdownParseResult,
   ReconciliationResult,
@@ -101,21 +102,7 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
   const isPublishingRef = useRef(isPublishing);
   isPublishingRef.current = isPublishing;
 
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (isPublishingRef.current) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('beforeunload', handleBeforeUnload);
-      return () => {
-        window.removeEventListener('beforeunload', handleBeforeUnload);
-      };
-    }
-  }, []);
+  useBeforeUnloadGuard(() => isPublishingRef.current);
 
   const resetPublishState = useCallback(() => {
     setStatus('idle');

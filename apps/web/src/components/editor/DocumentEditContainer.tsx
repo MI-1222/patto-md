@@ -46,6 +46,7 @@ import type { DiffResult } from '../../lib/revisions/diff';
 import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
 import { renderAllMathBlocks } from '../../lib/math';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
+import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from '../../lib/editor/uniqueFileNames';
@@ -420,19 +421,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     applyUnlockedDocument,
   ]);
 
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (isDirty && (!isSubmitting || isOpeningConflict)) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
-  }, [isDirty, isSubmitting, isOpeningConflict]);
+  useBeforeUnloadGuard(() => isDirty && (!isSubmitting || isOpeningConflict));
 
   useEffect(() => {
     let isCancelled = false;

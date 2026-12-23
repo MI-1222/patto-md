@@ -30,6 +30,7 @@ import {
   type FolderPageView,
 } from '../../lib/folders/folderView';
 import { buildPublishHref } from '../../lib/publish/destination';
+import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import { TagFilterModal } from '../tags/TagFilterModal';
 import {
   FolderContentsTable,
@@ -177,15 +178,7 @@ const FolderWorkspace: FC<{
   }, []);
 
   // 閉じる、再読み込みなどでページを離れるときも、保存していない設定の変更を確認させる。
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!settingsDirtyRef.current) return;
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, []);
+  useBeforeUnloadGuard(() => settingsDirtyRef.current);
 
   const selectFolder = useCallback(
     (folderId: string) => {
