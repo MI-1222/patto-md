@@ -127,11 +127,20 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
   let container: HTMLDivElement;
   let root: Root;
   let latest: ReturnType<typeof useMarkdownReconcile>;
+  /** 描画ごとの、解決中かどうか。 */
+  let resolvingHistory: boolean[];
   let created: string[];
   let revoked: string[];
 
-  function Probe({ parsedFiles }: { parsedFiles: ParsedFiles }) {
-    latest = useMarkdownReconcile(parsedFiles);
+  function Probe({
+    parsedFiles,
+    selections,
+  }: {
+    parsedFiles: ParsedFiles;
+    selections?: ReadonlyMap<string, string>;
+  }) {
+    latest = useMarkdownReconcile(parsedFiles, selections);
+    resolvingHistory.push(latest.isResolving);
     return null;
   }
 
@@ -154,10 +163,15 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
     totalSize: 0,
   });
 
-  const render = (parsedFiles: ParsedFiles) =>
-    act(async () => {
-      root.render(<Probe parsedFiles={parsedFiles} />);
+  const render = (
+    parsedFiles: ParsedFiles,
+    selections?: ReadonlyMap<string, string>,
+  ) => {
+    resolvingHistory = [];
+    return act(async () => {
+      root.render(<Probe parsedFiles={parsedFiles} selections={selections} />);
     });
+  };
 
   const waitForSettled = () =>
     vi.waitFor(async () => {
@@ -307,6 +321,24 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
     await waitForSettled();
     expect(revoked).toEqual(['blob:test-0']);
     expect(latest.isReadyToPublish).toBe(false);
+  });
+
+  it('添付か選択が変わった直後は、解決中として返す。', async () => {
+    const selections = new Map<string, string>();
+    await render(filesWith(markdown), selections);
+    await waitForSettled();
+
+    await render(filesWith(markdown), selections);
+    expect(resolvingHistory).not.toContain(true);
+
+    await render(filesWith(markdown, new Map(assets)), selections);
+    expect(resolvingHistory[0]).toBe(true);
+    await waitForSettled();
+
+    await render(filesWith(markdown, assets), selections);
+    await waitForSettled();
+    await render(filesWith(markdown, assets), new Map());
+    expect(resolvingHistory[0]).toBe(true);
   });
 
   it('取り外されるときに、発行した URL を解放する。', async () => {

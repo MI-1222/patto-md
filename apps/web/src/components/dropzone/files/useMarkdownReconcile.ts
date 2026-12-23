@@ -34,6 +34,31 @@ export interface UseMarkdownReconcileReturn {
   isReadyToPublish: boolean;
 }
 
+/** 照合に使った入力。 */
+interface ReconcileSource {
+  markdownFile: ParsedFiles['markdownFile'];
+  assetFiles: ParsedFiles['assetFiles'];
+  selections: ReadonlyMap<string, string> | undefined;
+}
+
+/** 照合の結果一式。 */
+interface ReconcileResult {
+  parseResult: MarkdownParseResult;
+  markdownContent: string;
+  reconciliation: ReconciliationResult;
+  previewUrlMap: Map<string, string>;
+  previewMarkdown: string;
+}
+
+/** 照合を終えた入力と、その結果。読み込みや解析に失敗した場合の結果は `null`。 */
+interface ReconcileOutcome {
+  source: ReconcileSource;
+  result: ReconcileResult | null;
+}
+
+/** 結果が無い間に返す、空の対応表。 */
+const EMPTY_URL_MAP = new Map<string, string>();
+
 /**
  * ドロップされたMarkdownファイルとアセットファイル群を自動突合し、
  * プレビュー用URLのライフサイクルを安全に管理するカスタムフック。
@@ -49,26 +74,8 @@ export function useMarkdownReconcile(
 ): UseMarkdownReconcileReturn {
   const { markdownFile, assetFiles } = parsedFiles;
 
-  const [parseResult, setParseResult] = useState<MarkdownParseResult | null>(
-    null,
-  );
-  const [markdownContent, setMarkdownContent] = useState<string>('');
-  const [reconciliation, setReconciliation] =
-    useState<ReconciliationResult | null>(null);
-  const [previewUrlMap, setPreviewUrlMap] = useState<Map<string, string>>(
-    new Map(),
-  );
-  const [previewMarkdown, setPreviewMarkdown] = useState<string>('');
-  const [isResolving, setIsResolving] = useState<boolean>(false);
-  /**
-   * 今の結果 (または照合の失敗) を求めた元の本文、添付、選択。
-   * effect の中で解決中の状態にするまでの間も、元が今の入力と違えば解決中として扱う。
-   */
-  const [resultSource, setResultSource] = useState<{
-    markdownFile: ParsedFiles['markdownFile'];
-    assetFiles: ParsedFiles['assetFiles'];
-    selections: ReadonlyMap<string, string> | undefined;
-  } | null>(null);
+  /** 最後に終えた照合。本文が無いときと、まだ 1 度も終えていないときは `null`。 */
+  const [outcome, setOutcome] = useState<ReconcileOutcome | null>(null);
 
   // 発行済みのBlob URLを追跡・解放するためのRef。
   const activeBlobUrlsRef = useRef<Set<string>>(new Set());
@@ -90,14 +97,8 @@ export function useMarkdownReconcile(
   useEffect(() => {
     let isCancelled = false;
 
-    /** 解析と照合の結果を消し、発行済みの全Blob URLを解放する。 */
-    const clearResults = () => {
-      setParseResult(null);
-      setMarkdownContent('');
-      setReconciliation(null);
-      setPreviewUrlMap(new Map());
-      setPreviewMarkdown('');
-
+    /** 解析と照合の結果が参照していた、発行済みの全Blob URLを解放する。 */
+    const releaseUrls = () => {
       for (const url of activeBlobUrlsRef.current) {
         URL.revokeObjectURL(url);
       }
@@ -106,14 +107,14 @@ export function useMarkdownReconcile(
     };
 
     if (!markdownFile) {
-      clearResults();
-      // 解決中に本文が無くなった場合も、解決中の表示を戻す。
-      setIsResolving(false);
+      setOutcome(null);
+      releaseUrls();
       return;
     }
 
+    const source: ReconcileSource = { markdownFile, assetFiles, selections };
+
     const runReconciliation = async () => {
-      setIsResolving(true);
       try {
         const text = await markdownFile.file.text();
         if (isCancelled) {
@@ -174,21 +175,21 @@ export function useMarkdownReconcile(
           nextUrlMap,
         );
 
-        setMarkdownContent(text);
-        setParseResult(parsed);
-        setReconciliation(recon);
-        setPreviewUrlMap(nextUrlMap);
-        setPreviewMarkdown(replacedMd);
-        setResultSource({ markdownFile, assetFiles, selections });
+        setOutcome({
+          source,
+          result: {
+            parseResult: parsed,
+            markdownContent: text,
+            reconciliation: recon,
+            previewUrlMap: nextUrlMap,
+            previewMarkdown: replacedMd,
+          },
+        });
       } catch (_err) {
         // 読み込みやパースの失敗。前の本文の結果を残さない。
         if (!isCancelled) {
-          clearResults();
-          setResultSource({ markdownFile, assetFiles, selections });
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsResolving(false);
+          setOutcome({ source, result: null });
+          releaseUrls();
         }
       }
     };
@@ -200,28 +201,34 @@ export function useMarkdownReconcile(
     };
   }, [markdownFile, assetFiles, selections]);
 
-  /** 今の結果が、今の本文、添付、選択から求めたものでないかどうか。 */
-  const isResultOutdated =
+  const result = outcome?.result ?? null;
+  const reconciliation = result?.reconciliation ?? null;
+
+  /**
+   * 今の本文、添付、選択の照合を終えていないかどうか。
+   * 入力が変わってから結果が出るまでの間は、前の結果を返しつつ解決中とする。
+   */
+  const isResolving =
     markdownFile !== null &&
-    (resultSource === null ||
-      resultSource.markdownFile !== markdownFile ||
-      resultSource.assetFiles !== assetFiles ||
-      resultSource.selections !== selections);
+    (outcome === null ||
+      outcome.source.markdownFile !== markdownFile ||
+      outcome.source.assetFiles !== assetFiles ||
+      outcome.source.selections !== selections);
 
   const isReadyToPublish =
-    !isResultOutdated &&
+    !isResolving &&
     markdownFile !== null &&
     reconciliation !== null &&
     !assessPublishFiles(parsedFiles, reconciliation).hasBlockingIssues &&
     reconciliation.isComplete;
 
   return {
-    parseResult,
-    markdownContent,
+    parseResult: result?.parseResult ?? null,
+    markdownContent: result?.markdownContent ?? '',
     reconciliation,
-    previewUrlMap,
-    previewMarkdown,
-    isResolving: isResolving || isResultOutdated,
+    previewUrlMap: result?.previewUrlMap ?? EMPTY_URL_MAP,
+    previewMarkdown: result?.previewMarkdown ?? '',
+    isResolving,
     isReadyToPublish,
   };
 }
