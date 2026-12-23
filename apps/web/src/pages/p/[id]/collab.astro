@@ -59,7 +59,7 @@ const pageTitle =
     : `同時編集: ${doc.title} - patto-md`;
 ---
 
-<BaseLayout title={pageTitle} noindex={true}>
+<BaseLayout title={pageTitle} noindex={true} includeTurnstile={true}>
   <div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
     <CollabContainer
       client:load

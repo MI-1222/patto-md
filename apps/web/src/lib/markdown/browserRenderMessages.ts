@@ -4,6 +4,8 @@ export interface BrowserRenderRequest {
   markdown: string;
   /** `/api/assets/` で始まる画像のパスに前置する API のベース URL。 */
   assetBaseUrl?: string;
+  /** 画面が本文の上に出す文書のタイトル。 */
+  documentTitle?: string;
 }
 
 /** Web Worker からメインスレッドへ返す、Markdown の描画の結果。 */

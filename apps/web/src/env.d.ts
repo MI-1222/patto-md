@@ -19,6 +19,8 @@ declare global {
     'expired-callback'?: () => void;
     /** チャレンジ失敗・エラー時のコールバック関数。 */
     'error-callback'?: (error?: unknown) => void;
+    /** ブラウザが対応していない場合のコールバック関数。 */
+    'unsupported-callback'?: () => void;
     /** 表示テーマ (`'light'` | `'dark'` | `'auto'`)。 */
     theme?: 'light' | 'dark' | 'auto';
     /** ウィジェットサイズ (`'normal'` | `'compact'` | `'flexible'`)。 */

@@ -59,6 +59,23 @@ describe('Markdown の描画の開始 (`startBrowserRender`)', () => {
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
 
+  it('タイトルを、Worker への依頼に含めることに成功。', async () => {
+    const worker = createFakeWorker();
+
+    const job = startBrowserRender(
+      '# 題\n',
+      { documentTitle: '題' },
+      { createWorker: () => worker },
+    );
+    worker.reply({ ok: true, html: '' });
+    await job.result;
+
+    expect(worker.postMessage).toHaveBeenCalledWith({
+      markdown: '# 題\n',
+      documentTitle: '題',
+    });
+  });
+
   it('描画の失敗の返事で、内容を添えて拒否することに成功。', async () => {
     const worker = createFakeWorker();
     const job = startBrowserRender('x', {}, { createWorker: () => worker });

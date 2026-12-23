@@ -68,6 +68,17 @@ describe('Markdown の描画の Web Worker (`browserRenderWorker`)', () => {
     }
   });
 
+  it('依頼のタイトルと一致する先頭の H1 に、印を付けることに成功。', async () => {
+    scope.onmessage?.({ data: { markdown: '# 題', documentTitle: '題' } });
+    await vi.waitFor(() => {
+      expect(scope.postMessage).toHaveBeenCalledTimes(1);
+    });
+
+    const response = scope.postMessage.mock
+      .calls[0][0] as BrowserRenderResponse;
+    expect(response.ok && response.html).toContain('data-title-heading');
+  });
+
   it('描画が例外になった場合は、失敗の内容を返すことに成功。', async () => {
     vi.resetModules();
     vi.doMock('../renderer', () => ({

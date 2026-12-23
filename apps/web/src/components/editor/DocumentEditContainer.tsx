@@ -95,6 +95,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   // 保存で使うトークンは使い捨てのため、保存の開始時に取り出して、ウィジェットをリセットする。
   const {
     token: turnstileToken,
+    failed: isTurnstileFailed,
     widgetProps: turnstileProps,
     take: takeTurnstileToken,
   } = useTurnstileToken();
@@ -175,6 +176,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     useMarkdownPreview({
       markdown: markdownContent,
       apiBaseUrl,
+      documentTitle: title,
       enabled: !isNarrowLayout || activeTab === 'preview',
     });
 
@@ -539,6 +541,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                 <div className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
                 <span>保存中...</span>
               </>
+            ) : isAwaitingVerification && isTurnstileFailed ? (
+              <span>認証できません</span>
             ) : isAwaitingVerification ? (
               <>
                 <div
@@ -556,6 +560,13 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 検証の欄は画面の下にあるため、保存のボタンの近くでも失敗を知らせる。 */}
+      {isAwaitingVerification && isTurnstileFailed && (
+        <p className="text-right text-xs text-amber-400">
+          ボット検証に失敗しました。画面の下の欄から再試行してください。
+        </p>
+      )}
 
       {errorMessage && (
         <div className="rounded-lg border border-rose-800/60 bg-rose-950/40 p-4 text-sm text-rose-300">

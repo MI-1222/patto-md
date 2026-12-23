@@ -16,17 +16,24 @@ export interface CollabPreviewProps {
   markdown: string;
   /** 添付の配信元の API のベース URL。 */
   apiBaseUrl: string;
+  /** 文書のタイトル。一致する先頭の H1 は、閲覧画面と同じく隠す。 */
+  documentTitle: string;
 }
 
 /**
  * プレビュー。
  *
- * @param props - 本文と、添付の配信元。
+ * @param props - 本文、添付の配信元、タイトル。
  */
-export function CollabPreview({ markdown, apiBaseUrl }: CollabPreviewProps) {
+export function CollabPreview({
+  markdown,
+  apiBaseUrl,
+  documentTitle,
+}: CollabPreviewProps) {
   const { html, failed, containerRef } = useMarkdownPreview({
     markdown,
     apiBaseUrl,
+    documentTitle,
   });
 
   return (

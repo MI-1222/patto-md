@@ -157,6 +157,7 @@ export function PublishForm({
   const [showPasscode, setShowPasscode] = useState(false);
   const {
     token: turnstileToken,
+    failed: isTurnstileFailed,
     widgetProps: turnstileProps,
     take: takeTurnstileToken,
   } = useTurnstileToken();
@@ -293,7 +294,9 @@ export function PublishForm({
                               ? '投稿先のフォルダを確認しています...'
                               : '投稿先の入力を直してください。'
                             : isFilesReady && !turnstileToken
-                              ? 'ボット検証(認証)を行っています...'
+                              ? isTurnstileFailed
+                                ? 'ボット検証に失敗しました。上の欄から再試行してください。'
+                                : 'ボット検証(認証)を行っています...'
                               : 'ファイルを解決中...'}
             </p>
           ) : (
@@ -411,6 +414,8 @@ export function PublishForm({
                 <SpinnerSvg className="size-4" />
                 <span>公開中...</span>
               </>
+            ) : isFilesReady && !turnstileToken && isTurnstileFailed ? (
+              <span>認証できません</span>
             ) : isFilesReady && !turnstileToken ? (
               <>
                 <SpinnerSvg className="size-4 animate-spin text-neutral-400" />

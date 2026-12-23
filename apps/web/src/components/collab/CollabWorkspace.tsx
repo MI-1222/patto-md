@@ -133,6 +133,7 @@ export function CollabWorkspace({
     expiresAt,
     createdAt,
     turnstileRequired: turnstileSiteKey !== '',
+    turnstileFailed: turnstile.failed,
     takeTurnstileToken: () => turnstile.take() ?? '',
   });
 
@@ -441,7 +442,11 @@ export function CollabWorkspace({
         >
           <div className="mb-2 text-sm text-neutral-400">プレビュー</div>
           {showPreview && (
-            <CollabPreview markdown={markdown} apiBaseUrl={apiBaseUrl} />
+            <CollabPreview
+              markdown={markdown}
+              apiBaseUrl={apiBaseUrl}
+              documentTitle={title}
+            />
           )}
         </section>
       </div>

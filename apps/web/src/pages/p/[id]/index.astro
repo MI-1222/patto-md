@@ -21,6 +21,7 @@ import { decideRenderPlacement } from '../../../lib/markdown/renderPlacement';
 import {
   ASSET_BASE_URL_ATTRIBUTE,
   BROWSER_RENDER_ATTRIBUTE,
+  DOCUMENT_TITLE_ATTRIBUTE,
   ORIGINAL_TEXT_MESSAGE,
   SOURCE_ATTRIBUTE,
   STATUS_ATTRIBUTE,
@@ -92,6 +93,7 @@ if (!isProtected && doc.content) {
     try {
       const rendered = await renderMarkdown(doc.content, {
         assetBaseUrl: apiBaseUrl,
+        documentTitle: doc.title,
       });
       renderedHtml = rendered.html;
     } catch (error) {
@@ -112,6 +114,7 @@ const browserRenderSource = `\n${doc.content ?? ''}`;
 const browserRenderAttributes = {
   [BROWSER_RENDER_ATTRIBUTE]: 'browser',
   [ASSET_BASE_URL_ATTRIBUTE]: apiBaseUrl,
+  [DOCUMENT_TITLE_ATTRIBUTE]: doc.title,
 };
 
 /** 本文の `<article>` に付けるクラス。 */

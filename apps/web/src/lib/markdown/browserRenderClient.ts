@@ -73,13 +73,13 @@ function createDefaultWorker(): BrowserRenderWorkerLike | null {
  * Markdown の描画を始める。
  *
  * @param markdown - 描画する本文。
- * @param options - 描画の指定。`assetBaseUrl` は画像のパスに前置する API のベース URL。
+ * @param options - 描画の指定。`assetBaseUrl` は画像のパスに前置する API のベース URL、`documentTitle` は画面が本文の上に出すタイトル。
  * @param dependencies - 差し替え可能な依存。テストで Web Worker を差し替える。
  * @returns 結果の `Promise` と、取り消しの関数。
  */
 export function startBrowserRender(
   markdown: string,
-  options: { assetBaseUrl?: string } = {},
+  options: { assetBaseUrl?: string; documentTitle?: string } = {},
   dependencies: StartBrowserRenderDependencies = {},
 ): BrowserRenderJob {
   const createWorker = dependencies.createWorker ?? createDefaultWorker;
@@ -135,7 +135,11 @@ export function startBrowserRender(
         ),
       );
     }, timeoutMs);
-    worker.postMessage({ markdown, assetBaseUrl: options.assetBaseUrl });
+    worker.postMessage({
+      markdown,
+      assetBaseUrl: options.assetBaseUrl,
+      documentTitle: options.documentTitle,
+    });
   });
 
   return {
