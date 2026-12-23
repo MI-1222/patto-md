@@ -9,10 +9,10 @@ import {
 import {
   createUserToken,
   deleteUserToken,
-  fetchCurrentUser,
   fetchUserTokens,
   getApiBaseUrl,
 } from '../../lib/api';
+import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import { isUnauthorizedError } from '../../lib/api/errors';
 import { KeyIcon } from '../svg/ActionIcons';
 import { TokenCreateModal } from './TokenCreateModal';
@@ -74,7 +74,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
     try {
       let user = currentUserRef.current;
       if (!user) {
-        user = await fetchCurrentUser(apiBaseUrl);
+        user = await fetchCurrentUserShared(apiBaseUrl);
         currentUserRef.current = user;
         setCurrentUser(user);
       }

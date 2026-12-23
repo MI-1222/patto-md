@@ -7,7 +7,7 @@ import {
 import {
   fetchCurrentUserShared,
   fetchDocumentOwnershipShared,
-} from './sharedSessionRequests';
+} from '../api/sharedSessionRequests';
 
 /** 文書の編集の権限の判定結果。 */
 export interface DocumentEditAccess {

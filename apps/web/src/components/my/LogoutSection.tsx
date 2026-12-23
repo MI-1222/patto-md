@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import type { AuthUser } from '@patto-md/shared';
-import { fetchCurrentUser, getApiBaseUrl, logout } from '../../lib/api';
+import { getApiBaseUrl, logout } from '../../lib/api';
+import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 
 /** ログアウトの欄の `props` 定義。 */
 export interface LogoutSectionProps {
@@ -42,7 +43,7 @@ export const LogoutSection: React.FC<LogoutSectionProps> = ({
       return;
     }
     let cancelled = false;
-    void fetchCurrentUser(apiBaseUrl)
+    void fetchCurrentUserShared(apiBaseUrl)
       .then((user) => {
         if (!cancelled) {
           setLoggedIn(user !== null);

@@ -13,12 +13,8 @@ import {
   type DocumentListItem,
   type DocumentListResponse,
 } from '@patto-md/shared';
-import {
-  claimDocument,
-  fetchCurrentUser,
-  fetchDocuments,
-  getApiBaseUrl,
-} from '../../lib/api';
+import { claimDocument, fetchDocuments, getApiBaseUrl } from '../../lib/api';
+import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import {
   getMyDocumentIds,
   removeMyDocumentId,
@@ -373,7 +369,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       try {
         if (tab === 'mine') {
           const activeUser =
-            user !== undefined ? user : await fetchCurrentUser();
+            user !== undefined ? user : await fetchCurrentUserShared();
           if (user === undefined) {
             setCurrentUser(activeUser);
           }
@@ -566,7 +562,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     if (initialUser !== undefined) {
       setCurrentUser(initialUser);
     } else if (targetTab !== 'mine') {
-      fetchCurrentUser()
+      fetchCurrentUserShared()
         .then((user) => {
           setCurrentUser(user);
         })
