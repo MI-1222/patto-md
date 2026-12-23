@@ -1394,12 +1394,16 @@ describe('DocumentActionBar の文書の整理', () => {
   });
 
   it('自分のフォルダの取得に失敗したときは、フォルダの管理者として扱わない。', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     stubApi({ user: USER, isOwner: false });
     fetchOwnedFolders.mockRejectedValue(new Error('失敗'));
     await renderBar();
 
     expect(fetchOwnedFolders).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      'フォルダの管理者かの確認に失敗。',
+      expect.any(Error),
+    );
     expect(buttonLabels()).not.toContain('整理');
   });
 

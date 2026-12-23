@@ -42,7 +42,6 @@ import {
   removeDocumentTokens,
   type DocumentTokenRole,
 } from '../../lib/storage';
-import { fetchOwnedFolders } from '../../lib/api/folderAdmin';
 import {
   addMyDocumentId,
   removeMyDocumentId,
@@ -59,6 +58,7 @@ import { formatDate } from '../../lib/format/dateTime';
 import { LOGIN_MODAL_TITLE_ID } from '../../lib/ui/elementIds';
 import { LIVE_REGION_REANNOUNCE_DELAY_MS } from '../../lib/ui/liveRegion';
 import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
+import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
@@ -231,15 +231,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
   /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
   const [isAuthResolved, setIsAuthResolved] = useState(false);
-  /**
-   * ログイン中のアカウントが、文書の所属先のフォルダの管理者かを確認した結果。未確認なら `null`。
-   * 自分のフォルダの一覧に所属先が含まれるときだけ管理者とする。確かめられない場合は管理者にしない。
-   */
-  const [folderAdminCheck, setFolderAdminCheck] = useState<{
-    user: AuthUser | null;
-    folderId: string | undefined;
-    isAdmin: boolean;
-  } | null>(null);
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
@@ -336,34 +327,29 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     folderId !== undefined &&
     tokenRole !== 'edit' &&
     !isSessionOwner;
-  /** 確認した結果が、いまのユーザーとフォルダのもので、管理者である場合に限り真。 */
-  const isFolderAdmin =
-    needsFolderAdminCheck &&
-    folderAdminCheck?.user === currentUser &&
-    folderAdminCheck.folderId === folderId &&
-    folderAdminCheck.isAdmin;
+  // 鍵にフォルダの ID を含め、所属先が変わったら一覧を取り直す。前の判定は持ち越さない。
+  const { folders: ownedFolders, error: folderAdminError } = useOwnedFolders(
+    undefined,
+    needsFolderAdminCheck,
+    needsFolderAdminCheck
+      ? JSON.stringify([
+          currentUser.provider,
+          currentUser.providerUserId,
+          folderId,
+        ])
+      : '',
+  );
+  /**
+   * ログイン中のアカウントが、文書の所属先のフォルダの管理者か。
+   * 自分のフォルダの一覧に所属先が含まれるときだけ真。確かめられない場合は管理者にしない。
+   */
+  const isFolderAdmin = ownedFolders.some((item) => item.id === folderId);
 
   useEffect(() => {
-    if (!needsFolderAdminCheck) return;
-    let isCancelled = false;
-    /** 確認の結果を、確認したユーザーとフォルダを添えて持つ。 */
-    const settle = (isAdmin: boolean) => {
-      if (!isCancelled) {
-        setFolderAdminCheck({ user: currentUser, folderId, isAdmin });
-      }
-    };
-    fetchOwnedFolders()
-      .then((items) => settle(items.some((item) => item.id === folderId)))
-      .catch((error) => {
-        console.warn('フォルダの管理者かの確認に失敗。', error);
-        settle(false);
-      });
-    return () => {
-      isCancelled = true;
-      // 条件が変わった後に、前の結果で権限を与えないように捨てる。
-      setFolderAdminCheck(null);
-    };
-  }, [needsFolderAdminCheck, currentUser, folderId]);
+    if (folderAdminError !== null) {
+      console.warn('フォルダの管理者かの確認に失敗。', folderAdminError);
+    }
+  }, [folderAdminError]);
 
   /** 添付があり、本文に同梱できる画像がある場合に真。 */
   const canDownloadArchive = attachments.length > 0 && hasArchivableImages;
