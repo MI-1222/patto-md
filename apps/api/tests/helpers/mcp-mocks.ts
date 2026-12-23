@@ -9,14 +9,11 @@ import type { AppEnv, AuthenticatedDocument } from '../../src/types.ts';
 
 /** テスト用 PAT トークン(正規仕様のBase62 43文字エントロピー)。 */
 export const TEST_VALID_PAT_ALL = generatePat();
-
 export const TEST_VALID_PAT_READ_ONLY = generatePat();
-
 export const TEST_VALID_PAT_USER_B = generatePat();
 
 /** テスト用ユーザー識別子。 */
 export const USER_A_ID = 'github:123456';
-
 export const USER_B_ID = 'github:999999';
 
 /** テスト用 R2 モックストレージ。 */

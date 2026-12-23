@@ -18,11 +18,8 @@ import {
 
 describe('フォルダのページ(`FolderPageContainer`)', () => {
   let container: HTMLDivElement;
-
   let root: Root;
-
   let fetchMock: ReturnType<typeof vi.fn>;
-
   /** URL ごとの応答。`fetchMock` が参照する。 */
   let routes: Record<string, () => Response | Promise<Response>>;
 
