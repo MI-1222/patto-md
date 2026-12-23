@@ -582,6 +582,7 @@ describe('DocumentActionBar の描画', () => {
       expect(modal).toBeInstanceOf(HTMLDialogElement);
 
       await act(async () => {
+        modal?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
         modal?.click();
       });
 

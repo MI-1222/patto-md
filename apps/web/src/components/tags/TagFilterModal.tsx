@@ -7,7 +7,6 @@ import {
   type FC,
   type FormEvent,
   type KeyboardEvent,
-  type MouseEvent,
 } from 'react';
 import {
   MAX_TAG_COUNT_LIMIT,
@@ -31,6 +30,7 @@ import {
   getTagCandidates,
   type TagCandidateScope,
 } from '../../lib/documents/tagCandidateCache';
+import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 
 /** タグの絞り込みのモーダルの `props` 定義。 */
 export interface TagFilterModalProps {
@@ -110,21 +110,13 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     status: 'loading',
   });
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  // 削除の通信中は、閉じない。閉じると、削除の結果を呼び出し側へ伝えられなくなる。
+  const { dialogRef, dialogProps } = useNativeDialog(true, isRemoving);
   /** 削除の確認の「取り消す」。確認を出したときにフォーカスを移す。 */
   const cancelRemovalRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (pendingRemoval !== null) cancelRemovalRef.current?.focus();
   }, [pendingRemoval]);
-  /** 押下を始めた対象が `<dialog>` 自身(カードの外側)だったか。 */
-  const pressStartedOnBackdropRef = useRef(false);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) {
-      dialog.showModal();
-    }
-  }, []);
 
   /** 範囲の候補を、覚えていなければ 1 回だけ取得する。 */
   const loadCandidates = useCallback(() => {
@@ -252,20 +244,6 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     );
   };
 
-  const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
-    if (
-      event.target === event.currentTarget &&
-      pressStartedOnBackdropRef.current &&
-      !isRemoving
-    ) {
-      event.currentTarget.close();
-    }
-  };
-
-  const handleDialogMouseDown = (event: MouseEvent<HTMLDialogElement>) => {
-    pressStartedOnBackdropRef.current = event.target === event.currentTarget;
-  };
-
   const tabClass = (target: ModalTab) =>
     `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
       tab === target
@@ -275,15 +253,9 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
 
   return (
     <dialog
-      ref={dialogRef}
+      {...dialogProps}
       aria-labelledby={TITLE_ID}
       onClose={onClose}
-      // 削除の通信中は、Esc でも閉じない。閉じると、削除の結果を呼び出し側へ伝えられなくなる。
-      onCancel={(event) => {
-        if (isRemoving) event.preventDefault();
-      }}
-      onClick={handleDialogClick}
-      onMouseDown={handleDialogMouseDown}
       className="m-auto w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-0 text-neutral-100 shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[80vh] flex-col">

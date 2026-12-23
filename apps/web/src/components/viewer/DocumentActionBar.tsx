@@ -61,6 +61,7 @@ import { useResettableTimeout } from '../../lib/ui/useResettableTimeout';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
 import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
+import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentDeleteModal = lazy(() =>
@@ -235,26 +236,16 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
-  /** ログインのモーダルの `<dialog>` 要素。 */
-  const loginDialogRef = useRef<HTMLDialogElement>(null);
+  const { dialogRef: loginDialogRef, dialogProps: loginDialogProps } =
+    useNativeDialog(openDialog === 'login');
   /** ログインのモーダルで最初に操作するリンク。開いたときにフォーカスを移す。 */
   const firstLoginLinkRef = useRef<HTMLAnchorElement>(null);
 
-  /**
-   * ログインのモーダルを描画したら、`showModal()` で開き、最初のリンクへフォーカスを移す。
-   *
-   * モーダルとして開くため、最上位のレイヤーに出て、祖先の `backdrop-filter` の影響を受けない。
-   * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
-   */
+  /** ログインのモーダルが開いたら、最初のリンクへフォーカスを移す。 */
   useEffect(() => {
-    const dialog = loginDialogRef.current;
-    if (openDialog !== 'login' || !dialog) {
-      return;
+    if (openDialog === 'login') {
+      firstLoginLinkRef.current?.focus();
     }
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-    firstLoginLinkRef.current?.focus();
   }, [openDialog]);
 
   /**
@@ -267,21 +258,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     setOpenDialog(null);
     claimButtonRef.current?.focus();
   }, []);
-
-  /**
-   * ログインのモーダルの背景のクリックで、モーダルを閉じる。
-   *
-   * `<dialog>` は画面全体を覆うため、対象が `<dialog>` 自身のクリックはカードの外側にあたる。
-   * カードの中のクリックでは閉じない。閉じた後の処理は `close` イベントの経路に任せる。
-   */
-  const handleLoginDialogClick = useCallback(
-    (event: React.MouseEvent<HTMLDialogElement>) => {
-      if (event.target === event.currentTarget) {
-        event.currentTarget.close();
-      }
-    },
-    [],
-  );
 
   useEffect(() => {
     consumeTokenFromUrlHash(documentId);
@@ -985,10 +961,9 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
       {openDialog === 'login' && (
         <dialog
-          ref={loginDialogRef}
+          {...loginDialogProps}
           aria-labelledby={LOGIN_MODAL_TITLE_ID}
           onClose={handleLoginDialogClose}
-          onClick={handleLoginDialogClick}
           className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
           <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">

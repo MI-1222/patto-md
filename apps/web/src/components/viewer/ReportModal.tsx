@@ -1,12 +1,4 @@
-import {
-  useState,
-  useEffect,
-  useRef,
-  type FC,
-  type FormEvent,
-  type MouseEvent,
-  type SyntheticEvent,
-} from 'react';
+import { useState, useEffect, useRef, type FC, type FormEvent } from 'react';
 import {
   ABUSE_REPORT_REASONS,
   ABUSE_REPORT_REASON_LABELS,
@@ -27,6 +19,7 @@ import {
   REPORT_MODAL_TITLE_ID,
 } from '../../lib/ui/elementIds';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
+import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 
 /** `ReportModal` コンポーネントのプロパティ定義。 */
 export interface ReportModalProps {
@@ -64,10 +57,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   const openButtonRef = useRef<HTMLButtonElement>(null);
   /** 通報済みの表示。通報の完了後は開くボタンが無くなるため、モーダルを閉じたときのフォーカスの戻り先にする。 */
   const reportedStatusRef = useRef<HTMLSpanElement>(null);
-  /** 通報モーダルの `<dialog>` 要素。 */
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  /** 押下を始めた対象が `<dialog>` 自身 (カードの外側) だったかどうか。 */
-  const isPressStartedOnBackdropRef = useRef(false);
+  const { dialogRef, dialogProps } = useNativeDialog(isOpen, isSubmitting);
   /** 通報の完了後に、モーダルを自動で閉じるタイマー。 */
   const closeTimeout = useResettableTimeout();
 
@@ -75,22 +65,6 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   useEffect(() => {
     setIsReported(isDocumentReported(documentId));
   }, [documentId]);
-
-  /**
-   * モーダルを描画したら、`showModal()` で開く。
-   *
-   * モーダルとして開くため、最上位のレイヤーに出て、祖先の `overflow` や `backdrop-filter` の影響を受けない。
-   * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
-   */
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!isOpen || !dialog) {
-      return;
-    }
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  }, [isOpen]);
 
   /**
    * モーダルの `close` イベントで、モーダルを描画から外し、開いたボタンへフォーカスを戻す。
@@ -105,33 +79,6 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
     }
     setIsOpen(false);
     (openButtonRef.current ?? reportedStatusRef.current)?.focus();
-  };
-
-  /** 送信中の Esc キーによる `cancel` を取り消し、モーダルを開いたままにする。 */
-  const handleDialogCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
-    if (isSubmitting) {
-      event.preventDefault();
-    }
-  };
-
-  /**
-   * モーダルの背景のクリックで、モーダルを閉じる。
-   *
-   * `<dialog>` は画面全体を覆うため、対象が `<dialog>` 自身のクリックはカードの外側にあたる。
-   * 送信中は閉じない。
-   */
-  const handleDialogClick = (event: MouseEvent<HTMLDialogElement>) => {
-    const isBackdropClick =
-      event.target === event.currentTarget &&
-      isPressStartedOnBackdropRef.current;
-    if (isBackdropClick && !isSubmitting) {
-      event.currentTarget.close();
-    }
-  };
-
-  /** 押下の開始位置を記録する。入力欄の文字選択のドラッグが背景の上で終わったときに、誤って閉じないための判定に使う。 */
-  const handleDialogMouseDown = (event: MouseEvent<HTMLDialogElement>) => {
-    isPressStartedOnBackdropRef.current = event.target === event.currentTarget;
   };
 
   // モーダルオープン時の状態リセット。
@@ -215,12 +162,9 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
       */}
       {isOpen && (
         <dialog
-          ref={dialogRef}
+          {...dialogProps}
           aria-labelledby={REPORT_MODAL_TITLE_ID}
           onClose={handleDialogClose}
-          onCancel={handleDialogCancel}
-          onMouseDown={handleDialogMouseDown}
-          onClick={handleDialogClick}
           className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-neutral-950/80 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
           <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
