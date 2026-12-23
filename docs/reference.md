@@ -1,6 +1,6 @@
 # リファレンス
 
-上限値, レート制限, REST API の一覧である。値は`packages/shared/src/constants/limits.ts`と`apps/api`の実装による。
+上限値, レート制限, REST API の一覧である。値は`packages/shared/src/constants/`と`apps/api`の実装による。
 
 ## 上限値
 

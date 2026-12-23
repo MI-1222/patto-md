@@ -25,6 +25,10 @@ export default {
     excludeExternals: true,
     // `@throws {型}` の型名を出力に残す。
     preservedTypeAnnotationTags: ['@throws'],
+    // ディレクトリごとの README を、フォルダの並びに合わせて出力する。
+    // パッケージのルートの README は、指定しなくてもパッケージのページになる。
+    // `src` の外の README も含める。含めないと、リンクの先が Markdown のコピーになる。
+    projectDocuments: ['{src,scripts,tests/helpers}/**/README.md'],
   },
   readme: 'README.md',
   projectDocuments: ['docs/*.md'],

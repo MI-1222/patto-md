@@ -91,7 +91,7 @@ export async function handleViewerShell(
   const { document } = result;
   let html: string;
   try {
-    // 説明の抽出と先頭画像の検出には、本文の先頭だけを使う。本文の全体は、殻の経路では読まない。
+    // 説明の抽出には、本文の先頭だけを使う。本文の全体は、静的な HTML を返す経路では読まない。
     const ogp = resolveDocumentOgp(
       { ...document, content: document.excerpt ?? document.content },
       { currentUrl: url, assetBaseUrl: apiBaseUrl },

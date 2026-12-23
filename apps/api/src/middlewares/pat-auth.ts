@@ -100,7 +100,8 @@ export function requirePatScope(
  * CLI 等の外部連携クライアントと判定して Turnstile ボット検証をバイパスする。
  * トークン未指定時と、文書の編集用・更新用のトークン (能力トークン) の指定時は、
  * Web ブラウザからのアクセスとして Turnstile ボット検証を実行する。
- * 能力トークンは、無期限の署名に限り後続の処理が照合し、それ以外では使わない。
+ * 能力トークンは、無期限の署名と、匿名の作成を禁止する設定 (`ALLOW_ANONYMOUS_UPLOAD`) での署名に限り、
+ * 後続の処理が照合し、それ以外では使わない。
  *
  * @param requiredScope - PAT 指定時に要求されるスコープ名(既定値: `documents:write`)。
  * @returns Hono ミドルウェアハンドラー。

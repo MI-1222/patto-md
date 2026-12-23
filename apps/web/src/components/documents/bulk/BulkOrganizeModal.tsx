@@ -46,7 +46,8 @@ export interface BulkOrganizeModalProps {
  *
  * - フォルダ: 既定は「今のまま」。選んだフォルダへ全文書を移すか、フォルダから外す。
  * - タグ: 「付けるタグ」を全文書へ加え、「外すタグ」を全文書から除く。文書ごとの今のタグは保つ。
- * - 整理は 1 件ずつ API を呼ぶ。変わらない文書は呼ばない。一部が失敗した場合は、失敗した文書だけをやり直せる。
+ * - 整理は文書ごとに API を呼ぶ (同時に `DEFAULT_BULK_CONCURRENCY` 件まで)。
+ *   変わらない文書は呼ばない。一部が失敗した場合は、失敗した文書だけをやり直せる。
  */
 export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
   documents,

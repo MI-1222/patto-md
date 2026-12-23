@@ -1,0 +1,53 @@
+# components/my
+
+マイページ (`/my`) の画面です。同時編集で使う表示名の編集、外部連携用のパーソナルアクセストークン (PAT) の管理、ログアウトをまとめます。
+
+## ファイル
+
+| ファイル              | 内容                                                        |
+| :-------------------- | :---------------------------------------------------------- |
+| `MyPageContainer.tsx` | マイページ全体の構成と、旧 `/my` のリンクの文書一覧への転送 |
+| `ProfileSection.tsx`  | 表示名の編集と保存                                          |
+| `LogoutSection.tsx`   | この端末のログアウト                                        |
+| `index.ts`            | `MyPageContainer` の再エクスポート                          |
+
+## 関係図
+
+実線の矢印は import の向き、ラベル付きの点線は通信です。各要素は、このディレクトリを青の太い枠、ほかの場所を灰色の点線の枠で表します。
+
+```mermaid
+flowchart LR
+  Page["pages/my/index.astro"]:::ext
+  Index["index.ts"]:::own
+  Container["MyPageContainer"]:::own
+  Profile["ProfileSection"]:::own
+  Logout["LogoutSection"]:::own
+  Tokens["tokens/"]:::ext
+  Api["API（apps/api）"]:::ext
+
+  Page --> Index
+  Index --> Container
+  Container --> Profile
+  Container --> Logout
+  Container --> Tokens
+  Profile -. "HTTP" .-> Api
+  Logout -. "HTTP" .-> Api
+
+  classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
+  classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
+```
+
+## 担当する範囲
+
+- 表示名の取得、検査、保存、消去
+- ログアウトの操作
+
+## 担当しない範囲
+
+- トークンの発行と管理、ログインの案内は `components/tokens/`
+- 自分の文書の一覧は、文書一覧の画面 (`/documents?mine=1`、`components/documents/`)
+
+## 注意
+
+- ページは静的な HTML (`prerender = true`) で、この画面はブラウザだけで描画します (`client:only`)
+- テストは `__tests__/` にあります

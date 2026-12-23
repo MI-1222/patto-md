@@ -38,7 +38,8 @@ export interface BulkRenewModalProps {
  *
  * 初期の選択は、どの文書の有効期限も縮めない期間にする。ただし、無期限にするのは無期限の文書があるときだけで、
  * 残りが 30 日を超える文書 (時計のずれなど) は 30 日間にする。選んだ期間で有効期限が短くなる文書があれば、その件数を警告する。
- * 再公開は 1 件ずつ API を呼ぶ。一部が失敗した場合は、失敗した文書だけをやり直せる。
+ * 再公開は文書ごとに API を呼ぶ (同時に `DEFAULT_BULK_CONCURRENCY` 件まで)。
+ * 一部が失敗した場合は、失敗した文書だけをやり直せる。
  */
 export const BulkRenewModal: FC<BulkRenewModalProps> = ({
   documents,
