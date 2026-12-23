@@ -1383,6 +1383,22 @@ describe('DocumentActionBar の文書の整理', () => {
     expect(buttonLabels()).not.toContain('編集');
   });
 
+  it('所属先のフォルダが変わったら、前のフォルダの管理者の判定を持ち越さない。', async () => {
+    stubApi({ user: USER, isOwner: false });
+    fetchOwnedFolders.mockResolvedValue([{ id: 'folder-1' }]);
+    await renderBar();
+    expect(buttonLabels()).toContain('整理');
+
+    // 次の確認が終わらない間。
+    fetchOwnedFolders.mockReturnValue(new Promise(() => {}));
+    await renderBar({ folder: { ...FOLDER, id: 'folder-2' } });
+    expect(buttonLabels()).not.toContain('整理');
+
+    // 元のフォルダに戻っても、確認が終わるまでは管理者として扱わない。
+    await renderBar();
+    expect(buttonLabels()).not.toContain('整理');
+  });
+
   it('所有者でも所属先のフォルダの管理者でもないログイン中の閲覧者には、「整理」を出さない。', async () => {
     stubApi({ user: USER, isOwner: false });
     fetchOwnedFolders.mockResolvedValue([{ id: 'other-folder' }]);

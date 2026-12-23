@@ -215,8 +215,8 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const [showLoginModal, setShowLoginModal] = useState(false);
   /** 実行中のダウンロード。実行中は、どちらのダウンロードも受け付けない。 */
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
-  /** 本文が参照する添付があり、画像を同梱した zip を作れるか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
-  const [canDownloadArchive, setCanDownloadArchive] = useState(false);
+  /** 本文が、同梱できる添付の画像を参照しているか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
+  const [hasArchivableImages, setHasArchivableImages] = useState(false);
 
   /** 整理のモーダルを開いているか。 */
   const [showOrganize, setShowOrganize] = useState(false);
@@ -227,10 +227,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
   const [isAuthResolved, setIsAuthResolved] = useState(false);
   /**
-   * ログイン中のアカウントが、文書の所属先のフォルダの管理者であるか。
-   * 自分のフォルダの一覧に所属先が含まれるときだけ `true` になる。確かめられない場合は `false` のままとする。
+   * ログイン中のアカウントが、文書の所属先のフォルダの管理者かを確認した結果。未確認なら `null`。
+   * 自分のフォルダの一覧に所属先が含まれるときだけ管理者とする。確かめられない場合は管理者にしない。
    */
-  const [isFolderAdmin, setIsFolderAdmin] = useState(false);
+  const [folderAdminCheck, setFolderAdminCheck] = useState<{
+    user: AuthUser | null;
+    folderId: string | undefined;
+    isAdmin: boolean;
+  } | null>(null);
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
@@ -319,58 +323,64 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   }, [documentId]);
 
   const folderId = folder?.id;
+  // 所有者として整理できる場合は、フォルダの管理者かを確かめる必要が無い。
+  // 所有者の照会が済む前に確かめると、所有者にも余分な取得をしてしまうため、済むまで待つ。
+  const needsFolderAdminCheck =
+    isAuthResolved &&
+    currentUser !== null &&
+    folderId !== undefined &&
+    tokenRole !== 'edit' &&
+    !isSessionOwner;
+  /** 確認した結果が、いまのユーザーとフォルダのもので、管理者である場合に限り真。 */
+  const isFolderAdmin =
+    needsFolderAdminCheck &&
+    folderAdminCheck?.user === currentUser &&
+    folderAdminCheck.folderId === folderId &&
+    folderAdminCheck.isAdmin;
+
   useEffect(() => {
-    // 所有者として整理できる場合は、フォルダの管理者かを確かめる必要が無い。
-    // 所有者の照会が済む前に確かめると、所有者にも余分な取得をしてしまうため、済むまで待つ。
-    if (
-      !isAuthResolved ||
-      !currentUser ||
-      !folderId ||
-      tokenRole === 'edit' ||
-      isSessionOwner
-    ) {
-      setIsFolderAdmin(false);
-      return;
-    }
+    if (!needsFolderAdminCheck) return;
     let isCancelled = false;
+    /** 確認の結果を、確認したユーザーとフォルダを添えて持つ。 */
+    const settle = (isAdmin: boolean) => {
+      if (!isCancelled) {
+        setFolderAdminCheck({ user: currentUser, folderId, isAdmin });
+      }
+    };
     fetchOwnedFolders()
-      .then((items) => {
-        if (!isCancelled) {
-          setIsFolderAdmin(items.some((item) => item.id === folderId));
-        }
-      })
+      .then((items) => settle(items.some((item) => item.id === folderId)))
       .catch((error) => {
         console.warn('フォルダの管理者かの確認に失敗。', error);
-        if (!isCancelled) {
-          setIsFolderAdmin(false);
-        }
+        settle(false);
       });
     return () => {
       isCancelled = true;
+      // 条件が変わった後に、前の結果で権限を与えないように捨てる。
+      setFolderAdminCheck(null);
     };
-  }, [isAuthResolved, currentUser, folderId, tokenRole, isSessionOwner]);
+  }, [needsFolderAdminCheck, currentUser, folderId]);
+
+  /** 添付があり、本文に同梱できる画像がある場合に真。 */
+  const canDownloadArchive = attachments.length > 0 && hasArchivableImages;
 
   useEffect(() => {
     let isCancelled = false;
     // 添付が無い文書は、解析のライブラリを読み込まずに、zip を作れないと決める。
-    if (attachments.length === 0) {
-      setCanDownloadArchive(false);
-      return;
-    }
+    if (attachments.length === 0) return;
     void import('../../lib/download/archive')
       .then(({ hasArchivableAssets }) =>
         hasArchivableAssets(rawMarkdown, attachments),
       )
       .then((canArchive) => {
         if (!isCancelled) {
-          setCanDownloadArchive(canArchive);
+          setHasArchivableImages(canArchive);
         }
       })
       .catch((error) => {
         // 判定できない場合は、zip のボタンを出さず、Markdown のダウンロードだけにする。
         console.warn('画像を同梱できるかの判定に失敗。', error);
         if (!isCancelled) {
-          setCanDownloadArchive(false);
+          setHasArchivableImages(false);
         }
       });
     return () => {
