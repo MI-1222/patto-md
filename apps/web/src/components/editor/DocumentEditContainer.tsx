@@ -1,31 +1,15 @@
-import { useState, useEffect, useRef, useCallback, type FC } from 'react';
+import { useState, useRef, useCallback, type FC } from 'react';
+import { flushSync } from 'react-dom';
 import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
 import { MAX_TITLE_LENGTH, MAX_TOTAL_FILE_SIZE } from '@patto-md/shared';
 import { getDocumentTokens } from '../../lib/storage';
-import { fetchDocument, isDocumentModifiedError } from '../../lib/api';
+import { isDocumentModifiedError } from '../../lib/api';
 import { isTokenRejectedError } from '../../lib/api/errors';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
   UnresolvedImagesError,
 } from '../../lib/api/pipeline/update';
-import {
-  findDanglingAssetReferences,
-  remapAssetKeys,
-} from '../../lib/merge/assetReferences';
-import { mergeAttachments } from '../../lib/merge/mergeAttachments';
-import {
-  countSeparatorLines,
-  hasConflictMarkers,
-  mergeText,
-  renderMergedText,
-} from '../../lib/merge/mergeText';
-import {
-  startDiff,
-  WORKER_MAX_EDIT_LENGTH,
-  WORKER_TIMEOUT_MS,
-} from '../../lib/revisions/diffClient';
-import type { DiffResult } from '../../lib/revisions/diff';
 import { useNarrowLayout } from '../../lib/collab/useViewOnlyDevice';
 import {
   PREVIEW_ARTICLE_CLASS,
@@ -41,67 +25,18 @@ import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
 import { UpdateConflictPanel } from './UpdateConflictPanel';
 import { ManualTokenGate } from './ManualTokenGate';
 import { useEditAuthorization } from './useEditAuthorization';
+import {
+  useUpdateConflict,
+  type ConflictResolution,
+} from './useUpdateConflict';
 
 /** 無効なトークンを破棄した後に、所有者として編集を続けられる場合に、編集画面で表示する案内。 */
 const TOKEN_REPLACED_BY_SESSION_NOTICE =
   '保存済みのトークンが無効でした。ログイン中のアカウントで編集を続けます。内容は保存されていないため、もう一度保存してください。';
 
-/** 最新の本文の取得を待つ時間の上限 (ミリ秒)。応答が無い間も編集が止まったままにならないようにする。 */
-const LATEST_DOCUMENT_FETCH_TIMEOUT_MS = 20_000;
-
-/**
- * 最新の本文の取得に使う `fetch`。
- * 公開文書の応答には、短い間のキャッシュが付く。古い更新日時を受け取ると、統合の後の保存が、再び断られるため、
- * キャッシュを使わずに取得する。
- */
-const fetchWithoutCache: typeof fetch = (input, init) =>
-  fetch(input, {
-    ...init,
-    cache: 'no-store',
-    signal: AbortSignal.timeout(LATEST_DOCUMENT_FETCH_TIMEOUT_MS),
-  });
-
 /** 衝突の印が残ったまま保存しようとしたときの案内。 */
 const CONFLICT_MARKERS_REMAIN_MESSAGE =
   '本文に、衝突の印 (<<<<<<<、=======、>>>>>>> の行) が残っています。どちらの内容を残すかを決めて、印の行を消してから、保存してください。';
-
-/** 統合を取り込んだ後に表示する案内。 */
-const MERGE_APPLIED_NOTICE =
-  '統合した本文を取り込みました。内容を確かめてから、保存してください。';
-
-/** 衝突の印を含む統合を取り込んだ後に表示する案内。 */
-const MERGE_APPLIED_WITH_CONFLICT_NOTICE =
-  '統合した本文を取り込みました。衝突した箇所には印が入っています。印の行を消して、残す内容を決めてから、保存してください。';
-
-/** 更新の競合の統合の確認の、確認文。 */
-const KEEP_MINE_CONFIRM_MESSAGE =
-  '最新の本文に加えられた変更が、保存すると失われます。自分の本文で上書きする編集を続けますか？';
-
-/** 最新の本文を採用する確認の、確認文。 */
-const USE_LATEST_CONFIRM_MESSAGE =
-  '自分の編集が破棄されます。最新の本文を採用しますか？';
-
-/** 更新が、編集の元にした版の後の更新のために断られたときに、統合の方法を選ばせるための状態。 */
-interface UpdateConflictState {
-  /** 取得した最新の文書。取り込むと、編集の元にした版になる。 */
-  latest: DocumentResponse;
-  /** キーを付け替えた、自分の本文。自分の本文で上書きするときに使う。 */
-  mineText: string;
-  /** 統合した本文。衝突の印を含みうる。 */
-  mergedText: string;
-  /** 統合した題名。 */
-  mergedTitle: string;
-  /** 統合した添付。 */
-  mergedAttachments: ExistingAttachmentItem[];
-  /** 衝突の数。 */
-  conflictCount: number;
-  /** 最新の本文から自分の本文への差分。求められなかった場合は `null`。 */
-  diff: DiffResult | null;
-  /** 題名について知らせる文。 */
-  titleNotice: string | null;
-  /** 統合した本文と自分の本文が参照する、統合した添付に無いキー。 */
-  danglingAssetKeys: string[];
-}
 
 /** `DocumentEditContainer` コンポーネントのプロパティ定義。 */
 export interface DocumentEditContainerProps {
@@ -157,41 +92,29 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   // 保存で使うトークンは使い捨てのため、保存の開始時に取り出して、ウィジェットをリセットする。
   const { widgetProps: turnstileProps, take: takeTurnstileToken } =
     useTurnstileToken();
-  /** 更新の競合の最新の本文を取得し、統合を計算している間か。この間は、離脱の警告を保つ。 */
-  const [isOpeningConflict, setIsOpeningConflict] = useState<boolean>(false);
-  /** 更新の競合の統合の状態。競合が無ければ `null`。 */
-  const [conflict, setConflict] = useState<UpdateConflictState | null>(null);
-  /** 統合を取り込んだ後の案内。 */
-  const [mergeNotice, setMergeNotice] = useState<string | null>(null);
-  /** 衝突の印を含む統合を取り込んだか。取り込んだ場合は、印が残る間、保存を止める。 */
-  const [hasImportedConflict, setHasImportedConflict] =
-    useState<boolean>(false);
-  /**
-   * 衝突を取り込んだ直後の、衝突の印を除いた区切りの行 (`=======`) の数。
-   * 利用者が開始と終了の行だけを消した場合に、残った区切りの行を、印の消し忘れとして検出する基準にする。
-   */
-  const [allowedSeparatorCount, setAllowedSeparatorCount] = useState<number>(0);
-  /** 区切りの行の消し忘れを検査中か。印を解消したら止める。解消の後に書いた見出しの下線を、印と取り違えないためである。 */
-  const [isSeparatorCheckActive, setIsSeparatorCheckActive] =
-    useState<boolean>(false);
-  /** 本文の入力欄へのフォーカスの要求。値が増えるたびに、描画の後でフォーカスを移す。 */
-  const [focusEditorRequest, setFocusEditorRequest] = useState<number>(0);
-
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const {
+    conflict,
+    isOpening: isOpeningConflict,
+    mergeNotice,
+    hasUnresolvedConflict,
+    open: openUpdateConflict,
+    resolve: resolveUpdateConflict,
+    close: closeUpdateConflict,
+    dismiss: dismissUpdateConflict,
+  } = useUpdateConflict({
+    documentId: initialDocument.id,
+    apiBaseUrl,
+    markdownContent,
+  });
+
   /**
    * 編集を止めているか。
    * 保存の間と、更新の競合の統合の方法を選ぶ間は、統合の元にした内容が変わらないよう、編集を受け付けない。
    */
   const isEditingLocked = isSubmitting || conflict !== null;
-
-  /** 取り込んだ衝突の印が、本文に残っているか。 */
-  const hasUnresolvedConflict =
-    hasImportedConflict &&
-    (hasConflictMarkers(markdownContent) ||
-      (isSeparatorCheckActive &&
-        countSeparatorLines(markdownContent) > allowedSeparatorCount));
 
   /** 未保存変更が存在するかどうかの判定フラグ。 */
   const isDirty =
@@ -343,197 +266,45 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   }, [isDirty, initialDocument.id]);
 
   /**
-   * 更新が、編集の元にした版の後の更新のために断られたとき、最新の本文を取得して、統合の方法を選ばせる。
-   *
-   * 本文は、編集の元にした版、自分の編集後の本文、最新の本文の 3 つで統合する。
-   * 題名は、自分が変更していれば自分のものを、していなければ最新のものを使う。
-   * 添付は、最新の一覧から、自分が外したものだけを除く。
-   *
-   * @param token - 更新に使った認可トークン。トークンを持たない所有者は `undefined`。
-   */
-  const openUpdateConflict = useCallback(
-    async (token: string | undefined) => {
-      setProgressMessage('最新の本文を取得中...');
-      setIsOpeningConflict(true);
-      try {
-        // トークンがある場合は、Cookie の閲覧用の認可と混ざらないよう、トークンだけで取得する。
-        const { document: latest } = await fetchDocument(
-          initialDocument.id,
-          apiBaseUrl,
-          fetchWithoutCache,
-          token
-            ? { token, omitCredentials: true, allowMasked: true }
-            : { includeCredentials: true, allowMasked: true },
-        );
-        if (latest.isProtected) {
-          throw new Error('最新の本文の取得が認可されませんでした。');
-        }
-
-        // 有効期限の延長などで、最新の側が添付のキーを付け替えている場合に備えて、自分の本文の参照も付け替える。
-        const mineText = remapAssetKeys(
-          markdownContent,
-          baseDocument.attachments,
-          latest.attachments,
-        );
-        const merge = mergeText(baseDocument.content, mineText, latest.content);
-        const mergedAttachments = mergeAttachments({
-          base: baseDocument.attachments,
-          mine: existingAttachments,
-          theirs: latest.attachments,
-        });
-        const mergedText = renderMergedText(merge);
-        const isMineTitleChanged = title !== baseDocument.title;
-        const isLatestTitleChanged = latest.title !== baseDocument.title;
-        let titleNotice: string | null = null;
-        if (
-          isMineTitleChanged &&
-          isLatestTitleChanged &&
-          title !== latest.title
-        ) {
-          titleNotice = `題名は、自分の編集を残します。最新の題名は「${latest.title}」です。`;
-        } else if (!isMineTitleChanged && isLatestTitleChanged) {
-          titleNotice = '題名は、最新の題名に更新します。';
-        }
-
-        // 差分が大きすぎる場合は、差分を示さずに、統合の方法だけを選ばせる。
-        let diff: DiffResult | null = null;
-        try {
-          diff = await startDiff(latest.content, mineText, {
-            deferWordDiff: true,
-            // Web Worker で計算するため、履歴の画面と同じ上限にする。
-            maxEditLength: WORKER_MAX_EDIT_LENGTH,
-            timeoutMs: WORKER_TIMEOUT_MS,
-          }).result;
-        } catch {
-          diff = null;
-        }
-
-        setConflict({
-          latest,
-          mineText,
-          mergedText,
-          mergedTitle: isMineTitleChanged ? title : latest.title,
-          mergedAttachments,
-          conflictCount: merge.segments.filter(
-            (segment) => segment.kind === 'conflict',
-          ).length,
-          diff,
-          titleNotice,
-          // 統合した本文と、自分の本文のどちらを保存しても、添付の無い参照を知らせられるようにする。
-          danglingAssetKeys: [
-            ...new Set([
-              ...findDanglingAssetReferences(mergedText, mergedAttachments),
-              ...findDanglingAssetReferences(mineText, mergedAttachments),
-            ]),
-          ],
-        });
-        setErrorMessage(null);
-      } catch (error) {
-        console.error('最新の本文の取得エラー:', error);
-        const detail =
-          error instanceof Error ? error.message : '原因は不明です。';
-        setErrorMessage(
-          `編集の開始後に文書が更新されていたため、保存できませんでした。最新の本文の取得にも失敗しました。${detail}`,
-        );
-      } finally {
-        setIsOpeningConflict(false);
-        setIsSubmitting(false);
-      }
-    },
-    [
-      apiBaseUrl,
-      baseDocument.attachments,
-      baseDocument.content,
-      baseDocument.title,
-      existingAttachments,
-      initialDocument.id,
-      markdownContent,
-      title,
-    ],
-  );
-
-  /**
    * 統合の方法を選んだ結果を、編集の状態へ反映する。
    * 最新の文書を編集の元にした版にし、次の保存が、最新の更新日時を前提にするようにする。
    *
    * @param resolution - 選んだ方法。
    */
-  const handleResolveConflict = useCallback(
-    (resolution: 'merged' | 'mine' | 'latest') => {
-      if (!conflict) {
+  const handleResolveConflict = (resolution: ConflictResolution) => {
+    let isApplied = false;
+    // 競合の状態と編集の内容を 1 回の描画で反映し、入力欄を表示してから、フォーカスを移す。
+    flushSync(() => {
+      const applied = resolveUpdateConflict(resolution);
+      if (!applied) {
         return;
       }
-      if (resolution === 'mine' && !window.confirm(KEEP_MINE_CONFIRM_MESSAGE)) {
-        return;
-      }
-      if (
-        resolution === 'latest' &&
-        !window.confirm(USE_LATEST_CONFIRM_MESSAGE)
-      ) {
-        return;
-      }
-
-      setBaseDocument(conflict.latest);
-      if (resolution === 'merged') {
-        setTitle(conflict.mergedTitle);
-        setMarkdownContent(conflict.mergedText);
-        setExistingAttachments(conflict.mergedAttachments);
-        const hasConflict = conflict.conflictCount > 0;
-        setHasImportedConflict(hasConflict);
-        setAllowedSeparatorCount(
-          countSeparatorLines(conflict.mergedText) - conflict.conflictCount,
-        );
-        setIsSeparatorCheckActive(hasConflict);
-        setMergeNotice(
-          hasConflict
-            ? MERGE_APPLIED_WITH_CONFLICT_NOTICE
-            : MERGE_APPLIED_NOTICE,
-        );
-      } else if (resolution === 'mine') {
-        // 題名は、自分が変更していなければ最新のものを使う。
-        // 添付は、最新の側で外されたものと、付け替えられたキーを、自分の本文で上書きしても反映する。
-        setTitle(conflict.mergedTitle);
-        setMarkdownContent(conflict.mineText);
-        setExistingAttachments(conflict.mergedAttachments);
-        setHasImportedConflict(false);
-        setMergeNotice(null);
-      } else {
-        setTitle(conflict.latest.title);
-        setMarkdownContent(conflict.latest.content);
-        setExistingAttachments(conflict.latest.attachments);
+      isApplied = true;
+      setBaseDocument(applied.base);
+      setTitle(applied.title);
+      setMarkdownContent(applied.content);
+      setExistingAttachments(applied.attachments);
+      if (applied.discardsNewFiles) {
         setNewFiles([]);
-        setHasImportedConflict(false);
-        setMergeNotice(null);
       }
       setUnresolvedPaths(null);
       setAllowedMissingPaths(null);
       setErrorMessage(null);
-      setConflict(null);
       setActiveTab('edit');
-      setFocusEditorRequest((count) => count + 1);
-    },
-    [conflict],
-  );
-
-  /** 統合の方法を選ばずに、パネルを閉じる。編集を再開できるよう、本文の入力欄へフォーカスを戻す。 */
-  const handleCloseConflict = useCallback(() => {
-    setConflict(null);
-    setActiveTab('edit');
-    setFocusEditorRequest((count) => count + 1);
-  }, []);
-
-  // 印を解消したら、区切りの行の検査を止める。開始と終了の行の検査は、印が戻された場合に備えて残す。
-  useEffect(() => {
-    if (isSeparatorCheckActive && !hasUnresolvedConflict) {
-      setIsSeparatorCheckActive(false);
-    }
-  }, [isSeparatorCheckActive, hasUnresolvedConflict]);
-
-  useEffect(() => {
-    if (focusEditorRequest > 0) {
+    });
+    if (isApplied) {
       markdownTextareaRef.current?.focus();
     }
-  }, [focusEditorRequest]);
+  };
+
+  /** 統合の方法を選ばずに、パネルを閉じる。編集を再開できるよう、本文の入力欄へフォーカスを戻す。 */
+  const handleCloseConflict = () => {
+    flushSync(() => {
+      closeUpdateConflict();
+      setActiveTab('edit');
+    });
+    markdownTextareaRef.current?.focus();
+  };
 
   /** 更新パイプラインを実行してドキュメントを更新保存するハンドラー。 */
   const handleSave = useCallback(async () => {
@@ -581,8 +352,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
     setIsSubmitting(true);
     setErrorMessage(null);
-    setMergeNotice(null);
-    setConflict(null);
+    dismissUpdateConflict();
     setUnresolvedPaths(null);
     setProgressMessage('更新処理を開始中...');
     setProgressPercent(5);
@@ -615,7 +385,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       if (isDocumentModifiedError(error)) {
         // 編集中の内容は state に残る。最新の本文を取得して、統合の方法を選ばせる。
         setAllowedMissingPaths(null);
-        await openUpdateConflict(token);
+        setProgressMessage('最新の本文を取得中...');
+        const conflictError = await openUpdateConflict(token, {
+          base: baseDocument,
+          title,
+          content: markdownContent,
+          attachments: existingAttachments,
+        });
+        setErrorMessage(conflictError);
+        setIsSubmitting(false);
         return;
       }
       if (isTokenRejectedError(error)) {
@@ -644,11 +422,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     }
   }, [
     allowedMissingPaths,
-    baseDocument.expiration,
-    baseDocument.ogpImageAllowed,
-    baseDocument.updatedAt,
+    baseDocument,
     hasUnresolvedConflict,
     openUpdateConflict,
+    dismissUpdateConflict,
     title,
     markdownContent,
     initialDocument.id,
