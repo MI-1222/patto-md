@@ -122,3 +122,201 @@ describe('useMarkdownReconcile 照合の結果と元のファイルの対応', (
     });
   });
 });
+
+describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let latest: ReturnType<typeof useMarkdownReconcile>;
+  let created: string[];
+  let revoked: string[];
+
+  function Probe({ parsedFiles }: { parsedFiles: ParsedFiles }) {
+    latest = useMarkdownReconcile(parsedFiles);
+    return null;
+  }
+
+  const image: VirtualFile = {
+    file: new File(['png'], 'a.png', { type: 'image/png' }),
+    relativePath: 'a.png',
+    isSizeExceeded: false,
+    isTypeUnsupported: false,
+  };
+  const markdown = createMarkdown('doc.md', '# 文書\n\n![図](a.png)\n');
+  const assets = new Map([['a.png', image]]);
+
+  const filesWith = (
+    markdownFile: VirtualFile | null,
+    assetFiles: ParsedFiles['assetFiles'] = assets,
+  ): ParsedFiles => ({
+    markdownFile,
+    otherMarkdownFiles: [],
+    assetFiles,
+    totalSize: 0,
+  });
+
+  const render = (parsedFiles: ParsedFiles) =>
+    act(async () => {
+      root.render(<Probe parsedFiles={parsedFiles} />);
+    });
+
+  const waitForSettled = () =>
+    vi.waitFor(async () => {
+      await act(async () => {});
+      expect(latest.isResolving).toBe(false);
+    });
+
+  beforeEach(() => {
+    created = [];
+    revoked = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const url = `blob:test-${created.length}`;
+      created.push(url);
+      return url;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revoked.push(url);
+    });
+    container = document.createElement('div');
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    vi.restoreAllMocks();
+  });
+
+  /** 読み込みの完了を、呼び出し側が決められる本文を作る。 */
+  function createDeferredMarkdown(relativePath: string) {
+    const controls = {
+      resolve: (_text: string) => {},
+      reject: (_error: Error) => {},
+    };
+    const file = createMarkdown(relativePath, '');
+    Object.defineProperty(file.file, 'text', {
+      value: () =>
+        new Promise<string>((resolve, reject) => {
+          controls.resolve = resolve;
+          controls.reject = reject;
+        }),
+    });
+    return { file, controls };
+  }
+
+  it('成功すると、原文と、画像を blob URL に置き換えた本文を返す。', async () => {
+    await render(filesWith(markdown));
+    await waitForSettled();
+
+    expect(latest.markdownContent).toBe('# 文書\n\n![図](a.png)\n');
+    expect(latest.previewMarkdown).toContain('![図](blob:test-0)');
+    expect(latest.reconciliation?.isComplete).toBe(true);
+  });
+
+  it('解決中は前の結果と URL を保って公開できなくし、失敗したら URL を解放する。', async () => {
+    await render(filesWith(markdown));
+    await waitForSettled();
+    const next = createDeferredMarkdown('next.md');
+
+    await render(filesWith(next.file));
+
+    expect(latest.isResolving).toBe(true);
+    expect(latest.isReadyToPublish).toBe(false);
+    expect(latest.parseResult?.title).toBe('文書');
+    expect(latest.previewUrlMap.get('a.png')).toBe('blob:test-0');
+    expect(revoked).toEqual([]);
+
+    await act(async () => next.controls.reject(new Error('読み込みに失敗')));
+
+    expect(latest).toMatchObject({ parseResult: null, isResolving: false });
+    expect(revoked).toEqual(['blob:test-0']);
+  });
+
+  it('本文を続けて入れ替えたとき、前の本文の遅れた結果で上書きしない。', async () => {
+    const first = createDeferredMarkdown('first.md');
+    await render(filesWith(first.file));
+
+    await render(filesWith(markdown));
+    await waitForSettled();
+    await act(async () => first.controls.resolve('# 遅れた本文\n'));
+
+    expect(latest.parseResult?.title).toBe('文書');
+  });
+
+  it('本文を外すと、結果を空にして、発行した URL を解放する。', async () => {
+    await render(filesWith(markdown));
+    await waitForSettled();
+    expect(latest.previewUrlMap.get('a.png')).toBe('blob:test-0');
+    expect(latest.isReadyToPublish).toBe(true);
+
+    await render(filesWith(null));
+
+    expect(latest).toMatchObject({
+      parseResult: null,
+      markdownContent: '',
+      reconciliation: null,
+      previewMarkdown: '',
+      isResolving: false,
+      isReadyToPublish: false,
+    });
+    expect(latest.previewUrlMap.size).toBe(0);
+    expect(revoked).toEqual(['blob:test-0']);
+  });
+
+  it('外した本文を入れ直すと、解決中を経て、もう一度結果を返す。', async () => {
+    await render(filesWith(markdown));
+    await waitForSettled();
+    await render(filesWith(null));
+
+    await render(filesWith(markdown));
+    await waitForSettled();
+
+    expect(latest.parseResult?.title).toBe('文書');
+    expect(latest.previewUrlMap.get('a.png')).toBe('blob:test-1');
+  });
+
+  it('解決の途中で本文を外すと、解決中をやめ、遅れた結果を反映しない。', async () => {
+    let answer!: (text: string) => void;
+    const slow = createMarkdown('slow.md', '');
+    Object.defineProperty(slow.file, 'text', {
+      value: () =>
+        new Promise<string>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await render(filesWith(slow));
+    expect(latest.isResolving).toBe(true);
+
+    await render(filesWith(null));
+    await act(async () => answer('# 遅れた本文\n\n![図](a.png)\n'));
+
+    expect(latest).toMatchObject({ parseResult: null, isResolving: false });
+    expect(created).toEqual([]);
+  });
+
+  it('添付が変わっても、同じファイルの URL は使い回し、参照されなくなった URL は解放する。', async () => {
+    await render(filesWith(markdown));
+    await waitForSettled();
+
+    await render(filesWith(markdown, new Map(assets)));
+    await waitForSettled();
+    expect(created).toEqual(['blob:test-0']);
+    expect(revoked).toEqual([]);
+
+    await render(filesWith(markdown, new Map()));
+    await waitForSettled();
+    expect(revoked).toEqual(['blob:test-0']);
+    expect(latest.isReadyToPublish).toBe(false);
+  });
+
+  it('取り外されるときに、発行した URL を解放する。', async () => {
+    await render(filesWith(markdown));
+    await waitForSettled();
+
+    await act(async () => {
+      root.unmount();
+    });
+
+    expect(revoked).toEqual(['blob:test-0']);
+  });
+});
