@@ -185,6 +185,9 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       );
     });
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(tabs[1].id).toBe('collab-tab-preview');
+    expect(tabs[1].getAttribute('aria-controls')).toBe('collab-panel-preview');
     expect(
       container
         .querySelector('#collab-panel-preview')
