@@ -250,13 +250,37 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     it('入力を変えると変更ありを、元へ戻すと変更なしを知らせる。', async () => {
       const onDirtyChange = vi.fn();
       await render({ onDirtyChange });
-      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+      expect(onDirtyChange).not.toHaveBeenCalled();
 
       await type('#folder-settings-title', '読書会');
       expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
       await type('#folder-settings-title', '勉強会');
       expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+      // 保存できない入力も、保存していない変更として扱う。
+      await type('#folder-settings-title', '');
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it('「元に戻す」と保存の成功でも、変更なしを知らせる。', async () => {
+      mockedUpdateFolder.mockResolvedValue(folderResponse({ title: '読書会' }));
+      const onDirtyChange = vi.fn();
+      /** 保存の完了を親へ伝える時点の、最後の通知。 */
+      let dirtyAtSaved: unknown;
+      const onSaved = vi.fn(() => {
+        dirtyAtSaved = onDirtyChange.mock.lastCall?.[0];
+      });
+      await render({ onDirtyChange, onSaved });
+
+      await type('#folder-settings-title', '読書会');
+      await act(async () => button('元に戻す').click());
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+      await type('#folder-settings-title', '読書会');
+      await submit();
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(dirtyAtSaved).toBe(false);
     });
 
     it('取り外されるときは、変更なしとして知らせる。', async () => {

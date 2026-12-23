@@ -48,8 +48,8 @@ export interface FolderSettingsPanelProps {
   /** 「場所」の節の「別のフォルダへ移す」を押したときに呼ぶ。省くとボタンを出さない。 */
   onMove?: () => void;
   /**
-   * 保存していない変更の有無が変わったときに呼ぶ。取り外されるときは `false` で呼ぶ。
-   * 離れる操作の前の確認に使う。再描画のたびに呼び直さないよう、安定した関数を渡すこと。
+   * 入力を変えるたびに、保存していない変更の有無を渡して呼ぶ。取り外されるときは `false` で呼ぶ。
+   * 離れる操作の前の確認に使う。取り外しの通知が余分に起きないよう、安定した関数を渡すこと。
    */
   onDirtyChange?: (isDirty: boolean) => void;
 }
@@ -172,11 +172,23 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   );
   const isDirty = result !== null && (!result.ok || result.request !== null);
 
-  // 保存していない変更の有無を、親へ知らせる。取り外されるときは、変更なしとして知らせる。
-  useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+  // 取り外されるときは、変更なしとして親へ知らせる。
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  /**
+   * 入力値を差し替え、保存していない変更の有無を親へ知らせる。
+   *
+   * @param original - 比べる相手となる、保存済みの値。
+   * @param next - 新しい入力値。
+   */
+  const changeValues = (
+    original: FolderSettingsOriginal,
+    next: FolderSettingsValues,
+  ) => {
+    setValues(next);
+    const built = buildFolderUpdate(original, next);
+    onDirtyChange?.(!built.ok || built.request !== null);
+  };
 
   /**
    * 入力値を更新する。直した項目の誤りの表示と、保存の完了の表示は消す。
@@ -188,7 +200,9 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     patch: Partial<FolderSettingsValues>,
     errorKey?: keyof FolderSettingsErrors,
   ) => {
-    setValues((current) => (current ? { ...current, ...patch } : current));
+    if (loaded && values) {
+      changeValues(loaded.original, { ...values, ...patch });
+    }
     setSavedNotice(false);
     setSubmitError(null);
     if (errorKey) {
@@ -203,7 +217,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   /** 入力を、今のフォルダの値へ戻す。 */
   const handleReset = () => {
     if (!loaded) return;
-    setValues(toSettingsValues(loaded.original));
+    changeValues(loaded.original, toSettingsValues(loaded.original));
     setShownErrors({});
     setSubmitError(null);
     setSavedNotice(false);
@@ -234,7 +248,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     }
     const original = toOriginal(updated);
     setLoaded((current) => (current ? { ...current, original } : current));
-    setValues(toSettingsValues(original));
+    changeValues(original, toSettingsValues(original));
     setAliases(updated.aliases);
     setSavedNotice(true);
     setIsSaving(false);
