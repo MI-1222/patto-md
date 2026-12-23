@@ -117,6 +117,38 @@ describe('再設定できるタイマー (`useResettableTimeout`)', () => {
     root = createRoot(container);
   });
 
+  it('アンマウントの後の予約は無視し、タイマーを作らない。', async () => {
+    const callback = vi.fn();
+    const timeout = latestTimeout();
+    await act(async () => {
+      root.unmount();
+    });
+
+    timeout.schedule(callback, 1000);
+
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(1000);
+    expect(callback).not.toHaveBeenCalled();
+    // `afterEach` の 2 回目のアンマウントに備え、空の root を作り直す。
+    root = createRoot(container);
+  });
+
+  it('`StrictMode` で後始末が先に 1 回走っても、予約できる。', async () => {
+    const callback = vi.fn();
+    await act(async () => {
+      root.render(
+        <React.StrictMode>
+          <Probe key="strict" />
+        </React.StrictMode>,
+      );
+    });
+
+    latestTimeout().schedule(callback, 1000);
+    vi.advanceTimersByTime(1000);
+
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
   it('描画し直しても、同じオブジェクトを返す。', async () => {
     await act(async () => {
       root.render(<Probe />);

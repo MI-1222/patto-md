@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useRef, type FC } from 'react';
 import type { FolderSummary } from '@patto-md/shared';
 import type { TreeFolder } from '../../../lib/folders/folderTree';
 import {
@@ -6,6 +6,7 @@ import {
   describeFolderCounts,
   FOLDER_VISIBILITY_LABELS,
 } from '../../../lib/folders/folderView';
+import { useTransientValue } from '../../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../../svg/ActionIcons';
 
 /** フォルダの見出しの `props` 定義。 */
@@ -66,35 +67,26 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
   manageActions,
 }) => {
   const selected = path[path.length - 1];
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>(
-    'idle',
-  );
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const {
+    value: copyResult,
+    show: showCopyResult,
+    clear: clearCopyResult,
+  } = useTransientValue<'copied' | 'failed'>(COPIED_FEEDBACK_MS);
+  const copyState = copyResult ?? 'idle';
 
-  /** 最新の選択と、表示中かどうか。コピーの完了待ちの間に変わった場合に、結果を捨てるために持つ。 */
+  /** 最新の選択。コピーの完了待ちの間に変わった場合に、結果を捨てるために持つ。 */
   const latestSelectedIdRef = useRef<string | undefined>(undefined);
-  const mountedRef = useRef(false);
   latestSelectedIdRef.current = selected?.id;
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
 
   /** 選んでいるフォルダが変わったら、前のフォルダのコピーの結果は消す。 */
   const selectedId = selected?.id;
   useEffect(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setCopyState('idle');
-  }, [selectedId]);
+    clearCopyResult();
+  }, [selectedId, clearCopyResult]);
 
   if (!selected) return null;
 
   const handleCopy = async () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
     const requestedId = selected.id;
     let result: 'copied' | 'failed';
     try {
@@ -105,15 +97,10 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
     } catch {
       result = 'failed';
     }
-    if (!mountedRef.current || latestSelectedIdRef.current !== requestedId) {
+    if (latestSelectedIdRef.current !== requestedId) {
       return;
     }
-    setCopyState(result);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(
-      () => setCopyState('idle'),
-      COPIED_FEEDBACK_MS,
-    );
+    showCopyResult(result);
   };
 
   return (
