@@ -1662,6 +1662,29 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       expect(container.querySelector('[role="dialog"]')).toBeNull();
     });
 
+    it('戻る・進むの操作があっても、作成モーダルは開いたままにする。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        jsonResponse(documents([]));
+      routes['/api/auth/me'] = () =>
+        jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
+      routes['/api/folders?mine=true&page=1&limit=50'] = () =>
+        jsonResponse({ items: [], page: 1, limit: 50, hasNext: false });
+      await render({ initialDetail: ownedDetail() });
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="フォルダの管理"] button',
+          )
+          ?.click(),
+      );
+
+      await act(async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+
+      expect(container.querySelector('#folder-create-parent')).not.toBeNull();
+    });
+
     it('移動を押すと、選んでいるフォルダの移動モーダルを開き、移せたらそのフォルダのページを開き直す。', async () => {
       (
         window as unknown as { happyDOM: { setURL: (url: string) => void } }

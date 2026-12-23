@@ -116,11 +116,18 @@ const FolderWorkspace: FC<{
     tagFilterRef.current = next;
     setTagFilter(next);
   }, []);
-  const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  /** 開いているモーダル。タグの絞り込み、子フォルダの作成、フォルダの移動のうち、同時に開くのは 1 つ。 */
+  const [openModal, setOpenModal] = useState<
+    'tagFilter' | 'create' | 'move' | null
+  >(null);
+  const isTagModalOpen = openModal === 'tagFilter';
+  /** タグの絞り込みのモーダルを閉じる。作成と移動のモーダルは、開いたままにする。 */
+  const closeTagModal = useCallback(
+    () => setOpenModal((current) => (current === 'tagFilter' ? null : current)),
+    [],
+  );
   /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
   const [hasRemovedTag, setHasRemovedTag] = useState(false);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
   const isOwner = useFolderOwnership(detail, apiBaseUrl);
   const [requestedView, setRequestedView] = useState<FolderPageView>(() =>
@@ -193,7 +200,7 @@ const FolderWorkspace: FC<{
   /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
   const applyTagFilter = useCallback(
     (next: TagFilterState) => {
-      setIsTagModalOpen(false);
+      closeTagModal();
       changeTagFilter(next);
       const search = withTagQuery(
         window.location.search,
@@ -205,7 +212,7 @@ const FolderWorkspace: FC<{
         `${window.location.pathname}${search}`,
       );
     },
-    [changeTagFilter],
+    [changeTagFilter, closeTagModal],
   );
 
   /**
@@ -280,7 +287,7 @@ const FolderWorkspace: FC<{
           new URLSearchParams(window.location.search).get('view'),
         ),
       );
-      setIsTagModalOpen(false);
+      closeTagModal();
       changeTagFilter(
         parseTagFilterQuery(
           new URLSearchParams(window.location.search).get('tag') ?? '',
@@ -289,7 +296,7 @@ const FolderWorkspace: FC<{
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [changeTagFilter]);
+  }, [changeTagFilter, closeTagModal]);
 
   const flat = useFolderDocuments({
     enabled: isFlat,
@@ -355,8 +362,8 @@ const FolderWorkspace: FC<{
         manageActions={
           isOwner
             ? {
-                onCreateChild: () => setIsCreateModalOpen(true),
-                onMove: () => setIsMoveModalOpen(true),
+                onCreateChild: () => setOpenModal('create'),
+                onMove: () => setOpenModal('move'),
               }
             : undefined
         }
@@ -393,14 +400,14 @@ const FolderWorkspace: FC<{
                 onSaved={handleSettingsSaved}
                 onDeleted={handleFolderDeleted}
                 onTagRemoved={handleTagRemoved}
-                onMove={() => setIsMoveModalOpen(true)}
+                onMove={() => setOpenModal('move')}
                 onDirtyChange={handleSettingsDirtyChange}
               />
             ) : (
               <>
                 <FolderToolbar
                   tagFilter={tagFilter}
-                  onOpenTagFilter={() => setIsTagModalOpen(true)}
+                  onOpenTagFilter={() => setOpenModal('tagFilter')}
                   onChangeTagFilter={applyTagFilter}
                   searchQuery={searchQuery}
                   onSubmitSearch={setSearchQuery}
@@ -420,24 +427,24 @@ const FolderWorkspace: FC<{
           </div>
         </div>
       </div>
-      {isCreateModalOpen && (
+      {openModal === 'create' && (
         <FolderCreateModal
           initialParentId={entry.folder.id}
           apiBaseUrl={apiBaseUrl}
-          onClose={() => setIsCreateModalOpen(false)}
+          onClose={() => setOpenModal(null)}
           onCreated={(created) => {
-            setIsCreateModalOpen(false);
+            setOpenModal(null);
             window.location.href = buildFolderPath(created.slug);
           }}
         />
       )}
-      {isMoveModalOpen && (
+      {openModal === 'move' && (
         <FolderMoveModal
           folder={entry.folder}
           apiBaseUrl={apiBaseUrl}
-          onClose={() => setIsMoveModalOpen(false)}
+          onClose={() => setOpenModal(null)}
           onMoved={() => {
-            setIsMoveModalOpen(false);
+            setOpenModal(null);
             // 移せたため、開き直すときに、ページを離れる確認を出さない。
             settingsDirtyRef.current = false;
             window.location.href = buildFolderPath(entry.folder.slug);
@@ -453,7 +460,7 @@ const FolderWorkspace: FC<{
           }}
           apiBaseUrl={apiBaseUrl}
           onApply={applyTagFilter}
-          onClose={() => setIsTagModalOpen(false)}
+          onClose={closeTagModal}
           removal={
             isOwner
               ? {
