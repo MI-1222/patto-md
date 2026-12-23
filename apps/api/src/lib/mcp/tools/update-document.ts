@@ -756,6 +756,46 @@ async function cleanupAfterUpdate(
 /**
  * `update_document` ツールを MCP サーバーへ登録する。
  *
+ * ツールの呼び出しから応答までの順序と、D1 の更新の結果ごとの後始末を次の図に示す。
+ * 公開中の本文は上書きせず、新しいキーへ保存してから D1 の参照を切り替える。
+ * D1 の例外は更新が確定した後にも届くため、本文のキーを読み直して扱いを分ける。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant Client as MCP クライアント
+ *   participant Tool as update_document
+ *   participant DB as D1
+ *   participant R2 as R2
+ *   participant Room as 同時編集の部屋
+ *   Client->>Tool: 更新の要求
+ *   Tool->>Tool: スコープ、回数の上限、入力を検証
+ *   Tool->>DB: 文書を読み、更新できるかを確認
+ *   Tool->>DB: 移動先のフォルダを確認（移動する場合）
+ *   Tool->>Tool: 保護に必要なパスコードの有無を確認
+ *   Tool->>R2: 画像を保存（指定された場合）
+ *   Tool->>DB: 添付と保存容量の上限を確認
+ *   Note over Tool,R2: 上限を超える場合は、保存した画像を削除して中止
+ *   Tool->>R2: 本文を新しいキーへ保存
+ *   Tool->>R2: 置き換える版を退避（履歴が有効な場合）
+ *   Note over Tool,R2: 本文の保存や退避に失敗した場合は、保存したキーを削除して中止
+ *   Tool->>DB: 版の追加、添付、タグ、文書の更新をバッチで実行
+ *   alt 競合して文書の行が変わらない
+ *     Tool->>R2: 保存したキーと、退避した版を削除
+ *     Tool-->>Client: 競合のエラー
+ *   else 例外が起き、確定していないか確認できない
+ *     Tool->>DB: 本文のキーを読み直す
+ *     Tool->>R2: 参照の無い退避した版を削除
+ *     opt 確定していないと確認できた
+ *       Tool->>R2: 参照の無い保存キーを削除
+ *     end
+ *     Tool-->>Client: 更新の失敗のエラー
+ *   else 確定した（例外の後の読み直しで確認した場合を含む）
+ *     Tool->>R2: 不要になった旧本文、版、OGP 画像を削除
+ *     Tool->>Room: 部屋を閉じる
+ *     Tool-->>Client: 更新の結果と画像の警告
+ *   end
+ * ```
+ *
  * @param server - 登録先の MCP サーバー。
  * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
  */

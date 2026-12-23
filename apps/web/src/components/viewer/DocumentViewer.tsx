@@ -240,6 +240,26 @@ function Notice({ message }: { message: string }) {
 /**
  * 文書の閲覧画面。
  * 現在のパスの文書を取得し、状態に応じて、本文、解錠の画面、案内のいずれかを出す。
+ *
+ * 取得には、保存してある文書の閲覧トークンを使う。保護のフォルダが原因で伏せられ、
+ * フォルダの閲覧トークンがある場合は、そのトークンで取得し直す。
+ *
+ * 画面の状態の移り変わりは次のとおりである。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   state "読み込み中" as Loading
+ *   state "見つからない" as NotFound
+ *   state "取得の失敗" as Failed
+ *   state "解錠の画面（フォルダか文書）" as Locked
+ *   state "本文の表示" as Ready
+ *   [*] --> Loading
+ *   Loading --> NotFound: ID が不正、または 404
+ *   Loading --> Failed: そのほかの失敗
+ *   Loading --> Locked: 保護で伏せられた
+ *   Loading --> Ready: 本文を取得
+ *   Locked --> Loading: 解錠して再読み込み
+ * ```
  */
 export function DocumentViewer() {
   const [state, setState] = useState<ViewerState>({ kind: 'loading' });

@@ -72,6 +72,44 @@ export type StorageQuotaCheck = (
  * 中止した場合は、この要求が作ったコピー先を、どの文書も参照していなければ削除する。
  * 旧キーの実体は D1 の更新後に削除し、いずれかの文書が参照するキーは残す。削除の失敗は結果に影響しない。
  *
+ * 読み取り、コピー、D1 の更新、旧キーの削除の順序と、中止する場合の結果の `kind` を次の図に示す。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant Caller as 呼び出し元
+ *   participant Renew as renewDocument
+ *   participant DB as D1
+ *   participant R2 as R2
+ *   participant Room as 同時編集の部屋
+ *   Caller->>Renew: 対象の文書と新しい期限
+ *   par
+ *     Renew->>R2: 本文を読む
+ *   and
+ *     Renew->>DB: 添付の一覧を読む
+ *   and
+ *     Renew->>DB: リビジョンの一覧を読む
+ *   end
+ *   Note over Renew,R2: 本文が無い場合は、source-missing または conflict
+ *   Renew->>Renew: 本文の画像の URL を新しいキーへ置換
+ *   Note over Renew: 置換後の本文が上限を超える場合は content-too-large
+ *   Renew->>Renew: 保存容量を検査（所有者がいる場合）
+ *   Note over Renew: 保存容量の上限を超える場合は quota-rejected
+ *   Renew->>R2: 添付と OGP 画像をコピー
+ *   Note over Renew,R2: 添付の実体が無い場合は、コピー先を削除して<br>source-missing または conflict
+ *   Renew->>R2: リビジョンの本文をコピー
+ *   Renew->>R2: 置換した本文を保存
+ *   Renew->>DB: 文書が未変更で、同時編集中でないことを条件に更新
+ *   alt 文書の行が変わらない
+ *     Renew->>R2: 作ったコピー先を削除
+ *     Renew-->>Caller: conflict
+ *   else 更新が確定
+ *     Renew->>R2: 参照の無い旧キーを削除
+ *     Renew->>Room: 部屋を閉じる
+ *     Renew-->>Caller: renewed
+ *   end
+ *   Note over Renew,R2: 読み取り、コピー、保存、更新の例外は、参照の無いコピー先を削除して<br>failed（本文の大きさの超過は content-too-large）
+ * ```
+ *
  * @param env - Workers のバインディング。
  * @param authDoc - 認可済みの再公開の対象の文書。
  * @param expiration - 新しい有効期限のプリセット。

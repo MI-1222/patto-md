@@ -89,7 +89,32 @@ export interface CollabRoomEnv {
   DB: D1Database;
 }
 
-/** 文書ごとの同時編集の部屋。 */
+/**
+ * 文書ごとの同時編集の部屋。
+ *
+ * 編集を文書へ確定するきっかけと、結果ごとの扱いは次のとおり。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Message["メッセージの受信"] --> Save{"版を残す保存の要求を<br>新たに受けた"}
+ *   Save -- "はい" --> Run["部屋の状態を保存して確定を開始<br>（1件ずつ順に実行）"]
+ *   Save -- "いいえ" --> Schedule["未確定の編集があれば alarm を予約<br>（予約済みなら何もしない）"]
+ *   Alarm["alarm（予約の60秒後）"] --> Run
+ *   Last["最後の接続を部屋から外した<br>権限の変更で全員を切った"] --> Run
+ *   Run --> Pending{"未確定の編集がある"}
+ *   Pending -- "いいえ" --> Schedule
+ *   Pending -- "はい" --> Commit["commitCollabContent"]
+ *   Commit -- "committed" --> Done["確定を記録して saved を通知"]
+ *   Commit -- "conflict（4409）<br>gone（4410）" --> Discard["部屋の状態を捨てて全員を切る"]
+ *   Commit -- "quota<br>too-large" --> Block["error を通知<br>次の編集まで予約しない"]
+ *   Commit -- "例外" --> Failed["error（failed）を通知"]
+ *   Done --> Schedule
+ *   Block --> Schedule
+ *   Failed --> Schedule
+ * ```
+ *
+ * 接続が無い間の alarm の予約は 3 回までで、残った編集は次の接続で確定する。
+ */
 export class CollabRoom implements DurableObject {
   private readonly ctx: DurableObjectState;
   private readonly env: CollabRoomEnv;

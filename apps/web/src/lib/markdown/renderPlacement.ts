@@ -118,8 +118,25 @@ export function estimateNestingDepth(markdown: string): number {
  * 閲覧ページの描画をサーバーで行うか、ブラウザへ回すかを決める。
  *
  * 描画の CPU 時間は本文の大きさに比例し、深い入れ子はスタックの溢れを起こす。
- * 上限を超える本文は、サーバーで描画せず、ブラウザの Web Worker で描画させる。
- * 深さの見積もりは、サーバーの描画の例外を捕捉することを安全網にする (閲覧ページが捕捉して、ブラウザの描画へ切り替える)。
+ * この関数の判定と、閲覧ページでのその後の流れを次の図に示す。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Size{{"本文が<br>maxBytes 超"}}
+ *   Size -->|"はい"| Large["browser<br>（too-large）"]
+ *   Size -->|"いいえ"| Depth{{"深さの見積もりが<br>maxNestingDepth 超"}}
+ *   Depth -->|"はい"| Deep["browser<br>（too-deep）"]
+ *   Depth -->|"いいえ"| Server["server"]
+ *   Server --> Render{{"サーバーの描画で例外"}}
+ *   Render -->|"ない"| Html["描画した HTML を返す"]
+ *   Render -->|"ある"| Worker["ブラウザの<br>Web Worker で描画"]
+ *   Large --> Worker
+ *   Deep --> Worker
+ *   Worker -->|"成功"| Replace["本文を HTML に<br>差し替える"]
+ *   Worker -->|"失敗・時間切れ"| Source["原文の表示を残す"]
+ * ```
+ *
+ * 例外の捕捉は、深さの見積もりが実際より小さかった場合の安全網である。
  *
  * @param markdown - 対象の本文。
  * @param limits - 上限。省略時は既定の上限。

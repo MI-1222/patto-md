@@ -318,6 +318,36 @@ async function isFolderAdmin(
  * (オーナーのセッション、フォルダの `edit` トークン、オーナーの PAT) であれば、`edit` として認可する。
  * フォルダの管理者に認めるのは、投稿された文書の整理 (移動、タグ、削除) だけである。本文の更新には使わない。
  *
+ * ミドルウェアが認可を判定する順序と、拒否する場合のステータスコードを次の図に示す。
+ * `OPTIONS` の要求は、判定せずに次の処理へ渡す。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Parse{"トークンの形式、<br>文書の識別子、<br>認証情報の有無"} -->|"不備"| Invalid["401 または 400"]
+ *   Parse -->|"問題なし"| Load{"D1 から文書を取得"}
+ *   Load -->|"参照に失敗"| ServerError["500"]
+ *   Load -->|"無い、または削除済み"| NotFound["404"]
+ *   Load -->|"取得に成功"| Kind{"トークンの種類"}
+ *   Kind -->|"PAT"| Pat{"PAT の有効性、<br>スコープ、所有者"}
+ *   Pat -->|"無効"| Unauthorized["401"]
+ *   Pat -->|"スコープ不足"| Forbidden["403"]
+ *   Pat -->|"所有者ではなく、フォルダ管理者を<br>認めないか、文書が未所属"| Forbidden
+ *   Pat -->|"所有者（edit）"| Matched["ロールが決定"]
+ *   Kind -->|"ケイパビリティトークン"| Capability{"edit のハッシュと照合<br>（要求が modify なら modify も照合）"}
+ *   Capability -->|"一致"| Matched
+ *   Capability -->|"不一致"| Owner{"所有者のセッション"}
+ *   Kind -->|"トークンなし"| Owner
+ *   Pat -->|"所有者ではないが、<br>フォルダ管理者の確認が残る"| Owner
+ *   Owner -->|"はい（edit）"| Matched
+ *   Owner -->|"いいえ"| Folder{"allowFolderAdmin の指定があり、<br>所属フォルダの管理者"}
+ *   Folder -->|"参照に失敗"| ServerError
+ *   Folder -->|"はい（edit）"| Matched
+ *   Folder -->|"いいえ"| Deny["401（トークンなし）<br>または 403"]
+ *   Matched --> Suspended{"凍結済みの文書で、<br>edit の DELETE 以外"}
+ *   Suspended -->|"はい"| Forbidden
+ *   Suspended -->|"いいえ"| Next["authDoc と tokenRole を<br>保存して次の処理へ"]
+ * ```
+ *
  * @param requiredRole - 必要な最小権限ロール(`edit`: 特権操作 / `modify`: 本文更新)。
  * @param options.allowFolderAdmin - `true` の場合、所属するフォルダの管理者も認可する。
  * @returns Hono ミドルウェアハンドラー。

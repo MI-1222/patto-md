@@ -82,16 +82,25 @@ export interface ReconciliationResult {
 
 /**
  * Markdown ASTから抽出された画像参照群と、ドロップされた仮想ファイルマップを突合する。
- * 優先順位:
- * 1. 完全相対パス一致
- * 2. パス末尾サフィックス一致(ルートフォルダ差異の吸収)
- * 3. 大文字小文字無視一致
- * 4. ファイル名(ベース名)単体一致(同名が1件の場合のみ救済)
  *
- * 2〜4 は、候補が 1 件に定まる場合だけ採用する。2 と 3 で候補が複数ある場合は、次の順位へ進む。
+ * 参照のパスごとの照合の順序と、未解決になる条件を次の図に示す。
+ * 末尾の一致は、ドロップしたルートフォルダの違いを吸収する。利用者の選択は `options.selections` で渡す。
  *
- * 同名のファイルが複数ある場合は、利用者が候補から選んだファイル (`options.selections`) で解決する。
- * 選択が無い場合や、選んだファイルが候補に無い場合は、曖昧として未解決にする。
+ * ```mermaid
+ * flowchart TD
+ *   Ref["参照のパス（cleanPath）"] --> Exact{{"相対パスが<br>完全に一致"}}
+ *   Exact -->|"はい"| ExactDone["解決（exact）"]
+ *   Exact -->|"いいえ"| Suffix{{"末尾の一致が<br>1 件"}}
+ *   Suffix -->|"はい"| SuffixDone["解決（suffix）"]
+ *   Suffix -->|"0 件か複数"| Case{{"大小を無視した<br>一致が 1 件"}}
+ *   Case -->|"はい"| CaseDone["解決（case-insensitive）"]
+ *   Case -->|"0 件か複数"| Base{{"同じファイル名の数"}}
+ *   Base -->|"1 件"| BaseDone["解決（basename）"]
+ *   Base -->|"0 件"| NotFound["未解決（not_found）"]
+ *   Base -->|"複数"| Selected{{"利用者の選択が<br>候補にある"}}
+ *   Selected -->|"はい"| SelectedDone["解決（selected）"]
+ *   Selected -->|"いいえ"| Ambiguous["未解決（ambiguous_basename）"]
+ * ```
  *
  * @param imageRefs - AST走査で抽出された画像参照リスト。
  * @param assetFiles - ドロップされた添付アセットファイルマップまたは配列。

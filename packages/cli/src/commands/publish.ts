@@ -676,6 +676,32 @@ async function publishDocument(
  * 発行された閲覧用パーマリンクを表示する。
  * 想定内の失敗は、文言を標準エラー出力へ書き、終了コードを 1 にする。
  *
+ * 次の図は、公開の処理の順序と通信先を示す。送信や登録に失敗した場合は、その場で処理を中断する。
+ * CLI は、失敗した場合も、送信を終えたオブジェクトを削除しない。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant CLI
+ *   participant API
+ *   participant R2
+ *   Note over CLI: PAT の取得、本文の読み込み、<br>オプションの検査
+ *   Note over CLI: 画像の参照の解決と問題の報告、<br>合計サイズの確認、接続先の解決
+ *   opt フォルダの指定がある
+ *     CLI->>API: GET /api/folders/:slug/resolve
+ *     API-->>CLI: フォルダの ID と正規の slug
+ *   end
+ *   CLI->>API: POST /api/upload/sign
+ *   API-->>CLI: ファイルごとの署名済み URL と R2 キー
+ *   par 画像ごとに並列
+ *     CLI->>R2: PUT 画像
+ *   end
+ *   Note over CLI: 本文の画像の URL を<br>/api/assets/ と R2 キーへ置換
+ *   CLI->>R2: PUT 本文
+ *   CLI->>API: POST /api/documents
+ *   API-->>CLI: 文書の ID
+ *   Note over CLI: URL のコピー（--no-copy で省略）と<br>結果の表示
+ * ```
+ *
  * @param filePath - 対象Markdownファイルのパス。
  * @param options - 実行オプション。
  */

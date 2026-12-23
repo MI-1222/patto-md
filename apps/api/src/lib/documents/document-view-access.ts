@@ -301,6 +301,28 @@ async function satisfiesDocumentProtection(
  * 文書自身がパスコード保護の場合は、文書の特権トークンか更新トークン、閲覧認証、
  * 文書の所有者 (セッション、または `documents:read` を持つ PAT) のいずれかを要求する。
  *
+ * 有効期限、フォルダの保護、文書の保護を判定する順序と、それぞれで返す `status` を次の図に示す。
+ * フォルダと文書の両方が保護されている場合は、両方の条件を満たす必要がある。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Expired{"有効期限を過ぎた"} -->|"はい"| Grace{"猶予の期間内の文書を<br>取得できる要求"}
+ *   Grace -->|"確認で例外"| LookupError["lookup-error"]
+ *   Grace -->|"いいえ"| NotFound["not-found"]
+ *   Grace -->|"はい"| Find{"パスコード保護の<br>フォルダを継承"}
+ *   Expired -->|"いいえ"| Find
+ *   Find -->|"フォルダが無い"| NotFound
+ *   Find -->|"フォルダの取得に失敗"| LookupError
+ *   Find -->|"継承する"| FolderAuth{"フォルダの保護を満たす"}
+ *   FolderAuth -->|"いいえ"| FolderProtected["folder-protected"]
+ *   FolderAuth -->|"はい"| Visibility{"文書の公開範囲が<br>protected"}
+ *   Find -->|"継承しない"| Visibility
+ *   Visibility -->|"いいえ"| Granted["granted"]
+ *   Visibility -->|"はい"| DocumentAuth{"文書の保護を満たす"}
+ *   DocumentAuth -->|"いいえ"| DocumentProtected["document-protected"]
+ *   DocumentAuth -->|"はい"| Granted
+ * ```
+ *
  * @param c - 要求のコンテキスト。
  * @param doc - 判定する文書。公開中で、猶予の期間も過ぎていないものを渡す。
  * @param now - 有効期限の判定に使う現在日時。

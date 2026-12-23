@@ -170,15 +170,30 @@ export function resolveUpdateExpiration(params: {
 /**
  * Direct Uploadおよびドキュメント更新コミットのパイプラインを実行する。
  *
- * 次の一連の処理を実行する。
- * 1. 題名と本文が空でないことの検査、Markdown 本文の AST 解析、新規画像参照の突合。
- * 2. 参照していない新しいファイル、新しいファイルの合計の大きさ、未解決の画像の順に検査。
- * 3. 新規画像の最適化と、添付の合計の大きさの検査。
- * 4. OGP 画像の準備。`ogpImageAllowed` が `false` の場合は作らない。
- * 5. 新規追加画像群および更新後 Markdown 本文の一括署名取得 (`POST /api/upload/sign`)。
- * 6. 本文中の新規画像 URL の永続パス (`/api/assets/${r2Key}`) への一括置換と、R2 への直接アップロード (Direct PUT)。
- * 7. 既存アセットと新規アセットを統合したメタデータの更新コミット (`PUT /api/documents/:id`)。
- *    保護を理由に OGP 画像を断られた場合は、画像なしで送り直す。
+ * 検査の順序と中止する条件を次の図に示す。題名か本文が空の場合は、最初に中止する。
+ * OGP 画像は、署名の前に準備する (`ogpImageAllowed` が `false` の場合は作らない)。
+ * 上限は、圧縮後の 1 ファイルの大きさと、既存の添付と新しい画像を合わせた 30MB である。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Parse["本文の画像を<br>照合"]
+ *   Parse --> Unused{{"未参照の<br>ファイルがある"}}
+ *   Unused -->|"はい"| UnusedError["UnreferencedImagesError"]
+ *   Unused -->|"いいえ"| Raw{{"追加の合計が<br>100MB 超"}}
+ *   Raw -->|"はい"| RawError["Error"]
+ *   Raw -->|"いいえ"| Missing{{"許可のない<br>未解決がある"}}
+ *   Missing -->|"はい"| MissingError["UnresolvedImagesError"]
+ *   Missing -->|"いいえ"| Size{{"最適化後に<br>上限を超える"}}
+ *   Size -->|"はい"| SizeError["Error"]
+ *   Size -->|"いいえ"| Upload["署名し、<br>URL を置換して<br>R2 へ送る"]
+ *   Upload --> Put["PUT /api/documents/:id"]
+ *   Put -->|"成功"| Done["結果を返す"]
+ *   Put -->|"保護を理由に<br>OGP 画像を断られた"| Retry["画像なしで<br>送り直す"]
+ *   Retry -->|"成功"| Done
+ * ```
+ *
+ * 参照していないファイルの検査は、未解決の画像の検査より先に行う。
+ * `UnreferencedImagesError` で中止すると画面の同意が取り消されるため、同意を求めた後には中止しない。
  *
  * @param params - 更新実行パラメータ。
  * @returns ドキュメント更新レスポンス。

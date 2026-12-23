@@ -338,7 +338,44 @@ function previousAllowsPandocMath(this: TokenizeContext, code: Code): boolean {
   );
 }
 
-/** Pandoc の規則で `$` 1 つと `$$` の数式を読む micromark の構文。 */
+/**
+ * Pandoc の規則で `$` 1 つと `$$` の数式を読む micromark の構文。
+ *
+ * 字句解析の状態の遷移を次の図に示す。区切りは `$` 1 つか 2 つで、括弧内は実装の関数名である。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   state "開きの区切り（openingSequence）" as opening
+ *   state "開きの直後（afterOpening）" as afterOpening
+ *   state "本文（content）" as body
+ *   state "エスケープした文字（escaped）" as escaped
+ *   state "コメント（comment）" as comment
+ *   state "区切り 1 つの閉じの直後（afterSingleClosing）" as single
+ *   state "区切り 2 つの閉じの判定（doubleClosingSequence）" as double
+ *   state "数式が成立（ok）" as success
+ *   state "不成立（nok）" as failure
+ *   [*] --> opening
+ *   opening --> afterOpening : 区切りを 2 つまで読む
+ *   afterOpening --> body : 本文がある
+ *   afterOpening --> failure : 入力の終わり、または<br>区切り 1 つで直後が空白
+ *   body --> escaped : バックスラッシュ
+ *   escaped --> body : 1 文字
+ *   body --> comment : パーセント
+ *   comment --> body : 改行
+ *   body --> single : 区切り 1 つの閉じ
+ *   body --> double : 区切り 2 つの閉じの 1 文字目
+ *   double --> success : 2 文字目がある
+ *   double --> body : 2 文字目が無い
+ *   single --> success : 直後が数字でない
+ *   single --> failure : 直後が数字
+ *   body --> failure : 入力の終わり、または<br>区切り 1 つの閉じの直前が空白
+ *   escaped --> failure : 入力の終わり
+ *   comment --> failure : 入力の終わり
+ * ```
+ *
+ * 本文の `$` は、`{...}` の外にあり、本文を 1 文字以上読んだ後の場合だけ、閉じの区切りとみなす。
+ * 直前の文字が `$` の位置からは、数式を始めない。`\$` のようにエスケープした `$` の直後は除く。
+ */
 export const pandocMathConstruct: Construct = {
   name: 'pandocMath',
   tokenize: tokenizePandocMath,

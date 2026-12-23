@@ -93,6 +93,25 @@ const DOCUMENT_COLUMNS = `id, title, description, content_r2_key, status, expire
 /**
  * 同時編集で確定した本文を、文書として保存する。
  *
+ * 保存の判定と、R2 の後始末の流れは次のとおり。角の丸いノードは戻り値の `status` を示す。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Read["文書を読む"] --> Check["書き込みの前に順に確認<br>（文書の状態、基準のキー、<br>本文の大きさ、保存容量）"]
+ *   Check -- "削除、凍結、期限切れ" --> Gone(["gone"])
+ *   Check -- "本文のキーが基準と違う" --> Conflict(["conflict"])
+ *   Check -- "本文が大きすぎる" --> TooLarge(["too-large"])
+ *   Check -- "所有者の容量を超える" --> Over(["quota"])
+ *   Check -- "通過" --> Put["新しいキーで R2 へ書き込み<br>必要なら置き換える版を退避"]
+ *   Put --> Batch["条件付きで D1 を更新<br>（基準のキーと公開状態を再確認）"]
+ *   Batch -- "更新した" --> Cleanup["古い本文、超過した版、<br>外れた OGP 画像を削除"]
+ *   Cleanup --> Committed(["committed"])
+ *   Batch -- "0件" --> Undo["書いた本文と退避を削除して<br>文書を読み直す"]
+ *   Undo -- "削除、凍結、期限切れ" --> Gone
+ *   Undo -- "それ以外" --> Conflict
+ *   Batch -- "例外" --> Rethrow["参照が無いと分かる分を削除して<br>例外を送出"]
+ * ```
+ *
  * @param env - D1 と R2 のバインディング。
  * @param input - 確定する内容。
  * @returns 保存の結果。

@@ -122,6 +122,23 @@ export function computeFolderPlacement(input: {
  * `folders` は根と、根から親をたどれる子孫を含む。たどれないフォルダは、結果に含めず、循環の判定にも使わない。
  * 新しい親が、根から親をたどれる子孫である場合と、新しい親の経路が根を通る場合は、循環とみなす。
  *
+ * 次の図は、検査と、根から幅優先で配置を計算する順序を示す。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Root{{"根が folders にあるか"}} -- "無い" --> MissingRoot["失敗: missing_root"]
+ *   Root -- "有る" --> Cycle{{"新しい親が根の部分木の中か、<br>親の経路が根を通るか"}}
+ *   Cycle -- "はい" --> CycleError["失敗: cycle"]
+ *   Cycle -- "いいえ（親が無い場合を含む）" --> Next["次のフォルダを取り出す<br>（最初は根）"]
+ *   Next --> Depth{{"深さが MAX_FOLDER_DEPTH 以上か"}}
+ *   Depth -- "はい" --> DepthError["失敗: depth"]
+ *   Depth -- "いいえ" --> Compute["経路、深さ、<br>実効の公開範囲（親と自分の厳しいほう）、<br>パスコードの境界（自分が保護なら自分、<br>そうでなければ親の値）を計算"]
+ *   Compute --> Enqueue["子を待ち行列へ追加"]
+ *   Enqueue --> Rest{{"残りがあるか"}}
+ *   Rest -- "有る" --> Next
+ *   Rest -- "無い" --> Done["成功: 親から子の順の配置"]
+ * ```
+ *
  * @param input - 根の ID、新しい親の ID と配置 (最上位へ置く場合は `null`)、部分木のフォルダの一覧。
  * @returns 親から子の順に並べた配置。自分の部分木の下へ移す場合は `cycle`、深さの上限を超える場合は `depth`、根が一覧に無い場合は `missing_root` で失敗。
  */

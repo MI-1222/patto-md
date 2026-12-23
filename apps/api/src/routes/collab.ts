@@ -66,6 +66,35 @@ import {
  * チケットの発行で既存の認可を確かめ、WebSocket の昇格では、チケットを検証して、
  * 文書ごとの Durable Object (`CollabRoom`) へ要求を渡す。
  *
+ * 接続を確立するまでの流れは次のとおり。
+ *
+ * ```mermaid
+ * sequenceDiagram
+ *   participant Browser as ブラウザ
+ *   participant Api as API（Worker）
+ *   participant Room as CollabRoom
+ *   Browser->>Api: POST .../collab/ticket
+ *   Note over Api: 権限、有効期限、閲覧の認証、<br>稼働時間と部屋の数の上限
+ *   alt 条件を満たさない
+ *     Api-->>Browser: 401、403、404、503 など
+ *   else 条件を満たす
+ *     Api-->>Browser: チケット（有効期間は60秒）
+ *   end
+ *   Browser->>Api: GET .../collab（WebSocket、ticket 付き）
+ *   Note over Api: Upgrade、Origin、文書、チケット
+ *   alt 検証に失敗
+ *     Api-->>Browser: 401、403、404、426 など
+ *   else 検証に成功
+ *     Api->>Room: 文書の ID と本文の R2 キーを付けて転送
+ *     alt 接続の数が60に達している
+ *       Room-->>Browser: 101の直後に4503で閉じる
+ *     else 空きがある
+ *       Room->>Room: 部屋の準備と貸出の記録（失敗は500）
+ *       Room-->>Browser: 101（編集者が30人なら読み取り専用）
+ *     end
+ *   end
+ * ```
+ *
  * ### `POST /api/documents/:id/collab/ticket` (チケットの発行)
  *
  * `edit` か `modify` の権限と、閲覧の認証を要する。公開中で有効期限内の文書に限る。

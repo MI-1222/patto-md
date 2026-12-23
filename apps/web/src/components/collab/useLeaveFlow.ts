@@ -36,7 +36,30 @@ export interface UseLeaveFlowOptions {
  *
  * 未保存の編集は、保存の通知を待ってから離れる。離れた先の閲覧ページで、古い本文が見えないようにするためである。
  * 待ち時間が尽きたら離れる。尽きた場合の未保存の編集は、部屋が最後の接続の終了後に確定を試みる。
- * 保存の失敗や接続の切れは、黙って離れず、確認の画面で知らせて、やり直せるようにする。
+ * 保存を待つ間の保存の失敗や接続の切れは、黙って離れず、確認の画面で知らせて、やり直せるようにする。
+ * 退出を確定した時点で保存を要求できない場合 (接続が切れている場合など) は、未保存の編集があっても、待たずに離れる。
+ *
+ * 戻り値の操作と、接続の状態による段階の変化は次のとおりである。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   state "確認を開いていない" as Idle
+ *   state "退出の確認" as Confirming
+ *   state "保存の通知を待つ" as Waiting
+ *   state "保存できなかった案内" as Failed
+ *   state "接続を閉じて画面を離れる" as Left
+ *   [*] --> Idle
+ *   Idle --> Confirming: open
+ *   Confirming --> Idle: cancel
+ *   Confirming --> Waiting: confirm（未保存で、保存を要求できる）
+ *   Confirming --> Left: confirm（それ以外）
+ *   Waiting --> Left: 保存された、または時間切れ
+ *   Waiting --> Failed: 接続の切れか保存の失敗
+ *   Failed --> Idle: cancel
+ *   Failed --> Waiting: confirm（未保存で、保存を要求できる）
+ *   Failed --> Left: confirm（それ以外）
+ *   Left --> [*]
+ * ```
  *
  * @param options - 接続と、保存の状態、退出の通知。
  * @returns 確認の表示の状態と操作。

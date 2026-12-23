@@ -89,7 +89,8 @@ export function inferExpirationPresetFromDates(
  *
  * - `permanent`: 無期限
  * - `active`: 有効期限内で、一般に公開している
- * - `grace`: 有効期限を過ぎ、猶予の期間内にある。所有者とフォルダ管理者だけが扱える
+ * - `grace`: 有効期限を過ぎ、猶予の期間内にある。閲覧できるのは所有者とフォルダ管理者だけで、
+ *   再公開は文書の `edit` の権限があれば行える
  * - `purged`: 猶予の期間も過ぎた。R2 の実体は、ライフサイクルルールが削除する
  */
 export type ExpiryState = 'permanent' | 'active' | 'grace' | 'purged';
@@ -112,6 +113,30 @@ export function calculateGraceEndsAt(expiresAt: string): string | null {
  * 文書の有効期限の状態を求める。
  *
  * 有効期限ちょうどの時刻は、期限切れ (`grace`) とみなす。猶予の終わりちょうどの時刻は、`purged` とみなす。
+ *
+ * 次の図は、時刻の経過と再公開による状態の移り変わりを示す。
+ * 再公開 (`POST /api/documents/:id/renew`) は、有効期限の状態を理由には拒否しないが、
+ * 本文か添付の実体がストレージに無いと失敗する。
+ *
+ * ```mermaid
+ * stateDiagram-v2
+ *   state "permanent（無期限）" as permanent
+ *   state "期限あり" as dated {
+ *     [*] --> active
+ *     state "active（期限内）" as active
+ *     state "grace（猶予の期間）" as grace
+ *     state "purged（猶予も経過）" as purged
+ *     active --> grace : 期限に到達
+ *     grace --> purged : 期限から 7 日が経過
+ *     active --> active : 再公開
+ *     grace --> active : 再公開
+ *     purged --> active : 再公開
+ *   }
+ *   [*] --> permanent : 無期限で公開
+ *   [*] --> dated : 期限を付けて公開
+ *   dated --> permanent : 無期限へ再公開（所有者のある文書）
+ *   permanent --> dated : 期限を付けて再公開
+ * ```
  *
  * @param expiresAt - 有効期限の ISO 8601 文字列。無期限は `null`。
  * @param now - 判定に使う現在日時。

@@ -23,7 +23,7 @@ export const EXPIRATION_SECONDS_MAP: Record<ExpirationPreset, number | null> = {
 };
 
 /**
- * 有効期限 (`expires_at`) を過ぎた文書を、所有者とフォルダ管理者だけが扱える猶予の日数。
+ * 有効期限 (`expires_at`) を過ぎた文書を、所有者とフォルダ管理者が閲覧できる猶予の日数。
  *
  * 一般の閲覧は、有効期限を過ぎた時点で遮断する。R2 の物理削除だけを、この日数だけ遅らせる。
  */

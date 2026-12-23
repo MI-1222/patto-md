@@ -21,6 +21,23 @@ import type {
  * 解析は同期的に行う。呼び出し側の互換のため Promise を返す。
  * 解析中の例外は投げない。その場合は、画像の参照などが空で、タイトルが `fallbackTitle` (無ければ `null`) の結果を返す。
  *
+ * 次の図は、解析の段と、画像の URL の分類を示す。
+ * 参照形式の画像は、同じラベルの最初の定義の URL で分類し、定義の無いものは対象にしない。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Content["本文"] --> Ast["MDAST へ解析<br>（remark-parse と GFM）"]
+ *   Ast --> Title["文字のある最初の H1 をタイトルに<br>（無ければ fallbackTitle）"]
+ *   Ast --> Notation["html と text のノードから<br>nonImageNotations"]
+ *   Ast --> Url{"画像の URL の分類<br>（空の URL は除く）"}
+ *   Url -- "空白のみ、// や # の始まり、<br>スキーム付き" --> External["externalImageCount に数える"]
+ *   Url -- "/api/assets/ とキー" --> Hosted["hostedAssetUrls と<br>hostedAssetRefs"]
+ *   Url -- "それ以外" --> Normalize["normalizeRelativePath<br>クエリとハッシュを分け、basePath を基準に<br>パスを正規化"]
+ *   Normalize --> Empty{"正規化したパスが<br>あるか"}
+ *   Empty -- "無い" --> Skip["読み飛ばす"]
+ *   Empty -- "有る" --> Refs["imageRefs と<br>uniqueAssetPaths"]
+ * ```
+ *
  * @param content - Markdown生テキスト文字列。
  * @param options - パス解決およびタイトルフォールバック設定。
  * @returns 解析結果オブジェクト(AST、画像参照一覧、ユニークパス一覧、タイトル等)。

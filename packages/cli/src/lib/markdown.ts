@@ -274,6 +274,27 @@ export interface ResolvedAssetsResult {
  * 実体の絶対パス(`absolutePath`)をキーとして自動的に重複排除され、
  * アセット実体ごとにユニーク化された上で参照元パス一覧(`originalPaths`)が紐付けられる。
  *
+ * 次の図は、参照の URL ごとの判定と、結果の振り分け先を示す。
+ * 場所の安全さは `isSafePath` で判定する (システム領域と機密ディレクトリを拒否する)。
+ * 判定を通った後のファイルの確認と読み込みで失敗した場合は、
+ * `ENOENT` を `missingPaths`、ほかを `invalidPaths` に記録する。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Ref["画像の参照の URL（重複を除く。<br>パスが空のものは読み飛ばす）"] --> Pre{{"拡張子が画像で、ネットワーク共有や<br>デバイスのパスは許可範囲内か"}}
+ *   Pre -- "いいえ" --> Invalid["invalidPaths"]
+ *   Pre -- "はい" --> Real{{"fs.realpath で<br>実体のパスを解決"}}
+ *   Real -- "ENOENT" --> Missing["missingPaths"]
+ *   Real -- "ほかの失敗" --> Invalid
+ *   Real -- "成功" --> Safe{{"実体が許可ディレクトリの配下で、<br>拡張子と場所が安全か"}}
+ *   Safe -- "いいえ" --> Invalid
+ *   Safe -- "はい" --> File{{"実体ごとにまとめる。<br>通常のファイルか"}}
+ *   File -- "いいえ" --> Missing
+ *   File -- "はい" --> Size{{"10 MB 以下か"}}
+ *   Size -- "いいえ" --> Invalid
+ *   Size -- "はい" --> Assets["読み込んで assets へ"]
+ * ```
+ *
  * @param markdownContent - 解析対象のMarkdown本文。
  * @param markdownFilePath - 対象Markdownファイルのローカル絶対パスまたは相対パス。
  * @param options - `root` は画像の読み込みを許可するディレクトリ。

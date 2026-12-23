@@ -113,6 +113,27 @@ export type AdminCheck =
  * 管理用トークンが一致しない場合は、所有者のセッションがあれば認可する。
  * PAT は、所有者と同じ利用者で、操作に必要なスコープを持つ場合に限る。
  *
+ * `Authorization` の Bearer の形式ごとの判定を次の図に示す。
+ * PAT の場合は、拒否してもセッションの確認へは進まない。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Kind{"Bearer の形式"} -->|"PAT"| Pat{"PAT の有効性と<br>スコープ"}
+ *   Pat -->|"無効、またはスコープ不足"| Rejected["401 または 403"]
+ *   Pat -->|"有効"| PatOwner{"PAT の利用者が<br>フォルダの所有者"}
+ *   PatOwner -->|"はい"| Owner["ok（owner）"]
+ *   PatOwner -->|"いいえ"| Forbidden["403"]
+ *   Kind -->|"ケイパビリティトークンの形式"| Token{"フォルダの edit トークンと<br>一致"}
+ *   Token -->|"一致"| Via{"所有者のセッションも<br>併せて持つ"}
+ *   Via -->|"はい"| Owner
+ *   Via -->|"いいえ"| EditToken["ok（edit-token）"]
+ *   Token -->|"不一致"| Session{"セッションの利用者"}
+ *   Kind -->|"Bearer なし、またはその他の形式"| Session
+ *   Session -->|"所有者"| Owner
+ *   Session -->|"所有者ではない"| Forbidden
+ *   Session -->|"なし"| NoSession["401（Bearer なし、形式の不正）<br>403（edit トークンの不一致）"]
+ * ```
+ *
  * @param c - 要求のコンテキスト。
  * @param folder - 対象のフォルダ。
  * @param scope - PAT に要求するスコープ。

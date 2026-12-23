@@ -159,8 +159,22 @@ const SwapLabel: React.FC<SwapLabelProps> = ({
  * ドキュメント閲覧用のアクションバーコンポーネント。
  *
  * 閲覧者向けに、Markdown と URL のコピー、Raw 表示、Markdown と zip の保存、印刷 (PDF) を提供する。
+ * zip の保存は、同梱できる画像がある文書にだけ出す。
  * 保持しているトークン、ログイン中のユーザー、フォルダの管理権限に応じて、整理、編集と同時編集、
  * アカウントへの保存と管理 URL、有効期限の延長、削除の操作を加える。
+ *
+ * 権限と、追加で出る操作の対応は次のとおりである。複数の権限を持つ場合は、操作を合わせて出す。
+ * 所有者の照会は、トークンを持たない場合にだけ行う。
+ * 整理は、文書のタグが分かる場合にだけ出す。
+ *
+ * ```mermaid
+ * flowchart LR
+ *   Edit["edit トークン"] --> Keys["アカウント保存（未保存の場合）、<br>管理 URL"]
+ *   Edit --> Full["編集、同時編集、延長、<br>削除、整理"]
+ *   Owner["トークンが無い<br>ログイン中の所有者"] --> Full
+ *   Modify["modify トークン"] --> Write["編集、同時編集"]
+ *   Admin["所属先のフォルダの管理者"] --> Manage["削除、整理"]
+ * ```
  */
 export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   documentId,

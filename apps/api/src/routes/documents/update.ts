@@ -65,6 +65,27 @@ import {
 /**
  * 文書の更新 (`PUT /api/documents/:id`) のルーター。
  *
+ * 更新の判定順と、失敗の応答は次のとおり。
+ *
+ * ```mermaid
+ * flowchart TD
+ *   Auth["回数の制限と modify の認可"] --> State["本文を読む前の確認"]
+ *   State -- "有効期限切れ" --> Expired["403"]
+ *   State -- "同時編集中" --> Lease["409"]
+ *   State -- "通過" --> Check["入力を順に確認<br>（形式、権限、expectedUpdatedAt、<br>キー、OGP 画像、R2 の実体、<br>保存容量、パスコード）"]
+ *   Check -- "expectedUpdatedAt が<br>現在の値と違う" --> Modified["409（document_modified）"]
+ *   Check -- "その他の不正" --> Rejected["400、403"]
+ *   Check -- "通過" --> Batch["置き換える版を退避して<br>条件付きで D1 を一括更新"]
+ *   Batch -- "更新した" --> Ok["古いデータを削除して<br>部屋へ通知し、200"]
+ *   Batch -- "0件" --> Why{"読み直した状態"}
+ *   Why -- "削除済み" --> NotFound["404"]
+ *   Why -- "凍結" --> Suspended["403"]
+ *   Why -- "同時編集の開始、他の更新、<br>キーの使用中" --> Retry["409"]
+ * ```
+ *
+ * `expectedUpdatedAt` を指定した更新が、他の更新との競合で 0 件になった場合も、`document_modified` を返す。
+ * D1 の操作と版の退避の失敗は 500 を返す。
+ *
  * `modify` または `edit` の権限を持つ要求のみ実行可能。
  * 公開範囲(`visibility`)とパスコード(`passcode`)の指定には `edit` 権限が要り、
  * `modify` で指定した場合は、値が現在と同じでも何も変更せず 403 を返す。
