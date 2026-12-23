@@ -13,7 +13,7 @@ import {
   type DocumentListItem,
   type DocumentListResponse,
 } from '@patto-md/shared';
-import { claimDocument, fetchDocuments, getApiBaseUrl } from '../../lib/api';
+import { fetchDocuments, getApiBaseUrl } from '../../lib/api';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import {
   getMyDocumentIds,
@@ -43,11 +43,6 @@ import {
   buildOwnedFolderRows,
   findAncestorIds,
 } from '../../lib/folders/ownedFolders';
-import {
-  describeBulkDownload,
-  downloadDocumentsArchive,
-} from '../../lib/documents/bulkDownload';
-import { saveBlob } from '../../lib/download/saveBlob';
 import { FilterIcon, SearchIcon } from '../svg/ActionIcons';
 import { FolderCreateModal } from '../folders/manage/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
@@ -74,6 +69,9 @@ import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { TagFilterChips } from '../tags/TagFilterChips';
 import { TagFilterModal } from '../tags/TagFilterModal';
 import { FolderScopeBar } from './FolderScopeBar';
+import { useBatchClaim } from './useBatchClaim';
+import { useBulkDownload } from './useBulkDownload';
+import { useDocumentSelection } from './useDocumentSelection';
 import { UnclaimedBanner } from './UnclaimedBanner';
 import { DocumentListPagination } from './DocumentListPagination';
 import {
@@ -296,20 +294,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     initialUser ?? null,
   );
 
-  /** 一括の操作のために選択している文書の ID。 */
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
   /** 開いているモーダル。開いていなければ `null`。 */
   const [activeModal, setActiveModal] = useState<ActiveModal | null>(null);
-  /** 一括のダウンロードの進捗。処理中でなければ `null`。 */
-  const [downloadProgress, setDownloadProgress] = useState<{
-    completed: number;
-    total: number;
-  } | null>(null);
-  /** 一括の操作の結果の案内。無ければ `null`。 */
-  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
-
   // 覚えているタグの候補は、ログイン中のユーザーが変わったときに捨てる。
   const currentUserKey = currentUser
     ? `${currentUser.provider}:${currentUser.providerUserId}`
@@ -322,11 +308,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   );
   const [mineData, setMineData] = useState<DocumentListResponse | null>(null);
   const [unclaimedDocs, setUnclaimedDocs] = useState<DocumentListItem[]>([]);
-  const [isClaimingAll, setIsClaimingAll] = useState<boolean>(false);
-  const [claimNotice, setClaimNotice] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
 
   const [, startTransition] = useTransition();
 
@@ -471,61 +452,30 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     [apiBaseUrl],
   );
 
-  /** ローカルストレージ内の未保存ドキュメントをログイン中のアカウントに一括統合する。 */
-  const handleBatchClaim = async () => {
-    if (!currentUser || unclaimedDocs.length === 0 || isClaimingAll) {
-      return;
-    }
-
-    setIsClaimingAll(true);
-    setClaimNotice(null);
-
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const doc of unclaimedDocs) {
-      const tokens = getDocumentTokens(doc.id);
-      const editToken = tokens?.editToken;
-      if (!editToken) {
-        failCount += 1;
-        continue;
-      }
-
-      try {
-        await claimDocument(doc.id, editToken, apiBaseUrl);
-        successCount += 1;
-      } catch (err) {
-        console.error(`ドキュメント ${doc.id} の統合に失敗。`, err);
-        failCount += 1;
-      }
-    }
-
-    setIsClaimingAll(false);
-
-    if (successCount > 0) {
-      setClaimNotice({
-        type: 'success',
-        message: `${successCount}件のドキュメントをアカウントに保存しました。${
-          failCount > 0 ? `(${failCount}件は保存に失敗)` : ''
-        }`,
-      });
-      // 統合の処理中に絞り込みが変わっていることがあるため、押した時点ではなく、いまの状態で取り直す。
-      const latest = currentListRef.current;
-      loadDocuments(
-        latest.activeTab,
-        latest.currentPage,
-        myDocumentIds,
-        currentUser,
-        latest.tagQuery,
-        latest.folderScope,
-      );
-    } else {
-      setClaimNotice({
-        type: 'error',
-        message: 'ドキュメントのアカウント保存に失敗しました。',
-      });
-    }
+  /** 未保存の文書を、アカウントに保存した後に、一覧を取り直す。 */
+  const reloadAfterClaim = () => {
+    // 統合の処理中に絞り込みが変わっていることがあるため、押した時点ではなく、いまの状態で取り直す。
+    const latest = currentListRef.current;
+    loadDocuments(
+      latest.activeTab,
+      latest.currentPage,
+      myDocumentIds,
+      currentUser,
+      latest.tagQuery,
+      latest.folderScope,
+    );
   };
+  const {
+    isClaiming: isClaimingAll,
+    notice: claimNotice,
+    claimAll: handleBatchClaim,
+    dismissNotice: dismissClaimNotice,
+  } = useBatchClaim({
+    isSignedIn: currentUser !== null,
+    documents: unclaimedDocs,
+    apiBaseUrl,
+    onClaimed: reloadAfterClaim,
+  });
 
   useEffect(() => {
     const ids = getMyDocumentIds();
@@ -885,69 +835,23 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     );
   }, [items, searchQuery]);
 
-  /** 選択 (`selectedIds`) を最後に整理した時点の、一覧のレスポンス。 */
-  const [selectionData, setSelectionData] = useState(currentData);
-
-  // 一覧から外れた文書 (ページや絞り込みの切り替え) は、描画の途中で選択から外す。
-  // 比較には `items` を使わない。レスポンスが無い間は描画ごとに別の空配列になり、更新が止まらないため。
-  if (selectionData !== currentData) {
-    setSelectionData(currentData);
-    const listedIds = new Set(items.map((doc) => doc.id));
-    setSelectedIds((previous) => {
-      const next = new Set([...previous].filter((id) => listedIds.has(id)));
-      return next.size === previous.size ? previous : next;
-    });
-  }
-
-  /** 一覧に出ていて、選択している文書。検索で隠れた文書は含めない。 */
-  const selectedDocs = filteredItems.filter((doc) => selectedIds.has(doc.id));
+  const {
+    selectedIds,
+    selectedDocs,
+    toggle: handleToggleSelect,
+    toggleAll: handleToggleSelectAll,
+    clear: clearSelection,
+  } = useDocumentSelection(currentData, filteredItems);
+  const {
+    progress: downloadProgress,
+    notice: bulkNotice,
+    download: downloadSelected,
+    dismissNotice: dismissBulkNotice,
+  } = useBulkDownload();
   /** 選択した文書をすべて、このブラウザから管理 (整理、再公開、削除) できるか。 */
   const canManageSelected = selectedDocs.every((doc) =>
     canManageDocument(doc.id),
   );
-
-  /** 文書の選択を切り替える。 */
-  const handleToggleSelect = (documentId: string) => {
-    setSelectedIds((previous) => {
-      const next = new Set(previous);
-      if (!next.delete(documentId)) next.add(documentId);
-      return next;
-    });
-  };
-
-  /** 一覧の文書をすべて選ぶ。すべて選んでいる場合は、すべて解除する。 */
-  const handleToggleSelectAll = () => {
-    setSelectedIds(
-      selectedDocs.length === filteredItems.length
-        ? new Set()
-        : new Set(filteredItems.map((doc) => doc.id)),
-    );
-  };
-
-  /** 選択した文書を、zip にまとめてダウンロードする。 */
-  const handleBulkDownload = async () => {
-    if (downloadProgress !== null || selectedDocs.length === 0) return;
-    setBulkNotice(null);
-    setDownloadProgress({ completed: 0, total: selectedDocs.length });
-    try {
-      const result = await downloadDocumentsArchive(
-        selectedDocs,
-        getApiBaseUrl(),
-        (completed, total) => setDownloadProgress({ completed, total }),
-      );
-      if (result.archive) {
-        saveBlob(result.archive.blob, result.archive.fileName);
-      }
-      setBulkNotice(describeBulkDownload(result, selectedDocs.length));
-    } catch (error) {
-      console.error('一括のダウンロードに失敗。', error);
-      setBulkNotice(
-        'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
-      );
-    } finally {
-      setDownloadProgress(null);
-    }
-  };
 
   /** 一括の整理のモーダルを開く。 */
   const openBulkOrganize = () =>
@@ -1199,7 +1103,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               <span>{claimNotice.message}</span>
               <button
                 type="button"
-                onClick={() => setClaimNotice(null)}
+                onClick={dismissClaimNotice}
                 className="text-neutral-400 transition-colors hover:text-neutral-200"
               >
                 ✕
@@ -1243,12 +1147,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 downloadProgress={downloadProgress}
                 notice={bulkNotice}
                 onToggleAll={handleToggleSelectAll}
-                onClear={() => setSelectedIds(new Set())}
-                onDownload={() => void handleBulkDownload()}
+                onClear={clearSelection}
+                onDownload={() => void downloadSelected(selectedDocs)}
                 onOrganize={openBulkOrganize}
                 onRenew={openBulkRenew}
                 onDelete={openBulkDelete}
-                onDismissNotice={() => setBulkNotice(null)}
+                onDismissNotice={dismissBulkNotice}
               />
               <DocumentList>
                 {filteredItems.map((doc) => (
