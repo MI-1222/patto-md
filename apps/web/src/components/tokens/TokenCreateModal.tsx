@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   MAX_PAT_NAME_LENGTH,
   MIN_PAT_NAME_LENGTH,
@@ -45,9 +45,8 @@ const EXPIRATION_OPTIONS: { value: TokenExpirationPreset; label: string }[] = [
   { value: 'never', label: '無期限' },
 ];
 
-/** パーソナルアクセストークン(PAT)新規発行モーダルコンポーネント。 */
-export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
-  isOpen,
+/** 開いている間の発行フォーム。閉じると取り外され、入力とエラーの状態は捨てる。 */
+const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
   onClose,
   onCreateToken,
 }) => {
@@ -68,22 +67,12 @@ export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
     setErrorMessage(null);
   };
 
-  useEffect(() => {
-    if (!isOpen) {
-      resetForm();
-    }
-  }, [isOpen]);
-
   /** モーダルを閉じる際のハンドラー。 */
   const handleClose = () => {
     if (isSubmitting) return;
     resetForm();
     onClose();
   };
-
-  if (!isOpen) {
-    return null;
-  }
 
   const trimmedName = name.trim();
   const isNameValid =
@@ -298,3 +287,9 @@ export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
     </div>
   );
 };
+
+/** パーソナルアクセストークン(PAT)新規発行モーダルコンポーネント。 */
+export const TokenCreateModal: React.FC<TokenCreateModalProps> = ({
+  isOpen,
+  ...props
+}) => (isOpen ? <TokenCreateDialog {...props} /> : null);

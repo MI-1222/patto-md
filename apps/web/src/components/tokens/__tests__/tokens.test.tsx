@@ -336,6 +336,50 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       const newInput = container.querySelector<HTMLInputElement>('#token-name');
       expect(newInput?.value).toBe('');
     });
+
+    it('親が閉じてから開き直すと、入力とエラーの表示が初期値に戻る。', async () => {
+      const onCreateToken = vi
+        .fn()
+        .mockRejectedValue(new Error('発行できませんでした。'));
+      const renderModal = async (isOpen: boolean) => {
+        await act(async () => {
+          root.render(
+            <TokenCreateModal
+              isOpen={isOpen}
+              onClose={vi.fn()}
+              onCreateToken={onCreateToken}
+            />,
+          );
+        });
+      };
+      const nameInput = () =>
+        container.querySelector<HTMLInputElement>('#token-name');
+
+      await renderModal(true);
+      await act(async () => {
+        const nativeSetter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        nativeSetter?.call(nameInput(), 'Draft PAT Name');
+        nameInput()!.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        container
+          .querySelector('form')!
+          .dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+      expect(container.textContent).toContain('発行できませんでした。');
+
+      await renderModal(false);
+      expect(nameInput()).toBeNull();
+      await renderModal(true);
+
+      expect(nameInput()?.value).toBe('');
+      expect(container.textContent).not.toContain('発行できませんでした。');
+    });
   });
 
   describe('TokenRevealModal コンポーネント', () => {
