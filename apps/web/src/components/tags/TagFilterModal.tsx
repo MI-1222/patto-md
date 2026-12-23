@@ -37,6 +37,7 @@ import {
 } from '../../lib/documents/tagCandidateCache';
 import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 import { Tabs } from '../ui/Tabs';
+import { TagRemovalConfirm } from './TagRemovalConfirm';
 
 /** タグの絞り込みのモーダルの `props` 定義。 */
 export interface TagFilterModalProps {
@@ -113,7 +114,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
 
   // 削除の通信中は、閉じない。閉じると、削除の結果を呼び出し側へ伝えられなくなる。
   const { dialogRef, dialogProps } = useNativeDialog(true, isRemoving);
-  /** 削除の確認の「取り消す」。確認を出したときにフォーカスを移す。 */
+  /**
+   * 削除の確認の「取り消す」。確認を出したときと、対象のタグが替わったときにフォーカスを移す。
+   * タブの往復で確認が作り直されても移さないよう、effect はこのコンポーネントに置く。
+   */
   const cancelRemovalRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (pendingRemoval !== null) cancelRemovalRef.current?.focus();
@@ -361,41 +365,15 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     </p>
                   )}
                   {removal && pendingRemoval !== null && (
-                    <div
-                      role="alertdialog"
-                      aria-label="タグの削除の確認"
-                      className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200"
-                    >
-                      <p>
-                        タグ「{pendingRemoval}」を、フォルダ「
-                        {removal.folderTitle}
-                        」と、その子フォルダのすべての文書から外します。元に戻せません。
-                      </p>
-                      {removalError && (
-                        <p role="alert" className="text-red-300">
-                          {removalError}
-                        </p>
-                      )}
-                      <div className="flex justify-end gap-2">
-                        <button
-                          ref={cancelRemovalRef}
-                          type="button"
-                          onClick={() => setPendingRemoval(null)}
-                          disabled={isRemoving}
-                          className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
-                        >
-                          取り消す
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleConfirmRemoval}
-                          disabled={isRemoving}
-                          className="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500 disabled:opacity-50"
-                        >
-                          {isRemoving ? '削除しています...' : '削除する'}
-                        </button>
-                      </div>
-                    </div>
+                    <TagRemovalConfirm
+                      tag={pendingRemoval}
+                      folderTitle={removal.folderTitle}
+                      error={removalError}
+                      isRemoving={isRemoving}
+                      cancelRef={cancelRemovalRef}
+                      onCancel={() => setPendingRemoval(null)}
+                      onConfirm={handleConfirmRemoval}
+                    />
                   )}
                   {visibleCandidates.length === 0 ? (
                     <p className="text-xs text-neutral-500">
