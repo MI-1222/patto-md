@@ -8,7 +8,7 @@ const PREVIEW_DEBOUNCE_MS = 150;
 
 /** プレビューの本文の要素の、見た目のクラス。編集画面と同時編集で共有する。 */
 export const PREVIEW_ARTICLE_CLASS =
-  'prose max-w-none text-neutral-200 prose-invert prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-table:overflow-x-auto prose-img:rounded-lg [&>h1:first-child]:hidden';
+  'prose max-w-none text-neutral-200 prose-invert prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-table:overflow-x-auto prose-img:rounded-lg [&>h1[data-title-heading]]:hidden';
 
 /** `useMarkdownPreview` の設定。 */
 export interface MarkdownPreviewOptions {
@@ -16,6 +16,8 @@ export interface MarkdownPreviewOptions {
   markdown: string;
   /** 添付の配信元の API のベース URL。 */
   apiBaseUrl: string | undefined;
+  /** プレビューの上に出すタイトル。一致する先頭の H1 は隠す。 */
+  documentTitle?: string;
   /**
    * プレビューが画面に出ているか。偽の間は、変換も図と数式の描画もしない。
    * 見えない要素では図の寸法が測れないため、真になったときに描画し直す。
@@ -40,12 +42,13 @@ export interface MarkdownPreview {
  * 本文の変化を 150 ミリ秒まとめてから HTML にし、表示の後に図 (Mermaid) と数式を描画する。
  * 表示し直した直後の変換は、まとめずに始める。
  *
- * @param options - 本文、添付の配信元、表示の有無。
+ * @param options - 本文、添付の配信元、タイトル、表示の有無。
  * @returns 変換した HTML と、描画する範囲の `ref`。
  */
 export function useMarkdownPreview({
   markdown,
   apiBaseUrl,
+  documentTitle,
   enabled = true,
 }: MarkdownPreviewOptions): MarkdownPreview {
   const [html, setHtml] = useState('');
@@ -66,6 +69,7 @@ export function useMarkdownPreview({
       try {
         const rendered = await renderMarkdown(markdown, {
           assetBaseUrl: apiBaseUrl,
+          documentTitle,
         });
         if (!cancelled) {
           setHtml(rendered.html);
@@ -82,7 +86,7 @@ export function useMarkdownPreview({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [markdown, apiBaseUrl, enabled]);
+  }, [markdown, apiBaseUrl, documentTitle, enabled]);
 
   useEffect(() => {
     if (enabled) void loadPele();

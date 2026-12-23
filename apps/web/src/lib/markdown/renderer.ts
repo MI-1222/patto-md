@@ -18,6 +18,7 @@ import { remarkPandocMath } from './pandocMath';
 import { getClassList } from './hastUtils';
 import { rehypeAddLineNumbers } from './rehypeLineNumbers';
 import { rehypeProtectMermaid, rehypeRestoreMermaid } from './rehypeMermaid';
+import { rehypeMarkTitleHeading } from './rehypeTitleHeading';
 import { sanitizeSchema } from './sanitizeSchema';
 
 // 既存の参照先 (`./renderer`) からも使えるよう、再エクスポートする。
@@ -30,6 +31,11 @@ export interface RenderMarkdownOptions {
    * 指定時は絶対URLへ置換され、未指定時は相対パスを維持する。
    */
   assetBaseUrl?: string;
+  /**
+   * 画面が本文の上に出す文書のタイトル。
+   * 指定時は、これと一致する先頭の H1 に、隠すための印 (`data-title-heading`) を付ける。
+   */
+  documentTitle?: string;
 }
 
 /** Markdownレンダリング結果オブジェクト。 */
@@ -123,6 +129,8 @@ const markdownProcessor = unified()
   .use(remarkPandocMath)
   .use(remarkRehype, { allowDangerousHtml: false })
   .use(rehypeSlug)
+  // 行のアンカーの `#` が見出しの文字に混ざる前に、タイトルと比べる。
+  .use(rehypeMarkTitleHeading)
   .use(rehypeMathSource)
   .use(rehypeProtectMermaid)
   .use(rehypePrism, { ignoreMissing: true })
@@ -154,6 +162,7 @@ export async function renderMarkdown(
     value: markdown,
     data: {
       assetBaseUrl: options.assetBaseUrl,
+      documentTitle: options.documentTitle,
     },
   });
 

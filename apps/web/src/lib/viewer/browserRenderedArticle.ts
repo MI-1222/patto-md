@@ -17,6 +17,9 @@ export const BROWSER_RENDER_ATTRIBUTE = 'data-render-placement';
 /** 画像のパスに前置する API のベース URL を持つ、データ属性の名前。 */
 export const ASSET_BASE_URL_ATTRIBUTE = 'data-asset-base-url';
 
+/** 画面が本文の上に出すタイトルを持つ、データ属性の名前。 */
+export const DOCUMENT_TITLE_ATTRIBUTE = 'data-document-title';
+
 /** 原文を持つ要素に付ける、データ属性の名前。 */
 export const SOURCE_ATTRIBUTE = 'data-render-source';
 
@@ -44,7 +47,7 @@ export interface MountBrowserRenderDependencies {
   /** 描画を始める。 */
   startRender?: (
     markdown: string,
-    options: { assetBaseUrl?: string },
+    options: { assetBaseUrl?: string; documentTitle?: string },
   ) => BrowserRenderJob;
 }
 
@@ -85,8 +88,12 @@ export async function mountBrowserRender(
   try {
     const assetBaseUrl =
       article.getAttribute(ASSET_BASE_URL_ATTRIBUTE) ?? undefined;
-    const html = await startRender(source.textContent ?? '', { assetBaseUrl })
-      .result;
+    const documentTitle =
+      article.getAttribute(DOCUMENT_TITLE_ATTRIBUTE) ?? undefined;
+    const html = await startRender(source.textContent ?? '', {
+      assetBaseUrl,
+      documentTitle,
+    }).result;
     article.innerHTML = html;
     article.removeAttribute(BROWSER_RENDER_ATTRIBUTE);
     return true;

@@ -175,6 +175,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     useMarkdownPreview({
       markdown: markdownContent,
       apiBaseUrl,
+      documentTitle: title,
       enabled: !isNarrowLayout || activeTab === 'preview',
     });
 

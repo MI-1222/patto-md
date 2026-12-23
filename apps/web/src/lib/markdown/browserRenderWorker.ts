@@ -21,8 +21,8 @@ interface WorkerScope {
 const scope = self as unknown as WorkerScope;
 
 scope.onmessage = (event) => {
-  const { markdown, assetBaseUrl } = event.data;
-  renderMarkdown(markdown, { assetBaseUrl }).then(
+  const { markdown, assetBaseUrl, documentTitle } = event.data;
+  renderMarkdown(markdown, { assetBaseUrl, documentTitle }).then(
     ({ html }) => {
       scope.postMessage({ ok: true, html });
     },

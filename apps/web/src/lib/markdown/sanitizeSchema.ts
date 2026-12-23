@@ -59,7 +59,9 @@ export const sanitizeSchema = {
   clobberPrefix: '',
   attributes: {
     ...defaultSchema.attributes,
-    h1: allowClassAndLineAttributes(defaultSchema.attributes?.h1),
+    h1: allowClassAndLineAttributes(defaultSchema.attributes?.h1, [
+      'dataTitleHeading',
+    ]),
     h2: allowClassAndLineAttributes(defaultSchema.attributes?.h2),
     h3: allowClassAndLineAttributes(defaultSchema.attributes?.h3),
     h4: allowClassAndLineAttributes(defaultSchema.attributes?.h4),

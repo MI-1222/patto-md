@@ -24,6 +24,7 @@ import {
 import {
   ASSET_BASE_URL_ATTRIBUTE,
   BROWSER_RENDER_ATTRIBUTE,
+  DOCUMENT_TITLE_ATTRIBUTE,
   mountBrowserRender,
   ORIGINAL_TEXT_MESSAGE,
   SOURCE_ATTRIBUTE,
@@ -203,6 +204,7 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
             {...{
               [BROWSER_RENDER_ATTRIBUTE]: 'browser',
               [ASSET_BASE_URL_ATTRIBUTE]: apiBaseUrl,
+              [DOCUMENT_TITLE_ATTRIBUTE]: doc.title,
             }}
             dangerouslySetInnerHTML={sourceHtml}
           />
