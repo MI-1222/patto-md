@@ -83,11 +83,18 @@ import { useOwnedFolders } from './useOwnedFolders';
 import { TagFilterChips } from '../tags/TagFilterChips';
 import { TagFilterModal } from '../tags/TagFilterModal';
 
-/** 一括の操作のモーダルで開いている内容。開いていなければ `null`。 */
+/** 一括の操作のモーダルの種類と、対象の文書。 */
 type BulkAction =
-  | { kind: 'organize'; documents: BulkOrganizeTargetDocument[] }
-  | { kind: 'renew'; documents: RenewTargetDocument[] }
-  | { kind: 'delete'; documents: DeleteTargetDocument[] };
+  | { kind: 'bulkOrganize'; documents: BulkOrganizeTargetDocument[] }
+  | { kind: 'bulkRenew'; documents: RenewTargetDocument[] }
+  | { kind: 'bulkDelete'; documents: DeleteTargetDocument[] };
+
+/** 一覧の画面で開いているモーダル。同時に開くのは 1 つ。 */
+type ActiveModal =
+  | { kind: 'tagFilter' }
+  | { kind: 'createFolder' }
+  | { kind: 'organize' | 'renew' | 'delete'; document: DocumentListItem }
+  | BulkAction;
 
 /** 一覧の対象の種別。`mine` は自分の文書だけに絞った一覧で、URL の `mine=1` に対応する。 */
 export type DocumentTab = 'all' | 'mine';
@@ -248,10 +255,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   /** タグの絞り込みの状態。URL の `tag` と同期する。 */
   const [tagFilter, setTagFilter] = useState<TagFilterState>(EMPTY_TAG_FILTER);
-  /** タグの絞り込みのモーダルを開いているか。 */
-  const [isTagModalOpen, setIsTagModalOpen] = useState<boolean>(false);
-  /** フォルダの作成のモーダルを開いているか。 */
-  const [isCreateFolderOpen, setIsCreateFolderOpen] = useState<boolean>(false);
   /**
    * 全体の一覧を取得したときのタグの式。いまの絞り込みと違えば、取り直す。
    * 自分の文書で開いた直後は、全体の一覧を取得していないため `null` とする。
@@ -294,23 +297,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     initialUser ?? null,
   );
-  /** 再公開のモーダルで開いている文書。開いていなければ `null`。 */
-  const [renewTarget, setRenewTarget] = useState<DocumentListItem | null>(null);
-  /** 削除のモーダルで開いている文書。開いていなければ `null`。 */
-  const [deleteTarget, setDeleteTarget] = useState<DocumentListItem | null>(
-    null,
-  );
-  /** 整理のモーダルで開いている文書。開いていなければ `null`。 */
-  const [organizeTarget, setOrganizeTarget] = useState<DocumentListItem | null>(
-    null,
-  );
 
   /** 一括の操作のために選択している文書の ID。 */
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  /** 一括の操作のモーダルで開いている内容。開いていなければ `null`。 */
-  const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
+  /** 開いているモーダル。開いていなければ `null`。 */
+  const [activeModal, setActiveModal] = useState<ActiveModal | null>(null);
   /** 一括のダウンロードの進捗。処理中でなければ `null`。 */
   const [downloadProgress, setDownloadProgress] = useState<{
     completed: number;
@@ -735,7 +728,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const handleTagFilterApply = useCallback(
     (next: TagFilterState) => {
       const nextQuery = tagFilterToQuery(next);
-      setIsTagModalOpen(false);
+      // 閉じるのは、タグの絞り込みのモーダルだけ。
+      setActiveModal((current) =>
+        current?.kind === 'tagFilter' ? null : current,
+      );
       setTagFilter(next);
       setCurrentPage(1);
       syncUrlState(activeTab, 1, nextQuery, folderScope);
@@ -963,8 +959,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
   /** 一括の整理のモーダルを開く。 */
   const openBulkOrganize = () =>
-    setBulkAction({
-      kind: 'organize',
+    setActiveModal({
+      kind: 'bulkOrganize',
       documents: selectedDocs.map((doc) => ({
         id: doc.id,
         title: doc.title,
@@ -974,8 +970,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     });
   /** 一括の再公開のモーダルを開く。 */
   const openBulkRenew = () =>
-    setBulkAction({
-      kind: 'renew',
+    setActiveModal({
+      kind: 'bulkRenew',
       documents: selectedDocs.map((doc) => ({
         id: doc.id,
         title: doc.title,
@@ -984,8 +980,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     });
   /** 一括の削除のモーダルを開く。 */
   const openBulkDelete = () =>
-    setBulkAction({
-      kind: 'delete',
+    setActiveModal({
+      kind: 'bulkDelete',
       documents: selectedDocs.map((doc) => ({ id: doc.id, title: doc.title })),
     });
   /**
@@ -1010,7 +1006,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
   /** 一括の操作のモーダルを閉じる。1 件以上の操作が済んでいる場合は、一覧を取り直す。 */
   const closeBulkAction = (hasChanges: boolean) => {
-    setBulkAction(null);
+    setActiveModal(null);
     if (hasChanges) window.location.reload();
   };
 
@@ -1069,7 +1065,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               }
               onToggle={handleToggleOwnedFolder}
               onRetry={retryOwnedFolders}
-              onCreateFolder={() => setIsCreateFolderOpen(true)}
+              onCreateFolder={() => setActiveModal({ kind: 'createFolder' })}
             />
           </aside>
         )}
@@ -1127,7 +1123,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               {canFilterByTag && (
                 <button
                   type="button"
-                  onClick={() => setIsTagModalOpen(true)}
+                  onClick={() => setActiveModal({ kind: 'tagFilter' })}
                   aria-label={
                     isTagActive
                       ? `タグで絞り込む(${tagFilterCount} 件選択中)`
@@ -1192,7 +1188,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             </div>
           )}
 
-          {isTagModalOpen && (
+          {activeModal?.kind === 'tagFilter' && (
             <TagFilterModal
               initial={tagFilter}
               scope={
@@ -1208,7 +1204,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               }
               apiBaseUrl={apiBaseUrl}
               onApply={handleTagFilterApply}
-              onClose={() => setIsTagModalOpen(false)}
+              onClose={() => setActiveModal(null)}
             />
           )}
 
@@ -1447,18 +1443,20 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                     // タグが分からない文書は整理させない (タグは全体を置き換えて保存するため)。
                     onOrganize={
                       doc.tags !== undefined && canManageDocument(doc.id)
-                        ? () => setOrganizeTarget(doc)
+                        ? () =>
+                            setActiveModal({ kind: 'organize', document: doc })
                         : undefined
                     }
                     // 再公開と削除も、整理と同じく、編集用トークンを持つ文書と、ログイン中の自分の文書に出す。
                     onRenew={
                       canManageDocument(doc.id)
-                        ? () => setRenewTarget(doc)
+                        ? () => setActiveModal({ kind: 'renew', document: doc })
                         : undefined
                     }
                     onDelete={
                       canManageDocument(doc.id)
-                        ? () => setDeleteTarget(doc)
+                        ? () =>
+                            setActiveModal({ kind: 'delete', document: doc })
                         : undefined
                     }
                   />
@@ -1500,61 +1498,64 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         </div>
       </div>
 
-      {isCreateFolderOpen && (
+      {activeModal?.kind === 'createFolder' && (
         <FolderCreateModal
           // 選んでいるフォルダによらず、最上位を初めの親にする。子フォルダはモーダルの中で親を選んで作れる。
           initialParentId={null}
           apiBaseUrl={apiBaseUrl ?? getApiBaseUrl()}
-          onClose={() => setIsCreateFolderOpen(false)}
+          onClose={() => setActiveModal(null)}
           onCreated={(created) => {
-            setIsCreateFolderOpen(false);
+            setActiveModal(null);
             window.location.href = buildFolderPath(created.slug);
           }}
         />
       )}
-      {renewTarget && (
+      {activeModal?.kind === 'renew' && (
         <DocumentRenewModal
-          key={renewTarget.id}
+          key={activeModal.document.id}
           document={{
-            id: renewTarget.id,
-            title: renewTarget.title,
-            expiresAt: renewTarget.expiresAt,
+            id: activeModal.document.id,
+            title: activeModal.document.title,
+            expiresAt: activeModal.document.expiresAt,
           }}
-          token={getDocumentTokens(renewTarget.id)?.editToken ?? null}
+          token={getDocumentTokens(activeModal.document.id)?.editToken ?? null}
           // ログイン中の自分の文書の一覧の文書だけ、所有者がいると分かる。
           allowNever={activeTab === 'mine' && currentUser !== null}
           apiBaseUrl={apiBaseUrl}
-          onClose={() => setRenewTarget(null)}
+          onClose={() => setActiveModal(null)}
           onRenewed={() => window.location.reload()}
         />
       )}
-      {deleteTarget && (
+      {activeModal?.kind === 'delete' && (
         <DocumentDeleteModal
-          key={deleteTarget.id}
-          document={{ id: deleteTarget.id, title: deleteTarget.title }}
-          token={getDocumentTokens(deleteTarget.id)?.editToken ?? null}
+          key={activeModal.document.id}
+          document={{
+            id: activeModal.document.id,
+            title: activeModal.document.title,
+          }}
+          token={getDocumentTokens(activeModal.document.id)?.editToken ?? null}
           apiBaseUrl={apiBaseUrl}
-          onClose={() => setDeleteTarget(null)}
+          onClose={() => setActiveModal(null)}
           onDeleted={() => {
             // 削除した文書の、このブラウザの記録を消す。
-            removeDocumentTokens(deleteTarget.id);
-            removeMyDocumentId(deleteTarget.id);
+            removeDocumentTokens(activeModal.document.id);
+            removeMyDocumentId(activeModal.document.id);
             reloadAfterRemoval(1);
           }}
         />
       )}
-      {bulkAction?.kind === 'organize' && (
+      {activeModal?.kind === 'bulkOrganize' && (
         <BulkOrganizeModal
-          documents={bulkAction.documents}
+          documents={activeModal.documents}
           isSignedIn={currentUser !== null}
           apiBaseUrl={apiBaseUrl}
           onClose={closeBulkAction}
           onCompleted={() => window.location.reload()}
         />
       )}
-      {bulkAction?.kind === 'renew' && (
+      {activeModal?.kind === 'bulkRenew' && (
         <BulkRenewModal
-          documents={bulkAction.documents}
+          documents={activeModal.documents}
           // ログイン中の自分の文書の一覧の文書だけ、所有者がいると分かる。
           allowNever={activeTab === 'mine' && currentUser !== null}
           apiBaseUrl={apiBaseUrl}
@@ -1562,29 +1563,32 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           onCompleted={() => window.location.reload()}
         />
       )}
-      {bulkAction?.kind === 'delete' && (
+      {activeModal?.kind === 'bulkDelete' && (
         <BulkDeleteModal
-          documents={bulkAction.documents}
+          documents={activeModal.documents}
           apiBaseUrl={apiBaseUrl}
           onClose={closeBulkAction}
-          onCompleted={() => reloadAfterRemoval(bulkAction.documents.length)}
+          onCompleted={() => reloadAfterRemoval(activeModal.documents.length)}
         />
       )}
-      {organizeTarget && organizeTarget.tags !== undefined && (
-        <DocumentOrganizeModal
-          key={organizeTarget.id}
-          document={{
-            id: organizeTarget.id,
-            title: organizeTarget.title,
-            folder: organizeTarget.folder,
-            tags: organizeTarget.tags,
-          }}
-          token={getDocumentTokens(organizeTarget.id)?.editToken ?? null}
-          isSignedIn={currentUser !== null}
-          onClose={() => setOrganizeTarget(null)}
-          onOrganized={() => window.location.reload()}
-        />
-      )}
+      {activeModal?.kind === 'organize' &&
+        activeModal.document.tags !== undefined && (
+          <DocumentOrganizeModal
+            key={activeModal.document.id}
+            document={{
+              id: activeModal.document.id,
+              title: activeModal.document.title,
+              folder: activeModal.document.folder,
+              tags: activeModal.document.tags,
+            }}
+            token={
+              getDocumentTokens(activeModal.document.id)?.editToken ?? null
+            }
+            isSignedIn={currentUser !== null}
+            onClose={() => setActiveModal(null)}
+            onOrganized={() => window.location.reload()}
+          />
+        )}
     </div>
   );
 };
