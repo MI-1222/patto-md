@@ -33,6 +33,109 @@ interface MissingAssetsModalProps {
   onSelectCandidate: (cleanPath: string, relativePath: string) => void;
 }
 
+/** 追加入力のドロップ欄のプロパティ定義。 */
+type AppendDropAreaProps = Pick<
+  MissingAssetsModalProps,
+  'onAppendDrop' | 'onAppendFileInputChange'
+>;
+
+/**
+ * 不足している画像を、ドロップかファイルの選択で受け付ける領域。
+ * モーダルを開くたびに作り直すため、ドラッグ中の強調は持ち越さない。
+ *
+ * @param props - コンポーネントのプロパティ。
+ * @returns 追加入力のドロップ欄。
+ */
+function AppendDropArea({
+  onAppendDrop,
+  onAppendFileInputChange,
+}: AppendDropAreaProps) {
+  const [isDragOver, setIsDragOver] = useState(false);
+  /** 領域と子要素へ入った回数から、出た回数を引いた値。0 なら領域の外にいる。 */
+  const dragCounterRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // 子要素へ移るときにも届くため、入った回数を打ち消すまで強調を保つ。
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  const handleDropInternal = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDragOver(false);
+    await onAppendDrop(e);
+  };
+
+  const handleSelectFilesClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  return (
+    <div className="mt-5">
+      <div
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDragOver={handleDragOver}
+        onDrop={handleDropInternal}
+        onClick={handleSelectFilesClick}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleSelectFilesClick();
+          }
+        }}
+        className={`group flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+          isDragOver
+            ? 'border-blue-500 bg-blue-950/20'
+            : 'border-neutral-700 bg-neutral-950/50 hover:border-neutral-600 hover:bg-neutral-800/40'
+        }`}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={ACCEPTED_IMAGE_TYPES}
+          onChange={onAppendFileInputChange}
+          className="hidden"
+        />
+        <div className="flex size-10 items-center justify-center rounded-full bg-neutral-800 text-neutral-400 transition-colors group-hover:bg-blue-600/20 group-hover:text-blue-400">
+          <UploadSvg className="size-5" />
+        </div>
+        <p className="mt-3 text-xs font-medium text-neutral-200">
+          不足している画像を追加でドロップしてください
+        </p>
+        <p className="mt-1 text-[11px] text-neutral-400">
+          またはクリックして画像ファイルを選択
+        </p>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 未解決画像が存在する場合に表示する追加入力モーダルUI。
  * 不足している相対パスやMarkdown内の出現行を提示し、追加ドロップを受け付ける。
@@ -49,43 +152,9 @@ export function MissingAssetsModal({
   onAppendFileInputChange,
   onSelectCandidate,
 }: MissingAssetsModalProps) {
-  const [isDragOver, setIsDragOver] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   if (!isOpen) {
     return null;
   }
-
-  const handleDragEnter = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = 'copy';
-    }
-  };
-
-  const handleDropInternal = async (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-    await onAppendDrop(e);
-  };
-
-  const handleSelectFilesClick = () => {
-    fileInputRef.current?.click();
-  };
 
   return (
     <ModalShell
@@ -200,38 +269,10 @@ export function MissingAssetsModal({
         </div>
 
         {/* 追加入力ドロップゾーン */}
-        <div className="mt-5">
-          <div
-            onDragEnter={handleDragEnter}
-            onDragLeave={handleDragLeave}
-            onDragOver={handleDragOver}
-            onDrop={handleDropInternal}
-            onClick={handleSelectFilesClick}
-            className={`group flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-              isDragOver
-                ? 'border-blue-500 bg-blue-950/20'
-                : 'border-neutral-700 bg-neutral-950/50 hover:border-neutral-600 hover:bg-neutral-800/40'
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept={ACCEPTED_IMAGE_TYPES}
-              onChange={onAppendFileInputChange}
-              className="hidden"
-            />
-            <div className="flex size-10 items-center justify-center rounded-full bg-neutral-800 text-neutral-400 transition-colors group-hover:bg-blue-600/20 group-hover:text-blue-400">
-              <UploadSvg className="size-5" />
-            </div>
-            <p className="mt-3 text-xs font-medium text-neutral-200">
-              不足している画像を追加でドロップしてください
-            </p>
-            <p className="mt-1 text-[11px] text-neutral-400">
-              またはクリックして画像ファイルを選択
-            </p>
-          </div>
-        </div>
+        <AppendDropArea
+          onAppendDrop={onAppendDrop}
+          onAppendFileInputChange={onAppendFileInputChange}
+        />
 
         {/* フッター */}
         <div className="mt-6 flex items-center justify-end gap-3 border-t border-neutral-800 pt-4">

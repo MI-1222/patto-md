@@ -146,7 +146,7 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
     await waitForText('未解決の画像が 1 件あります。');
   });
 
-  it('ドラッグで最初のドロップゾーンに切り替わって全体を置き換えた場合も、前の文書で選んだ候補を使わない。', async () => {
+  it('「選び直す」で全体を選び直した場合も、前の文書で選んだ候補を使わない。', async () => {
     await act(async () => {
       root.render(<DropZoneContainer />);
     });
@@ -160,15 +160,7 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
     );
     await waitForText('未解決の画像が 1 件あります。', false);
 
-    // 追加用のドロップゾーンにドラッグが入ると、全体を置き換える最初のドロップゾーンに切り替わる。
-    const appendInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Markdownまたは添付ファイルを選択"]',
-    );
-    await act(async () => {
-      appendInput!.parentElement!.dispatchEvent(
-        new Event('dragenter', { bubbles: true }),
-      );
-    });
+    await clickButton((button) => button.textContent === '選び直す');
     expect(container.textContent).not.toContain('notes/doc.md');
     await selectAmbiguousFolder('doc2.md');
 
@@ -355,6 +347,80 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
       'input[aria-label="Markdownまたは添付ファイルを選択"]',
     )!.parentElement!;
     expect(dropZone.className).not.toContain('border-blue-500');
+  });
+
+  /** 表示中のドロップゾーン。準備が済んだ画面では、追加のドロップゾーンを指す。 */
+  const dropZone = () =>
+    container.querySelector<HTMLInputElement>(
+      'input[aria-label="Markdownまたは添付ファイルを選択"]',
+    )!.parentElement!;
+
+  /** 表示中のドロップゾーンに、ドラッグのイベントを送る。 */
+  const dispatchDrag = async (type: string, files: File[] = []) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: { items: [], files },
+    });
+    await act(async () => {
+      dropZone().dispatchEvent(event);
+    });
+  };
+
+  it('追加のドロップゾーンへドラッグして画像を落とすと、一覧と公開の設定を保ったまま添付に加える。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile('notes/doc.md', '![図](img/b.png)\n', 'text/markdown'),
+    ]);
+    await waitForText('未解決の画像が 1 件あります。');
+    const visibility = () =>
+      container.querySelector<HTMLSelectElement>('#visibility-select');
+    await act(async () => {
+      visibility()!.value = 'unlisted';
+      visibility()!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    await dispatchDrag('dragenter');
+
+    expect(container.textContent).toContain('notes/doc.md');
+    expect(dropZone().className).toContain('border-blue-500');
+
+    await dispatchDrag('drop', [
+      new File(['b'], 'b.png', { type: 'image/png' }),
+    ]);
+    await waitForText('未解決の画像が 1 件あります。', false);
+
+    expect(container.textContent).toContain('notes/doc.md');
+    expect(visibility()?.value).toBe('unlisted');
+    expect(dropZone().className).not.toContain('border-blue-500');
+
+    // ドロップの後も、次のドラッグで強調する。
+    await dispatchDrag('dragenter');
+    expect(dropZone().className).toContain('border-blue-500');
+  });
+
+  it('追加のドロップゾーンからドラッグが外れたり、読み込むファイルが無かったりしても、一覧を表示し続ける。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile('notes/doc.md', '# 文書\n', 'text/markdown'),
+    ]);
+    await waitForText('タイトル: "文書"');
+
+    await dispatchDrag('dragenter');
+    await dispatchDrag('dragleave');
+
+    expect(container.textContent).toContain('notes/doc.md');
+    expect(dropZone().className).not.toContain('border-blue-500');
+
+    await dispatchDrag('dragenter');
+    // テキストやリンク、空のフォルダのドロップは、ファイルが 0 件になる。
+    await dispatchDrag('drop');
+
+    expect(container.textContent).toContain('notes/doc.md');
+    expect(dropZone().className).not.toContain('border-blue-500');
   });
 
   it('選んだ候補を外すと、その選択を消し、同じファイルを足し直しても選び直すまで曖昧のままにする。', async () => {

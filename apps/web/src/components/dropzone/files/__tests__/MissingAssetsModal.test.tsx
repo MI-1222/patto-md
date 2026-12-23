@@ -173,4 +173,65 @@ describe('MissingAssetsModal 不足画像のモーダル', () => {
       ].sort(),
     );
   });
+
+  /** モーダルを開き、追加入力の領域と、その中のファイルの入力欄を返す。 */
+  async function renderDropArea() {
+    await act(async () => {
+      root.render(
+        <MissingAssetsModal
+          isOpen={true}
+          onClose={vi.fn()}
+          missingAssets={MISSING_ASSETS}
+          onAppendDrop={vi.fn()}
+          onAppendFileInputChange={vi.fn()}
+          onSelectCandidate={vi.fn()}
+        />,
+      );
+    });
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    return { area: input.parentElement!, input };
+  }
+
+  it('追加入力の領域は、子要素の上へドラッグしても強調を保ち、外へ出ると消す。', async () => {
+    const { area } = await renderDropArea();
+    const child = area.querySelector('p')!;
+    const drag = async (type: string, target: Element) => {
+      await act(async () => {
+        target.dispatchEvent(
+          new Event(type, { bubbles: true, cancelable: true }),
+        );
+      });
+    };
+
+    await drag('dragenter', area);
+    // 子要素へ移るときは、子の `dragenter` の後に、移る前の要素の `dragleave` が届く。
+    await drag('dragenter', child);
+    await drag('dragleave', area);
+    expect(area.className).toContain('border-blue-500');
+
+    await drag('dragleave', child);
+    expect(area.className).not.toContain('border-blue-500');
+  });
+
+  it('追加入力の領域は、Tab で移動でき、Enter と Space でファイルの選択を開く。', async () => {
+    const { area, input } = await renderDropArea();
+    const click = vi.spyOn(input, 'click').mockImplementation(() => {});
+
+    expect(area.getAttribute('role')).toBe('button');
+    expect(area.tabIndex).toBe(0);
+
+    for (const key of ['Enter', ' ']) {
+      await act(async () => {
+        area.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    }
+    expect(click).toHaveBeenCalledTimes(2);
+  });
 });

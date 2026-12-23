@@ -7,7 +7,6 @@ import {
   toVirtualFile,
   withTotalSize,
 } from '../../../lib/publish/scanFiles';
-import type { DropZoneStatus } from '../types';
 import type { VirtualFile, ParsedFiles } from '../../../lib/publish/types';
 
 /**
@@ -16,7 +15,11 @@ import type { VirtualFile, ParsedFiles } from '../../../lib/publish/types';
  * @returns ドロップゾーン操作用ハンドラーおよび分類済みファイル群。
  */
 export function useFileDrop() {
-  const [status, setStatus] = useState<DropZoneStatus>('idle');
+  /**
+   * ドロップゾーンの上にドラッグしているか。強調の表示だけに使う。
+   * ファイルを読み込んだかは `parsedFiles` が表し、ドラッグでは変わらない。
+   */
+  const [isDragOver, setIsDragOver] = useState(false);
   const [parsedFiles, setParsedFiles] = useState<ParsedFiles>({
     markdownFile: null,
     otherMarkdownFiles: [],
@@ -25,6 +28,12 @@ export function useFileDrop() {
   });
 
   const dragCounterRef = useRef<number>(0);
+
+  /** ドラッグ中の表示を終え、侵入の回数を数え直す。 */
+  const endDrag = useCallback(() => {
+    dragCounterRef.current = 0;
+    setIsDragOver(false);
+  }, []);
 
   /**
    * 抽出された生ファイル群をパース・新規分類する。
@@ -35,12 +44,13 @@ export function useFileDrop() {
    */
   const processRawFiles = useCallback(
     (rawFiles: Array<{ file: File; relativePath: string }>) => {
+      // 読み込むファイルが無い場合も、ドラッグ中の表示を戻す。
+      endDrag();
+
       const visibleFiles = rawFiles.filter(
         (item) => !isHiddenFile(item.relativePath),
       );
       if (visibleFiles.length === 0) {
-        // 読み込むファイルが無い場合も、ドラッグ中の表示を戻す。
-        setStatus((prev) => (prev === 'dragover' ? 'idle' : prev));
         return;
       }
 
@@ -65,10 +75,8 @@ export function useFileDrop() {
           assetFiles: assetMap,
         }),
       );
-
-      setStatus('ready');
     },
-    [],
+    [endDrag],
   );
 
   /**
@@ -125,8 +133,6 @@ export function useFileDrop() {
           assetFiles: nextAssetMap,
         });
       });
-
-      setStatus('ready');
     },
     [],
   );
@@ -204,7 +210,7 @@ export function useFileDrop() {
     e.stopPropagation();
     dragCounterRef.current += 1;
     if (dragCounterRef.current === 1) {
-      setStatus('dragover');
+      setIsDragOver(true);
     }
   }, []);
 
@@ -214,7 +220,7 @@ export function useFileDrop() {
     e.stopPropagation();
     dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
     if (dragCounterRef.current === 0) {
-      setStatus((prev) => (prev === 'dragover' ? 'idle' : prev));
+      setIsDragOver(false);
     }
   }, []);
 
@@ -232,6 +238,7 @@ export function useFileDrop() {
     async (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      // 走査を待つ間に次のドラッグが始まっても、侵入の回数がずれないようにする。
       dragCounterRef.current = 0;
 
       const files = await scanFilesFromDataTransfer(e.dataTransfer);
@@ -260,10 +267,12 @@ export function useFileDrop() {
     async (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      endDrag();
+
       const files = await scanFilesFromDataTransfer(e.dataTransfer);
       appendRawFiles(files);
     },
-    [appendRawFiles],
+    [appendRawFiles, endDrag],
   );
 
   /** 追加入力ファイル選択ハンドラー。 */
@@ -289,11 +298,10 @@ export function useFileDrop() {
       assetFiles: new Map(),
       totalSize: 0,
     });
-    setStatus('idle');
   }, []);
 
   return {
-    status,
+    isDragOver,
     parsedFiles,
     handleDragEnter,
     handleDragLeave,

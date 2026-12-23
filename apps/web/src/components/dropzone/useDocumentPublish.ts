@@ -72,7 +72,7 @@ export interface UseDocumentPublishReturn {
   progressPercent: number;
   /** エラー発生時のメッセージ。 */
   errorMessage: string | null;
-  /** 公開処理が実行中であるかを示す真偽値。 */
+  /** 公開の操作を受け付けないか。公開の実行中と、成功してから遷移するまでの間は真。 */
   isPublishing: boolean;
   /** 発行されたパーマリンクURL。 */
   publishedUrl: string | null;
@@ -94,16 +94,19 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
 
-  const isPublishing =
+  /** 公開の要求を送っている途中か。 */
+  const isSending =
     status === 'optimizing' ||
     status === 'signing' ||
     status === 'uploading' ||
     status === 'committing';
+  // 成功の後も遷移を待つ間は操作を受け付けず、同じ文書を重ねて公開できないようにする。
+  const isPublishing = isSending || status === 'completed';
 
   /** 公開の成功後は、遷移の前に偽にして、離脱の確認を出さない。 */
-  const isPublishingRef = useLatest(isPublishing);
+  const isSendingRef = useLatest(isSending);
 
-  useBeforeUnloadGuard(() => isPublishingRef.current);
+  useBeforeUnloadGuard(() => isSendingRef.current);
 
   const resetPublishState = useCallback(() => {
     setStatus('idle');
@@ -142,7 +145,7 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
           },
         });
 
-        isPublishingRef.current = false;
+        isSendingRef.current = false;
         setStatus('completed');
         setProgressPercent(100);
         setProgressMessage('ドキュメントの公開に成功。');

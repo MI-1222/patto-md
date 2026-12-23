@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useState } from 'react';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import { useFileDrop } from './files/useFileDrop';
@@ -35,7 +35,7 @@ const FolderCreateModal = lazy(() =>
  */
 export function DropZoneContainer() {
   const {
-    status,
+    isDragOver,
     parsedFiles,
     handleDragEnter,
     handleDragLeave,
@@ -72,6 +72,7 @@ export function DropZoneContainer() {
   } = useMarkdownReconcile(parsedFiles, candidateSelections);
 
   const {
+    status: publishStatus,
     progressMessage,
     progressPercent,
     errorMessage: publishErrorMessage,
@@ -126,9 +127,9 @@ export function DropZoneContainer() {
   const isFolderRequiredButMissing =
     editProtectedFolders !== null && !destination.selectedFolder;
 
+  /** 読み込んだファイルがあるか。一覧を出すかはこれだけで決め、ドラッグ中も変えない。 */
   const isReady =
-    status === 'ready' &&
-    (parsedFiles.markdownFile !== null || parsedFiles.assetFiles.size > 0);
+    parsedFiles.markdownFile !== null || parsedFiles.assetFiles.size > 0;
 
   const missingAssets = reconciliation?.missing || [];
 
@@ -174,6 +175,24 @@ export function DropZoneContainer() {
     resetFiles();
   };
 
+  /**
+   * 公開の後に「戻る」で保存されたページが復元された場合は、最初の画面に戻す。
+   * 復元したページは公開の成功後のままで、操作を受け付けないため。
+   */
+  const resetIfRestoredAfterPublish = useEffectEvent(
+    (event: PageTransitionEvent) => {
+      if (event.persisted && publishStatus === 'completed') {
+        handleReset();
+      }
+    },
+  );
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) =>
+      resetIfRestoredAfterPublish(event);
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
   return (
     <div className="w-full">
       {isLoginRequired && <LoginRequiredNotice />}
@@ -205,7 +224,7 @@ export function DropZoneContainer() {
       {!isReady ? (
         <>
           <DropZone
-            status={status}
+            isDragOver={isDragOver}
             onDragEnter={handleDragEnter}
             onDragLeave={handleDragLeave}
             onDragOver={handleDragOver}
@@ -278,7 +297,7 @@ export function DropZoneContainer() {
           {!isPublishing && (
             <div className="pt-2">
               <DropZone
-                status={status}
+                isDragOver={isDragOver}
                 onDragEnter={handleDragEnter}
                 onDragLeave={handleDragLeave}
                 onDragOver={handleDragOver}
