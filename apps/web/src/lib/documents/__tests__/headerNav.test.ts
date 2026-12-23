@@ -49,6 +49,23 @@ describe('ヘッダーの文書一覧の強調 (`headerNav`)', () => {
     expect(mine().classList.contains('text-blue-400')).toBe(false);
   });
 
+  it.each(['/documents-foo', '/documents/foo'])(
+    '`/documents` の前方一致になるだけの %j では、何も変えない。',
+    (pathname) => {
+      syncHeaderDocumentsNav(root, pathname, '?mine=1');
+
+      expect(all().classList.contains('text-blue-400')).toBe(true);
+      expect(mine().classList.contains('text-blue-400')).toBe(false);
+    },
+  );
+
+  it('末尾にスラッシュの付いた `/documents/` でも、強調を合わせる。', () => {
+    syncHeaderDocumentsNav(root, '/documents/', '?mine=1');
+
+    expect(mine().classList.contains('text-blue-400')).toBe(true);
+    expect(all().classList.contains('text-blue-400')).toBe(false);
+  });
+
   it('項目が無いページでも、例外を投げない。', () => {
     expect(() =>
       syncHeaderDocumentsNav(document.createElement('div'), '/documents', ''),

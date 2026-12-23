@@ -7,6 +7,7 @@ import { BrandLogoSvg } from '../svg/BrandLogo';
 import GitHubIconSvg from '../svg/GitHubIcon.astro';
 import OpenInNewSvg from '../svg/OpenInNew.astro';
 import { parseDocumentListUrl } from '../../lib/documents/listUrl';
+import { isDocumentListPath } from '../../lib/documents/headerNav';
 
 interface Props {
   className?: string;
@@ -14,7 +15,10 @@ interface Props {
 
 const { className = '' } = Astro.props;
 const currentPath = Astro.url.pathname;
-const isDocumentsActive = currentPath.startsWith('/documents');
+// 事前描画の時点の `Astro.url` は、`build.format: 'file'` のため末尾に `.html` が付く。
+const isDocumentsActive = isDocumentListPath(
+  currentPath.replace(/\.html$/, ''),
+);
 /** 文書一覧が、自分の文書のみの絞り込み(`mine=1`)で開かれているか。 */
 const isMineActive =
   isDocumentsActive && parseDocumentListUrl(Astro.url.search).mine;
