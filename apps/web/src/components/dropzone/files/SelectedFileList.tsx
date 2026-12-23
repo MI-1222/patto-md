@@ -7,6 +7,7 @@ import {
   type DocumentVisibility,
   type ExpirationPreset,
 } from '@patto-md/shared';
+import { NON_IMAGE_NOTATION_LABELS } from '@patto-md/shared/markdown';
 import {
   FileDocumentSvg,
   ImageSvg,
@@ -24,7 +25,6 @@ import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
 import { compareRelativePaths } from '../../../lib/publish/scanFiles';
 import type {
   NonImageNotation,
-  NonImageNotationKind,
   ReconciliationResult,
   ResolvedAsset,
 } from '../../../lib/markdown';
@@ -43,13 +43,6 @@ const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
   { value: '30days', label: '30日間' },
   { value: 'never', label: '無期限' },
 ];
-
-/** 画像の記法として扱われない書き方の種類ごとの説明。 */
-const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
-  'html-img': 'HTMLの画像は表示されません',
-  'wiki-embed': 'Obsidianの埋め込みは画像になりません',
-  'broken-image': '画像の記法になっていません',
-};
 
 /** 公開範囲の選択肢定義。 */
 const VISIBILITY_OPTIONS: { value: DocumentVisibility; label: string }[] = [

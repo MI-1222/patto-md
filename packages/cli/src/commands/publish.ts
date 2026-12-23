@@ -14,7 +14,7 @@ import {
   type ExpirationPreset,
   type UploadSignFileItem,
 } from '@patto-md/shared';
-import type { NonImageNotationKind } from '@patto-md/shared/markdown';
+import { NON_IMAGE_NOTATION_LABELS } from '@patto-md/shared/markdown';
 import {
   commitDocument,
   requestUploadSign,
@@ -64,13 +64,6 @@ function replaceAssetUrls(
   });
   return replaceMarkdownImageUrls(content, resolved.imageRefs, pathMapping);
 }
-
-/** 画像の記法として扱われない書き方の種類ごとの説明 (Web の公開画面と同じ文言)。 */
-const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
-  'html-img': 'HTML の画像は表示されません',
-  'wiki-embed': 'Obsidian の埋め込みは画像になりません',
-  'broken-image': '画像の記法になっていません',
-};
 
 /** 公開の前に、オプションと本文から決める設定。 */
 interface PublishSettings {

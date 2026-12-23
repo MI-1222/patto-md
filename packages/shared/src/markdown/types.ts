@@ -77,6 +77,17 @@ export interface MarkdownParseResult {
  */
 export type NonImageNotationKind = 'html-img' | 'wiki-embed' | 'broken-image';
 
+/**
+ * 画像の記法として扱われない書き方の種類ごとの説明。
+ *
+ * 公開画面と CLI が、同じ文言で利用者に示す。
+ */
+export const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
+  'html-img': 'HTMLの画像は表示されません',
+  'wiki-embed': 'Obsidianの埋め込みは画像になりません',
+  'broken-image': '画像の記法になっていません',
+};
+
 /** 画像の記法として扱われない書き方の 1 件。 */
 export interface NonImageNotation {
   /** 書き方の種類。 */

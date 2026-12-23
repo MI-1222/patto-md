@@ -765,7 +765,9 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       // 閲覧ページは生の HTML を描画しないため、<img> は置換せず、警告する。
       expect(uploadedMd).toContain('<img src="dup.png" />');
       expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('5 行目: <img src="dup.png" />'),
+        expect.stringContaining(
+          '5 行目: <img src="dup.png" /> (HTMLの画像は表示されません)',
+        ),
       );
 
       // コミット情報の確認: attachments が1件のみであること
