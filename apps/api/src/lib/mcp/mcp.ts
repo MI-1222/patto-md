@@ -1,8 +1,8 @@
 /**
  * MCP (Model Context Protocol) 連携用ユーティリティ群。
  *
- * Markdown 本文内の画像のパスの置換、Base64 画像デコード、
- * およびファイル名のサニタイズ処理を提供する。
+ * Markdown 本文内の画像のパスの置換と、Base64 画像デコードを提供する。
+ * 画像のファイル名のサニタイズは、shared の `sanitizeFileName` を使う。
  */
 
 import { Buffer } from 'node:buffer';
@@ -11,6 +11,7 @@ import {
   isAllowedImageMimeType,
   MAX_SINGLE_FILE_SIZE,
   resolveImageMimeType,
+  sanitizeFileName,
   type AllowedImageMimeType,
 } from '@patto-md/shared';
 import {
@@ -27,38 +28,6 @@ export interface AssetPathMapping {
   originalPath: string;
   /** 保存先の R2 オブジェクトキー(例: `exp-7d/uploads/uuid/arch.png`)。 */
   r2Key: string;
-}
-
-/**
- * ファイルパス文字列からパストラバーサル文字や不正記号を除去し、安全なファイル名のみを抽出する。
- *
- * スラッシュおよびバックスラッシュで分割して末尾のファイル名を取得し、
- * 英数字・ハイフン・アンダースコア・ドット以外の文字をアンダースコアへ置換する。
- * 連続するドットは、残すと `isValidR2Key` がキーを拒否して配信できないため、1 つにまとめる。
- *
- * @param pathStr - クライアントから渡されたファイルパス文字列。
- * @param fallback - 抽出不能時の代替ファイル名(既定値: `'image.png'`)。
- * @returns サニタイズされた安全なファイル名。
- */
-export function sanitizeMcpFileName(
-  pathStr: string,
-  fallback = 'image.png',
-): string {
-  if (!pathStr || typeof pathStr !== 'string') {
-    return fallback;
-  }
-
-  const segments = pathStr.split(/[/\\]/);
-  const rawFileName = segments[segments.length - 1]?.trim() || '';
-  const sanitized = rawFileName
-    .replace(/[^a-zA-Z0-9_.-]/g, '_')
-    .replace(/\.{2,}/g, '.');
-
-  if (!sanitized || sanitized === '.') {
-    return fallback;
-  }
-
-  return sanitized;
 }
 
 /**
@@ -358,7 +327,7 @@ export async function processAndUploadMcpImages(
       }
 
       const fileId = crypto.randomUUID();
-      const fileName = sanitizeMcpFileName(img.path);
+      const fileName = sanitizeFileName(img.path);
       const r2Key = `${expectedPrefix}uploads/${fileId}/${fileName}`;
       const resolvedMime =
         resolveMcpImageMimeType(img.path, img.base64Data, img.mimeType) ??

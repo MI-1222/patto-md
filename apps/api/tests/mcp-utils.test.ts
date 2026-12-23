@@ -9,27 +9,12 @@ import {
   resolveMcpImageMimeType,
   resolvePublicUrl,
   rollbackUploadedR2Objects,
-  sanitizeMcpFileName,
 } from '../src/lib/mcp/mcp.ts';
 import { isValidR2Key } from '../src/lib/storage/r2.ts';
 import {
   IMAGE_NOTATION_ASSET_URLS,
   IMAGE_NOTATION_CASES,
 } from '@patto-md/shared/markdown/testing';
-
-describe('MCP ファイル名サニタイズ (`sanitizeMcpFileName`)', () => {
-  test('通常のファイル名がそのまま保持されること。', () => {
-    assert.strictEqual(sanitizeMcpFileName('image.png'), 'image.png');
-    assert.strictEqual(sanitizeMcpFileName('sub/dir/photo.webp'), 'photo.webp');
-  });
-
-  test('パストラバーサルや不正文字がサニタイズされること。', () => {
-    assert.strictEqual(sanitizeMcpFileName('../../../etc/passwd'), 'passwd');
-    assert.strictEqual(sanitizeMcpFileName('..'), 'image.png');
-    assert.strictEqual(sanitizeMcpFileName('...'), 'image.png');
-    assert.strictEqual(sanitizeMcpFileName(''), 'image.png');
-  });
-});
 
 describe('MCP Base64 デコード (`decodeBase64Image`)', () => {
   test('通常の Base64 文字列を正常にバイト列へデコードできること。', () => {
@@ -320,6 +305,36 @@ describe('MCP 画像順次保存・メモリ解放 (`processAndUploadMcpImages`)
 
     assert.strictEqual(result.success, true);
     const [storedKey] = mockBucket.store.keys();
+    assert.strictEqual(isValidR2Key(storedKey), true, storedKey);
+  });
+
+  test('非 ASCII の文字を含む名前を残し、検証を通るキーで保存。', async () => {
+    const mockBucket = createTestMockBucket();
+
+    const result = await processAndUploadMcpImages(
+      mockBucket as unknown as R2Bucket,
+      [{ path: 'img/図 1.png', base64Data: 'iVBORw0KGgo=' }],
+      'exp-7d/',
+    );
+
+    assert.strictEqual(result.success, true);
+    const [storedKey] = mockBucket.store.keys();
+    assert.match(storedKey, /\/図_1\.png$/);
+    assert.strictEqual(isValidR2Key(storedKey), true, storedKey);
+  });
+
+  test('ドットだけの名前は、代替の名前で保存。', async () => {
+    const mockBucket = createTestMockBucket();
+
+    const result = await processAndUploadMcpImages(
+      mockBucket as unknown as R2Bucket,
+      [{ path: '..', base64Data: 'iVBORw0KGgo=' }],
+      'exp-7d/',
+    );
+
+    assert.strictEqual(result.success, true);
+    const [storedKey] = mockBucket.store.keys();
+    assert.match(storedKey, /\/file$/);
     assert.strictEqual(isValidR2Key(storedKey), true, storedKey);
   });
 
