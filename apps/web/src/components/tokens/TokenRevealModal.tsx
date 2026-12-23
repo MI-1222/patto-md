@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { CreatePatResponse } from '@patto-md/shared';
+import { formatDate } from '../../lib/format/dateTime';
 import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
 import { ClientSetupGuide } from './ClientSetupGuide';
 
@@ -144,9 +145,7 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
           <div className="mt-1 flex justify-between">
             <span>有効期限:</span>
             <span className="text-neutral-200">
-              {token.expiresAt
-                ? new Date(token.expiresAt).toLocaleDateString()
-                : '無期限'}
+              {token.expiresAt ? formatDate(token.expiresAt) : '無期限'}
             </span>
           </div>
         </div>

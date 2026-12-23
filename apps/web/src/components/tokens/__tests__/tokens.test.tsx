@@ -343,7 +343,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       name: 'Created Token',
       token: 'pmd_pat_sample1234567890abcdef1234567890abcdef123',
       scopes: ['documents:read', 'documents:write'],
-      expiresAt: '2026-12-01T00:00:00.000Z',
+      expiresAt: '2026-12-01T12:00:00.000Z',
       createdAt: '2026-11-01T00:00:00.000Z',
     };
 
@@ -356,6 +356,16 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
 
       const overlay = container.querySelector('[role="dialog"]');
       expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+    });
+
+    it('有効期限を `YYYY/MM/DD` の形式で表示。', async () => {
+      await act(async () => {
+        root.render(
+          <TokenRevealModal token={mockCreatedToken} onClose={vi.fn()} />,
+        );
+      });
+
+      expect(container.textContent).toContain('2026/12/01');
     });
 
     it('平文トークンと再取得不可の警告が表示され、明示的ボタンでのみ閉じられる。', async () => {

@@ -11,6 +11,7 @@ import {
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { foldTags } from '../../lib/documents/tagFold';
 import { buildFolderPath } from '../../lib/folders/folderView';
+import { formatDateTime } from '../../lib/format/dateTime';
 import { formatRelativeTime } from '../../lib/format/relativeTime';
 import {
   LinkIcon,
@@ -448,7 +449,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         {/* 作成 */}
         <time
           dateTime={doc.createdAt}
-          title={`${new Date(doc.createdAt).toLocaleString('ja-JP')} (#${doc.id})`}
+          title={`${formatDateTime(doc.createdAt)} (#${doc.id})`}
           className="font-mono text-[11px] whitespace-nowrap text-neutral-400"
         >
           {formatRelativeTime(doc.createdAt)}
