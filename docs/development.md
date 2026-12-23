@@ -162,7 +162,7 @@ APIの`build`は`wrangler deploy --dry-run`で、デプロイはしない。
 pnpm run docs
 ```
 
-- 設定はルートの`typedoc.json`にある。`apps/*`と`packages/*`の`src`に加えて、READMEと`docs/`の文書も出力する
+- 設定はルートの`typedoc.config.mjs`にある。`apps/*`と`packages/*`の`src`に加えて、READMEと`docs/`の文書も出力する
 - docコメントの` ```mermaid `のコードブロックは図として描画される(`@boneskull/typedoc-plugin-mermaid`)。mermaidは出力に同梱し、CDNから読み込まない
 - 図はES moduleで読み込むため、`file://`で開くと描画されない。確認するときは、`api-docs/`をHTTPサーバーで配信する
 
