@@ -17,6 +17,18 @@ const INACTIVE_CLASSES = ['text-neutral-400'];
 type HeaderNavKey = 'all-documents' | 'my-documents';
 
 /**
+ * パスが文書一覧のページ (`/documents`、末尾のスラッシュ付きを含む) を指すかを判定する。
+ *
+ * 前方一致にはしない。`/documents-foo` などの存在しないページ (404) で強調しないためである。
+ *
+ * @param pathname - 判定するパス。
+ * @returns 文書一覧のページの場合は true。
+ */
+export function isDocumentListPath(pathname: string): boolean {
+  return pathname === '/documents' || pathname === '/documents/';
+}
+
+/**
  * ヘッダーの「公開一覧」と「マイ文書」の強調を、今の URL に合わせる。
  *
  * 文書一覧のページ (`/documents`) 以外では何もしない (サーバーでの描画の結果を残す)。
@@ -31,7 +43,7 @@ export function syncHeaderDocumentsNav(
   pathname: string,
   search: string,
 ): void {
-  if (!pathname.startsWith('/documents')) return;
+  if (!isDocumentListPath(pathname)) return;
   const isMine = parseDocumentListUrl(search).mine;
   const states: Record<HeaderNavKey, boolean> = {
     'all-documents': !isMine,
