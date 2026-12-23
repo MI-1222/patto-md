@@ -1,7 +1,9 @@
 /**
- * 自分の文書 (`mine`) を読む要求の、利用者の確認。
+ * 文書の一覧を読む要求の、利用者と絞り込み先のフォルダの確認。
  *
- * 一覧 (`GET /api/documents`) が使う。同じ認証を使う処理が増えても、応答を揃えられるよう取り出した。
+ * 文書の一覧 (`GET /api/documents`) とタグの件数 (`GET /api/tags`) が使い、応答を揃える。
+ *
+ * @module
  */
 
 import type { AuthUser, FolderRecord } from '@patto-md/shared';

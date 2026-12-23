@@ -1,4 +1,8 @@
-/** ケイパビリティトークンおよびOAuthセッションによるドキュメント認可処理およびミドルウェア。 */
+/**
+ * ケイパビリティトークン、PAT、OAuth セッションによるドキュメント認可処理およびミドルウェア。
+ *
+ * @module
+ */
 
 import type { Context, MiddlewareHandler } from 'hono';
 import {
@@ -301,6 +305,7 @@ async function isFolderAdmin(
  *
  * 対象レコードが存在しない場合や論理削除済み(`status = 'deleted'`)の場合は 404、
  * 規約違反通報により凍結済み(`status = 'suspended'`)の場合は 403 を返却して処理を遮断する。
+ * ただし、自主取り下げのため、`edit` として認可した `DELETE` は通す。
  *
  * 特権トークン(`edit`)およびドキュメント所有者セッションはすべての操作を認可し、
  * 更新トークン(`modify`)は本文更新権限要求時のみ認可する。

@@ -2,6 +2,8 @@
  * Mermaid のコードブロックを、コードの構文分解 (`rehypePrism`) から守る `rehype` プラグイン。
  *
  * 分解の前に退避し、後に復元する。描画はブラウザ側 (`lib/mermaid`) で行う。
+ *
+ * @module
  */
 import { visit } from 'unist-util-visit';
 import type { Root as HastRoot, Element } from 'hast';

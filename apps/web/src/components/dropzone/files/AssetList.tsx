@@ -7,7 +7,7 @@ import type {
 import { formatFileSize } from '../../../lib/format/fileSize';
 
 /** `AssetList` と `AssetRow` に共通のプロパティ。 */
-interface AssetActionProps {
+export interface AssetActionProps {
   /** 公開処理の実行中か。 */
   isPublishing: boolean;
   /**
@@ -23,7 +23,7 @@ interface AssetActionProps {
 }
 
 /** `AssetList` のプロパティ。 */
-interface AssetListProps extends AssetActionProps {
+export interface AssetListProps extends AssetActionProps {
   /** 添付のファイル。 */
   assets: VirtualFile[];
   /** 突合結果。 */

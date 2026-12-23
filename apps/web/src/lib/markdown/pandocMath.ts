@@ -10,8 +10,8 @@
  *   - 閉じの `$` の直前が空白、タブ、改行でない
  *   - 閉じの `$` の直後が数字 (`0`〜`9`) でない
  * - `$$` の数式は、空白と数字の条件を持たない。段落の中で閉じる (空行を挟めない)
- * - どちらも、`\` の直後の 1 文字、`{...}` の中、`%` から行末までのコメントの中の `$` は区切りとみなさない (`\text{$x$}` で閉じない)
- * - 数式の原文の前後の空白は除く。末尾の空白が `\` の直後なら、その 1 文字だけ残す (Pandoc の `trimMath`)
+ * - どちらも、`` \ `` の直後の 1 文字、`{...}` の中、`%` から行末までのコメントの中の `$` は区切りとみなさない (`\text{$x$}` で閉じない)
+ * - 数式の原文の前後の空白は除く。末尾の空白が `` \ `` の直後なら、その 1 文字だけ残す (Pandoc の `trimMath`)
  *
  * 条件を満たさない `$` と、閉じていない `$$` は、数式を作らず文字のまま残る。後ろの別の `$` と組み直すことはしない。
  * `$$` の数式が行を占める (前後が行の始まりと終わり) 場合は別行立ての数式にし、段落をその前後で分ける。
@@ -21,6 +21,8 @@
  * そのため `remark-math` を先に登録して使う。
  *
  * 規則は Pandoc 3.14 の `Text.Pandoc.Parsing.Math` の `mathWith` と `Text.Pandoc.Shared` の `trimMath` に合わせた。
+ *
+ * @module
  */
 
 import type { Data as UnifiedData, Processor } from 'unified';
@@ -32,12 +34,12 @@ import { visit } from 'unist-util-visit';
  * micromark の拡張の型。
  * `micromark-util-types` は `apps/web` から直接読めないため、`remark-parse` が `unified` の `Data` に加える型から取り出す。
  */
-type MicromarkExtension = NonNullable<
+export type MicromarkExtension = NonNullable<
   UnifiedData['micromarkExtensions']
 >[number];
 
 /** micromark の構文 (`Construct`) の型。 */
-type Construct = Exclude<
+export type Construct = Exclude<
   NonNullable<NonNullable<MicromarkExtension['text']>[string]>,
   readonly unknown[]
 >;
@@ -345,7 +347,7 @@ export const pandocMathConstruct: Construct = {
 
 /**
  * 数式の原文の前後の空白 (半角の空白、タブ、改行) を除く。
- * 末尾の空白が `\` の直後にある場合は、`\ ` (空白のコマンド) を崩さないよう `\` の直後の 1 文字を残す。Pandoc の `trimMath` と同じ。
+ * 末尾の空白が `` \ `` の直後にある場合は、`\ ` (空白のコマンド) を崩さないよう `` \ `` の直後の 1 文字を残す。Pandoc の `trimMath` と同じ。
  */
 export function trimMath(tex: string): string {
   const withoutLeading = tex.replace(/^[ \t\r\n]+/, '');

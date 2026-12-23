@@ -1,5 +1,7 @@
 /**
  * 文書一覧の、一括の操作のための選択。
+ *
+ * @module
  */
 
 import { useState } from 'react';
@@ -57,5 +59,12 @@ export function useDocumentSelection(
   /** すべての選択を解除する。 */
   const clear = () => setSelectedIds(new Set());
 
-  return { selectedIds, selectedDocs, toggle, toggleAll, clear };
+  return {
+    /** 選択している文書の ID。検索で隠れた文書も含む。 */
+    selectedIds,
+    selectedDocs,
+    toggle,
+    toggleAll,
+    clear,
+  };
 }

@@ -1,5 +1,7 @@
 /**
  * 版の履歴の閲覧 (`GET /:id/revisions` と `GET /:id/revisions/:rev`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -32,6 +34,24 @@ import { createRateLimitMiddleware } from '../../middlewares/rate-limit.ts';
 import type { AppEnv } from '../../types.ts';
 import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
+/**
+ * 版の履歴の閲覧のルーター。
+ *
+ * 回数は、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを IP 単位で制限する。
+ *
+ * ### `GET /api/documents/:id/revisions` (一覧)
+ *
+ * 文書を更新するたびに残る、置き換えられた版の一覧を、新しい版から順に返す。本文は含めない。
+ * 文書の本文を閲覧できる要求に限り、取得できる。判定は文書の詳細の取得と同じ規則で行い、
+ * パスコード保護の文書やフォルダには、閲覧の認証 (特権トークン、閲覧トークン、所有者) を要する。
+ * 利用者の識別子は返さず、更新者が利用者かトークンのみかと、更新の経路 (`api` または `mcp`) を返す。
+ *
+ * ### `GET /api/documents/:id/revisions/:rev` (本文)
+ *
+ * 置き換えられた版のタイトルと Markdown 本文を返す。閲覧の規則は、一覧と同じ。
+ * 番号の形式が不正な場合は 400、該当のリビジョンが無い場合、または本文の実体が失われている場合は 404 を返す。
+ * 本文中の画像の URL は、更新の時点のまま返す。
+ */
 export const revisionsRouter = new Hono<AppEnv>();
 
 /** リビジョン一覧の問い合わせが返す行。 */
@@ -48,10 +68,7 @@ interface RevisionDetailRow extends RevisionListRow {
   content_r2_key: string;
 }
 
-/**
- * リビジョンの取得に、IP 単位のレートリミットを適用する。
- * 文書の閲覧と同じく、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
- */
+// 文書の閲覧と同じく、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
 revisionsRouter.get(
   '/:id/revisions/:rev?',
   createRateLimitMiddleware({
@@ -195,14 +212,6 @@ function setRevisionCacheControl(
   );
 }
 
-/**
- * リビジョン一覧の取得エンドポイント(`GET /api/documents/:id/revisions`)。
- *
- * 文書を更新するたびに残る、置き換えられた版の一覧を、新しい版から順に返す。本文は含めない。
- * 文書の本文を閲覧できる要求に限り、取得できる。判定は文書の詳細の取得と同じ規則で行い、
- * パスコード保護の文書やフォルダには、閲覧の認証 (特権トークン、閲覧トークン、所有者) を要する。
- * 利用者の識別子は返さず、更新者が利用者かトークンのみかと、更新の経路 (`api` または `mcp`) を返す。
- */
 revisionsRouter.get('/:id/revisions', async (c) => {
   const authorized = await authorizeRevisionView(c);
   if ('response' in authorized) {
@@ -241,13 +250,6 @@ revisionsRouter.get('/:id/revisions', async (c) => {
   return c.json(responsePayload, 200);
 });
 
-/**
- * 指定したリビジョンの本文の取得エンドポイント(`GET /api/documents/:id/revisions/:rev`)。
- *
- * 置き換えられた版のタイトルと Markdown 本文を返す。閲覧の規則は、一覧と同じ。
- * 番号の形式が不正な場合は 400、該当のリビジョンが無い場合、または本文の実体が失われている場合は 404 を返す。
- * 本文中の画像の URL は、更新の時点のまま返す。
- */
 revisionsRouter.get('/:id/revisions/:rev', async (c) => {
   const authorized = await authorizeRevisionView(c);
   if ('response' in authorized) {

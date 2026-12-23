@@ -2,6 +2,8 @@
  * フォルダの操作が、条件に合わず失敗した場合のエラー。
  *
  * 呼び出し側 (ルート、MCP) は、エラーの種類で応答を分ける。
+ *
+ * @module
  */
 
 import {
@@ -144,7 +146,7 @@ export class FolderNotFoundError extends Error {
   }
 }
 
-/** 読み取った後に、別の要求がフォルダの slug を変えていた場合のエラー。 */
+/** 読み取った後に、別の要求がフォルダ (または親のフォルダ) を変更していた場合のエラー。 */
 export class FolderStaleError extends Error {
   constructor(
     message = 'フォルダが別の操作で変更されました。最新の状態を読み込んでから、やり直してください。',

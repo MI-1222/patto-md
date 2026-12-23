@@ -1,5 +1,7 @@
 /**
  * `update_document` ツール。既存の文書の本文、タイトル、メタデータを更新する。
+ *
+ * @module
  */
 
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -409,7 +411,8 @@ interface UpdateStatementInput {
 /**
  * 文書の更新で D1 へ流す文を組み立てる。
  *
- * どの文も、読み取った後に文書が変更されていれば行を変更しない条件を持つ。
+ * 文書の更新と、その前に置く文は、読み取った後に文書が変更されていれば行を変更しない条件を持つ。
+ * 文書の更新の後に置くタグの挿入は、この更新が済んでいることを条件にする。
  *
  * @param db - D1 のバインディング。
  * @param doc - 更新前の文書。

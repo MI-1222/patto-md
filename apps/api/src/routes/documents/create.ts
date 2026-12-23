@@ -1,5 +1,7 @@
 /**
  * 文書の登録 (`POST /`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -60,10 +62,8 @@ import {
   verifyContentObject,
 } from '../../lib/documents/upload-verification.ts';
 
-export const createRouter = new Hono<AppEnv>();
-
 /**
- * ドキュメントコミットエンドポイント。
+ * 文書の登録 (`POST /api/documents`) のルーター。
  *
  * R2 への直接アップロード完了後、メタデータと添付ファイル情報を D1 へアトミックに永続化し、
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
@@ -78,6 +78,8 @@ export const createRouter = new Hono<AppEnv>();
  * 存在しなければ 404、投稿できなければ 403 または 401 を、R2 の確認より前に返す。
  * 1分あたり最大3リクエストのレートリミットを、IP と PAT の利用者の単位で適用する。
  */
+export const createRouter = new Hono<AppEnv>();
+
 createRouter.post(
   '/',
   createRateLimitMiddleware({

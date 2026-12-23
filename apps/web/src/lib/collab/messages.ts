@@ -3,6 +3,8 @@
  *
  * 形式は `y-protocols` と同じで、先頭の種別の番号に続けて内容を置く。
  * 種別と、保存の状態の通知の型は、API と共有する (`@patto-md/shared`)。
+ *
+ * @module
  */
 
 import {

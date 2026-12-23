@@ -2,6 +2,8 @@
  * 本文のブロックへ行番号の属性とアンカーを付ける `rehype` プラグイン。
  *
  * Markdown の原本の位置情報から、行へのリンク (`#L12`) と範囲選択に使う属性を付与する。
+ *
+ * @module
  */
 import { visit } from 'unist-util-visit';
 import type { Root as HastRoot, Element } from 'hast';

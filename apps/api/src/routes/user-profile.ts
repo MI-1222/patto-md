@@ -1,4 +1,8 @@
-/** ユーザーのプロフィール (同時編集で他の参加者に見せる表示名) 管理サブルーター。 */
+/**
+ * ユーザーのプロフィール (同時編集で他の参加者に見せる表示名) 管理サブルーター。
+ *
+ * @module
+ */
 
 import {
   RATE_LIMIT_PROFILE_UPDATE_LIMIT,
@@ -21,6 +25,16 @@ import { parseJsonBody, errorBody } from '../lib/http/responses.ts';
  * プロフィール関連のサブルーター。
  *
  * 全エンドポイントでセッション検証を行い、ログイン中ユーザー自身の情報だけを扱う。
+ *
+ * ### `GET /api/user/profile`
+ *
+ * 表示名が未設定の場合は `displayName` が `null` になる。
+ *
+ * ### `PUT /api/user/profile`
+ *
+ * 表示名を保存する。`displayName` が `null` の場合は、設定を消して未設定に戻す。
+ * 自分のフロントエンド以外からの要求は `403`、レート制限の超過は `429`、
+ * 入力の検証に失敗した場合は `400` を返す。
  */
 export const userProfileRouter = new Hono<AppEnv>();
 
@@ -38,11 +52,6 @@ const profileUpdateRateLimit = createRateLimitMiddleware<AppEnv>({
   },
 });
 
-/**
- * 自分のプロフィールの取得エンドポイント(`GET /api/user/profile`)。
- *
- * 表示名が未設定の場合は `displayName` が `null` になる。
- */
 userProfileRouter.get('/', async (c) => {
   const currentUser = c.get('user')!;
   const userId = buildUserId(currentUser.provider, currentUser.providerUserId);
@@ -66,13 +75,6 @@ userProfileRouter.get('/', async (c) => {
   return c.json(payload, 200);
 });
 
-/**
- * 自分のプロフィールの更新エンドポイント(`PUT /api/user/profile`)。
- *
- * 表示名を保存する。`displayName` が `null` の場合は、設定を消して未設定に戻す。
- * 自分のフロントエンド以外からの要求は `403`、レート制限の超過は `429`、
- * 入力の検証に失敗した場合は `400` を返す。
- */
 userProfileRouter.put(
   '/',
   requireFrontendOrigin(),

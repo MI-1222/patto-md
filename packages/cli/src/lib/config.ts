@@ -74,6 +74,7 @@ export async function readConfigFile(
  *
  * @param config - 保存する設定データ。
  * @param customFilePath - テスト用等の明示的な設定ファイルパス。
+ * @throws ディレクトリの作成、ファイルの状態の取得、権限の変更、書き込みのいずれかに失敗した場合。
  */
 export async function writeConfigFile(
   config: CliConfigData,

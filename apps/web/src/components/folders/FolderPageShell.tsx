@@ -4,9 +4,9 @@ import { parseFolderSlugFromPath } from '../../lib/folders/folderView';
 import { FolderPageContainer } from './FolderPageContainer';
 
 /**
- * フォルダのページの殻の中身。
+ * フォルダのページの中身。
  *
- * 静的な殻の HTML には、フォルダの情報が無い。ブラウザが、開いたパスから slug を、クエリから絞り込みと表示を読み、
+ * 静的な HTML には、フォルダの情報が無い。ブラウザが、開いたパスから slug を、クエリから絞り込みと表示を読み、
  * API からフォルダを取得して描画する (`FolderPageContainer`)。ブラウザだけで描画する前提である。
  * slug の形式が正しくないパスは、存在しないフォルダとして扱う。
  */

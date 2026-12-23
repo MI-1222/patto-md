@@ -1,4 +1,8 @@
-/** OAuth2認証プロバイダ共通の型定義およびインターフェース。 */
+/**
+ * OAuth2認証プロバイダ共通の型定義およびインターフェース。
+ *
+ * @module
+ */
 import type { AuthUser, OwnerProvider } from '@patto-md/shared';
 import type { AppBindings } from '../../types.ts';
 

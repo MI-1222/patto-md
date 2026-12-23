@@ -22,7 +22,11 @@ export const documentRevisionItemSchema = z.object({
   createdVia: z.enum(DOCUMENT_REVISION_SOURCES),
 });
 
-/** リビジョン一覧の単一項目の型。 */
+/**
+ * リビジョン一覧の単一項目の型。
+ *
+ * @interface
+ */
 export type DocumentRevisionItem = z.infer<typeof documentRevisionItemSchema>;
 
 /** リビジョン一覧取得レスポンス(`GET /api/documents/:id/revisions`)のスキーマ。 */
@@ -34,7 +38,11 @@ export const documentRevisionListResponseSchema = z.object({
   items: z.array(documentRevisionItemSchema),
 });
 
-/** リビジョン一覧取得レスポンスの型。 */
+/**
+ * リビジョン一覧取得レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentRevisionListResponse = z.infer<
   typeof documentRevisionListResponseSchema
 >;
@@ -46,7 +54,11 @@ export const documentRevisionDetailResponseSchema =
     content: z.string(),
   });
 
-/** リビジョン詳細取得レスポンスの型。 */
+/**
+ * リビジョン詳細取得レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentRevisionDetailResponse = z.infer<
   typeof documentRevisionDetailResponseSchema
 >;
@@ -68,7 +80,11 @@ export const documentRevisionSettingsRequestSchema = z.object({
   }),
 });
 
-/** 履歴の保存の設定変更リクエストの型。 */
+/**
+ * 履歴の保存の設定変更リクエストの型。
+ *
+ * @interface
+ */
 export type DocumentRevisionSettingsRequest = z.infer<
   typeof documentRevisionSettingsRequestSchema
 >;
@@ -82,7 +98,11 @@ export const documentRevisionSettingsResponseSchema = z.object({
   deletedCount: z.number().int().nonnegative(),
 });
 
-/** 履歴の保存の設定変更レスポンスの型。 */
+/**
+ * 履歴の保存の設定変更レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentRevisionSettingsResponse = z.infer<
   typeof documentRevisionSettingsResponseSchema
 >;

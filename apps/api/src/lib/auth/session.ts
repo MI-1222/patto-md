@@ -1,4 +1,8 @@
-/** 署名付きJWTによるステートレスセッションと、OAuth の復帰先URLの検証のユーティリティ。 */
+/**
+ * 署名付きJWTによるステートレスセッションと、OAuth の復帰先URLの検証のユーティリティ。
+ *
+ * @module
+ */
 import {
   AUTH_SESSION_EXPIRATION_SECONDS,
   type AuthUser,
@@ -117,7 +121,7 @@ export async function verifySessionToken(
 /**
  * オープンリダイレクト脆弱性を防止するため、復帰先URLが安全か判定する。
  *
- * 先頭が `/` かつ `//` や `/\\` などのスキーム偽装を含まない相対パス形式、
+ * 先頭が `/` かつ `//` や `` /\ `` などのスキーム偽装を含まない相対パス形式、
  * または許可されたフロントエンドオリジン配下のURLのみを安全と判定する。
  *
  * @param candidate - 判定対象のURL候補文字列。

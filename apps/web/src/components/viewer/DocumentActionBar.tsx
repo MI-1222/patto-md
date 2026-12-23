@@ -158,8 +158,9 @@ const SwapLabel: React.FC<SwapLabelProps> = ({
 /**
  * ドキュメント閲覧用のアクションバーコンポーネント。
  *
- * 閲覧者向けのアクション(Markdownコピー、URL共有、Raw表示)に加え、
- * クライアントの保持トークンに応じた作成者・編集者向け管理メニューを動的に提供する。
+ * 閲覧者向けに、Markdown と URL のコピー、Raw 表示、Markdown と zip の保存、印刷 (PDF) を提供する。
+ * 保持しているトークン、ログイン中のユーザー、フォルダの管理権限に応じて、整理、編集と同時編集、
+ * アカウントへの保存と管理 URL、有効期限の延長、削除の操作を加える。
  */
 export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   documentId,

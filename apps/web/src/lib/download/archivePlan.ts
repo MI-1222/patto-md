@@ -1,3 +1,14 @@
+/**
+ * ダウンロード用の本文の書き換えと、zip に同梱する画像の計画。
+ *
+ * 本文の `/api/assets/<キー>` の参照は、公開時に書き換えた形のまま保存されている。
+ * 書き換えは、`replaceMarkdownImageUrls` と同じく、リンク先の原文での範囲から求め、正規表現では置換しない。
+ * 画像の参照は、閲覧ページの描画に近い結果になるよう、remark の構文木から求める (`parseMarkdown`)。
+ * 数式 (`$`、`$$`) の中は、構文木では区別しない。
+ *
+ * @module
+ */
+
 import { extensionForImageMimeType } from '@patto-md/shared';
 import {
   HOSTED_ASSET_PATH_PREFIX,
@@ -7,15 +18,6 @@ import {
   safeDecodeUri,
   splitUrl,
 } from '@patto-md/shared/markdown';
-
-/**
- * ダウンロード用の本文の書き換えと、zip に同梱する画像の計画。
- *
- * 本文の `/api/assets/<キー>` の参照は、公開時に書き換えた形のまま保存されている。
- * 書き換えは、`replaceMarkdownImageUrls` と同じく、リンク先の原文での範囲から求め、正規表現では置換しない。
- * 画像の参照は、閲覧ページの描画に近い結果になるよう、remark の構文木から求める (`parseMarkdown`)。
- * 数式 (`$`、`$$`) の中は、構文木では区別しない。
- */
 
 /** ダウンロードの対象の添付。 */
 export interface DownloadAttachment {

@@ -2,6 +2,8 @@
  * クライアントの IP アドレスの取得と、レートリミットの集計単位への変換。
  *
  * レートリミットのほか、IP のハッシュ化 (`ip-hash`) の入力にも使う。
+ *
+ * @module
  */
 
 import type { Context } from 'hono';

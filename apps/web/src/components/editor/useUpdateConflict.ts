@@ -1,5 +1,7 @@
 /**
  * 編集画面の更新の競合。最新の本文との統合と、選んだ方法の適用を扱う。
+ *
+ * @module
  */
 
 import { useCallback, useState } from 'react';
@@ -339,8 +341,11 @@ export function useUpdateConflict({
   }, []);
 
   return {
+    /** 更新の競合の統合の状態。競合が無ければ `null`。 */
     conflict,
+    /** 最新の本文を取得し、統合を計算している間か。 */
     isOpening,
+    /** 統合を取り込んだ後の案内。無ければ `null`。 */
     mergeNotice,
     hasUnresolvedConflict,
     open,

@@ -1,5 +1,7 @@
 /**
  * `remove_folder_tag` ツール。フォルダと子孫のフォルダの文書から、指定のタグを外す。
+ *
+ * @module
  */
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

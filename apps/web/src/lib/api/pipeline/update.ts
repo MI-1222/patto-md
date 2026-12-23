@@ -171,16 +171,24 @@ export function resolveUpdateExpiration(params: {
  * Direct Uploadおよびドキュメント更新コミットのパイプラインを実行する。
  *
  * 次の一連の処理を実行する。
- * 1. Markdown本文のAST解析および新規画像参照の突合。
- * 2. 新規追加画像群および更新後Markdown本文の一括署名取得 (`POST /api/upload/sign`)。
- * 3. 本文中の新規画像URLを永続パス (`/api/assets/${r2Key}`) へ一括置換。
- * 4. 新規画像および更新後Markdown本文のR2直接アップロード (Direct PUT)。
- * 5. 既存アセットと新規アセットを統合したメタデータの更新コミット (`PUT /api/documents/:id`)。
+ * 1. 題名と本文が空でないことの検査、Markdown 本文の AST 解析、新規画像参照の突合。
+ * 2. 参照していない新しいファイル、新しいファイルの合計の大きさ、未解決の画像の順に検査。
+ * 3. 新規画像の最適化と、添付の合計の大きさの検査。
+ * 4. OGP 画像の準備。`ogpImageAllowed` が `false` の場合は作らない。
+ * 5. 新規追加画像群および更新後 Markdown 本文の一括署名取得 (`POST /api/upload/sign`)。
+ * 6. 本文中の新規画像 URL の永続パス (`/api/assets/${r2Key}`) への一括置換と、R2 への直接アップロード (Direct PUT)。
+ * 7. 既存アセットと新規アセットを統合したメタデータの更新コミット (`PUT /api/documents/:id`)。
+ *    保護を理由に OGP 画像を断られた場合は、画像なしで送り直す。
  *
  * @param params - 更新実行パラメータ。
  * @returns ドキュメント更新レスポンス。
  * @throws {UnreferencedImagesError} 本文から参照していない新しい画像がある場合。
  * @throws {UnresolvedImagesError} 本文の画像が見つからず、そのまま保存することが許可されていない場合。
+ * @throws {Error} 題名か本文が空の場合、新しいファイルの合計が 100MB を超える場合、
+ *   圧縮後の画像が 1 ファイルの上限を超える場合、添付の合計が 30MB を超える場合。
+ * @throws {ImageMetadataError} 画像のメタデータを取り除けない場合。
+ * @throws {ApiError} 署名の発行、R2 への転送、更新の要求のいずれかに失敗した場合。
+ *   `expectedUpdatedAt` が保存済みの版と食い違う場合は 409。
  */
 export async function executeUpdatePipeline(
   params: ExecuteUpdatePipelineParams,

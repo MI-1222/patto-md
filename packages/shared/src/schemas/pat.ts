@@ -1,4 +1,8 @@
-/** パーソナルアクセストークン(PAT)関連のバリデーションスキーマおよび型定義。 */
+/**
+ * パーソナルアクセストークン(PAT)関連のバリデーションスキーマおよび型定義。
+ *
+ * @module
+ */
 
 import { z } from 'zod';
 import {
@@ -37,10 +41,18 @@ export const createPatRequestSchema = z.object({
   expiration: tokenExpirationPresetSchema,
 });
 
-/** PAT新規発行要求の型。 */
+/**
+ * PAT新規発行要求の型。
+ *
+ * @interface
+ */
 export type CreatePatRequest = z.input<typeof createPatRequestSchema>;
 
-/** PAT新規発行要求の検証済み型。 */
+/**
+ * PAT新規発行要求の検証済み型。
+ *
+ * @interface
+ */
 export type CreatePatRequestValidated = z.output<typeof createPatRequestSchema>;
 
 /** PAT新規発行レスポンス(`POST /api/user/tokens`)の `Zod` スキーマ。平文トークンを含む唯一の返却形式。 */
@@ -64,7 +76,11 @@ export const createPatResponseSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
-/** PAT新規発行レスポンスの型。 */
+/**
+ * PAT新規発行レスポンスの型。
+ *
+ * @interface
+ */
 export type CreatePatResponse = z.infer<typeof createPatResponseSchema>;
 
 /** 発行済みPAT一覧アイテムの `Zod` スキーマ。平文およびハッシュ値は秘匿する。 */
@@ -91,7 +107,11 @@ export const userApiTokenItemSchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
-/** 発行済みPAT一覧アイテムの型。 */
+/**
+ * 発行済みPAT一覧アイテムの型。
+ *
+ * @interface
+ */
 export type UserApiTokenItem = z.infer<typeof userApiTokenItemSchema>;
 
 /** 発行済みPAT一覧取得レスポンス(`GET /api/user/tokens`)の `Zod` スキーマ。 */
@@ -100,7 +120,11 @@ export const userApiTokenListResponseSchema = z.object({
   tokens: z.array(userApiTokenItemSchema),
 });
 
-/** 発行済みPAT一覧取得レスポンスの型。 */
+/**
+ * 発行済みPAT一覧取得レスポンスの型。
+ *
+ * @interface
+ */
 export type UserApiTokenListResponse = z.infer<
   typeof userApiTokenListResponseSchema
 >;
@@ -111,5 +135,9 @@ export const deletePatResponseSchema = z.object({
   success: z.boolean(),
 });
 
-/** PAT失効・削除レスポンスの型。 */
+/**
+ * PAT失効・削除レスポンスの型。
+ *
+ * @interface
+ */
 export type DeletePatResponse = z.infer<typeof deletePatResponseSchema>;

@@ -1,4 +1,8 @@
-/** 文書一覧の絞り込み (`GET /api/documents` のクエリと MCP の入力) のスキーマおよび型定義。 */
+/**
+ * 文書一覧の絞り込み (`GET /api/documents` のクエリと MCP の入力) のスキーマおよび型定義。
+ *
+ * @module
+ */
 
 import { z } from 'zod';
 import { MAX_DOCUMENT_TITLE_QUERY_LENGTH } from '../constants/document.ts';
@@ -27,7 +31,11 @@ export const DOCUMENT_EXPIRY_FILTERS = [
   'never',
 ] as const;
 
-/** 一覧の絞り込みの有効期限の状態の型。 */
+/**
+ * 一覧の絞り込みの有効期限の状態の型。
+ *
+ * @useDeclaredType
+ */
 export type DocumentExpiryFilter = (typeof DOCUMENT_EXPIRY_FILTERS)[number];
 
 /**
@@ -112,7 +120,11 @@ export const documentListFilterInputSchema = z.object({
   ),
 });
 
-/** 文書一覧の絞り込みの型 (検証と正規化の後)。指定のない項目は、キーを持たない。 */
+/**
+ * 文書一覧の絞り込みの型 (検証と正規化の後)。指定のない項目は、キーを持たない。
+ *
+ * @interface
+ */
 export type DocumentListFilter = {
   [Key in keyof z.output<typeof documentListFilterInputSchema>]?: Exclude<
     z.output<typeof documentListFilterInputSchema>[Key],

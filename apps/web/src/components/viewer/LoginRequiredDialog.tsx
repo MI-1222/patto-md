@@ -1,5 +1,7 @@
 /**
  * アカウントへの保存にログインが必要なことを伝えるダイアログ。
+ *
+ * @module
  */
 
 import { useEffect, useRef } from 'react';

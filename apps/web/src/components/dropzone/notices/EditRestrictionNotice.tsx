@@ -4,6 +4,7 @@ import { buildPublishHref } from '../../../lib/publish/destination';
  * 運用者の設定で、公開と編集が指定のフォルダの中に限られることを知らせる案内。
  * フォルダごとに、そのフォルダを投稿先にして公開の画面を開くリンクを添える。
  *
+ * @param props - 許可しているフォルダ。
  * @param props.slugs - 公開と編集を許可しているフォルダの slug。子孫のフォルダも含めて許可される。
  * @returns 案内の要素。
  */

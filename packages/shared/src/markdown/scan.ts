@@ -1,10 +1,3 @@
-import {
-  isExternalUrl,
-  isHostedAssetUrl,
-  normalizeRelativePath,
-} from './path.ts';
-import type { ImageDestinationRef, SourceRange } from './types.ts';
-
 /**
  * remark を使わずに Markdown の画像の参照を探す、軽い走査。
  *
@@ -35,7 +28,16 @@ import type { ImageDestinationRef, SourceRange } from './types.ts';
  * - 括弧の対応の細かい規則 (リンクの中のリンクなど)。
  *
  * 処理の時間は、本文の長さにおおむね比例する。括弧の対応とコードの区切りは、事前の 1 回の走査で求める。
+ *
+ * @module
  */
+
+import {
+  isExternalUrl,
+  isHostedAssetUrl,
+  normalizeRelativePath,
+} from './path.ts';
+import type { ImageDestinationRef, SourceRange } from './types.ts';
 
 /** 走査の結果。 */
 export interface ImageScanResult {

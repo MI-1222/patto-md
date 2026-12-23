@@ -7,6 +7,8 @@
  *
  * 横に長い数式は、行内なら 2 項演算子や関係演算子の後ろで折り返し、別行立てなら本文の幅に収まるまで文字を縮める。
  * 選択した数式をコピーしたときに、MathML の文字ではなく TeX の原文がクリップボードに入るようにする処理も持つ。
+ *
+ * @module
  */
 
 import { subscribePrintEvents } from '../ui/printEvents';

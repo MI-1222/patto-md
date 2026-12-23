@@ -1,5 +1,7 @@
 /**
  * モーダルの外枠。背景、フォーカスの管理、閉じる操作を扱う。
+ *
+ * @module
  */
 
 import { useEffect, useRef, type FC, type ReactNode } from 'react';
@@ -46,8 +48,6 @@ export interface ModalShellProps {
  *
  * この部品を描画する側の `useEffect` は、この部品の後に実行されるため、そこで最初のフォーカスを移してもよい。
  * 中身の部品の `useEffect` と `autoFocus` は、この部品より先に動く。そこでフォーカスを移すと、戻し先を覚えられない。
- *
- * @param props - 見出しと説明の `id`、閉じる操作、中身。
  */
 export const ModalShell: FC<ModalShellProps> = ({
   labelledBy,

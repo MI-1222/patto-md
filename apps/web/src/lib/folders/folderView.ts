@@ -1,5 +1,7 @@
 /**
  * フォルダのページの表示に使う、純粋な関数と定数。
+ *
+ * @module
  */
 import { validateFolderSlug, type FolderVisibility } from '@patto-md/shared';
 import type { FolderTreeState, TreeFolder } from './folderTree';

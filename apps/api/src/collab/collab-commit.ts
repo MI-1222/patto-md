@@ -5,6 +5,8 @@
  * 保存容量の確認、リビジョンの退避、置き換えられた本文と OGP 画像の削除を含む。
  * 部屋が基準にした本文 (`baseContentKey`) から文書の本文が変わっている場合は、何も書き込まずに `conflict` を返す。
  * 添付、公開範囲、パスコードは変更しない。
+ *
+ * @module
  */
 
 import { MAX_SINGLE_FILE_SIZE } from '@patto-md/shared';

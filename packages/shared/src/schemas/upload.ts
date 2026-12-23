@@ -42,7 +42,11 @@ export const uploadSignFileItemSchema = z.object({
   }),
 });
 
-/** アップロード署名要求における単一ファイルの型。 */
+/**
+ * アップロード署名要求における単一ファイルの型。
+ *
+ * @interface
+ */
 export type UploadSignFileItem = z.infer<typeof uploadSignFileItemSchema>;
 
 /**
@@ -69,7 +73,11 @@ export const uploadSignOgpImageSchema = z.object({
   }),
 });
 
-/** アップロード署名要求における OGP 画像の型。 */
+/**
+ * アップロード署名要求における OGP 画像の型。
+ *
+ * @interface
+ */
 export type UploadSignOgpImage = z.infer<typeof uploadSignOgpImageSchema>;
 
 /** ファイルがテキスト (本文の型) かを返す。 */
@@ -132,7 +140,11 @@ export const uploadSignRequestSchema = z.object({
   documentId: documentSlugSchema('無効なドキュメント識別子です。').optional(),
 });
 
-/** R2 Presigned PUT 署名発行要求の型。 */
+/**
+ * R2 Presigned PUT 署名発行要求の型。
+ *
+ * @interface
+ */
 export type UploadSignRequest = z.infer<typeof uploadSignRequestSchema>;
 
 /** 署名発行レスポンスにおける単一ファイルのスキーマ。 */
@@ -150,7 +162,11 @@ export const uploadSignFileResponseItemSchema = z.object({
   uploadUrl: z.string().url(),
 });
 
-/** 署名発行レスポンスにおける単一ファイルの型。 */
+/**
+ * 署名発行レスポンスにおける単一ファイルの型。
+ *
+ * @interface
+ */
 export type UploadSignFileResponseItem = z.infer<
   typeof uploadSignFileResponseItemSchema
 >;
@@ -164,5 +180,9 @@ export const uploadSignResponseSchema = z.object({
   ogpImage: uploadSignFileResponseItemSchema.optional(),
 });
 
-/** R2 Presigned PUT 署名発行レスポンスの型。 */
+/**
+ * R2 Presigned PUT 署名発行レスポンスの型。
+ *
+ * @interface
+ */
 export type UploadSignResponse = z.infer<typeof uploadSignResponseSchema>;

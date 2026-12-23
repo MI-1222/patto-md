@@ -7,6 +7,8 @@
  *
  * また、他の参加者が申告した `user` 項目は、読み出すときに無害化する。
  * `y-codemirror.next` は申告された色を `style` 属性へそのまま入れるため、検証していない値を渡さない。
+ *
+ * @module
  */
 
 import type { Awareness } from 'y-protocols/awareness';

@@ -3,6 +3,8 @@
  *
  * 応答の形は `{ error: { message, details? } }` に統一する。
  * 文言と状態コードは、呼び出し側の既存の応答と同じ値を保つ。
+ *
+ * @module
  */
 
 import { z } from '@patto-md/shared';

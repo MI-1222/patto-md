@@ -3,6 +3,8 @@
  *
  * 祖先から継承した公開範囲とパスコードの境界、部分木の配置、子孫の範囲検索の境界を扱う。
  * D1 の行の書き換えは API が行い、ここでは入力の検証と、書き換え後の値の計算だけを担う。
+ *
+ * @module
  */
 
 import { MAX_FOLDER_DEPTH } from '../constants/folder.ts';

@@ -1,4 +1,8 @@
-/** Cloudflare Turnstile によるボット検証の Hono ミドルウェア。検証の本体は `lib/http/turnstile.ts` にある。 */
+/**
+ * Cloudflare Turnstile によるボット検証の Hono ミドルウェア。検証の本体は `lib/http/turnstile.ts` にある。
+ *
+ * @module
+ */
 
 import { TURNSTILE_TOKEN_HEADER } from '@patto-md/shared/constants/turnstile';
 import type { MiddlewareHandler } from 'hono';

@@ -59,8 +59,9 @@ export interface DocumentEditContainerProps {
 /**
  * ドキュメント編集画面の統合コンテナコンポーネント。
  *
- * クライアントサイドでの認可ガード（トークン検証）、タイトル・Markdown本文の編集、
- * 新規画像の追加ドロップ、リアルタイムプレビュー、および更新パイプラインの実行を統合制御する。
+ * 認可の確認 (保持しているトークン、またはログイン中の所有者)、タイトルと Markdown の本文の編集、
+ * 新規画像の追加、リアルタイムプレビュー、更新パイプラインの実行をまとめて扱う。
+ * 編集の開始後に文書が更新されたために保存を断られた場合は、最新の本文との統合の方法を選ばせる。
  */
 export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   initialDocument,

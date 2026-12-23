@@ -1,5 +1,7 @@
 /**
  * 同時編集への招待。本文更新用のトークンを付けたリンクを示す。
+ *
+ * @module
  */
 
 import { useState } from 'react';

@@ -3,7 +3,9 @@ import type { Position } from 'unist';
 
 /** 原文の中の範囲 (UTF-16 のオフセット。`end` は含まない)。 */
 export interface SourceRange {
+  /** 開始の位置 (この位置の文字を含む)。 */
   start: number;
+  /** 終了の位置 (この位置の文字は含まない)。 */
   end: number;
 }
 

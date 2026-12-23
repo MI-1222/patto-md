@@ -1,4 +1,8 @@
-/** パーソナルアクセストークン(PAT)管理サブルーター。 */
+/**
+ * パーソナルアクセストークン(PAT)管理サブルーター。
+ *
+ * @module
+ */
 
 import {
   createPatRequestSchema,
@@ -32,6 +36,26 @@ import { parseJsonBody, errorBody } from '../lib/http/responses.ts';
  * PAT管理関連のサブルーター。
  *
  * 全エンドポイントでセッション検証を行い、ログイン中ユーザーのみアクセスを許可する。
+ *
+ * ### `POST /api/user/tokens` (発行)
+ *
+ * ログイン中ユーザーに対して新しいパーソナルアクセストークンを発行し、D1 へ保存する。
+ * 平文トークンは本レスポンスでのみ返却され、以降は二度と取得できない。
+ *
+ * 自分のフロントエンド以外からの要求は `403`、レート制限の超過は `429`、
+ * 保持件数が上限に達している場合は `409` を返す。
+ * レート制限の回数には、`400` や `409` になる要求も含む。
+ *
+ * ### `GET /api/user/tokens` (一覧)
+ *
+ * ログイン中ユーザーが発行した PAT の一覧を取得する。
+ * 平文および SHA-256 ハッシュは秘匿され、末尾4文字のみのマスク文字列として返却される。
+ *
+ * ### `DELETE /api/user/tokens/:id` (失効)
+ *
+ * 指定された ID の PAT を物理削除する。
+ * IDOR 脆弱性防止のため、必ずログイン中ユーザーの `user_id` と一致するレコードのみを対象とし、
+ * 存在しないか他人のトークンの場合は 404 を返却する。
  */
 export const userTokensRouter = new Hono<AppEnv>();
 
@@ -60,16 +84,6 @@ interface D1UserApiTokenListRow {
   created_at: string;
 }
 
-/**
- * PAT 新規発行エンドポイント(`POST /api/user/tokens`)。
- *
- * ログイン中ユーザーに対して新しいパーソナルアクセストークンを発行し、D1 へ保存する。
- * 平文トークンは本レスポンスでのみ返却され、以降は二度と取得できない。
- *
- * 自分のフロントエンド以外からの要求は `403`、レート制限の超過は `429`、
- * 保持件数が上限に達している場合は `409` を返す。
- * レート制限の回数には、`400` や `409` になる要求も含む。
- */
 userTokensRouter.post(
   '/',
   requireFrontendOrigin(),
@@ -165,12 +179,6 @@ userTokensRouter.post(
   },
 );
 
-/**
- * 発行済み PAT 一覧取得エンドポイント(`GET /api/user/tokens`)。
- *
- * ログイン中ユーザーが発行した PAT の一覧を取得する。
- * 平文および SHA-256 ハッシュは秘匿され、末尾4文字のみのマスク文字列として返却される。
- */
 userTokensRouter.get('/', async (c) => {
   const currentUser = c.get('user')!;
   const userId = buildUserId(currentUser.provider, currentUser.providerUserId);
@@ -231,13 +239,6 @@ userTokensRouter.get('/', async (c) => {
   return c.json(responsePayload, 200);
 });
 
-/**
- * PAT 失効・削除エンドポイント(`DELETE /api/user/tokens/:id`)。
- *
- * 指定された ID の PAT を物理削除する。
- * IDOR 脆弱性防止のため、必ずログイン中ユーザーの `user_id` と一致するレコードのみを対象とし、
- * 存在しないか他人のトークンの場合は 404 を返却する。
- */
 userTokensRouter.delete('/:id', async (c) => {
   const currentUser = c.get('user')!;
   const userId = buildUserId(currentUser.provider, currentUser.providerUserId);

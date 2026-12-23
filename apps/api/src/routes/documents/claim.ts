@@ -1,5 +1,7 @@
 /**
  * 文書の所有権の取得 (`POST /:id/claim`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -19,10 +21,8 @@ import { resolveSessionUser } from '../../lib/auth/request-user.ts';
 import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 import { isOwnedBy } from '../../lib/auth/ownership.ts';
 
-export const claimRouter = new Hono<AppEnv>();
-
 /**
- * 匿名ドキュメント所有権移譲(`POST /api/documents/:id/claim`)エンドポイント。
+ * 文書の所有権の取得 (`POST /api/documents/:id/claim`) のルーター。
  *
  * ログイン中ユーザーが特権管理トークン(`editToken`)を提示し、ドキュメントの所有権を自アカウントへ紐付ける。
  *
@@ -37,6 +37,8 @@ export const claimRouter = new Hono<AppEnv>();
  *
  * 1分あたり最大5リクエストのレートリミットを適用する。
  */
+export const claimRouter = new Hono<AppEnv>();
+
 claimRouter.post(
   '/:id/claim',
   createRateLimitMiddleware({

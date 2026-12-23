@@ -1,5 +1,7 @@
 /**
  * アクションバーの操作の結果の通知。
+ *
+ * @module
  */
 
 import { useCallback, useRef, useState } from 'react';
@@ -76,7 +78,9 @@ export function useActionFeedback() {
   );
 
   return {
+    /** 表示中の通知の対象のボタン。通知が無ければ `null`。 */
     target: feedback?.target ?? null,
+    /** 表示中の通知の文言。通知が無い間と、同じ文言を入れ直すまでの間は `null`。 */
     message: feedback?.message ?? null,
     notify,
   };

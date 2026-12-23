@@ -16,7 +16,7 @@ export interface CliConfigData {
 
 /** `publish` コマンドの実行オプション定義。 */
 export interface PublishCommandOptions {
-  /** ドキュメントタイトル。未指定時は本文先頭の見出しまたはファイル名から自動抽出する。 */
+  /** ドキュメントタイトル。未指定時は本文の最初の見出しの行、またはファイル名から自動抽出する。 */
   title?: string;
   /** 有効期限プリセット(`'1day' | '7days' | '30days' | 'never'`)。既定値は `'7days'`。 */
   expiration?: ExpirationPreset;

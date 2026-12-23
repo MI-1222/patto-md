@@ -1,5 +1,7 @@
 /**
  * 同時編集から退出する (自分だけなら終える) 流れ。
+ *
+ * @module
  */
 
 import { useCallback, useEffect, useReducer, useRef } from 'react';
@@ -110,9 +112,13 @@ export function useLeaveFlow({
   };
 
   return {
+    /** 退出の確認を開いているか。保存を待つ間と、失敗を知らせる間も含む。 */
     isOpen: phase !== 'idle',
+    /** 退出の前の、保存の通知を待っているか。 */
     isWaiting,
+    /** 保存の失敗か接続の切れで、退出を止めたか。 */
     hasFailed: phase === 'failed',
+    /** 確認を開いた時点で、ほかの参加者がいたか。 */
     othersPresentAtOpen: othersPresent,
     open,
     cancel,

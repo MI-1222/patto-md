@@ -1,8 +1,10 @@
 /**
  * 文書の閲覧画面を、ブラウザで組み立てる island。
  *
- * Worker が返す静的な殻の中で、API から文書を取得し、本文を Web Worker で描画する。
+ * Worker が返す静的な HTML の中で、API から文書を取得し、本文を Web Worker で描画する。
  * パスコード保護の文書とフォルダは、解錠の画面を出す。解錠の後は、再読み込みして取得し直す。
+ *
+ * @module
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {

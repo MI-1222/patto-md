@@ -1,5 +1,7 @@
 /**
  * MCP ツールの登録関数が受け取る、要求ごとの文脈。
+ *
+ * @module
  */
 
 import type { Context } from 'hono';

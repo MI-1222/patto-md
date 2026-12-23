@@ -1,5 +1,7 @@
 /**
  * 閲覧ページからの、zip と Markdown のダウンロード。
+ *
+ * @module
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -9,10 +11,10 @@ import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import type { FeedbackTarget } from './useActionFeedback';
 
 /** 実行中のダウンロードの種別。 */
-type DownloadKind = 'archive' | 'markdown';
+export type DownloadKind = 'archive' | 'markdown';
 
 /** `useDocumentDownload` の引数。 */
-interface UseDocumentDownloadOptions {
+export interface UseDocumentDownloadOptions {
   /** 文書の題名。保存するファイルの名前に使う。 */
   title: string;
   /** 本文の Markdown。 */
@@ -134,5 +136,11 @@ export function useDocumentDownload({
     }
   }, [downloading, rawMarkdown, title, notify]);
 
-  return { downloading, canDownloadArchive, downloadArchive, downloadMarkdown };
+  return {
+    /** 実行中のダウンロードの種別。実行中でなければ `null`。 */
+    downloading,
+    canDownloadArchive,
+    downloadArchive,
+    downloadMarkdown,
+  };
 }

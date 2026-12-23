@@ -1,5 +1,7 @@
 /**
  * 文書のページ (`/p/[id]`、`/p/[id]/edit`) の SSR で使う、取得の失敗の扱い。
+ *
+ * @module
  */
 import { ApiError } from './client';
 

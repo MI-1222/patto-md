@@ -4,6 +4,8 @@
  * Astro が生成する既定の入口を包み、閲覧ページとフォルダのページの殻の経路
  * (`handleViewerShell`、`handleFolderShell`) を先に処理する。
  * 殻で扱わない要求は、そのまま Astro へ渡す。
+ *
+ * @module
  */
 
 import { createExports as createAstroExports } from '@astrojs/cloudflare/entrypoints/server.js';

@@ -301,7 +301,9 @@ export function useFileDrop() {
   }, []);
 
   return {
+    /** ドロップゾーンの上にドラッグしているか。強調の表示だけに使う。 */
     isDragOver,
+    /** 受け付けたファイルを、本文、本文の候補、添付に分けたもの。 */
     parsedFiles,
     handleDragEnter,
     handleDragLeave,

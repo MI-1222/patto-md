@@ -1,4 +1,8 @@
-/** GitHub OAuth2 認証ストラテジー実装。 */
+/**
+ * GitHub OAuth2 認証ストラテジー実装。
+ *
+ * @module
+ */
 import type { AuthUser } from '@patto-md/shared';
 import type { OAuthCredentials, OAuthProviderStrategy } from './types.ts';
 

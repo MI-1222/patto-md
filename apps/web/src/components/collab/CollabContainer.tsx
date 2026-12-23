@@ -3,6 +3,8 @@
  *
  * 権限の確認 (保存済みのトークン、または所有者のセッション)、表示名の決定、
  * 始める前の確認を行い、確認の後に同時編集の画面本体へ進む。
+ *
+ * @module
  */
 
 import { useCallback, useEffect, useId, useState } from 'react';

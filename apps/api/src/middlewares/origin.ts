@@ -1,4 +1,8 @@
-/** リクエストの送信元オリジンを照合する Hono ミドルウェア。 */
+/**
+ * リクエストの送信元オリジンを照合する Hono ミドルウェア。
+ *
+ * @module
+ */
 import type { MiddlewareHandler } from 'hono';
 import { resolveAllowedOrigin } from '../lib/http/cors.ts';
 import type { AppEnv } from '../types.ts';

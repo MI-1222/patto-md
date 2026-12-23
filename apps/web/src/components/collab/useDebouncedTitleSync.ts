@@ -1,5 +1,7 @@
 /**
  * 同時編集の題名の入力と、部屋への送信。
+ *
+ * @module
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -49,5 +51,12 @@ export function useDebouncedTitleSync(
     setTitle(next);
   };
 
-  return { title, isInvalid: isEdited && isOutOfRange, change, flush };
+  return {
+    /** 入力中の題名。 */
+    title,
+    /** 入力した題名が、空 (前後の空白は除く) か長すぎるか。入力する前は `false`。 */
+    isInvalid: isEdited && isOutOfRange,
+    change,
+    flush,
+  };
 }

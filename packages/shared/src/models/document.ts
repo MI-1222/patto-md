@@ -1,4 +1,8 @@
-/** D1データベースのエンティティ型定義。 */
+/**
+ * D1データベースのエンティティ型定義。
+ *
+ * @module
+ */
 
 import type { OAUTH_PROVIDERS } from '../constants/auth.ts';
 import type {
@@ -8,13 +12,25 @@ import type {
   DOCUMENT_VISIBILITIES,
 } from '../constants/document.ts';
 
-/** ドキュメントの公開状態を表すステータス型。 */
+/**
+ * ドキュメントの公開状態を表すステータス型。
+ *
+ * @useDeclaredType
+ */
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 
-/** ドキュメントの公開範囲を表す型。 */
+/**
+ * ドキュメントの公開範囲を表す型。
+ *
+ * @useDeclaredType
+ */
 export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES)[number];
 
-/** ドキュメント所有者のOAuth認証プロバイダ種別。 */
+/**
+ * ドキュメント所有者のOAuth認証プロバイダ種別。
+ *
+ * @useDeclaredType
+ */
 export type OwnerProvider = (typeof OAUTH_PROVIDERS)[number];
 
 /** D1 `documents` テーブルのレコード型。 */
@@ -92,10 +108,18 @@ export interface AttachmentRecord {
   created_at: string;
 }
 
-/** リビジョンを作った更新の経路を表す型。 */
+/**
+ * リビジョンを作った更新の経路を表す型。
+ *
+ * @useDeclaredType
+ */
 export type DocumentRevisionSource = (typeof DOCUMENT_REVISION_SOURCES)[number];
 
-/** リビジョンを作った更新の実行者の種別を表す型。 */
+/**
+ * リビジョンを作った更新の実行者の種別を表す型。
+ *
+ * @useDeclaredType
+ */
 export type DocumentRevisionActorKind =
   (typeof DOCUMENT_REVISION_ACTOR_KINDS)[number];
 

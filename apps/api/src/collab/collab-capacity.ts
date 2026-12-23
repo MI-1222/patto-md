@@ -4,6 +4,8 @@
  * 部屋の数は、貸出が有効な文書の数で表す (`documents.collab_until` が現在より後の文書)。
  * 部屋が異常終了した場合も、貸出の期限が切れれば数えなくなる。
  * 判定と部屋の開始の間は排他しないため、同時に始まった要求が、上限を少し超えることはある。
+ *
+ * @module
  */
 
 import { COLLAB_MAX_ROOMS } from '@patto-md/shared';

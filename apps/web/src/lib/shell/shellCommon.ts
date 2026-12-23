@@ -3,6 +3,8 @@
  *
  * どちらも、経路の判定、`workers.dev` からの転送、API の接続先の解決、殻の HTML の取得、
  * 応答の組み立てが同じ形のため、ここへ置く。殻で扱えない場合は、呼び出し側が `null` を返す。
+ *
+ * @module
  */
 
 import { getFetcher, resolveServerApiBaseUrl } from '../api/client';

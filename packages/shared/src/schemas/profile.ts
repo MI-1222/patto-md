@@ -1,4 +1,8 @@
-/** ユーザーのプロフィール (表示名) のバリデーションスキーマおよび型定義。 */
+/**
+ * ユーザーのプロフィール (表示名) のバリデーションスキーマおよび型定義。
+ *
+ * @module
+ */
 
 import { z } from 'zod';
 import { MAX_DISPLAY_NAME_LENGTH } from '../constants/profile.ts';
@@ -57,7 +61,11 @@ export const updateUserProfileRequestSchema = z.object({
   displayName: displayNameSchema.nullable(),
 });
 
-/** 表示名の更新要求の入力型。 */
+/**
+ * 表示名の更新要求の入力型。
+ *
+ * @interface
+ */
 export type UpdateUserProfileRequest = z.input<
   typeof updateUserProfileRequestSchema
 >;

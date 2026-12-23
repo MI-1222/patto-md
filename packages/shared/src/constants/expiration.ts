@@ -1,11 +1,17 @@
 /**
  * 文書の有効期限、猶予期間、R2 のライフサイクルに関する定数。
+ *
+ * @module
  */
 
 /** 有効期限プリセットの選択肢リスト。 */
 export const EXPIRATION_PRESETS = ['1day', '7days', '30days', 'never'] as const;
 
-/** 有効期限プリセットの型。 */
+/**
+ * 有効期限プリセットの型。
+ *
+ * @useDeclaredType
+ */
 export type ExpirationPreset = (typeof EXPIRATION_PRESETS)[number];
 
 /** 各有効期限プリセットに対応する秒数マッピング(neverはnull)。 */

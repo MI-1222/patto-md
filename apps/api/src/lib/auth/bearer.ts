@@ -1,4 +1,8 @@
-/** `Authorization` ヘッダーの処理。 */
+/**
+ * `Authorization` ヘッダーの処理。
+ *
+ * @module
+ */
 
 /**
  * `Authorization` ヘッダー文字列から `Bearer` トークンを抽出する。

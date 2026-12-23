@@ -108,7 +108,11 @@ export const mcpImageItemSchema = z.object({
     ),
 });
 
-/** MCP 添付画像アイテムの型。 */
+/**
+ * MCP 添付画像アイテムの型。
+ *
+ * @interface
+ */
 export type McpImageItem = z.infer<typeof mcpImageItemSchema>;
 
 /** ドキュメント公開ツール(`publish_document`)の入力オブジェクトスキーマ。 */
@@ -227,7 +231,11 @@ export const mcpPublishDocumentSchema = mcpPublishDocumentBaseSchema.refine(
   },
 );
 
-/** ドキュメント公開ツールの入力型。 */
+/**
+ * ドキュメント公開ツールの入力型。
+ *
+ * @interface
+ */
 export type McpPublishDocumentInput = z.infer<typeof mcpPublishDocumentSchema>;
 
 /** ドキュメント更新ツール(`update_document`)の入力オブジェクトスキーマ。 */
@@ -337,7 +345,11 @@ export const mcpUpdateDocumentBaseSchema = z.object({
 /** ドキュメント更新ツールの完成バリデーションスキーマ。項目をまたぐ検査は無い。 */
 export const mcpUpdateDocumentSchema = mcpUpdateDocumentBaseSchema;
 
-/** ドキュメント更新ツールの入力型。 */
+/**
+ * ドキュメント更新ツールの入力型。
+ *
+ * @interface
+ */
 export type McpUpdateDocumentInput = z.infer<typeof mcpUpdateDocumentSchema>;
 
 /** ドキュメント取得ツール(`get_document`)の入力バリデーションスキーマ。 */
@@ -364,13 +376,21 @@ export const mcpGetDocumentSchema = z.object({
     ),
 });
 
-/** ドキュメント取得ツールの入力型。 */
+/**
+ * ドキュメント取得ツールの入力型。
+ *
+ * @interface
+ */
 export type McpGetDocumentInput = z.infer<typeof mcpGetDocumentSchema>;
 
 /** 一覧の絞り込みで指定できる、有効期限の状態。REST の一覧と共通の定義を使う。 */
 export const MCP_DOCUMENT_EXPIRY_FILTERS = DOCUMENT_EXPIRY_FILTERS;
 
-/** 一覧の絞り込みの有効期限の状態の型。 */
+/**
+ * 一覧の絞り込みの有効期限の状態の型。
+ *
+ * @useDeclaredType
+ */
 export type McpDocumentExpiryFilter = DocumentExpiryFilter;
 
 /** 一覧のページ番号と件数の入力。`list_documents` と `list_folders` で共通する。 */
@@ -436,10 +456,15 @@ export const mcpListDocumentsBaseSchema = z.object({
  * `tag` は式 (空白区切りの AND、縦棒の OR、括弧、除外のハイフン) で、検証の結果は構文木になる。
  */
 export const mcpListDocumentsSchema = mcpListDocumentsBaseSchema.extend({
+  /** タグの絞り込みの式。検証の結果は構文木になる。 */
   tag: documentListFilterInputSchema.shape.tag,
 });
 
-/** 文書一覧ツールの入力型。 */
+/**
+ * 文書一覧ツールの入力型。
+ *
+ * @interface
+ */
 export type McpListDocumentsInput = z.infer<typeof mcpListDocumentsSchema>;
 
 /**
@@ -479,13 +504,21 @@ export const mcpListTagsSchema = z.object({
     ),
 });
 
-/** タグの件数ツールの入力型。 */
+/**
+ * タグの件数ツールの入力型。
+ *
+ * @interface
+ */
 export type McpListTagsInput = z.infer<typeof mcpListTagsSchema>;
 
 /** フォルダ一覧ツール(`list_folders`)の入力オブジェクトスキーマ。自分が所有するフォルダを返す。 */
 export const mcpListFoldersSchema = z.object(mcpPagingShape);
 
-/** フォルダ一覧ツールの入力型。 */
+/**
+ * フォルダ一覧ツールの入力型。
+ *
+ * @interface
+ */
 export type McpListFoldersInput = z.infer<typeof mcpListFoldersSchema>;
 
 /** 文書削除ツール(`delete_document`)の入力バリデーションスキーマ。 */
@@ -506,7 +539,11 @@ export const mcpDeleteDocumentSchema = z.object({
     ),
 });
 
-/** 文書削除ツールの入力型。 */
+/**
+ * 文書削除ツールの入力型。
+ *
+ * @interface
+ */
 export type McpDeleteDocumentInput = z.infer<typeof mcpDeleteDocumentSchema>;
 
 /** フォルダのタグ削除ツール(`remove_folder_tag`)の入力バリデーションスキーマ。 */
@@ -532,13 +569,21 @@ export const mcpRemoveFolderTagSchema = z.object({
     ),
 });
 
-/** フォルダのタグ削除ツールの入力型。 */
+/**
+ * フォルダのタグ削除ツールの入力型。
+ *
+ * @interface
+ */
 export type McpRemoveFolderTagInput = z.infer<typeof mcpRemoveFolderTagSchema>;
 
 /** フォルダ管理ツール(`manage_folder`)の操作。 */
 export const MCP_FOLDER_ACTIONS = ['create', 'update'] as const;
 
-/** フォルダ管理ツールの操作の型。 */
+/**
+ * フォルダ管理ツールの操作の型。
+ *
+ * @useDeclaredType
+ */
 export type McpFolderAction = (typeof MCP_FOLDER_ACTIONS)[number];
 
 /** MCP からフォルダを作るときに指定できる公開範囲。パスコード保護は、MCP から設定できない。 */
@@ -664,5 +709,9 @@ export const mcpManageFolderSchema = mcpManageFolderBaseSchema.superRefine(
   },
 );
 
-/** フォルダ管理ツールの入力型。 */
+/**
+ * フォルダ管理ツールの入力型。
+ *
+ * @interface
+ */
 export type McpManageFolderInput = z.infer<typeof mcpManageFolderSchema>;

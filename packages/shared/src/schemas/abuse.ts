@@ -23,7 +23,11 @@ export const documentReportRequestSchema = z.object({
     .optional(),
 });
 
-/** ドキュメント通報要求ペイロードの型。 */
+/**
+ * ドキュメント通報要求ペイロードの型。
+ *
+ * @interface
+ */
 export type DocumentReportRequest = z.infer<typeof documentReportRequestSchema>;
 
 /**
@@ -37,7 +41,11 @@ export const documentReportResponseSchema = z.object({
   message: z.string(),
 });
 
-/** ドキュメント通報受付レスポンスの型。 */
+/**
+ * ドキュメント通報受付レスポンスの型。
+ *
+ * @interface
+ */
 export type DocumentReportResponse = z.infer<
   typeof documentReportResponseSchema
 >;

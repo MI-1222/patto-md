@@ -2,6 +2,8 @@
  * ログイン中ユーザーのプロフィール (同時編集で他の参加者に見せる表示名) の API クライアント。
  *
  * 失敗は `ApiError` で返す。接続に失敗した場合のステータスは 0、応答の形が想定と違う場合は 502 とする。
+ *
+ * @module
  */
 
 import type { UserProfileResponse } from '@patto-md/shared';

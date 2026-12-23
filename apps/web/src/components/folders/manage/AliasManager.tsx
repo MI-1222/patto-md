@@ -7,7 +7,7 @@ import {
 import { FolderFieldError } from './FolderFieldError';
 
 /** `AliasManager` のプロパティ。 */
-interface AliasManagerProps {
+export interface AliasManagerProps {
   /** フォルダの slug。 */
   slug: string;
   /** 接続先 API のベース URL。 */
@@ -22,9 +22,6 @@ interface AliasManagerProps {
  * フォルダの別名の一覧と、追加と削除。保存バーを通さず、その場で反映する。
  *
  * 一覧は、フォルダの保存でも増えるため、呼び出し側が持つ。
- *
- * @param props - コンポーネントのプロパティ。
- * @returns 別名の欄。
  */
 export const AliasManager: FC<AliasManagerProps> = ({
   slug,

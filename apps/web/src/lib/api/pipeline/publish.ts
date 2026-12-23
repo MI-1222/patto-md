@@ -70,13 +70,22 @@ export interface ExecutePublishPipelineParams {
  * Direct Uploadおよびドキュメント確定コミットの全体パイプラインを実行する。
  *
  * 次の一連の処理を実行する。
- * 1. 解決済み画像群およびMarkdown本文の一括署名取得 (`POST /api/upload/sign`)。
- * 2. Markdown本文中の画像URLを永続パス (`/api/assets/${r2Key}`) へ一括置換。
- * 3. R2ストレージへの並列直接アップロード (ブラウザ Direct PUT)。
- * 4. メタデータの確定コミットおよびパーマリンク発行 (`POST /api/documents`)。
+ * 1. 入力と照合の結果の検査。
+ * 2. 本文が参照する画像の最適化と、置換後の本文を含む合計の大きさの検査。
+ * 3. OGP 画像の準備。保護の公開と、`ogpImageAllowed` が `false` の場合は作らない。
+ * 4. 画像群と本文の一括署名取得 (`POST /api/upload/sign`)。
+ * 5. 本文中の画像 URL の永続パス (`/api/assets/${r2Key}`) への一括置換と、
+ *    R2 ストレージへの並列直接アップロード (ブラウザ Direct PUT)。
+ * 6. メタデータの確定コミットおよびパーマリンク発行 (`POST /api/documents`)。
+ *    保護を理由に OGP 画像を断られた場合は、画像なしで送り直す。
  *
  * @param params - 公開実行パラメータ。
  * @returns 確定コミットレスポンス。
+ * @throws {Error} Markdown ファイルか照合の結果が無い場合、照合の結果が古い場合、制約に違反するファイルがある場合、
+ *   `allowIncompletePublish` を指定せずに未解決の画像がある場合、圧縮後の画像が 1 ファイルの上限を超える場合、
+ *   アップロードの合計が 30MB を超える場合。
+ * @throws {ImageMetadataError} 画像のメタデータを取り除けない場合。
+ * @throws {ApiError} 署名の発行、R2 への転送、確定の要求のいずれかに失敗した場合。
  */
 export async function executePublishPipeline(
   params: ExecutePublishPipelineParams,

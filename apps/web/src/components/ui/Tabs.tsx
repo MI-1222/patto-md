@@ -1,5 +1,7 @@
 /**
  * タブの並び。選択の表示と、キー操作を扱う。
+ *
+ * @module
  */
 
 import type { KeyboardEvent, ReactNode } from 'react';

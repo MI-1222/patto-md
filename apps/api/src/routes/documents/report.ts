@@ -1,5 +1,7 @@
 /**
  * 文書の通報 (`POST /:id/report`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -18,10 +20,8 @@ import { createTurnstileMiddleware } from '../../middlewares/turnstile.ts';
 import type { AppEnv } from '../../types.ts';
 import { respondDatabaseError, errorBody } from '../../lib/http/responses.ts';
 
-export const reportRouter = new Hono<AppEnv>();
-
 /**
- * ドキュメント通報受付エンドポイント。
+ * 文書の通報 (`POST /api/documents/:id/report`) のルーター。
  *
  * 閲覧者からのスパム・規約違反等の通報を受け付け、D1 `abuse_reports` テーブルに記録する。
  * ボットによるスクリプト通報を防ぐため Turnstile 検証を必須とし、
@@ -36,6 +36,8 @@ export const reportRouter = new Hono<AppEnv>();
  * マイグレーション `0003_security_and_auth.sql` の `idx_abuse_doc` のコメントは自動の凍結に触れるが、
  * その処理は実装していない。
  */
+export const reportRouter = new Hono<AppEnv>();
+
 reportRouter.post(
   '/:id/report',
   createRateLimitMiddleware({

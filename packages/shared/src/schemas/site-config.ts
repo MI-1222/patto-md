@@ -1,4 +1,8 @@
-/** 運用者がデプロイ時に設定する、サイト全体の動作の公開用スキーマおよび型定義。 */
+/**
+ * 運用者がデプロイ時に設定する、サイト全体の動作の公開用スキーマおよび型定義。
+ *
+ * @module
+ */
 import { z } from 'zod';
 
 /** 匿名 (未ログイン) の要求で、文書の作成を拒否するときの文言。 */
@@ -29,5 +33,9 @@ export const siteConfigResponseSchema = z.object({
   editProtectedFolders: z.array(z.string()).nullable().default(null),
 });
 
-/** サイト設定取得レスポンス型。 */
+/**
+ * サイト設定取得レスポンス型。
+ *
+ * @interface
+ */
 export type SiteConfigResponse = z.infer<typeof siteConfigResponseSchema>;

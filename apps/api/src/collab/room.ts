@@ -3,6 +3,8 @@
  *
  * Durable Objects の API (`cloudflare:workers`) に依存せず、保存先と接続を引数の形で受け取る。
  * そのため、Node.js の単体テストで、接続、同期、保存、復元を検査できる。
+ *
+ * @module
  */
 
 import {
@@ -98,7 +100,10 @@ export type Admission =
 
 /** メッセージを受けた結果。 */
 export interface ReceiveOutcome {
-  /** 利用者の操作とみなせるか。本文の更新、題名と保存の要求。 */
+  /**
+   * 利用者の操作とみなせるか。
+   * 読み取り専用でない接続の、同期のメッセージ (同期の開始を含む)、題名と概要、保存の要求が当たる。
+   */
   readonly activity: boolean;
   /** 取り込んだ awareness の内容の指紋。awareness でない、または取り込んだ項目が無ければ `null`。 */
   readonly awarenessFingerprint: string | null;
@@ -387,7 +392,7 @@ export class CollabRoomCore {
    *
    * @param connectionId - 送信元の接続の識別子。
    * @param data - 受信したバイト列。
-   * @returns 操作とみなせるか (`activity`。本文の更新、題名と保存の要求) と、awareness の指紋。
+   * @returns 操作とみなせるか (`activity`。同期、題名と概要、保存の要求のメッセージ) と、awareness の指紋。
    *   読み取り専用の接続のメッセージは、操作にならない。awareness の状態が変わったかは、
    *   呼び出し側が指紋を、接続ごとの直前の値と比べて判断する。
    */

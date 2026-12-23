@@ -1,5 +1,7 @@
 /**
  * 文書一覧の取得と、表示の対象、ページ、絞り込みの URL との同期。
+ *
+ * @module
  */
 
 import {
@@ -434,8 +436,11 @@ export function useDocumentList({
   const tagQuery = tagFilterToQuery(view.tagFilter);
 
   return {
+    /** 一覧の対象、ページ、絞り込み。URL と同期する。 */
     view,
+    /** ログイン中のユーザー。未ログインの場合と、確認が済むまでは `null`。 */
     currentUser,
+    /** このブラウザの記録にある文書の ID。マウントするまでは空の配列。 */
     myDocumentIds,
     /** 表示中の対象の、最後に取得した応答。無ければ `null`。 */
     data: result?.data ?? null,
@@ -446,8 +451,11 @@ export function useDocumentList({
     isDataStale:
       result?.key !==
       makeListKey(tagQuery, view.tab === 'all' ? NO_FOLDER_SCOPE : view.scope),
+    /** 一覧を取得中か。 */
     isLoading,
+    /** 取得に失敗した場合のメッセージ。無ければ `null`。 */
     errorMessage,
+    /** このブラウザの記録にあり、アカウントに保存していない文書。ログインして自分の文書を取得すると入る。 */
     unclaimedDocs,
     changeTab,
     changePage,

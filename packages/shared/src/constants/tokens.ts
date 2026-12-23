@@ -1,4 +1,8 @@
-/** トークン関連の定数定義。 */
+/**
+ * トークン関連の定数定義。
+ *
+ * @module
+ */
 
 /** 特権管理トークン(`Edit Token`)のプレフィックス。 */
 export const EDIT_TOKEN_PREFIX = 'pt_edt_';
@@ -46,7 +50,11 @@ export const TOKEN_SCOPES = [
   'documents:delete',
 ] as const;
 
-/** PAT認可スコープの型。 */
+/**
+ * PAT認可スコープの型。
+ *
+ * @useDeclaredType
+ */
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
 
 /** PAT有効期限プリセットの選択肢一覧。 */
@@ -57,7 +65,11 @@ export const TOKEN_EXPIRATION_PRESETS = [
   'never',
 ] as const;
 
-/** PAT有効期限プリセットの型。 */
+/**
+ * PAT有効期限プリセットの型。
+ *
+ * @useDeclaredType
+ */
 export type TokenExpirationPreset = (typeof TOKEN_EXPIRATION_PRESETS)[number];
 
 /** 各PAT有効期限プリセットに対応する秒数マッピング(`never` の場合は `null`)。 */

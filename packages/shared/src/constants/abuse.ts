@@ -1,5 +1,7 @@
 /**
  * 通報に関する定数。
+ *
+ * @module
  */
 
 /** 通報理由の選択肢リスト。 */
@@ -11,7 +13,11 @@ export const ABUSE_REPORT_REASONS = [
   'other',
 ] as const;
 
-/** 通報理由種別の型。 */
+/**
+ * 通報理由種別の型。
+ *
+ * @useDeclaredType
+ */
 export type AbuseReportReason = (typeof ABUSE_REPORT_REASONS)[number];
 
 /** 通報理由の表示用ラベルマッピング。 */

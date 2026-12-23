@@ -1,4 +1,8 @@
-/** フォルダの作成、取得、更新、削除、別名の管理 API。 */
+/**
+ * フォルダの作成、取得、更新、移動、削除、パスコードの照合、別名とタグの管理の API。
+ *
+ * @module
+ */
 
 import {
   type FolderCreateResponse,
@@ -93,7 +97,87 @@ import {
 } from '../lib/auth/view-token.ts';
 import type { AppEnv } from '../types.ts';
 
-/** フォルダ関連のサブルーター。 */
+/**
+ * フォルダ関連のサブルーター。
+ *
+ * 一覧、取得、別名の解決の回数は、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを IP 単位で制限する。
+ * 更新、削除、移動、別名の追加と削除、タグの削除は、IP と PAT の利用者の単位の制限を、同じ枠で共有する。
+ *
+ * ### `POST /api/folders` (作成)
+ *
+ * ログイン中の利用者 (セッションまたは PAT) は、カスタム URL と所有者を持つフォルダを作れる。
+ * 匿名の要求は、ランダムな URL のフォルダだけを作れる。カスタム URL の指定は 403 を返す。
+ * `parentId` を指定すると、自分が所有するフォルダの下に子フォルダを作る (ログインが必要)。
+ * 子の所有者は親の所有者になり、公開範囲は親から継承した結果が実効になる。
+ * 応答には、管理用トークンが含まれる。この応答でだけ得られる。
+ * 1 分あたり 3 回のレートリミットを、IP と PAT の利用者の単位で適用する。
+ *
+ * ### `GET /api/folders` (一覧)
+ *
+ * 既定では、公開のフォルダを新着順に返す。保護と限定公開のフォルダは含めない。
+ * `mine=true` では、ログイン中の利用者が所有するすべてのフォルダを、公開範囲によらず返す、
+ * (セッション、または `documents:read` を持つ PAT が要る)。
+ *
+ * ### `GET /api/folders/:slug` (取得)
+ *
+ * 正規の slug と別名のどちらでも引ける。応答の `slug` は常に正規の値である。
+ * 応答には、このフォルダ自身の文書の件数 (`documentCount`。子孫の文書は含めない)、祖先 (パンくず)、直下の子フォルダを含める。
+ * 保護のフォルダは、管理者でも、パスコード照合の済んだ要求でもない場合、名前と保護の状態だけを 401 で返す。
+ *
+ * 所有者以外には、閲覧者に見せてよいものだけを含める (管理用トークンの保持者も、閲覧者と同じ範囲である)。
+ * - 祖先: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つフォルダ。
+ * - 子フォルダ: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つ保護のフォルダ、
+ *   (限定公開と、別のパスコードを持つ子は含めない)
+ *
+ * 所有者の応答は、見せてよいものが閲覧者と異なるため、共有キャッシュに載せない。
+ *
+ * ### `GET /api/folders/:slug/resolve` (別名の解決)
+ *
+ * 正規の slug または別名から、正規の slug を返す。別名の場合は `isAlias` が `true` になり、
+ * 呼び出し側は正規の URL へ転送できる。フォルダの内容と保護の状態は返さない。
+ *
+ * ### `POST /api/folders/:slug/verify-passcode` (パスコードの照合)
+ *
+ * 入力されたパスコードを保存済みのハッシュと照合し、成功すると短期の閲覧トークンを、
+ * Cookie と本文で返す。総当たりを抑えるため、IP とフォルダの組ごとにレートリミットを適用する。
+ * フォルダは ID で数えるため、別名や slug の表記を変えても、枠は共有する。
+ * カウンタは `CacheRateLimitStore` の制約を持ち、試行回数の上限は保証しない。
+ *
+ * ### `PUT /api/folders/:slug` (更新)
+ *
+ * フォルダの管理者だけが実行できる。指定した項目だけを更新する。
+ * 匿名で作成したフォルダの slug は変更できない (現在と同じ値の指定は受け付ける)。slug を変えると、古い slug は別名として残る。
+ *
+ * ### `DELETE /api/folders/:slug` (削除)
+ *
+ * フォルダの管理者だけが実行できる。削除済みでない文書か、子フォルダが残る場合は、削除せずに 409 を返す。
+ * 別名も一緒に消える。
+ *
+ * ### `POST /api/folders/:slug/move` (移動)
+ *
+ * フォルダを、部分木ごと別の親の下 (または最上位) へ移す。所有者のセッションか、所有者の PAT でだけ実行できる。
+ * 管理用トークンでは実行できない (親を付け替えると、見える範囲と管理の範囲が変わるため)。
+ * 親にできるのは、自分が所有するフォルダだけである。自分の部分木の下への移動は 400、
+ * 深さの上限を超える移動は 400 で断る。実効の公開範囲が緩む移動と、閲覧に要るパスコードが別の保護のフォルダへ付け替わる移動は、
+ * `confirm: true` が無ければ 409 を返す。
+ * 409 の本文には、確認が要るフォルダの数 (`loosenedCount`) を含める。
+ *
+ * ### `POST /api/folders/:slug/tags/remove` (タグの削除)
+ *
+ * 対象のフォルダの文書すべてから、指定したタグを外す (他の利用者の投稿も含む)。取り消せない操作である。
+ * 所有者のセッションと PAT は、子孫のフォルダの文書も対象にする。
+ * フォルダの `edit` トークンは、そのフォルダ自身の文書だけを対象にする (子孫のフォルダの管理権限を持たないため)。
+ * 応答に、タグを外した文書の件数と対象にした範囲を含める。
+ *
+ * ### `POST /api/folders/:slug/aliases` (別名の追加)
+ *
+ * フォルダの管理者だけが実行できる。匿名で作成したフォルダには追加できない。別名はカスタム URL と同じ規則で検査し、
+ * 他のフォルダの slug と別名に重複する場合は 409 を返す。
+ *
+ * ### `DELETE /api/folders/:slug/aliases/:alias` (別名の削除)
+ *
+ * フォルダの管理者だけが実行できる。指定した別名が無い場合は 404 を返す。
+ */
 export const foldersRouter = new Hono<AppEnv>();
 
 /** 一覧の 1 ページあたりの既定の件数と上限。 */
@@ -184,16 +268,6 @@ function respondFolderNotFound(c: Context<AppEnv>): Response {
   return c.json(errorBody('フォルダが見つかりません。'), 404);
 }
 
-/**
- * フォルダの作成 (`POST /api/folders`)。
- *
- * ログイン中の利用者 (セッションまたは PAT) は、カスタム URL と所有者を持つフォルダを作れる。
- * 匿名の要求は、ランダムな URL のフォルダだけを作れる。カスタム URL の指定は 403 を返す。
- * `parentId` を指定すると、自分が所有するフォルダの下に子フォルダを作る (ログインが必要)。
- * 子の所有者は親の所有者になり、公開範囲は親から継承した結果が実効になる。
- * 応答には、管理用トークンが含まれる。この応答でだけ得られる。
- * 1 分あたり 3 回のレートリミットを、IP と PAT の利用者の単位で適用する。
- */
 foldersRouter.post(
   '/',
   createRateLimitMiddleware({
@@ -287,11 +361,8 @@ foldersRouter.post(
   },
 );
 
-/**
- * 一覧の取得に、IP 単位のレートリミットを適用する。
- * Web の SSR は Service Binding で呼び、クライアントの IP を渡さないため、
- * `cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
- */
+// Web の SSR は Service Binding で呼び、クライアントの IP を渡さないため、
+// `cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
 foldersRouter.get(
   '/',
   createRateLimitMiddleware({
@@ -302,13 +373,6 @@ foldersRouter.get(
   }),
 );
 
-/**
- * フォルダの一覧 (`GET /api/folders`)。
- *
- * 既定では、公開のフォルダを新着順に返す。保護と限定公開のフォルダは含めない。
- * `mine=true` では、ログイン中の利用者が所有するすべてのフォルダを、公開範囲によらず返す、
- * (セッション、または `documents:read` を持つ PAT が要る)。
- */
 foldersRouter.get('/', async (c) => {
   const pageParam = Number.parseInt(c.req.query('page') ?? '1', 10);
   const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
@@ -359,7 +423,7 @@ foldersRouter.get('/', async (c) => {
   }
 });
 
-/** フォルダの取得に、IP 単位のレートリミットを適用する。一覧と同じく、SSR 経由の要求は数えない。 */
+// 取得の回数は IP 単位で制限する。一覧と同じく、SSR 経由の要求は数えない。
 foldersRouter.get(
   '/:slug',
   createRateLimitMiddleware({
@@ -370,7 +434,7 @@ foldersRouter.get(
   }),
 );
 
-/** 別名の解決に、IP 単位のレートリミットを適用する。取得とは別の枠で、SSR 経由の要求は数えない。 */
+// 別名の解決の回数は、取得とは別の枠で IP 単位に制限する。SSR 経由の要求は数えない。
 foldersRouter.get(
   '/:slug/resolve',
   createRateLimitMiddleware({
@@ -381,12 +445,6 @@ foldersRouter.get(
   }),
 );
 
-/**
- * 別名の解決 (`GET /api/folders/:slug/resolve`)。
- *
- * 正規の slug または別名から、正規の slug を返す。別名の場合は `isAlias` が `true` になり、
- * 呼び出し側は正規の URL へ転送できる。フォルダの内容と保護の状態は返さない。
- */
 foldersRouter.get('/:slug/resolve', async (c) => {
   const slug = parseSlugParam(c.req.param('slug'));
   if (!slug) {
@@ -412,20 +470,6 @@ foldersRouter.get('/:slug/resolve', async (c) => {
   }
 });
 
-/**
- * フォルダの取得 (`GET /api/folders/:slug`)。
- *
- * 正規の slug と別名のどちらでも引ける。応答の `slug` は常に正規の値である。
- * 応答には、このフォルダ自身の文書の件数 (`documentCount`。子孫の文書は含めない)、祖先 (パンくず)、直下の子フォルダを含める。
- * 保護のフォルダは、管理者でも、パスコード照合の済んだ要求でもない場合、名前と保護の状態だけを 401 で返す。
- *
- * 所有者以外には、閲覧者に見せてよいものだけを含める (管理用トークンの保持者も、閲覧者と同じ範囲である)。
- * - 祖先: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つフォルダ。
- * - 子フォルダ: 実効の公開範囲が公開のフォルダと、このフォルダと同じパスコードの境界を持つ保護のフォルダ、
- *   (限定公開と、別のパスコードを持つ子は含めない)
- *
- * 所有者の応答は、見せてよいものが閲覧者と異なるため、共有キャッシュに載せない。
- */
 foldersRouter.get('/:slug', async (c) => {
   const slug = parseSlugParam(c.req.param('slug'));
   if (!slug) {
@@ -520,13 +564,10 @@ foldersRouter.get('/:slug', async (c) => {
   }
 });
 
-/**
- * パスコード照合の対象のフォルダを引き、後続の処理へ渡す。
- *
- * 総当たりの回数をフォルダ単位で数えるため、レートリミットより前に実行する。
- * slug の表記の揺れ (前後の空白、大文字) や別名で、枠を分けられないようにするためである。
- * フォルダの存在を探る要求は、取得と同じ枠 (IP 単位) で数える。
- */
+// パスコード照合の対象のフォルダを引き、後続の処理へ渡す。
+// 総当たりの回数をフォルダ単位で数えるため、レートリミットより前に実行する。
+// slug の表記の揺れ (前後の空白、大文字) や別名で、枠を分けられないようにするためである。
+// フォルダの存在を探る要求は、取得と同じ枠 (IP 単位) で数える。
 foldersRouter.post(
   '/:slug/verify-passcode',
   createRateLimitMiddleware({
@@ -559,14 +600,6 @@ foldersRouter.post(
   },
 );
 
-/**
- * 保護のフォルダのパスコード照合 (`POST /api/folders/:slug/verify-passcode`)。
- *
- * 入力されたパスコードを保存済みのハッシュと照合し、成功すると短期の閲覧トークンを、
- * Cookie と本文で返す。総当たりを抑えるため、IP とフォルダの組ごとにレートリミットを適用する。
- * フォルダは ID で数えるため、別名や slug の表記を変えても、枠は共有する。
- * カウンタは `CacheRateLimitStore` の制約を持ち、試行回数の上限は保証しない。
- */
 foldersRouter.post(
   '/:slug/verify-passcode',
   createRateLimitMiddleware<AppEnv>({
@@ -702,12 +735,6 @@ function rejectCustomSlugForAnonymousFolder(
   );
 }
 
-/**
- * フォルダの更新 (`PUT /api/folders/:slug`)。
- *
- * フォルダの管理者だけが実行できる。指定した項目だけを更新する。
- * 匿名で作成したフォルダの slug は変更できない (現在と同じ値の指定は受け付ける)。slug を変えると、古い slug は別名として残る。
- */
 foldersRouter.put(
   '/:slug',
   folderWriteIpRateLimit,
@@ -771,12 +798,6 @@ foldersRouter.put(
   },
 );
 
-/**
- * フォルダの削除 (`DELETE /api/folders/:slug`)。
- *
- * フォルダの管理者だけが実行できる。削除済みでない文書か、子フォルダが残る場合は、削除せずに 409 を返す。
- * 別名も一緒に消える。
- */
 foldersRouter.delete(
   '/:slug',
   folderWriteIpRateLimit,
@@ -799,16 +820,6 @@ foldersRouter.delete(
   },
 );
 
-/**
- * フォルダの移動 (`POST /api/folders/:slug/move`)。
- *
- * フォルダを、部分木ごと別の親の下 (または最上位) へ移す。所有者のセッションか、所有者の PAT でだけ実行できる。
- * 管理用トークンでは実行できない (親を付け替えると、見える範囲と管理の範囲が変わるため)。
- * 親にできるのは、自分が所有するフォルダだけである。自分の部分木の下への移動は 400、
- * 深さの上限を超える移動は 400 で断る。実効の公開範囲が緩む移動と、閲覧に要るパスコードが別の保護のフォルダへ付け替わる移動は、
- * `confirm: true` が無ければ 409 を返す。
- * 409 の本文には、確認が要るフォルダの数 (`loosenedCount`) を含める。
- */
 foldersRouter.post(
   '/:slug/move',
   folderWriteIpRateLimit,
@@ -875,14 +886,6 @@ foldersRouter.post(
   },
 );
 
-/**
- * フォルダの管理者によるタグの削除 (`POST /api/folders/:slug/tags/remove`)。
- *
- * 対象のフォルダの文書すべてから、指定したタグを外す (他の利用者の投稿も含む)。取り消せない操作である。
- * 所有者のセッションと PAT は、子孫のフォルダの文書も対象にする。
- * フォルダの `edit` トークンは、そのフォルダ自身の文書だけを対象にする (子孫のフォルダの管理権限を持たないため)。
- * 応答に、タグを外した文書の件数と対象にした範囲を含める。
- */
 foldersRouter.post(
   '/:slug/tags/remove',
   folderWriteIpRateLimit,
@@ -922,12 +925,6 @@ foldersRouter.post(
   },
 );
 
-/**
- * 別名の追加 (`POST /api/folders/:slug/aliases`)。
- *
- * フォルダの管理者だけが実行できる。匿名で作成したフォルダには追加できない。別名はカスタム URL と同じ規則で検査し、
- * 他のフォルダの slug と別名に重複する場合は 409 を返す。
- */
 foldersRouter.post(
   '/:slug/aliases',
   folderWriteIpRateLimit,
@@ -967,11 +964,6 @@ foldersRouter.post(
   },
 );
 
-/**
- * 別名の削除 (`DELETE /api/folders/:slug/aliases/:alias`)。
- *
- * フォルダの管理者だけが実行できる。指定した別名が無い場合は 404 を返す。
- */
 foldersRouter.delete(
   '/:slug/aliases/:alias',
   folderWriteIpRateLimit,

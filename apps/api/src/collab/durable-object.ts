@@ -7,6 +7,8 @@
  *
  * `cloudflare:workers` の `DurableObject` を継承せず、グローバルの型 (`DurableObject`) を実装する。
  * 継承すると、Node.js の単体テストが `src/index.ts` を読み込めなくなるためである。
+ *
+ * @module
  */
 
 import {
@@ -82,7 +84,7 @@ const ACTIVITY_RECORD_INTERVAL_MS = 30_000;
 const EXPIRY_CHECK_INTERVAL_MS = 10_000;
 
 /** この Object が使う、環境のバインディング。 */
-interface CollabRoomEnv {
+export interface CollabRoomEnv {
   BUCKET: R2Bucket;
   DB: D1Database;
 }
@@ -146,10 +148,19 @@ export class CollabRoom implements DurableObject {
   }
 
   /**
-   * WebSocket の接続を受ける。
+   * WebSocket の接続と、API の Worker からの内部の通知を受ける。
    *
-   * @param request - API の Worker が認可の後に渡した、昇格の要求。
-   * @returns 昇格の応答。昇格の要求でない場合は 426、文書の情報が不足している場合は 400、準備に失敗した場合は 500。
+   * パスが `/internal/revoke/` で始まる `POST` は、内部の通知として、接続中の全員を切る。
+   * それ以外は、API の Worker が認可の後に渡した、WebSocket の昇格の要求として扱う。
+   *
+   * @param request - 昇格の要求、または内部の通知。
+   * @returns 次のいずれかの応答。
+   * - 101: 接続の受け付け。接続の数が上限の場合も 101 を返し、直後に Close Code `COLLAB_CLOSE_ROOM_FULL` で閉じる。
+   * - 204: 通知の処理の完了。
+   * - 400: 不明な通知の理由、または文書の情報の不足。
+   * - 426: 昇格の要求ではない。
+   * - 500: 部屋の準備、貸出の記録、接続の作成の失敗。
+   * @throws {Error} 接続を部屋へ加える途中で例外が起きた場合。
    */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -274,7 +285,7 @@ export class CollabRoom implements DurableObject {
   /**
    * 権限の変更や文書の削除を受けて、接続中の全員を切る。
    *
-   * - `access`: 未確定の編集を文書へ確定した後に、全員を切る。クライアントは、チケットを取り直して再接続する。
+   * - `access`: 全員を切った後に、未確定の編集を文書へ確定する。クライアントは、チケットを取り直して再接続する。
    *   権限を失った参加者の編集も、他の参加者の編集と区別できないため、捨てずに確定する。
    * - `changed`: 部屋の状態を捨てて、全員を切る。本文が部屋の外で置き換わり、基準の本文が失われたため。
    * - `gone`: 部屋の状態を捨てて、全員を切る。削除された文書へは確定できない。
@@ -569,7 +580,7 @@ export class CollabRoom implements DurableObject {
 
   /**
    * 部屋の稼働時間を、日次の記録へ加算する。失敗しても、接続中の編集は続ける。
-   * 起点は貸出の期限から求めるため、休止をまたいでも、数え漏らさない。
+   * 起点は貸出の期限から求めるため、貸出が有効な間は、休止をまたいでも数えられる。
    *
    * @param startedAt - 前回の加算に当たる時刻 (ミリ秒)。`null` なら、部屋が動き始めたため、数えない。
    * @param now - 現在の時刻 (ミリ秒)。

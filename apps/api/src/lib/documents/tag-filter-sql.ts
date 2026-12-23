@@ -1,5 +1,7 @@
 /**
  * タグの絞り込みの式 (構文木) から、文書の絞り込みの SQL の条件を作る。
+ *
+ * @module
  */
 
 import type { TagFilterNode } from '@patto-md/shared';

@@ -1,5 +1,7 @@
 /**
  * 範囲の文書に付くタグの件数を、D1 で数える。
+ *
+ * @module
  */
 
 import type { DocumentScope } from './document-scope.ts';

@@ -1,4 +1,8 @@
-/** OAuth認証およびセッション関連のバリデーションスキーマおよび型定義。 */
+/**
+ * OAuth認証およびセッション関連のバリデーションスキーマおよび型定義。
+ *
+ * @module
+ */
 import { z } from 'zod';
 import { OAUTH_PROVIDERS } from '../constants/auth.ts';
 
@@ -20,7 +24,11 @@ export const authUserSchema = z.object({
   avatarUrl: z.string().url().nullable(),
 });
 
-/** 認証済みユーザー情報型。 */
+/**
+ * 認証済みユーザー情報型。
+ *
+ * @interface
+ */
 export type AuthUser = z.infer<typeof authUserSchema>;
 
 /** 認証セッション情報取得(`/api/auth/me`)レスポンスの `Zod` スキーマ。 */
@@ -35,7 +43,11 @@ export const authMeResponseSchema = z.object({
   tokenName: z.string().optional(),
 });
 
-/** 認証セッション情報取得レスポンス型。 */
+/**
+ * 認証セッション情報取得レスポンス型。
+ *
+ * @interface
+ */
 export type AuthMeResponse = z.infer<typeof authMeResponseSchema>;
 
 /** ログアウト(`/api/auth/logout`)レスポンスの `Zod` スキーマ。 */
@@ -44,5 +56,9 @@ export const authLogoutResponseSchema = z.object({
   success: z.boolean(),
 });
 
-/** ログアウトレスポンス型。 */
+/**
+ * ログアウトレスポンス型。
+ *
+ * @interface
+ */
 export type AuthLogoutResponse = z.infer<typeof authLogoutResponseSchema>;

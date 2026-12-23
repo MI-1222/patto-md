@@ -88,7 +88,7 @@ export interface PublishFormOptions {
 }
 
 /** `PublishForm` のプロパティ。 */
-interface PublishFormProps extends PublishFormOptions {
+export interface PublishFormProps extends PublishFormOptions {
   /** 本文にする Markdown。含まれていない場合は `null`。 */
   markdownFile: VirtualFile | null;
   /** 突合結果。 */

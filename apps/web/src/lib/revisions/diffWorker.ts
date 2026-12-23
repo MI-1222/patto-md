@@ -3,6 +3,8 @@
  *
  * 大きな文書の計算で画面を止めないよう、`diffClient.ts` から起動する。
  * 依頼を 1 件受け取り、計算の結果か失敗を返す。
+ *
+ * @module
  */
 
 import { computeDiff, DiffTooLargeError } from './diff';

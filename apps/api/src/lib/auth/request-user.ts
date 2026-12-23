@@ -3,6 +3,8 @@
  *
  * セッションの Cookie と PAT の `Authorization` ヘッダーから利用者を引き、結果を Hono のコンテキストへ、
  * 保存する。ミドルウェアと、認可の判定 (`lib/*`、`routes/*`) の両方から使うため、ミドルウェアの層には置かない。
+ *
+ * @module
  */
 
 import { AUTH_SESSION_COOKIE_NAME, type AuthUser } from '@patto-md/shared';

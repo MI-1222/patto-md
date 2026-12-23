@@ -1,4 +1,8 @@
-/** タグの件数の一覧 API (`GET /api/tags`)。 */
+/**
+ * タグの件数の一覧 API (`GET /api/tags`)。
+ *
+ * @module
+ */
 
 import {
   PUBLIC_TAG_COUNT_RECENT_DOCUMENTS,
@@ -20,24 +24,9 @@ import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';
 import { errorBody } from '../lib/http/responses.ts';
 
-/** タグの件数の一覧のルーター。 */
-export const tagsRouter = new Hono<AppEnv>();
-
 /**
- * 件数の取得に、IP 単位のレートリミットを適用する。
- * 文書の一覧と同じく、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
- */
-tagsRouter.get(
-  '/',
-  createRateLimitMiddleware({
-    action: 'tag-list',
-    limit: RATE_LIMIT_DOCUMENT_LIST_LIMIT,
-    windowSeconds: RATE_LIMIT_DOCUMENT_LIST_WINDOW_SECONDS,
-    skip: (c) => !hasCloudflareClientIp(c),
-  }),
-);
-
-/**
+ * タグの件数の一覧 (`GET /api/tags`) のルーター。
+ *
  * タグの件数の一覧を返す。件数の多い順で、同数ならタグの順である。
  *
  * 範囲は、文書の一覧と同じ `mine`、`folder`、`descendants` で指定する (AND)。件数は範囲の文書全体で数え、
@@ -50,7 +39,21 @@ tagsRouter.get(
  *
  * パスコード保護の文書は、一覧がタグを伏せるため、`mine` を除いて数えない。
  * 前方一致 (`q`) と件数の上限 (`limit`) を指定できる。
+ * IP 単位のレートリミットは、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
  */
+export const tagsRouter = new Hono<AppEnv>();
+
+// 文書の一覧と同じく、`cf-connecting-ip` を持つ要求 (API の直接の呼び出し) だけを数える。
+tagsRouter.get(
+  '/',
+  createRateLimitMiddleware({
+    action: 'tag-list',
+    limit: RATE_LIMIT_DOCUMENT_LIST_LIMIT,
+    windowSeconds: RATE_LIMIT_DOCUMENT_LIST_WINDOW_SECONDS,
+    skip: (c) => !hasCloudflareClientIp(c),
+  }),
+);
+
 tagsRouter.get('/', async (c) => {
   const queryResult = tagCountQuerySchema.safeParse({
     // 旧来の `owner=me` は、文書の一覧と同じく `mine` として扱わない。新しい API は `mine` だけを受け付ける。

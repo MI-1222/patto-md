@@ -1,5 +1,7 @@
 /**
  * 文書の API のルーターが共有する補助。
+ *
+ * @module
  */
 
 import type { Context } from 'hono';

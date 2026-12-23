@@ -1,5 +1,7 @@
 /**
  * ネイティブの `<dialog>` を、モーダルとして開くフック。
+ *
+ * @module
  */
 
 import { useEffect, useRef, type MouseEvent, type SyntheticEvent } from 'react';
@@ -32,17 +34,23 @@ export function useNativeDialog(isOpen: boolean, isBusy = false) {
   }, [isOpen]);
 
   return {
+    /** `<dialog>` の要素への参照。閉じる操作 (`close()`) に使う。 */
     dialogRef,
+    /** `<dialog>` へ展開する属性。 */
     dialogProps: {
+      /** `dialogRef` と同じ参照。 */
       ref: dialogRef,
+      /** 処理の完了待ちの間は、Esc キーで閉じる操作を取り消す。 */
       onCancel: (event: SyntheticEvent<HTMLDialogElement>) => {
         if (isBusy) {
           event.preventDefault();
         }
       },
+      /** 背景の上で押し始めたかを覚える。 */
       onMouseDown: (event: MouseEvent<HTMLDialogElement>) => {
         isBackdropPressedRef.current = event.target === event.currentTarget;
       },
+      /** 背景の上で押して離した場合に閉じる。処理の完了待ちの間は閉じない。 */
       onClick: (event: MouseEvent<HTMLDialogElement>) => {
         if (
           event.target === event.currentTarget &&

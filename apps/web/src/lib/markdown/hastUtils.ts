@@ -1,5 +1,7 @@
 /**
  * HAST の要素を扱う、`rehype` プラグイン共通の補助関数。
+ *
+ * @module
  */
 import type { Element } from 'hast';
 

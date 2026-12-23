@@ -121,10 +121,21 @@ export function useRowDocumentActions(
   };
 
   return {
+    /** 完了したばかりの操作。2 秒で `null` に戻る。 */
     completedAction,
+    /**
+     * パスコード保護のために本文を取得できない場合と、ダウンロードや画像の取得に失敗した場合の案内。
+     * 案内が無ければ `null`。次の Markdown のコピーかダウンロードを始めると消す。
+     */
     fetchNotice,
+    /** 閲覧ページの URL をクリップボードにコピーする。失敗はコンソールに記録する。 */
     copyUrl: handleCopyUrl,
+    /** Markdown の本文を取得して、クリップボードにコピーする。実行中の呼び出しは無視する。 */
     copyMarkdown: handleCopyMarkdown,
+    /**
+     * 文書を保存する。本文が参照する添付があれば画像を同梱した zip、無ければ Markdown とする。
+     * 実行中の呼び出しは無視する。
+     */
     downloadMarkdown: handleDownloadMarkdown,
   };
 }

@@ -1,4 +1,8 @@
-/** D1データベースのパーソナルアクセストークン(PAT)エンティティ型定義。 */
+/**
+ * D1データベースのパーソナルアクセストークン(PAT)エンティティ型定義。
+ *
+ * @module
+ */
 
 /** D1 `user_api_tokens` テーブルのレコード型。 */
 export interface UserApiTokenRecord {

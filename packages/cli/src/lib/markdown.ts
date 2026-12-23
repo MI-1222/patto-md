@@ -26,7 +26,7 @@ const FIRST_H1_REGEX = /^\s*#\s+(.+)$/m;
  * Markdown本文またはファイル名からドキュメントタイトルを抽出する。
  *
  * 優先順位:
- * 1. Markdown本文先頭の `# タイトル`
+ * 1. Markdown本文で最初に `#` と空白で始まる行の見出し文字列 (行の単位で探すため、コードブロックの中の行も対象)
  * 2. 提供されたファイル名(拡張子を除去したもの)
  * 3. 既定値 `'Untitled'`
  *
@@ -77,7 +77,7 @@ export async function resolveMarkdownSourcePath(
 /**
  * 画像の参照の URL から、ファイルシステムで探すパスを求める。
  *
- * クエリとハッシュを除き、パーセントエンコードを解き、区切りの `\` を `/` にそろえる。
+ * クエリとハッシュを除き、パーセントエンコードを解き、区切りの `` \ `` を `/` にそろえる。
  * Web の照合 (`normalizeRelativePath`) と違い、`..` や先頭の `/` は解決しない。
  * 呼び出し側が Markdown ファイルのディレクトリから解決し、許可するディレクトリの外を拒否する。
  *
@@ -138,7 +138,7 @@ function isSameOrUnder(targetPath: string, prefix: string): boolean {
 }
 
 /** パスの操作に使う関数。テストで `path.win32` を渡して、Windows の挙動を検査するために差し替えられる。 */
-type PathApi = Pick<typeof path, 'relative' | 'isAbsolute' | 'sep'>;
+export type PathApi = Pick<typeof path, 'relative' | 'isAbsolute' | 'sep'>;
 
 /**
  * パスがディレクトリの配下にあるかを、文字列として判定する。
@@ -165,7 +165,7 @@ export function isInsideDirectory(
 }
 
 /**
- * パスが、ネットワーク共有やデバイスを指しうる形 (`\\server\share`、`\\?\`、`\\.\`) かを判定する。
+ * パスが、ネットワーク共有やデバイスを指しうる形 (`\\server\share`、`` \\?\ ``、`` \\.\ ``) かを判定する。
  *
  * このパスを開くと、Windows は SMB で相手のサーバーへ接続し、認証情報 (NTLM) を送りうる。
  * 実体の解決 (`fs.realpath`) の前に、字面だけで判定するために使う。

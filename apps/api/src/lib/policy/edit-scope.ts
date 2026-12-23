@@ -3,6 +3,8 @@
  *
  * 保護フォルダは環境変数 `EDIT_PROTECTED_FOLDERS` に slug で指定し、子孫のフォルダも含める (`lib/policy/site-config.ts`)。
  * 未設定なら制限しない。この場合、D1 は読まない。
+ *
+ * @module
  */
 
 import { resolveEditProtectedFolders } from './site-config.ts';

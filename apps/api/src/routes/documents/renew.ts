@@ -1,5 +1,7 @@
 /**
  * 文書の再公開 (`POST /:id/renew`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -24,12 +26,11 @@ import type { AppEnv } from '../../types.ts';
 import { respondIfStorageQuotaExceeded } from './shared.ts';
 import { parseJsonBody, errorBody } from '../../lib/http/responses.ts';
 
-export const renewRouter = new Hono<AppEnv>();
-
 /**
- * ドキュメント再公開および有効期限延長エンドポイント(`POST /api/documents/:id/renew`)。
+ * 文書の再公開 (`POST /api/documents/:id/renew`) のルーター。
  *
  * 特権 `edit` トークン保持者のみ実行可能。
+ * 同時編集中 (貸出が有効な間) は、何も変更せず 409 を返す。
  * 現在時刻を起点に指定プリセットから有効期限を再計算し、`status = 'published'` に復帰させる。
  * R2 上の Markdown 本文および添付アセットをコピーして起算日(Creation Time)を更新する。
  * 有効期限のプレフィックスが変わるオブジェクトは新しいキーへコピーし(添付が移る場合は本文も移す)、
@@ -45,6 +46,8 @@ export const renewRouter = new Hono<AppEnv>();
  * リビジョンの本文も、添付と同じ規則で新しいプレフィックスへ移す。実体の無いリビジョンは、再公開を止めずに、そのまま残す。
  * 過去のリビジョンの本文中の画像の URL は、書き換えない。
  */
+export const renewRouter = new Hono<AppEnv>();
+
 renewRouter.post(
   '/:id/renew',
   createRateLimitMiddleware({

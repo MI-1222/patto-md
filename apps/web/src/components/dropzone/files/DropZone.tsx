@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { CloudUploadSvg } from '../../svg/CloudUploadIcon';
 
 /** ドロップゾーンプレゼンテーションコンポーネントのプロパティ定義。 */
-interface DropZoneProps {
+export interface DropZoneProps {
   /** ドロップゾーンの上にドラッグしているか。 */
   isDragOver: boolean;
   /** ドラッグ侵入イベントハンドラー。 */

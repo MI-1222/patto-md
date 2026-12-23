@@ -1,5 +1,7 @@
 /**
  * 文書の更新 (`PUT /:id`) のルーター。
+ *
+ * @module
  */
 
 import {
@@ -60,6 +62,25 @@ import {
   verifyContentObject,
 } from '../../lib/documents/upload-verification.ts';
 
+/**
+ * 文書の更新 (`PUT /api/documents/:id`) のルーター。
+ *
+ * `modify` または `edit` の権限を持つ要求のみ実行可能。
+ * 公開範囲(`visibility`)とパスコード(`passcode`)の指定には `edit` 権限が要り、
+ * `modify` で指定した場合は、値が現在と同じでも何も変更せず 403 を返す。
+ * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や、
+ * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
+ * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
+ * 認可の後に文書が変更された場合 (有効期限の延長など) も、何も変更せず 409 を返す。
+ * `expectedUpdatedAt` を指定し、保存済みの更新日時と一致しない場合も、何も変更せず 409 を返す。
+ * このときの応答は、`error.details.reason` が `document_modified` である。
+ * 未指定の更新は、他の更新を検知せず上書きする。
+ * 有効期限を過ぎた文書は、猶予の期間内も含めて 403 を返し、何も変更しない。期限の延長は再公開 (`POST /:id/renew`) で行う。
+ * 認可の後に削除された場合は 404、凍結された場合は 403 を返す。
+ * 同時編集中 (貸出が有効な間) は、何も変更せず 409 を返す。
+ * 回数は、IP と PAT の利用者の単位で制限する。
+ * 更新完了後は `Cache-Control: no-store` を返却する。
+ */
 export const updateRouter = new Hono<AppEnv>();
 
 /**
@@ -81,24 +102,6 @@ function respondDocumentModified(c: Context<AppEnv>) {
   );
 }
 
-/**
- * ドキュメント本文およびメタデータの更新エンドポイント(`PUT /api/documents/:id`)。
- *
- * `modify` または `edit` の権限を持つ要求のみ実行可能。
- * 公開範囲(`visibility`)とパスコード(`passcode`)の指定には `edit` 権限が要り、
- * `modify` で指定した場合は、値が現在と同じでも何も変更せず 403 を返す。
- * 本文用 R2 キーおよび添付アセットの実体存在を確認した上で、公開範囲(`visibility`)や、
- * パスコード(`passcode`)の設定更新、D1 の `documents` レコード更新、および `attachments` レコード群の入れ替えをアトミックに実行する。
- * 他の文書が参照する R2 キーを指定した場合は、何も変更せず 409 を返す。
- * 認可の後に文書が変更された場合 (有効期限の延長など) も、何も変更せず 409 を返す。
- * `expectedUpdatedAt` を指定し、保存済みの更新日時と一致しない場合も、何も変更せず 409 を返す。
- * このときの応答は、`error.details.reason` が `document_modified` である。
- * 未指定の更新は、他の更新を検知せず上書きする。
- * 有効期限を過ぎた文書は、猶予の期間内も含めて 403 を返し、何も変更しない。期限の延長は再公開 (`POST /:id/renew`) で行う。
- * 認可の後に削除された場合は 404、凍結された場合は 403 を返す。
- * 回数は、IP と PAT の利用者の単位で制限する。
- * 更新完了後は `Cache-Control: no-store` を返却する。
- */
 updateRouter.put(
   '/:id',
   createRateLimitMiddleware({

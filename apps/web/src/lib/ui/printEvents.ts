@@ -2,7 +2,7 @@
 const PRINT_MEDIA_QUERY = 'print';
 
 /** `MediaQueryList` のうち、使う部分だけの形。 */
-interface PrintMediaQueryList {
+export interface PrintMediaQueryList {
   matches: boolean;
   addEventListener?(
     type: 'change',

@@ -1,8 +1,11 @@
 /**
  * MIMEタイプ判定および解決ユーティリティ。
  *
- * ホワイトリストに基づく安全な画像・テキストMIMEタイプの解決、
- * 拡張子マッピング、および Data URL からの抽出処理を提供する。
+ * 許可リストによる型の判定、拡張子からの画像とテキストの MIME タイプの解決、
+ * および Data URL からの抽出を提供する。
+ * `resolveFileMimeType` は、指定された型を許可リストで検査せずに返す。
+ *
+ * @module
  */
 
 import {
@@ -124,14 +127,15 @@ export function extractMimeFromDataUrl(
 }
 
 /**
- * ファイルオブジェクトまたはファイル名からMIMEタイプを安全に解決する。
+ * ファイルオブジェクトまたはファイル名からMIMEタイプを解決する。
  *
- * 明示的な `file.type` が存在する場合はそれを優先し、空文字または未指定の場合は拡張子から解決する。
- * 画像(PNG, JPEG, WebP, GIF, SVG)および Markdown(MD)を自動判定し、解決不能時はフォールバック値を返却する。
+ * 明示的な `type` がある場合は、許可リストで検査せずにそのまま返す。
+ * 空文字または未指定の場合は、拡張子から画像(PNG, JPEG, WebP, GIF, SVG)と Markdown を判定し、
+ * 判定できなければフォールバック値を返す。
  *
  * @param target - ファイル情報オブジェクトまたはファイル名/パス文字列。
  * @param defaultFallback - 判定不能時のフォールバックMIMEタイプ(既定値: 'image/png')。
- * @returns 解決されたMIMEタイプ文字列。
+ * @returns 解決されたMIMEタイプ文字列。許可するMIMEタイプとは限らない。
  */
 export function resolveFileMimeType(
   target: string | { name: string; type?: string | null },

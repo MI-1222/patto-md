@@ -1,5 +1,7 @@
 /**
  * 同時編集の 1 回の参加に必要な部品 (文書、awareness、接続) を、まとめて作る。
+ *
+ * @module
  */
 
 import { COLLAB_TEXT_NAME } from '@patto-md/shared';

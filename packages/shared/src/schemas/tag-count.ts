@@ -1,4 +1,8 @@
-/** タグの件数の一覧 (`GET /api/tags` のクエリと応答、MCP の入力) のスキーマおよび型定義。 */
+/**
+ * タグの件数の一覧 (`GET /api/tags` のクエリと応答、MCP の入力) のスキーマおよび型定義。
+ *
+ * @module
+ */
 
 import { z } from 'zod';
 import {
@@ -59,7 +63,11 @@ export const tagCountQueryInputSchema = documentListFilterInputSchema
     ),
   });
 
-/** タグの件数の一覧の入力の型 (検証と正規化の後)。指定のない項目は、キーを持たない。`limit` は必ず持つ。 */
+/**
+ * タグの件数の一覧の入力の型 (検証と正規化の後)。指定のない項目は、キーを持たない。`limit` は必ず持つ。
+ *
+ * @interface
+ */
 export type TagCountQuery = {
   [Key in keyof z.output<typeof tagCountQueryInputSchema>]?: Exclude<
     z.output<typeof tagCountQueryInputSchema>[Key],
@@ -88,7 +96,9 @@ export const tagCountResponseSchema = z.object({
   /** タグと、そのタグを持つ文書の件数。 */
   items: z.array(
     z.object({
+      /** タグ。 */
       tag: z.string(),
+      /** 数えた範囲で、そのタグを持つ文書の件数。 */
       count: z.number().int().nonnegative(),
     }),
   ),
@@ -97,5 +107,9 @@ export const tagCountResponseSchema = z.object({
   basis: z.enum(TAG_COUNT_BASES),
 });
 
-/** タグの件数の一覧の応答の型。 */
+/**
+ * タグの件数の一覧の応答の型。
+ *
+ * @interface
+ */
 export type TagCountResponse = z.infer<typeof tagCountResponseSchema>;

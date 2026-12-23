@@ -3,7 +3,7 @@ import type { VirtualFile } from '../../../lib/publish/types';
 import { formatFileSize } from '../../../lib/format/fileSize';
 
 /** `MarkdownFilesSection` のプロパティ。 */
-interface MarkdownFilesSectionProps {
+export interface MarkdownFilesSectionProps {
   /** 本文にする Markdown。含まれていない場合は `null`。 */
   markdownFile: VirtualFile | null;
   /** 本文の候補の Markdown (相対パスの順)。 */

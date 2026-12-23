@@ -1,5 +1,7 @@
 /**
  * 文書一覧の、表示の対象と取得した結果の状態。
+ *
+ * @module
  */
 
 import type { DocumentListItem, DocumentListResponse } from '@patto-md/shared';
