@@ -3,8 +3,8 @@
 import { useState, type FC, type FormEvent } from 'react';
 import { ApiError, verifyPasscode } from '../../lib/api/client';
 import { savePasscodeViewToken } from '../../lib/storage/tokens';
-import { EyeIcon, EyeSlashIcon, LockIcon } from '../svg/ActionIcons';
-import { SpinnerSvg } from '../svg/FileIcons';
+import { LockIcon } from '../svg/ActionIcons';
+import { PasscodeField, PasscodeSubmitButton } from '../ui/PasscodeForm';
 
 /** パスコード解除カードコンポーネントのプロパティ定義。 */
 export interface PasscodeUnlockCardProps {
@@ -25,7 +25,6 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
   title,
 }) => {
   const [passcode, setPasscode] = useState('');
-  const [showPasscode, setShowPasscode] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -75,38 +74,13 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label
-              htmlFor="passcode-input"
-              className="block text-xs font-medium text-neutral-300"
-            >
-              パスコード
-            </label>
-            <div className="relative mt-1.5 flex items-center">
-              <input
-                id="passcode-input"
-                type={showPasscode ? 'text' : 'password'}
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                placeholder="パスコードを入力"
-                disabled={isVerifying}
-                autoFocus
-                className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 pr-10 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPasscode(!showPasscode)}
-                className="absolute right-3 text-neutral-400 hover:text-neutral-200"
-                tabIndex={-1}
-              >
-                {showPasscode ? (
-                  <EyeSlashIcon className="size-4" />
-                ) : (
-                  <EyeIcon className="size-4" />
-                )}
-              </button>
-            </div>
-          </div>
+          <PasscodeField
+            id="passcode-input"
+            value={passcode}
+            onChange={setPasscode}
+            disabled={isVerifying}
+            skipToggleInTabOrder
+          />
 
           {errorMessage && (
             <div className="rounded-xl border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
@@ -114,20 +88,7 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={passcode.trim().length === 0 || isVerifying}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-blue-500 enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
-          >
-            {isVerifying ? (
-              <>
-                <SpinnerSvg className="size-4" />
-                <span>照合中...</span>
-              </>
-            ) : (
-              <span>解除して閲覧する</span>
-            )}
-          </button>
+          <PasscodeSubmitButton isVerifying={isVerifying} passcode={passcode} />
         </form>
       </div>
     </div>
