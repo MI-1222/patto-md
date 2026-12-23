@@ -133,6 +133,7 @@ export function CollabWorkspace({
     expiresAt,
     createdAt,
     turnstileRequired: turnstileSiteKey !== '',
+    turnstileFailed: turnstile.failed,
     takeTurnstileToken: () => turnstile.take() ?? '',
   });
 

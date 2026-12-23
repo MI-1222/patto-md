@@ -10,16 +10,21 @@ import { parseMarkdown, reconcileAssets } from '../../../../lib/markdown';
 let turnstileToken: string | null = null;
 /** 真の間は、代役のウィジェットが検証の失敗を通知する。 */
 let turnstileFails = false;
+/** 代役のウィジェットが受け取った、検証のやり直しの通知。 */
+let retryTurnstile: (() => void) | undefined;
 vi.mock('../../../turnstile', async () => {
   const react = await import('react');
   return {
     TurnstileWidget: ({
       onSuccess,
       onError,
+      onRetry,
     }: {
       onSuccess?: (token: string) => void;
       onError?: () => void;
+      onRetry?: () => void;
     }) => {
+      retryTurnstile = onRetry;
       react.useEffect(() => {
         if (turnstileFails) onError?.();
         if (turnstileToken) onSuccess?.(turnstileToken);
@@ -203,6 +208,17 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
     expect(container.textContent).toContain('認証できません');
     expect(container.textContent).not.toContain('認証中');
     expect(container.textContent).toContain('上の欄から再試行してください。');
+    const mainButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === '認証できません',
+    );
+    expect(mainButton?.disabled).toBe(true);
+
+    await act(async () => {
+      retryTurnstile?.();
+    });
+
+    expect(container.textContent).toContain('認証中...');
+    expect(container.textContent).not.toContain('認証できません');
   });
 
   it('投稿先が無効なら、検証済みでも公開のボタンを押せない。', async () => {

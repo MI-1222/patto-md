@@ -23,6 +23,8 @@ export interface UseCollabImageUploadOptions {
   createdAt: string;
   /** Turnstile を使うか。 */
   turnstileRequired: boolean;
+  /** Turnstile の読み込みか検証に失敗しているか。 */
+  turnstileFailed: boolean;
   /** Turnstile のトークンを取り出す。トークンは 1 回しか使えないため、取り出した後は作り直させる。 */
   takeTurnstileToken: () => string;
 }
@@ -76,7 +78,9 @@ export function useCollabImageUpload(
     const token = current.takeTurnstileToken();
     if (current.turnstileRequired && !token) {
       setErrors([
-        'ボット検証が完了していません。数秒おいて、もう一度貼り付けてください。',
+        current.turnstileFailed
+          ? 'ボット検証に失敗しました。検証の欄を確認してから、もう一度貼り付けてください。'
+          : 'ボット検証が完了していません。数秒おいて、もう一度貼り付けてください。',
       ]);
       return;
     }

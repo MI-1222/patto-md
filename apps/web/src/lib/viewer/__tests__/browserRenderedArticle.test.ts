@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ASSET_BASE_URL_ATTRIBUTE,
   BROWSER_RENDER_ATTRIBUTE,
+  DOCUMENT_TITLE_ATTRIBUTE,
   RENDER_FAILED_MESSAGE,
   RENDERING_MESSAGE,
   isBrowserRenderPending,
@@ -52,6 +53,19 @@ describe('ブラウザでの描画の差し替え (`mountBrowserRender`)', () =>
     });
     expect(article.innerHTML).toBe('<h1>題</h1>');
     expect(isBrowserRenderPending(article)).toBe(false);
+  });
+
+  it('タイトルの属性を、描画へ渡すことに成功。', async () => {
+    const article = createPendingArticle('# 題\n');
+    article.setAttribute(DOCUMENT_TITLE_ATTRIBUTE, '題');
+    const startRender = vi.fn(() => createJob(Promise.resolve('<h1>題</h1>')));
+
+    await mountBrowserRender(article, { startRender });
+
+    expect(startRender).toHaveBeenCalledWith('# 題\n', {
+      assetBaseUrl: undefined,
+      documentTitle: '題',
+    });
   });
 
   it('API のベース URL の属性が無い場合は、未指定で描画することに成功。', async () => {

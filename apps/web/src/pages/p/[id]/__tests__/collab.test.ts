@@ -56,6 +56,16 @@ describe('同時編集のページ (/p/:id/collab)', () => {
     expect(html).toContain('同時編集: 週次ふりかえり - patto-md');
   });
 
+  it('画像の貼り付けの検証に使う Turnstile のスクリプトを読み込むことに成功。', async () => {
+    const api = createApiBinding(() => jsonResponse(PUBLIC_DOCUMENT, 200));
+
+    const { html } = await renderCollabPage(api);
+
+    expect(html).toContain(
+      'src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"',
+    );
+  });
+
   it('保護された文書は、題名が伏せられていても、同時編集のページを出す。', async () => {
     const api = createApiBinding(() =>
       jsonResponse(

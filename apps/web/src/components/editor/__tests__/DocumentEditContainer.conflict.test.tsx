@@ -576,6 +576,15 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     expect(container.textContent).toContain(
       '画面の下の欄から再試行してください。',
     );
+    const mainButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === '認証できません',
+    );
+    expect(mainButton?.disabled).toBe(true);
+
+    await clickButton('検証');
+
+    expect(container.textContent).toContain('更新を保存');
+    expect(container.textContent).not.toContain('認証できません');
   });
 
   it('開始と終了の行だけを消して、区切りの行が残った本文は、保存を止めることに成功。', async () => {

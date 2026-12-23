@@ -83,6 +83,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     initialTitle = '週次ふりかえり',
     documentId = 'abc',
     revisionsEnabled: boolean | null = null,
+    turnstileSiteKey = '',
   ) {
     await act(async () => {
       root.render(
@@ -94,7 +95,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
           displayName="山田"
           expiresAt={null}
           createdAt="2026-12-01T00:00:00.000Z"
-          turnstileSiteKey=""
+          turnstileSiteKey={turnstileSiteKey}
           revisionsEnabled={revisionsEnabled}
           onLeave={onLeave}
           onRestart={onRestart}
@@ -850,6 +851,26 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       ).click();
     });
     expect(container.textContent).not.toContain('画像を挿入できませんでした');
+  });
+
+  it('ボット検証に失敗している間の貼り付けは、検証の失敗を理由として示すことに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('turnstile', {
+      render: (_: HTMLElement, options: TurnstileRenderOptions) => {
+        options['error-callback']?.();
+        return 'widget-id';
+      },
+      reset: vi.fn(),
+      remove: vi.fn(),
+    });
+    await mount('週次ふりかえり', 'abc', null, 'site-key');
+
+    await pasteFiles([new File(['x'], 'shot.png', { type: 'image/png' })]);
+
+    expect(container.textContent).toContain(
+      'ボット検証に失敗しました。検証の欄を確認してから、もう一度貼り付けてください。',
+    );
+    expect(uploadCollabImages).not.toHaveBeenCalled();
   });
 
   it('画像と文字が同時に載った貼り付けは、画像をアップロードせず、文字として貼り付ける。', async () => {

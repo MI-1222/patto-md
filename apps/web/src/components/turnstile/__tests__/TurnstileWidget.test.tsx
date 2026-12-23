@@ -191,4 +191,53 @@ describe('TurnstileWidget', () => {
     expect(render).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
+
+  it('対応していないブラウザの通知で、失敗を表示することに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onError = vi.fn();
+    const { options } = await renderLoaded({ onError });
+
+    await act(async () => {
+      options[0]['unsupported-callback']?.();
+    });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('描画が例外になった場合は、失敗を表示することに成功。', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    (window as WindowWithTurnstile).turnstile = {
+      render: () => {
+        throw new Error('invalid sitekey');
+      },
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+
+    await act(async () => {
+      root.render(<TurnstileWidget onSuccess={() => {}} />);
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'ボット検証に失敗しました。',
+    );
+  });
+
+  it('呼び出し元のリセットで、失敗の表示を消して通知することに成功。', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ref = React.createRef<{ reset: () => void }>();
+    const onRetry = vi.fn();
+    const { options } = await renderLoaded({ ref, onRetry });
+    await act(async () => {
+      options[0]['error-callback']?.();
+    });
+
+    await act(async () => {
+      ref.current?.reset();
+    });
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
 });
