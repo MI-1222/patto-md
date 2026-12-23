@@ -5,10 +5,9 @@ import {
   useEffect,
   useState,
   type FC,
-  type KeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { getTabKeyTarget } from '../../lib/ui/tabKeys';
+import { Tabs } from '../ui/Tabs';
 import { useDocumentEditAccess } from '../../lib/session/useDocumentEditAccess';
 import {
   DifferenceIcon,
@@ -47,9 +46,6 @@ export interface DocumentViewTabsProps {
 
 /** 表示中のタブ。 */
 type ActiveTab = 'body' | 'history';
-
-/** タブの並び。左から右の順。 */
-const TAB_ORDER: readonly ActiveTab[] = ['body', 'history'];
 
 /** 通知を出しておく時間 (ミリ秒)。 */
 const NOTICE_DISPLAY_MS = 4000;
@@ -135,15 +131,6 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
     return null;
   }
 
-  /** 矢印キーと Home、End で、タブの選択を移す。 */
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const next = getTabKeyTarget<ActiveTab>(event.key, tab, TAB_ORDER, event);
-    if (next === null) return;
-    event.preventDefault();
-    setTab(next);
-    document.getElementById(`document-tab-${next}`)?.focus();
-  };
-
   const tabClass = (active: boolean) =>
     `inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 ${
       active
@@ -154,40 +141,32 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
   return (
     <div className="border-b border-neutral-800 bg-neutral-900/30 print:hidden">
       <div className="flex items-center justify-between gap-3 px-4 sm:px-6">
-        <div
-          role="tablist"
-          aria-label="文書の表示"
-          onKeyDown={handleTabKeyDown}
+        <Tabs<ActiveTab>
+          label="文書の表示"
+          items={[
+            {
+              id: 'body',
+              label: '本文',
+              elementId: 'document-tab-body',
+              panelId: bodyContainerId,
+            },
+            {
+              id: 'history',
+              label: (
+                <>
+                  <DifferenceIcon className="size-4" />
+                  変更履歴
+                </>
+              ),
+              elementId: 'document-tab-history',
+              panelId: tab === 'history' ? 'document-history-panel' : undefined,
+            },
+          ]}
+          selected={tab}
+          onSelect={setTab}
           className="flex gap-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            id="document-tab-body"
-            aria-selected={tab === 'body'}
-            aria-controls={bodyContainerId}
-            tabIndex={tab === 'body' ? 0 : -1}
-            onClick={() => setTab('body')}
-            className={tabClass(tab === 'body')}
-          >
-            本文
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="document-tab-history"
-            aria-selected={tab === 'history'}
-            aria-controls={
-              tab === 'history' ? 'document-history-panel' : undefined
-            }
-            tabIndex={tab === 'history' ? 0 : -1}
-            onClick={() => setTab('history')}
-            className={tabClass(tab === 'history')}
-          >
-            <DifferenceIcon className="size-4" />
-            変更履歴
-          </button>
-        </div>
+          tabClassName={tabClass}
+        />
 
         {canEdit && (
           <button

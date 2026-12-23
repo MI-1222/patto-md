@@ -1,7 +1,6 @@
-import type { FC, KeyboardEvent } from 'react';
-import { flushSync } from 'react-dom';
+import type { FC } from 'react';
 import type { FolderPageView } from '../../../lib/folders/folderView';
-import { getTabKeyTarget } from '../../../lib/ui/tabKeys';
+import { Tabs } from '../../ui/Tabs';
 
 /** フォルダのページの表示の切り替えの `props` 定義。 */
 export interface FolderViewTabsProps {
@@ -34,66 +33,27 @@ const TABS: { view: FolderPageView; label: string }[] = [
  * フォルダのページの表示を、文書と設定の間で切り替えるタブ。
  *
  * 所有者にだけ出す。設定のタブは、選んでいるフォルダの設定を開く。
- * 矢印キーと `Home`、`End` でタブを移り、選択中のタブだけを `Tab` キーの対象にする。
+ * キー操作は `Tabs` に従う。設定に未保存の変更があって、確認で切り替えが取り消されたときは、フォーカスを移さない。
+ * 今と同じタブへ移すキーでは、切り替えを呼ばない (履歴を積まないため)。
  */
-export const FolderViewTabs: FC<FolderViewTabsProps> = ({ view, onChange }) => {
-  /**
-   * 矢印キーと `Home`、`End` で、タブの選択を移し、選択が移ったタブへフォーカスを移す。
-   *
-   * 設定に未保存の変更があって、確認で切り替えが取り消されたときは、フォーカスを移さない。
-   * 今と同じタブへ移すキーでは、切り替えを呼ばない (履歴を積まないため)。
-   */
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const next = getTabKeyTarget(
-      event.key,
-      view,
-      TABS.map((tab) => tab.view),
-      event,
-    );
-    if (next === null) {
-      return;
+export const FolderViewTabs: FC<FolderViewTabsProps> = ({ view, onChange }) => (
+  <Tabs
+    label="表示の切り替え"
+    items={TABS.map((tab) => ({
+      id: tab.view,
+      label: tab.label,
+      elementId: folderViewTabId(tab.view),
+      panelId: FOLDER_VIEW_PANEL_ID,
+    }))}
+    selected={view}
+    onSelect={onChange}
+    className="flex gap-1 border-b border-neutral-800"
+    tabClassName={(isSelected) =>
+      `-mb-px border-b-2 px-3 py-2 text-sm ${
+        isSelected
+          ? 'border-blue-500 font-semibold text-neutral-100'
+          : 'border-transparent text-neutral-400 hover:text-neutral-200'
+      }`
     }
-    event.preventDefault();
-    if (next === view) {
-      return;
-    }
-    // 親が切り替えを受け入れたかを、描画の結果で確かめるため、同期的に反映させる。
-    flushSync(() => onChange(next));
-    const nextTab = document.getElementById(folderViewTabId(next));
-    if (nextTab?.getAttribute('aria-selected') === 'true') {
-      nextTab.focus();
-    }
-  };
-
-  return (
-    <div
-      role="tablist"
-      aria-label="表示の切り替え"
-      onKeyDown={handleKeyDown}
-      className="flex gap-1 border-b border-neutral-800"
-    >
-      {TABS.map((tab) => {
-        const isSelected = view === tab.view;
-        return (
-          <button
-            key={tab.view}
-            type="button"
-            id={folderViewTabId(tab.view)}
-            role="tab"
-            aria-selected={isSelected}
-            aria-controls={FOLDER_VIEW_PANEL_ID}
-            tabIndex={isSelected ? 0 : -1}
-            onClick={() => onChange(tab.view)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${
-              isSelected
-                ? 'border-blue-500 font-semibold text-neutral-100'
-                : 'border-transparent text-neutral-400 hover:text-neutral-200'
-            }`}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-};
+  />
+);
