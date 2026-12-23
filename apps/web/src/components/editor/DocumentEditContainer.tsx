@@ -93,8 +93,13 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   ] = useReducer(saveReducer, INITIAL_SAVE_STATE);
   const isSubmitting = savePhase === 'saving';
   // 保存で使うトークンは使い捨てのため、保存の開始時に取り出して、ウィジェットをリセットする。
-  const { widgetProps: turnstileProps, take: takeTurnstileToken } =
-    useTurnstileToken();
+  const {
+    token: turnstileToken,
+    widgetProps: turnstileProps,
+    take: takeTurnstileToken,
+  } = useTurnstileToken();
+  /** ボット検証のトークンの発行を待っているか。発行されるまで保存を受け付けない。 */
+  const isAwaitingVerification = Boolean(turnstileSiteKey) && !turnstileToken;
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -526,13 +531,21 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            disabled={isEditingLocked}
+            disabled={isEditingLocked || isAwaitingVerification}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 disabled:opacity-50"
           >
             {isSubmitting ? (
               <>
                 <div className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
                 <span>保存中...</span>
+              </>
+            ) : isAwaitingVerification ? (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white"
+                />
+                <span>認証中...</span>
               </>
             ) : (
               <>
