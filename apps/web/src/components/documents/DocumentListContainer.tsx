@@ -308,12 +308,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   /** 一括の操作の結果の案内。無ければ `null`。 */
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (initialUser !== undefined) {
-      setCurrentUser(initialUser);
-    }
-  }, [initialUser]);
-
   // 覚えているタグの候補は、ログイン中のユーザーが変わったときに捨てる。
   const currentUserKey = currentUser
     ? `${currentUser.provider}:${currentUser.providerUserId}`
