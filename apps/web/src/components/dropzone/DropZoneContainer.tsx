@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useState } from 'react';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import { useFileDrop } from './files/useFileDrop';
@@ -72,6 +72,7 @@ export function DropZoneContainer() {
   } = useMarkdownReconcile(parsedFiles, candidateSelections);
 
   const {
+    status: publishStatus,
     progressMessage,
     progressPercent,
     errorMessage: publishErrorMessage,
@@ -173,6 +174,24 @@ export function DropZoneContainer() {
     resetPublishState();
     resetFiles();
   };
+
+  /**
+   * 公開の後に「戻る」で保存されたページが復元された場合は、最初の画面に戻す。
+   * 復元したページは公開の成功後のままで、操作を受け付けないため。
+   */
+  const resetIfRestoredAfterPublish = useEffectEvent(
+    (event: PageTransitionEvent) => {
+      if (event.persisted && publishStatus === 'completed') {
+        handleReset();
+      }
+    },
+  );
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) =>
+      resetIfRestoredAfterPublish(event);
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
 
   return (
     <div className="w-full">
