@@ -77,7 +77,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
   /** URL ごとの応答。`fetchMock` が参照する。 */
-  let routes: Record<string, () => Response>;
+  let routes: Record<string, () => Response | Promise<Response>>;
 
   beforeEach(() => {
     (
@@ -1013,6 +1013,49 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         await removeRust();
 
         expect(window.location.search).toBe('?x=1');
+      });
+
+      it('タグの削除の応答を待つ間に絞り込みが変わったら、変わった後の tag を保つ。', async () => {
+        routeTagCounts();
+        routes['/api/auth/me'] = () =>
+          jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
+        routes[
+          '/api/documents?page=1&limit=10&folder=r&tag=rust&descendants=true'
+        ] = () => jsonResponse(documents([]));
+        routes[
+          '/api/documents?page=1&limit=10&folder=r&tag=go&descendants=true'
+        ] = () => jsonResponse(documents([]));
+        let resolveRemoval: (response: Response) => void = () => {};
+        window.history.pushState(null, '', '/f/r?tag=rust');
+        const reload = vi
+          .spyOn(window.location, 'reload')
+          .mockImplementation(() => {});
+        await render({ initialDetail: ownedDetail(), initialTag: 'rust' });
+        await openTagModal();
+        routes['/api/folders/r/tags/remove'] = () =>
+          new Promise<Response>((resolve) => {
+            resolveRemoval = resolve;
+          });
+        await act(async () => (deleteButton() as HTMLElement).click());
+        const confirmButton = [...container.querySelectorAll('button')].find(
+          (button) => button.textContent === '削除する',
+        )!;
+        await act(async () => confirmButton.click());
+
+        window.history.pushState(null, '', '/f/r?tag=go');
+        await act(async () => {
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        await act(async () => {
+          resolveRemoval(
+            jsonResponse({ tag: 'rust', removedCount: 3, scope: 'subtree' }),
+          );
+          await Promise.resolve();
+        });
+
+        expect(window.location.search).toBe('?tag=go');
+        // 削除の完了が処理されたことを、モーダルを閉じた後の再読み込みで確かめる。
+        expect(reload).toHaveBeenCalledTimes(1);
       });
 
       it('所有者でないときは、タグの削除を出さない。', async () => {
