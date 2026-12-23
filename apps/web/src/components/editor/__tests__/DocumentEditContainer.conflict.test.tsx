@@ -740,6 +740,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
 
     await clickButton('更新を保存');
 
+    expect(container.textContent).toContain('最新の本文を取得中...');
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);

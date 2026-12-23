@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, type FC } from 'react';
+import { useState, useReducer, useRef, useCallback, type FC } from 'react';
 import { flushSync } from 'react-dom';
 import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
 import { MAX_TITLE_LENGTH, MAX_TOTAL_FILE_SIZE } from '@patto-md/shared';
@@ -11,6 +11,7 @@ import {
   UnresolvedImagesError,
 } from '../../lib/api/pipeline/update';
 import { useNarrowLayout } from '../../lib/collab/useViewOnlyDevice';
+import { INITIAL_SAVE_STATE, saveReducer } from '../../lib/editor/saveState';
 import {
   PREVIEW_ARTICLE_CLASS,
   useMarkdownPreview,
@@ -77,18 +78,18 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
 
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [progressMessage, setProgressMessage] = useState<string>('');
-  const [progressPercent, setProgressPercent] = useState<number>(0);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  /** 前回の保存で見つからなかった、本文の画像のパス。保存を試す前や、未解決が無い場合は `null`。 */
-  const [unresolvedPaths, setUnresolvedPaths] = useState<string[] | null>(null);
-  /**
-   * 未解決のまま保存することに同意した画像のパス。同意していない場合は `null`。
-   * 同意した時点で示していたパスに限って許可し、ほかの画像が未解決なら保存を中止する。
-   */
-  const [allowedMissingPaths, setAllowedMissingPaths] =
-    useState<ReadonlySet<string> | null>(null);
+  const [
+    {
+      phase: savePhase,
+      progressMessage,
+      progressPercent,
+      errorMessage,
+      unresolvedPaths,
+      allowedMissingPaths,
+    },
+    dispatchSave,
+  ] = useReducer(saveReducer, INITIAL_SAVE_STATE);
+  const isSubmitting = savePhase === 'saving';
   // 保存で使うトークンは使い捨てのため、保存の開始時に取り出して、ウィジェットをリセットする。
   const { widgetProps: turnstileProps, take: takeTurnstileToken } =
     useTurnstileToken();
@@ -134,7 +135,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   /** 無効なトークンを破棄した後に、所有者として編集を続けられることを知らせる。 */
   const notifySessionTakeover = useCallback(() => {
     // 破棄で保存や取得が止まったことを、見落とさせない。
-    setErrorMessage(TOKEN_REPLACED_BY_SESSION_NOTICE);
+    dispatchSave({
+      type: 'noticed',
+      message: TOKEN_REPLACED_BY_SESSION_NOTICE,
+    });
   }, []);
 
   const {
@@ -287,9 +291,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       if (applied.discardsNewFiles) {
         setNewFiles([]);
       }
-      setUnresolvedPaths(null);
-      setAllowedMissingPaths(null);
-      setErrorMessage(null);
+      dispatchSave({ type: 'stopped', errorMessage: null });
       setActiveTab('edit');
     });
     if (isApplied) {
@@ -308,11 +310,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   /** 更新パイプラインを実行してドキュメントを更新保存するハンドラー。 */
   const handleSave = useCallback(async () => {
-    /** 保存の前の検査で止める。前回の未解決の一覧と同意は、示さないまま残らないように消す。 */
-    const stopWithError = (message: string) => {
-      setUnresolvedPaths(null);
-      setAllowedMissingPaths(null);
-      setErrorMessage(message);
+    /** 保存を中止して、理由を表示する。 */
+    const stopWithError = (message: string | null) => {
+      dispatchSave({ type: 'stopped', errorMessage: message });
     };
 
     const trimmedTitle = title.trim();
@@ -350,12 +350,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     // 使ったトークンは再利用できないため、保存の再試行に備えて、ここでリセットする。
     const currentTurnstileToken = takeTurnstileToken();
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
+    dispatchSave({ type: 'started' });
     dismissUpdateConflict();
-    setUnresolvedPaths(null);
-    setProgressMessage('更新処理を開始中...');
-    setProgressPercent(5);
 
     try {
       await executeUpdatePipeline({
@@ -374,8 +370,11 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         expectedUpdatedAt: baseDocument.updatedAt,
         baseUrl: apiBaseUrl,
         onProgress: (p) => {
-          setProgressMessage(p.message);
-          setProgressPercent(p.percent);
+          dispatchSave({
+            type: 'progressed',
+            message: p.message,
+            percent: p.percent,
+          });
         },
       });
 
@@ -384,41 +383,38 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       console.error('更新保存エラー:', error);
       if (isDocumentModifiedError(error)) {
         // 編集中の内容は state に残る。最新の本文を取得して、統合の方法を選ばせる。
-        setAllowedMissingPaths(null);
-        setProgressMessage('最新の本文を取得中...');
+        dispatchSave({
+          type: 'progressed',
+          message: '最新の本文を取得中...',
+        });
         const conflictError = await openUpdateConflict(token, {
           base: baseDocument,
           title,
           content: markdownContent,
           attachments: existingAttachments,
         });
-        setErrorMessage(conflictError);
-        setIsSubmitting(false);
+        stopWithError(conflictError);
         return;
       }
       if (isTokenRejectedError(error)) {
         // 編集中の本文は state に残るため、トークンの入力し直しの後に保存を続けられる。
         rejectAuthorization(Boolean(token));
-        // 一覧を示さないまま同意が残らないように、未解決のまま保存する同意も外す。
-        setAllowedMissingPaths(null);
-        setIsSubmitting(false);
+        dispatchSave({ type: 'stopped', errorMessage: null });
         return;
       }
       if (error instanceof UnresolvedImagesError) {
         // 同意した後に別の画像が未解決になった場合は、改めて同意を求める。
-        setUnresolvedPaths(error.missingPaths);
-        setAllowedMissingPaths(null);
-        setErrorMessage(
-          '本文の画像のうち、次のファイルが見つかりません。画像を追加するか、下のチェックを入れてから、もう一度保存してください。',
-        );
-        setIsSubmitting(false);
+        dispatchSave({
+          type: 'unresolvedFound',
+          paths: error.missingPaths,
+          errorMessage:
+            '本文の画像のうち、次のファイルが見つかりません。画像を追加するか、下のチェックを入れてから、もう一度保存してください。',
+        });
         return;
       }
-      const message =
-        error instanceof Error ? error.message : '更新に失敗しました。';
-      setAllowedMissingPaths(null);
-      setErrorMessage(message);
-      setIsSubmitting(false);
+      stopWithError(
+        error instanceof Error ? error.message : '更新に失敗しました。',
+      );
     }
   }, [
     allowedMissingPaths,
@@ -580,9 +576,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                   aria-describedby="unresolved-image-paths"
                   checked={allowedMissingPaths !== null}
                   onChange={(e) =>
-                    setAllowedMissingPaths(
-                      e.target.checked ? new Set(unresolvedPaths) : null,
-                    )
+                    dispatchSave({
+                      type: 'consentChanged',
+                      allowed: e.target.checked,
+                    })
                   }
                   className="size-4 rounded border-neutral-700 bg-neutral-800 text-blue-600 focus:ring-blue-500"
                 />
