@@ -17,6 +17,7 @@ import type {
   FolderUpdateRequest,
 } from '@patto-md/shared';
 import { ApiError, getApiBaseUrl } from './client';
+import { request as sendRequest } from './request';
 
 /** 自分のフォルダの一覧を、1 回に取得する件数。API の上限と同じ。 */
 const OWNED_FOLDERS_PAGE_SIZE = 50;
@@ -54,6 +55,12 @@ interface RequestOptions {
   operation: string;
 }
 
+/** 確認が要る断り (409) の応答の本文の、読み取る範囲の形。 */
+interface ConfirmRequiredBody {
+  requiresConfirm?: boolean;
+  loosenedCount?: number;
+}
+
 /**
  * API へ要求を送り、成功した応答の本文を返す。
  *
@@ -62,58 +69,25 @@ interface RequestOptions {
  * @throws {FolderConfirmRequiredError} 公開範囲が緩む操作に確認が要るとき。
  * @throws {ApiError} 失敗したとき。接続に失敗した場合のステータスは 0。
  */
-async function request<T>(options: RequestOptions): Promise<T> {
+function request<T>(options: RequestOptions): Promise<T> {
   const { method, path, body, baseUrl, operation } = options;
-  const url = `${baseUrl}/api/folders${path}`;
-
-  const init: RequestInit = { method, credentials: 'include' };
-  if (body !== undefined) {
-    init.headers = { 'Content-Type': 'application/json' };
-    init.body = JSON.stringify(body);
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(url, init);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`${operation}APIへの接続に失敗しました: ${detail}`, 0);
-  }
-
-  if (!response.ok) {
-    let message = `${operation}に失敗しました。`;
-    let details: unknown;
-    let requiresConfirm = false;
-    let loosenedCount = 0;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string; details?: unknown };
-        requiresConfirm?: boolean;
-        loosenedCount?: number;
-      };
-      if (errorJson.error?.message) {
-        message = errorJson.error.message;
+  return sendRequest<T>({
+    url: `${baseUrl}/api/folders${path}`,
+    method,
+    body,
+    operation,
+    mapError: (error, response) => {
+      const confirmBody = error.body as ConfirmRequiredBody | null | undefined;
+      if (response.status === 409 && confirmBody?.requiresConfirm === true) {
+        return new FolderConfirmRequiredError(
+          error.message,
+          confirmBody.loosenedCount ?? 0,
+          error.details,
+        );
       }
-      details = errorJson.error?.details;
-      requiresConfirm = errorJson.requiresConfirm === true;
-      loosenedCount = errorJson.loosenedCount ?? 0;
-    } catch {
-      /* 本文を解釈できないときは、既定の文言を使う。 */
-    }
-    if (response.status === 409 && requiresConfirm) {
-      throw new FolderConfirmRequiredError(message, loosenedCount, details);
-    }
-    throw new ApiError(message, response.status, details);
-  }
-
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new ApiError(
-      `${operation}の応答を解釈できませんでした。`,
-      response.status,
-    );
-  }
+      return null;
+    },
+  });
 }
 
 /**

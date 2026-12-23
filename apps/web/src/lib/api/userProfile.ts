@@ -6,6 +6,7 @@
 
 import type { UserProfileResponse } from '@patto-md/shared';
 import { ApiError, getApiBaseUrl } from './client';
+import { request } from './request';
 
 /**
  * プロフィールの API へ要求を送り、応答の表示名を取り出す。
@@ -23,43 +24,12 @@ async function requestProfile(
   baseUrl: string,
   operation: string,
 ): Promise<UserProfileResponse> {
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/api/user/profile`, {
-      method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'include',
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`${operation}APIへの接続に失敗しました: ${detail}`, 0);
-  }
-
-  if (!response.ok) {
-    let message = `${operation}に失敗しました。`;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string };
-      };
-      if (errorJson.error?.message) {
-        message = errorJson.error.message;
-      }
-    } catch {
-      /* 本文を解釈できないときは、既定の文言を使う。 */
-    }
-    throw new ApiError(message, response.status);
-  }
-
-  let json: unknown;
-  try {
-    json = await response.json();
-  } catch {
-    throw new ApiError(
-      `${operation}の応答を解釈できませんでした。`,
-      response.status,
-    );
-  }
+  const json = await request<unknown>({
+    url: `${baseUrl}/api/user/profile`,
+    method,
+    body,
+    operation,
+  });
   const displayName = (json as { displayName?: unknown } | null)?.displayName;
   if (displayName !== null && typeof displayName !== 'string') {
     throw new ApiError(`${operation}の応答の形式が不正です。`, 502);

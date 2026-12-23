@@ -6,10 +6,13 @@ import { saveBlob } from '../../lib/download/saveBlob';
 import {
   formatGraceNote,
   formatRemainingTime,
+  isExpiringSoon,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { foldTags } from '../../lib/documents/tagFold';
 import { buildFolderPath } from '../../lib/folders/folderView';
+import { formatDateTime } from '../../lib/format/dateTime';
+import { formatRelativeTime } from '../../lib/format/relativeTime';
 import {
   LinkIcon,
   MarkdownCopyIcon,
@@ -58,37 +61,6 @@ export interface DocumentRowProps {
    * 渡した場合だけ、削除の項目をメニューに出す。
    */
   onDelete?: () => void;
-}
-
-/**
- * 作成日時を相対時間(または絶対日付)に変換する。
- *
- * @param dateString - 作成日時を示すISO 8601形式の日時文字列。
- * @returns 相対時間または整形された日付文字列。
- */
-function formatRelativeTime(dateString: string): string {
-  try {
-    const diffMs = Date.now() - new Date(dateString).getTime();
-    const diffMinutes = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMinutes / 60);
-    const diffDays = Math.floor(diffHours / 24);
-
-    if (diffMinutes < 1) {
-      return 'たった今';
-    }
-    if (diffMinutes < 60) {
-      return `${diffMinutes}分前`;
-    }
-    if (diffHours < 24) {
-      return `${diffHours}時間前`;
-    }
-    if (diffDays < 7) {
-      return `${diffDays}日前`;
-    }
-    return new Date(dateString).toLocaleDateString('ja-JP');
-  } catch {
-    return dateString;
-  }
 }
 
 /** 重ねたアイコンの層に共通のクラス。同じグリッドのセルに置き、不透明度・拡大縮小・ぼかしを補間する。 */
@@ -277,9 +249,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     () => formatGraceNote(doc.expiresAt),
     [doc.expiresAt],
   );
-  const isExpiringSoon =
-    doc.expiresAt !== null &&
-    new Date(doc.expiresAt).getTime() - Date.now() < 1000 * 60 * 60 * 24;
+  const isNearExpiry = isExpiringSoon(doc.expiresAt);
 
   const { visible: visibleTags, hiddenCount: hiddenTagCount } = foldTags(
     doc.tags,
@@ -458,7 +428,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 md:flex-col md:items-start">
           <span
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] whitespace-nowrap ${
-              isExpiringSoon
+              isNearExpiry
                 ? 'border-amber-500/20 bg-amber-500/10 text-amber-300'
                 : 'border-neutral-700/60 bg-neutral-800/80 text-neutral-300'
             }`}
@@ -479,7 +449,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         {/* 作成 */}
         <time
           dateTime={doc.createdAt}
-          title={`${new Date(doc.createdAt).toLocaleString('ja-JP')} (#${doc.id})`}
+          title={`${formatDateTime(doc.createdAt)} (#${doc.id})`}
           className="font-mono text-[11px] whitespace-nowrap text-neutral-400"
         >
           {formatRelativeTime(doc.createdAt)}

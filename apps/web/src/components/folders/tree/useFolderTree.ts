@@ -4,6 +4,7 @@ import type {
   FolderDetailResponse,
 } from '@patto-md/shared';
 import { ProtectedFolderError } from '../../../lib/api/client';
+import { getErrorMessage } from '../../../lib/api/errors';
 import {
   applyChildren,
   applyDocuments,
@@ -75,8 +76,7 @@ export function describeLoadError(error: unknown, fallback: string): string {
   if (error instanceof ProtectedFolderError) {
     return 'パスコードで保護されたフォルダです。フォルダのページで開いてください。';
   }
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
+  return getErrorMessage(error, fallback);
 }
 
 /**

@@ -1,18 +1,20 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  BYTES_PER_MIB,
   MAX_PASSCODE_LENGTH,
   MAX_TITLE_LENGTH,
   MAX_TOTAL_FILE_SIZE,
   MIN_PASSCODE_LENGTH,
   generatePlaceholderR2Key,
+  isValidPasscodeLength,
   type DocumentAttachmentCommit,
   type DocumentCommitRequest,
   type DocumentVisibility,
   type ExpirationPreset,
   type UploadSignFileItem,
 } from '@patto-md/shared';
-import type { NonImageNotationKind } from '@patto-md/shared/markdown';
+import { NON_IMAGE_NOTATION_LABELS } from '@patto-md/shared/markdown';
 import {
   commitDocument,
   requestUploadSign,
@@ -62,13 +64,6 @@ function replaceAssetUrls(
   });
   return replaceMarkdownImageUrls(content, resolved.imageRefs, pathMapping);
 }
-
-/** 画像の記法として扱われない書き方の種類ごとの説明 (Web の公開画面と同じ文言)。 */
-const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
-  'html-img': 'HTML の画像は表示されません',
-  'wiki-embed': 'Obsidian の埋め込みは画像になりません',
-  'broken-image': '画像の記法になっていません',
-};
 
 /** 公開の前に、オプションと本文から決める設定。 */
 interface PublishSettings {
@@ -215,11 +210,7 @@ function resolveVisibility(options: PublishCommandOptions): {
   const passcode = options.passcode?.trim();
 
   if (options.passcode !== undefined) {
-    if (
-      !passcode ||
-      passcode.length < MIN_PASSCODE_LENGTH ||
-      passcode.length > MAX_PASSCODE_LENGTH
-    ) {
+    if (!passcode || !isValidPasscodeLength(passcode)) {
       throw new CliUserError(
         `パスコードは${MIN_PASSCODE_LENGTH}文字以上${MAX_PASSCODE_LENGTH}文字以下で指定してください。(指定文字数: ${passcode ? passcode.length : 0})`,
       );
@@ -402,7 +393,7 @@ function measureUpload(
 
   if (totalUploadSize > MAX_TOTAL_FILE_SIZE) {
     throw new CliUserError(
-      `全体の合計ファイルサイズ制限(30MB)を超過しています: ${(totalUploadSize / 1024 / 1024).toFixed(2)}MB`,
+      `全体の合計ファイルサイズ制限(30MB)を超過しています: ${(totalUploadSize / BYTES_PER_MIB).toFixed(2)}MB`,
     );
   }
   return { markdownByteLength, totalUploadSize };

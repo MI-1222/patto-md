@@ -1,11 +1,13 @@
 import { useState, useRef, type ReactNode } from 'react';
 import type { Root } from 'mdast';
 import {
+  isValidPasscodeLength,
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
   type DocumentVisibility,
   type ExpirationPreset,
 } from '@patto-md/shared';
+import { NON_IMAGE_NOTATION_LABELS } from '@patto-md/shared/markdown';
 import {
   FileDocumentSvg,
   ImageSvg,
@@ -23,7 +25,6 @@ import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
 import { compareRelativePaths } from '../../../lib/publish/scanFiles';
 import type {
   NonImageNotation,
-  NonImageNotationKind,
   ReconciliationResult,
   ResolvedAsset,
 } from '../../../lib/markdown';
@@ -31,26 +32,9 @@ import {
   describeDeletionSchedule,
   describeGracePeriodSummary,
 } from '../../../lib/documents/gracePeriod';
+import { formatFileSize } from '../../../lib/format/fileSize';
 import { getProgressBarFillStyle } from '../../../lib/ui/progressBar';
 import { assessPublishFiles } from '../../../lib/api/pipeline/publishFiles';
-
-/**
- * ファイルサイズを人間が読みやすい形式に変換する。
- *
- * @param bytes - バイト数。
- * @returns フォーマット済み文字列(例: "1.2 MB")。
- */
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  const kb = bytes / 1024;
-  if (kb < 1024) {
-    return `${kb.toFixed(1)} KB`;
-  }
-  const mb = kb / 1024;
-  return `${mb.toFixed(1)} MB`;
-}
 
 /** 有効期限プリセットの選択肢定義。 */
 const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
@@ -59,13 +43,6 @@ const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
   { value: '30days', label: '30日間' },
   { value: 'never', label: '無期限' },
 ];
-
-/** 画像の記法として扱われない書き方の種類ごとの説明。 */
-const NON_IMAGE_NOTATION_LABELS: Record<NonImageNotationKind, string> = {
-  'html-img': 'HTMLの画像は表示されません',
-  'wiki-embed': 'Obsidianの埋め込みは画像になりません',
-  'broken-image': '画像の記法になっていません',
-};
 
 /** 公開範囲の選択肢定義。 */
 const VISIBILITY_OPTIONS: { value: DocumentVisibility; label: string }[] = [
@@ -293,9 +270,7 @@ export function SelectedFileList({
 
   /** パスコード保護設定時の入力値バリデーション。 */
   const isPasscodeValid =
-    visibility !== 'protected' ||
-    (passcode.trim().length >= MIN_PASSCODE_LENGTH &&
-      passcode.trim().length <= MAX_PASSCODE_LENGTH);
+    visibility !== 'protected' || isValidPasscodeLength(passcode.trim());
 
   /** ファイル構成要件(Markdown存在、制約違反なし、画像突合完了または未解決許容)の充足判定。 */
   const isFilesReady =

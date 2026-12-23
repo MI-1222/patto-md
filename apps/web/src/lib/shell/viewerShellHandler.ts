@@ -7,16 +7,17 @@
  */
 
 import { SLUG_PATTERN } from '@patto-md/shared';
-import {
-  fetchDocument,
-  resolveServerApiBaseUrl,
-  getFetcher,
-} from '../api/client';
+import { fetchDocument } from '../api/client';
 import { resolveDocumentOgp } from '../ogp';
 import {
-  createCanonicalRedirectResponse,
-  resolveCanonicalRedirect,
-} from '../site/canonical-redirect';
+  createShellHtmlResponse,
+  fetchShellTemplate,
+  isShellRequest,
+  resolveRuntimeApiUrl,
+  resolveShellApi,
+  resolveShellRedirect,
+  type ShellEnv,
+} from './shellCommon';
 import { buildShellHtml } from './shellTemplate';
 
 /** 殻の HTML の、資産としてのパス。`src/pages/viewer-shell.astro` がビルドで作る。 */
@@ -25,19 +26,8 @@ export const VIEWER_SHELL_ASSET_PATH = '/viewer-shell';
 /** 閲覧ページのパス。 */
 const VIEWER_PATH_PATTERN = /^\/p\/([^/]+)\/?$/;
 
-/** 殻の処理が使う Worker の環境。 */
-export interface ViewerShellEnv {
-  /** `1` のとき、殻の経路を有効にする。それ以外は、従来の SSR のまま。 */
-  VIEWER_SHELL?: string;
-  /** API の Worker への Service Binding。無い環境では、グローバルの `fetch` を使う。 */
-  API?: { fetch: typeof fetch };
-  /** API のベース URL。 */
-  PUBLIC_API_URL?: string;
-  /** Web の正規のオリジン。`workers.dev` で受けた要求の転送先になる。 */
-  FRONTEND_ORIGIN?: string;
-  /** 静的な資産の取得。 */
-  ASSETS: { fetch: (input: string | URL | Request) => Promise<Response> };
-}
+/** 殻の処理が使う Worker の環境。閲覧ページとフォルダのページで共通である。 */
+export type ViewerShellEnv = ShellEnv;
 
 /**
  * 閲覧ページの要求を、殻で応答する。
@@ -55,7 +45,7 @@ export async function handleViewerShell(
   request: Request,
   env: ViewerShellEnv,
 ): Promise<Response | null> {
-  if (env.VIEWER_SHELL !== '1' || request.method !== 'GET') {
+  if (!isShellRequest(request, env)) {
     return null;
   }
 
@@ -65,23 +55,17 @@ export async function handleViewerShell(
     return null;
   }
 
-  // Astro のミドルウェアを通らないため、`workers.dev` から正規のオリジンへの転送を、ここでも行う。
-  const redirect = resolveCanonicalRedirect(
-    request.url,
-    request.method,
-    env.FRONTEND_ORIGIN,
-  );
+  const redirect = resolveShellRedirect(request, env);
   if (redirect) {
-    return createCanonicalRedirectResponse(redirect);
+    return redirect;
   }
 
-  const locals = { runtime: { env } };
-  const apiBaseUrl = resolveServerApiBaseUrl(locals);
+  const { apiBaseUrl, fetcher } = resolveShellApi(env);
 
   let result;
   try {
     // 認証情報は中継しない。保護の文書は、伏せた応答 (401) から、伏せた OGP を作る。
-    result = await fetchDocument(id, apiBaseUrl, getFetcher(locals), {
+    result = await fetchDocument(id, apiBaseUrl, fetcher, {
       allowMasked: true,
       metaOnly: true,
     });
@@ -90,14 +74,13 @@ export async function handleViewerShell(
     return null;
   }
 
-  let template: Response;
-  try {
-    template = await env.ASSETS.fetch(new URL(VIEWER_SHELL_ASSET_PATH, url));
-  } catch (error) {
-    console.error('殻の HTML の取得に失敗:', error);
-    return null;
-  }
-  if (!template.ok) {
+  const template = await fetchShellTemplate(
+    env,
+    url,
+    VIEWER_SHELL_ASSET_PATH,
+    '殻の HTML の取得に失敗:',
+  );
+  if (!template) {
     return null;
   }
 
@@ -109,22 +92,14 @@ export async function handleViewerShell(
       { ...document, content: document.excerpt ?? document.content },
       { currentUrl: url, assetBaseUrl: apiBaseUrl },
     );
-    // 実行時の API の URL がある場合だけ、ビルド時に埋め込んだ接続先を上書きする。
-    const runtimeApiUrl = env.PUBLIC_API_URL?.trim().replace(/\/+$/, '');
     html = buildShellHtml(await template.text(), ogp, {
-      apiBaseUrl: runtimeApiUrl || undefined,
+      apiBaseUrl: resolveRuntimeApiUrl(env),
     });
   } catch (error) {
     console.error('殻の組み立てに失敗:', error);
     return null;
   }
 
-  return new Response(html, {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      // 公開の文書は API が決めた期間、保護の文書は保存させない。
-      'Cache-Control': result.cacheControl ?? 'no-store',
-    },
-  });
+  // 公開の文書は API が決めた期間、保護の文書は保存させない。
+  return createShellHtmlResponse(html, result.cacheControl);
 }

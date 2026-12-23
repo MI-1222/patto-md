@@ -6,6 +6,7 @@
  */
 
 import {
+  BYTES_PER_MIB,
   COLLAB_COMMIT_INTERVAL_MS,
   COLLAB_MAX_EDITORS,
   COLLAB_REVISION_INTERVAL_MS,
@@ -25,7 +26,7 @@ const REVISION_INTERVAL_MINUTES = Math.round(
 );
 
 /** 履歴の版 1 つの大きさの上限を、案内に出す MB にしたもの。 */
-const REVISION_MAX_SIZE_MB = Math.round(MAX_SINGLE_FILE_SIZE / (1024 * 1024));
+const REVISION_MAX_SIZE_MB = Math.round(MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB);
 
 /** チップの種類。色だけに頼らず、文言でも状態が分かるようにする。 */
 export type ChipTone = 'ok' | 'warn' | 'err' | 'busy';

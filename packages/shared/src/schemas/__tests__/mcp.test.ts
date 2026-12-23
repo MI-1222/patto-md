@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import {
+  MAX_PASSCODE_LENGTH,
+  MIN_PASSCODE_LENGTH,
+} from '../../constants/auth.ts';
 import { MAX_DESCRIPTION_LENGTH } from '../../constants/document.ts';
 import { MAX_FOLDER_TITLE_LENGTH } from '../../constants/folder.ts';
 import { MCP_LIST_MAX_LIMIT } from '../../constants/mcp.ts';
@@ -16,6 +20,41 @@ import {
 
 const BASE_PUBLISH = { title: '題名', content: '本文' };
 const BASE_UPDATE = { id: 'abcdef123456', content: '本文' };
+
+describe('mcpPublishDocumentSchema のパスコード', () => {
+  it.each([
+    ['最小の文字数', MIN_PASSCODE_LENGTH],
+    ['最大の文字数', MAX_PASSCODE_LENGTH],
+  ])('パスコード保護で、%sのパスコードの検証に成功。', (_name, length) => {
+    const result = mcpPublishDocumentSchema.safeParse({
+      ...BASE_PUBLISH,
+      visibility: 'protected',
+      passcode: 'a'.repeat(length),
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it.each([
+    ['最小の文字数に満たない', MIN_PASSCODE_LENGTH - 1],
+    ['最大の文字数を超える', MAX_PASSCODE_LENGTH + 1],
+    ['空', 0],
+  ])('パスコード保護で、%sパスコードの検証に失敗。', (_name, length) => {
+    const result = mcpPublishDocumentSchema.safeParse({
+      ...BASE_PUBLISH,
+      visibility: 'protected',
+      passcode: 'a'.repeat(length),
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('パスコード保護で、パスコードが無い場合の検証に失敗。', () => {
+    const result = mcpPublishDocumentSchema.safeParse({
+      ...BASE_PUBLISH,
+      visibility: 'protected',
+    });
+    expect(result.success).toBe(false);
+  });
+});
 
 describe('mcpPublishDocumentSchema のフォルダとタグ', () => {
   it('フォルダとタグを指定しない入力の検証に成功。', () => {

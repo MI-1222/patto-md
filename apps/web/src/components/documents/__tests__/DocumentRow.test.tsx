@@ -666,6 +666,32 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
 
     expect(container.textContent).not.toContain('猶予期間中');
   });
+
+  /** 期限の表示 (残り時間または期限切れ) の要素を返す。 */
+  function findExpiryBadge(): Element | undefined {
+    return Array.from(container.querySelectorAll('span')).find((span) =>
+      /^(残り|期限切れ)/.test(span.textContent ?? ''),
+    );
+  }
+
+  it('期限まで 24 時間未満の文書の期限の表示を、強調する。', async () => {
+    await renderWithExpiry(0.5);
+
+    expect(findExpiryBadge()?.className).toContain('text-amber-300');
+  });
+
+  it('期限まで 24 時間以上ある文書の期限の表示を、強調しない。', async () => {
+    await renderWithExpiry(2);
+
+    expect(findExpiryBadge()?.className).not.toContain('text-amber-300');
+  });
+
+  it('期限を過ぎた文書の期限の表示を、強調しない。', async () => {
+    await renderWithExpiry(-1.5);
+
+    expect(findExpiryBadge()?.textContent).toContain('期限切れ');
+    expect(findExpiryBadge()?.className).not.toContain('text-amber-300');
+  });
 });
 
 describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => {

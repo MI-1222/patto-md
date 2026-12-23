@@ -81,6 +81,24 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
       });
     });
 
+    it('失敗の詳細と、やり直せるまでの秒数を ApiError に持たせる。', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          { error: { message: '回数の上限です。', details: { limit: 3 } } },
+          429,
+          { 'Retry-After': '30' },
+        ),
+      );
+
+      await expect(
+        organizeDocument('doc123456789', { tags: ['a'] }, null, BASE),
+      ).rejects.toMatchObject({
+        status: 429,
+        details: { limit: 3 },
+        retryAfterSeconds: 30,
+      });
+    });
+
     it('本文を解釈できない失敗は、既定の文言にする。', async () => {
       fetchMock.mockResolvedValue(new Response('boom', { status: 500 }));
 
@@ -104,7 +122,9 @@ describe('文書の管理の API クライアント(`documentAdmin`)', () => {
 
       expect(error).toBeInstanceOf(ApiError);
       expect(error.status).toBe(0);
-      expect(error.message).toContain('offline');
+      expect(error.message).toBe(
+        '文書の整理APIへの接続に失敗しました: offline',
+      );
     });
   });
 

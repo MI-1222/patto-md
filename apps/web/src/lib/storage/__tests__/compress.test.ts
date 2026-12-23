@@ -1,15 +1,14 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { compressImage, compressImagesConcurrently } from '../compress';
 import {
   assertCompressedImagesWithinSingleFileLimit,
   shouldSkipCompression,
   calculateTargetDimensions,
   getOptimizedFileName,
-  compressImage,
-  compressImagesConcurrently,
   DEFAULT_MAX_DIMENSION,
   estimateCompressedSize,
   isTotalFileSizeExceeded,
-} from '../compress';
+} from '../compressPolicy';
 import { ImageMetadataError } from '../imageMetadata';
 import {
   buildJpeg,
@@ -19,7 +18,7 @@ import {
   readBlobBytes,
 } from '../../../test-utils/imageFixtures';
 
-describe('クライアントサイド画像圧縮・WebP変換エンジン (`compress.ts`)', () => {
+describe('クライアントサイド画像圧縮・WebP変換エンジン (`compress.ts` と `compressPolicy.ts`)', () => {
   describe('圧縮スキップ判定 (`shouldSkipCompression`)', () => {
     it('SVGファイルはMIMEタイプまたは拡張子によりスキップ対象と判定されること。', () => {
       expect(

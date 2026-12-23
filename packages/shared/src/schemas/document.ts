@@ -24,6 +24,7 @@ import {
   MODIFY_TOKEN_PATTERN,
 } from '../constants/tokens.ts';
 import { isAllowedImageMimeType } from '../utils/mime.ts';
+import { isValidPasscodeLength } from '../utils/passcode.ts';
 import { documentSlugSchema, documentTitleSchema } from './document-fields.ts';
 import { documentTagsSchema } from './tag.ts';
 
@@ -213,8 +214,7 @@ export const documentCommitRequestSchema = z
       if (data.visibility === 'protected') {
         return (
           typeof data.passcode === 'string' &&
-          data.passcode.length >= MIN_PASSCODE_LENGTH &&
-          data.passcode.length <= MAX_PASSCODE_LENGTH
+          isValidPasscodeLength(data.passcode)
         );
       }
       return !data.passcode;
@@ -440,6 +440,15 @@ export type DocumentListResponse = z.infer<typeof documentListResponseSchema>;
  * クライアントは、他の競合と区別して、最新の本文との統合へ進むために使う。
  */
 export const DOCUMENT_MODIFIED_REASON = 'document_modified';
+
+/**
+ * 文書の認可が、送られたトークンの無効 (形式の不正、未指定、ロールの不足) で断った応答 (401 と 403) で、
+ * `error.details.reason` に入る値。
+ *
+ * クライアントは、凍結やストレージへの転送の失敗など、トークンが有効でも起きる 401 と 403 と区別して、
+ * 保存済みのトークンの破棄と、入力のし直しへ進むために使う。文言には頼らない。
+ */
+export const TOKEN_REJECTED_REASON = 'token_rejected';
 
 /** ドキュメント更新要求(`PUT /api/documents/:id`)のバリデーションスキーマ。 */
 export const documentUpdateRequestSchema = z

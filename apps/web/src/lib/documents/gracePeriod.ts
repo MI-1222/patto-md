@@ -5,12 +5,19 @@
  */
 import {
   EXPIRATION_GRACE_PERIOD_DAYS,
+  EXPIRATION_PRESETS,
   EXPIRATION_SECONDS_MAP,
   R2_LIFECYCLE_DELETE_DAYS_MAP,
+  type ExpirationPreset,
 } from '@patto-md/shared';
 
-/** 物理削除の日数を示す対象の有効期限 (期限のある 3 種類)。 */
-const DELETABLE_PRESETS = ['1day', '7days', '30days'] as const;
+/** 期限のあるプリセット (期限による物理削除の対象)。 */
+type DeletablePreset = Exclude<ExpirationPreset, 'never'>;
+
+/** 物理削除の日数を示す対象の有効期限。共有のプリセットから、無期限を除いて導く。 */
+const DELETABLE_PRESETS: readonly DeletablePreset[] = EXPIRATION_PRESETS.filter(
+  (preset): preset is DeletablePreset => preset !== 'never',
+);
 
 /** 1 日の秒数。 */
 const SECONDS_PER_DAY = 86400;
@@ -21,7 +28,7 @@ const SECONDS_PER_DAY = 86400;
  * @param preset - 期限のあるプリセット。
  * @returns `7 日` のような表記。
  */
-function formatPresetDays(preset: (typeof DELETABLE_PRESETS)[number]): string {
+function formatPresetDays(preset: DeletablePreset): string {
   return `${(EXPIRATION_SECONDS_MAP[preset] as number) / SECONDS_PER_DAY} 日`;
 }
 
@@ -40,7 +47,7 @@ export function describeGracePeriodSummary(): string {
 /**
  * ファイルが物理的に削除される時期を返す。
  *
- * 有効期限が 1 日、7 日、30 日の文書は、それぞれ 8 日、14 日、37 日後を目安に削除される。
+ * 期限のある有効期限 (現在は 1 日、7 日、30 日) の文書は、期限の日数に猶予の日数を足した日数 (8 日、14 日、37 日) 後を目安に削除される。
  * 日数は、ファイルをアップロードした時点から数える。再公開した文書は、再公開の時点から数え直す。
  * 文書の削除は、文書を閲覧できなくするだけで、ファイルの物理削除は早めない。
  *

@@ -4,6 +4,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import {
   CAPABILITY_TOKEN_PATTERN,
   SLUG_PATTERN,
+  TOKEN_REJECTED_REASON,
   verifyTokenHash,
   type CapabilityTokenType,
 } from '@patto-md/shared';
@@ -26,9 +27,19 @@ function authFailure(
   c: Context<AppEnv>,
   message: string,
   status: 400 | 401 | 403 | 404 | 500,
+  details?: { reason: string },
 ): { ok: false; response: Response } {
-  return { ok: false, response: c.json({ error: { message } }, status) };
+  return {
+    ok: false,
+    response: c.json(
+      { error: { message, ...(details && { details }) } },
+      status,
+    ),
+  };
 }
+
+/** 送られたトークンの無効を示す、エラーの詳細。 */
+const TOKEN_REJECTED_DETAILS = { reason: TOKEN_REJECTED_REASON } as const;
 
 /** 認可の要求の解析結果。 */
 interface DocumentAuthRequest {
@@ -62,7 +73,12 @@ async function parseDocumentAuthRequest(
     : false;
 
   if (token && !isPatToken && !isCapabilityToken) {
-    return authFailure(c, '無効な認証トークン形式です。', 401);
+    return authFailure(
+      c,
+      '無効な認証トークン形式です。',
+      401,
+      TOKEN_REJECTED_DETAILS,
+    );
   }
 
   const id = c.req.param('id');
@@ -72,7 +88,12 @@ async function parseDocumentAuthRequest(
 
   const currentUser = !token ? await resolveSessionUser(c) : null;
   if (!token && !currentUser) {
-    return authFailure(c, '認証トークンが指定されていません。', 401);
+    return authFailure(
+      c,
+      '認証トークンが指定されていません。',
+      401,
+      TOKEN_REJECTED_DETAILS,
+    );
   }
 
   return { ok: true, value: { token, isPatToken, id, currentUser } };
@@ -189,7 +210,12 @@ async function matchPatToken(
     c.set('patUser', patUser);
     return { ok: true, value: null };
   }
-  return authFailure(c, '操作を行う権限がありません。', 403);
+  return authFailure(
+    c,
+    '操作を行う権限がありません。',
+    403,
+    TOKEN_REJECTED_DETAILS,
+  );
 }
 
 /**
@@ -342,10 +368,19 @@ export function createDocumentAuthMiddleware(
 
     if (!matchedRole) {
       if (!token) {
-        return authFailure(c, '認証トークンが指定されていません。', 401)
-          .response;
+        return authFailure(
+          c,
+          '認証トークンが指定されていません。',
+          401,
+          TOKEN_REJECTED_DETAILS,
+        ).response;
       }
-      return authFailure(c, '操作を行う権限がありません。', 403).response;
+      return authFailure(
+        c,
+        '操作を行う権限がありません。',
+        403,
+        TOKEN_REJECTED_DETAILS,
+      ).response;
     }
 
     // 凍結ドキュメントに対するアクセス制御。

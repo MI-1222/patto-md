@@ -127,6 +127,21 @@ export function resolveBaseDirectory(filePath: string): string {
 }
 
 /**
+ * ファイルパスから末尾のファイル名(ベース名)を取得する。
+ * バックスラッシュも区切りとみなす。
+ *
+ * @param path - ファイルパス文字列。
+ * @returns ファイル名。区切りが無い場合は、パスそのもの。
+ */
+export function getBasename(path: string): string {
+  const normalized = path.replace(/\\/g, '/');
+  const lastSlashIndex = normalized.lastIndexOf('/');
+  return lastSlashIndex === -1
+    ? normalized
+    : normalized.slice(lastSlashIndex + 1);
+}
+
+/**
  * 画像の相対参照パスを正規化し、照合に使うパスを生成する。
  *
  * @param rawUrl - Markdown内に記述された画像URL文字列(例: "./images/photo%201.png?v=1")。

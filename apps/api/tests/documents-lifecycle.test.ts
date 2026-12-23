@@ -462,11 +462,15 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
       );
 
       assert.strictEqual(res.status, 403);
-      const body = (await res.json()) as { error: { message: string } };
+      const body = (await res.json()) as {
+        error: { message: string; details?: unknown };
+      };
       assert.strictEqual(
         body.error.message,
         '規約違反の通報により凍結されています。',
       );
+      // 凍結は、トークンが有効でも起きるため、トークンの無効を示す理由を持たない。
+      assert.strictEqual(body.error.details, undefined);
     });
 
     describe('有効期限を過ぎた文書の更新', () => {

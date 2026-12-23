@@ -2,7 +2,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
+import {
+  COLLAB_ACTIVE_MESSAGE,
+  TOKEN_REJECTED_REASON,
+  type DocumentResponse,
+} from '@patto-md/shared';
 import { DocumentEditContainer } from '../DocumentEditContainer';
 import {
   DOCUMENT_TOKENS_STORAGE_KEY,
@@ -926,6 +930,8 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 const STALE_EDIT_TOKEN = `pt_edt_${'b'.repeat(43)}`;
 /** 無効なトークンで更新した場合に、APIが返す認可エラーの文言。 */
 const FORBIDDEN_MESSAGE = '操作を行う権限がありません。';
+/** トークンの無効による断りを示す、APIのエラーの詳細。 */
+const TOKEN_REJECTED_DETAILS = { reason: TOKEN_REJECTED_REASON };
 /** 凍結された文書を更新した場合に、APIが返すエラーの文言。 */
 const SUSPENDED_MESSAGE = '規約違反の通報により凍結されています。';
 
@@ -1150,7 +1156,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
     const fetchMock = createFetchMock();
     vi.stubGlobal('fetch', fetchMock);
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError(FORBIDDEN_MESSAGE, 403),
+      new ApiError(FORBIDDEN_MESSAGE, 403, TOKEN_REJECTED_DETAILS),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(maskedDocument);
@@ -1188,7 +1194,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
 
   it('保存の失敗で手動入力の画面へ戻した場合は、前回入力したトークンを入力欄に残さない。', async () => {
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError(FORBIDDEN_MESSAGE, 403),
+      new ApiError(FORBIDDEN_MESSAGE, 403, TOKEN_REJECTED_DETAILS),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);
@@ -1294,7 +1300,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('保存が権限なしの403で失敗した場合は、保存済みのトークンを破棄して手動入力の画面へ戻し、編集中の本文を維持する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: STALE_EDIT_TOKEN });
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError(FORBIDDEN_MESSAGE, 403),
+      new ApiError(FORBIDDEN_MESSAGE, 403, TOKEN_REJECTED_DETAILS),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);
@@ -1329,7 +1335,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('保存の失敗で手動入力の画面へ戻した場合は、トークンの入力欄へフォーカスを移し、破棄の案内を入力欄の説明として結び付ける。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: STALE_EDIT_TOKEN });
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError(FORBIDDEN_MESSAGE, 403),
+      new ApiError(FORBIDDEN_MESSAGE, 403, TOKEN_REJECTED_DETAILS),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);
@@ -1388,7 +1394,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('保存が401で失敗した場合も、保存済みのトークンを破棄して手動入力の画面へ戻す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: STALE_EDIT_TOKEN });
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError('無効な認証トークン形式です。', 401),
+      new ApiError('無効な認証トークン形式です。', 401, TOKEN_REJECTED_DETAILS),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);
@@ -1402,7 +1408,11 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('保存が、トークンの未指定を示す401で失敗した場合も、保存済みのトークンを破棄して手動入力の画面へ戻す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: STALE_EDIT_TOKEN });
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError('認証トークンが指定されていません。', 401),
+      new ApiError(
+        '認証トークンが指定されていません。',
+        401,
+        TOKEN_REJECTED_DETAILS,
+      ),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);
@@ -1411,6 +1421,20 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
 
     expect(readStoredTokens().editToken).toBeUndefined();
     expect(container.querySelector('#manual-token-input')).not.toBeNull();
+  });
+
+  it('保存が、トークンの無効を示す理由の無い、同じ文言の403で失敗した場合は、保存済みのトークンを破棄しない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    vi.mocked(executeUpdatePipeline).mockRejectedValue(
+      new ApiError(FORBIDDEN_MESSAGE, 403),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderContainer(publicDocument);
+
+    await clickButton('更新を保存');
+
+    expect(readStoredTokens().editToken).toBe(EDIT_TOKEN);
+    expect(container.querySelector('#manual-token-input')).toBeNull();
   });
 
   it('保存の途中のストレージへの転送が401で失敗した場合は、有効なトークンを破棄せず、編集画面でエラーを表示する。', async () => {
@@ -1614,7 +1638,7 @@ describe('DocumentEditContainer トークンを持たない所有者の編集', 
     saveDocumentTokens(DOCUMENT_ID, { editToken: staleToken });
     mockApi({ isOwner: true });
     vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
-      new ApiError(FORBIDDEN_MESSAGE, 403),
+      new ApiError(FORBIDDEN_MESSAGE, 403, TOKEN_REJECTED_DETAILS),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);
@@ -1662,7 +1686,7 @@ describe('DocumentEditContainer トークンを持たない所有者の編集', 
   it('所有者としての保存が権限なしの403で失敗した場合は、編集中の本文を維持したまま、トークンの入力画面へ戻す。', async () => {
     mockApi({ isOwner: true });
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError(FORBIDDEN_MESSAGE, 403),
+      new ApiError(FORBIDDEN_MESSAGE, 403, TOKEN_REJECTED_DETAILS),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);

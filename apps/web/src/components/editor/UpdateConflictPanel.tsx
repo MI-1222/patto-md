@@ -1,4 +1,5 @@
 import { useEffect, useRef, type FC } from 'react';
+import { formatDateTime } from '../../lib/format/dateTime';
 import type { DiffResult } from '../../lib/revisions/diff';
 import { RevisionDiffView } from '../revisions/RevisionDiffView';
 
@@ -27,12 +28,6 @@ export interface UpdateConflictPanelProps {
   onUseLatest: () => void;
   /** 何も選ばずに閉じるときに呼ぶ。 */
   onClose: () => void;
-}
-
-/** 更新日時を、画面に示す形式へ整える。読めない値は、そのまま返す。 */
-function formatUpdatedAt(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ja-JP');
 }
 
 /**
@@ -76,7 +71,7 @@ export const UpdateConflictPanel: FC<UpdateConflictPanelProps> = ({
           編集の開始後に、文書が更新されています
         </h3>
         <p className="leading-relaxed text-neutral-300">
-          {formatUpdatedAt(latestUpdatedAt)}{' '}
+          {formatDateTime(latestUpdatedAt)}{' '}
           に、他の更新が保存されました。自分の編集と最新の本文の差分を確かめ、統合の方法を選んでください。選ぶか閉じるまで、編集はできません。
         </p>
         {hasConflict ? (

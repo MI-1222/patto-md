@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import { Hono } from 'hono';
+import { TOKEN_REJECTED_REASON } from '@patto-md/shared';
 import {
   generateCapabilityToken,
   hashToken,
@@ -120,11 +121,16 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 401);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(
       body.error.message,
       '認証トークンが指定されていません。',
     );
+    assert.deepStrictEqual(body.error.details, {
+      reason: TOKEN_REJECTED_REASON,
+    });
   });
 
   test('無効なトークン形式の場合は 401 を返却すること。', async () => {
@@ -140,8 +146,13 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 401);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(body.error.message, '無効な認証トークン形式です。');
+    assert.deepStrictEqual(body.error.details, {
+      reason: TOKEN_REJECTED_REASON,
+    });
   });
 
   test('無効な `Slug` 形式の場合は 400 を返却すること。', async () => {
@@ -157,7 +168,9 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 400);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(body.error.message, '無効なドキュメント識別子です。');
   });
 
@@ -174,7 +187,9 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 404);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(body.error.message, 'ドキュメントが見つかりません。');
   });
 
@@ -191,7 +206,9 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 404);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(body.error.message, 'ドキュメントが見つかりません。');
   });
 
@@ -211,8 +228,13 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 403);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(body.error.message, '操作を行う権限がありません。');
+    assert.deepStrictEqual(body.error.details, {
+      reason: TOKEN_REJECTED_REASON,
+    });
   });
 
   test('不一致のトークンでは 403 を返却すること。', async () => {
@@ -229,8 +251,13 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 403);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(body.error.message, '操作を行う権限がありません。');
+    assert.deepStrictEqual(body.error.details, {
+      reason: TOKEN_REJECTED_REASON,
+    });
   });
 
   test('`edit` 権限要求に対して `editToken` でアクセスした際に 200 で認可されること。', async () => {
@@ -269,8 +296,13 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     );
 
     assert.strictEqual(res.status, 403);
-    const body = (await res.json()) as { error: { message: string } };
+    const body = (await res.json()) as {
+      error: { message: string; details?: unknown };
+    };
     assert.strictEqual(body.error.message, '操作を行う権限がありません。');
+    assert.deepStrictEqual(body.error.details, {
+      reason: TOKEN_REJECTED_REASON,
+    });
   });
 
   test('`modify` 権限要求に対して `modifyToken` でアクセスした際に 200 で認可されること。', async () => {

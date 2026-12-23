@@ -13,96 +13,8 @@ import type {
   DocumentRenewResponse,
   ExpirationPreset,
 } from '@patto-md/shared';
-import { ApiError, getApiBaseUrl, parseRetryAfterSeconds } from './client';
-
-/** 要求の設定。 */
-export interface RequestOptions {
-  /** HTTP メソッド。 */
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
-  /** 文書の ID。 */
-  documentId: string;
-  /** `/api/documents/:id` の後ろに続くパス。 */
-  suffix?: string;
-  /** JSON で送る本文。 */
-  body?: unknown;
-  /** `edit` トークン。持たないログイン中の所有者とフォルダ管理者は `null` とし、セッションの Cookie で認可させる。 */
-  token: string | null;
-  /** 接続先 API のベース URL。 */
-  baseUrl: string;
-  /** 失敗の理由が得られないときの文言と、接続の失敗の文言に使う操作の名前。 */
-  operation: string;
-}
-
-/**
- * API へ要求を送り、成功した応答の本文を返す。
- *
- * @param options - 要求の設定。
- * @returns 解析した応答の本文。
- * @throws {ApiError} 失敗したとき。接続に失敗した場合のステータスは 0。
- */
-export async function sendRequest<T>(options: RequestOptions): Promise<T> {
-  const {
-    method,
-    documentId,
-    suffix = '',
-    body,
-    token,
-    baseUrl,
-    operation,
-  } = options;
-  const url = `${baseUrl}/api/documents/${encodeURIComponent(documentId)}${suffix}`;
-
-  const headers: Record<string, string> = {};
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'include',
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`${operation}APIへの接続に失敗しました: ${detail}`, 0);
-  }
-
-  if (!response.ok) {
-    let message = `${operation}に失敗しました。`;
-    let details: unknown;
-    try {
-      const errorJson = (await response.json()) as {
-        error?: { message?: string; details?: unknown };
-      };
-      if (errorJson.error?.message) {
-        message = errorJson.error.message;
-      }
-      details = errorJson.error?.details;
-    } catch {
-      /* 本文を解釈できないときは、既定の文言を使う。 */
-    }
-    throw new ApiError(message, response.status, details, {
-      retryAfterSeconds: parseRetryAfterSeconds(
-        response.headers.get('Retry-After'),
-      ),
-    });
-  }
-
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new ApiError(
-      `${operation}の応答を解釈できませんでした。`,
-      response.status,
-    );
-  }
-}
+import { getApiBaseUrl } from './client';
+import { sendDocumentRequest } from './documentRequest';
 
 /**
  * 文書を整理する。フォルダへの移動と、タグの付け替えを、本文を送らずに行う。
@@ -123,7 +35,7 @@ export function organizeDocument(
   token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentOrganizeResponse> {
-  return sendRequest({
+  return sendDocumentRequest({
     method: 'PATCH',
     documentId,
     suffix: '/organize',
@@ -152,7 +64,7 @@ export function renewDocument(
   token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentRenewResponse> {
-  return sendRequest({
+  return sendDocumentRequest({
     method: 'POST',
     documentId,
     suffix: '/renew',
@@ -179,7 +91,7 @@ export function deleteDocument(
   token: string | null,
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentDeleteResponse> {
-  return sendRequest({
+  return sendDocumentRequest({
     method: 'DELETE',
     documentId,
     token,

@@ -335,7 +335,9 @@ describe('フォルダのページの殻の応答', () => {
   });
 
   it('殻の HTML を取得できない場合は、`null` を返す。', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     const missing = createEnv({
       assets: async () => new Response('', { status: 404 }),
     });
@@ -346,7 +348,12 @@ describe('フォルダのページの殻の応答', () => {
     });
 
     expect(await handleFolderShell(createRequest(), missing.env)).toBeNull();
+    expect(consoleError).not.toHaveBeenCalled();
     expect(await handleFolderShell(createRequest(), thrown.env)).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith(
+      'フォルダの殻の HTML の取得に失敗:',
+      expect.any(Error),
+    );
   });
 
   it('実行時の API の URL がある場合は、ブラウザの接続先として埋め込む。', async () => {
@@ -374,5 +381,16 @@ describe('フォルダのページの殻の応答', () => {
       'https://docs.example.com/f/team-notes?tag=a',
     );
     expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('workers.dev で受けた要求でも、殻を扱わない設定では転送せず `null` を返す。', async () => {
+    const { env } = createEnv({ frontendOrigin: 'https://docs.example.com' });
+
+    const response = await handleFolderShell(
+      new Request('https://web.example.workers.dev/f/team-notes'),
+      { ...env, VIEWER_SHELL: '0' },
+    );
+
+    expect(response).toBeNull();
   });
 });

@@ -343,7 +343,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       name: 'Created Token',
       token: 'pmd_pat_sample1234567890abcdef1234567890abcdef123',
       scopes: ['documents:read', 'documents:write'],
-      expiresAt: '2026-12-01T00:00:00.000Z',
+      expiresAt: '2026-12-01T12:00:00.000Z',
       createdAt: '2026-11-01T00:00:00.000Z',
     };
 
@@ -356,6 +356,16 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
 
       const overlay = container.querySelector('[role="dialog"]');
       expect(overlay?.classList.contains('animate-fade-in')).toBe(true);
+    });
+
+    it('有効期限を `YYYY/MM/DD` の形式で表示。', async () => {
+      await act(async () => {
+        root.render(
+          <TokenRevealModal token={mockCreatedToken} onClose={vi.fn()} />,
+        );
+      });
+
+      expect(container.textContent).toContain('2026/12/01');
     });
 
     it('平文トークンと再取得不可の警告が表示され、明示的ボタンでのみ閉じられる。', async () => {
@@ -530,6 +540,63 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
 
       expect(container.textContent).not.toContain('ログイン状態の取得に失敗');
       expect(container.textContent).toContain('Retry Token');
+    });
+
+    it('トークン一覧の取得が 401 で断られた場合は、セッションの期限切れを表示する。', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 401,
+          json: async () => ({ error: { message: '認証が必要です。' } }),
+        } as unknown as Response),
+      );
+
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+
+      expect(container.textContent).toContain(
+        'セッションの有効期限が切れました',
+      );
+      expect(container.textContent).toContain('再ログイン');
+      expect(container.textContent).not.toContain('再試行');
+    });
+
+    it('トークン一覧の取得が別の理由で失敗した場合は、文言に 401 を含んでいても、期限切れとして扱わない。', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+          json: async () => ({
+            error: { message: '内部コード 401 の障害です。' },
+          }),
+        } as unknown as Response),
+      );
+
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+
+      expect(container.textContent).toContain('内部コード 401 の障害です。');
+      expect(container.textContent).not.toContain(
+        'セッションの有効期限が切れました',
+      );
+      expect(container.textContent).not.toContain('再ログイン');
+      expect(container.textContent).toContain('再試行');
     });
 
     it('認証済みユーザーの場合にトークン一覧を取得・表示する。', async () => {

@@ -11,7 +11,9 @@ import type {
   DocumentRevisionListResponse,
 } from '@patto-md/shared';
 import { ApiError, fetchDocument, getApiBaseUrl } from '../../lib/api/client';
+import { getErrorMessage } from '../../lib/api/errors';
 import { fetchRevision, fetchRevisionList } from '../../lib/api/revisions';
+import { formatShortDateTime } from '../../lib/format/dateTime';
 import { DiffTooLargeError, type DiffResult } from '../../lib/revisions/diff';
 import {
   DiffCancelledError,
@@ -47,22 +49,9 @@ export interface RevisionHistoryPanelProps {
   onRequestEnable: () => void;
 }
 
-/** 日時を、画面に出す短い形式にする。 */
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('ja-JP', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
-}
-
 /** 版の見出し。 */
 function labelOf(version: Version): string {
   return version === CURRENT ? '現在の版' : `版 ${version}`;
-}
-
-/** 失敗の理由を、画面に出す文言にする。 */
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 /** 画面の幅が、Split を使える幅かを返す。 */
@@ -109,7 +98,7 @@ function textErrorMessageOf(version: Version, error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
     return `${subject}の本文が見つかりません。`;
   }
-  const reason = error instanceof Error ? error.message : '';
+  const reason = getErrorMessage(error, '');
   return reason
     ? `${subject}の本文の取得に失敗しました。${reason}`
     : `${subject}の本文の取得に失敗しました。`;
@@ -169,7 +158,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
         if (isCancelled) return;
         setList({
           status: 'error',
-          message: messageOf(error, '履歴の取得に失敗しました。'),
+          message: getErrorMessage(error, '履歴の取得に失敗しました。'),
         });
       });
     return () => {
@@ -373,7 +362,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
             <option value={CURRENT}>現在の版</option>
             {items.map((item) => (
               <option key={item.revisionNumber} value={item.revisionNumber}>
-                版 {item.revisionNumber} ({formatDateTime(item.createdAt)})
+                版 {item.revisionNumber} ({formatShortDateTime(item.createdAt)})
               </option>
             ))}
           </select>
@@ -509,7 +498,7 @@ const RevisionRow: FC<{
         {item.title}
       </span>
       <span className="hidden text-neutral-500 sm:inline">
-        {formatDateTime(item.createdAt)} に置き換え
+        {formatShortDateTime(item.createdAt)} に置き換え
       </span>
       <span
         className="rounded-full border border-neutral-700 px-2 py-0.5 text-[11px] text-neutral-400"

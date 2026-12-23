@@ -2,11 +2,14 @@
  * アップロード、添付ファイル、OGP 画像に関する制約値。
  */
 
+/** 1 MiB のバイト数。サイズの上限の定義と、MB への換算に使う。 */
+export const BYTES_PER_MIB = 1024 * 1024;
+
 /** 単一ファイルの最大サイズ(バイト単位、10MB)。 */
-export const MAX_SINGLE_FILE_SIZE = 10 * 1024 * 1024;
+export const MAX_SINGLE_FILE_SIZE = 10 * BYTES_PER_MIB;
 
 /** ドキュメント全体の合計最大ファイルサイズ(バイト単位、30MB)。 */
-export const MAX_TOTAL_FILE_SIZE = 30 * 1024 * 1024;
+export const MAX_TOTAL_FILE_SIZE = 30 * BYTES_PER_MIB;
 
 /** OGP 画像 (ブラウザが生成する PNG) の最大サイズ (バイト単位、300KB)。 */
 export const MAX_OGP_IMAGE_SIZE = 300 * 1024;

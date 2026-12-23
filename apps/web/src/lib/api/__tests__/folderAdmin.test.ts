@@ -174,6 +174,41 @@ describe('フォルダの管理の API クライアント(`folderAdmin`)', () =>
       expect(error).toBeInstanceOf(FolderConfirmRequiredError);
       expect((error as FolderConfirmRequiredError).loosenedCount).toBe(3);
       expect((error as FolderConfirmRequiredError).status).toBe(409);
+      expect((error as FolderConfirmRequiredError).message).toBe(
+        '公開範囲が緩みます。',
+      );
+    });
+
+    it('緩む件数が示されない確認は、件数を 0 にして専用のエラーにする。', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          { error: { message: '確認が要ります。' }, requiresConfirm: true },
+          409,
+        ),
+      );
+      const error = await moveFolder(
+        'team-notes',
+        { parentId: null },
+        BASE,
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(FolderConfirmRequiredError);
+      expect((error as FolderConfirmRequiredError).loosenedCount).toBe(0);
+    });
+
+    it('requiresConfirm があっても 409 でなければ、ふつうの ApiError にする。', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          { error: { message: '不正です。' }, requiresConfirm: true },
+          400,
+        ),
+      );
+      const error = await moveFolder(
+        'team-notes',
+        { parentId: null },
+        BASE,
+      ).catch((caught: unknown) => caught);
+      expect(error).not.toBeInstanceOf(FolderConfirmRequiredError);
+      expect((error as ApiError).status).toBe(400);
     });
 
     it('確認が要る以外の 409 は、ふつうの ApiError にする。', async () => {

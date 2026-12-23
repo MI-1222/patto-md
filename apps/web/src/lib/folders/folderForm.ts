@@ -1,6 +1,7 @@
 import {
   folderSlugSchema,
   folderTitleSchema,
+  isValidPasscodeLength,
   MAX_PASSCODE_LENGTH,
   MIN_PASSCODE_LENGTH,
   type FolderCreateRequest,
@@ -66,11 +67,7 @@ export function validateFolderCreateForm(
 
   const isProtected = values.visibility === 'protected';
   const passcode = values.passcode.trim();
-  if (
-    isProtected &&
-    (passcode.length < MIN_PASSCODE_LENGTH ||
-      passcode.length > MAX_PASSCODE_LENGTH)
-  ) {
+  if (isProtected && !isValidPasscodeLength(passcode)) {
     errors.passcode = `パスコードは ${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH} 文字で入力してください。`;
   }
 

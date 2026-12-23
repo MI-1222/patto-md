@@ -1,4 +1,4 @@
-import { getBasename } from '../markdown';
+import { getBasename } from '@patto-md/shared/markdown';
 
 /**
  * 名前の重複を判定するためのキーを作る。

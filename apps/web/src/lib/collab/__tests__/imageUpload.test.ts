@@ -65,6 +65,10 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
         'Bearer pt_mod_x',
       );
       expect(JSON.parse(init.body as string)).toEqual({ attachment });
+      expect((init.headers as Record<string, string>)['Content-Type']).toBe(
+        'application/json',
+      );
+      expect(init.cache).toBe('no-store');
     });
 
     it('トークンが無い所有者は、Authorization を付けず、Cookie で認可させる。', async () => {
@@ -110,6 +114,39 @@ describe('同時編集中の画像のアップロード(`imageUpload`)', () => {
       ).catch((caught: unknown) => caught);
 
       expect((error as ApiError).status).toBe(0);
+      expect((error as ApiError).message).toBe(
+        '画像の登録に失敗しました。APIへ接続できません: network',
+      );
+    });
+
+    it('拒否の理由が読み取れないときは、既定の文言の ApiError を投げる。', async () => {
+      fetchMock.mockResolvedValue(new Response('boom', { status: 500 }));
+
+      const error = await registerCollabAttachment(
+        'doc-1',
+        attachment,
+        'pt_mod_x',
+        BASE,
+      ).catch((caught: unknown) => caught);
+
+      expect((error as ApiError).message).toBe('画像の登録に失敗しました。');
+      expect((error as ApiError).status).toBe(500);
+    });
+
+    it('成功の応答の本文を解釈できないときは、ApiError を投げる。', async () => {
+      fetchMock.mockResolvedValue(new Response('not json', { status: 201 }));
+
+      const error = await registerCollabAttachment(
+        'doc-1',
+        attachment,
+        'pt_mod_x',
+        BASE,
+      ).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).message).toBe(
+        '画像の登録の応答を解釈できませんでした。',
+      );
     });
   });
 

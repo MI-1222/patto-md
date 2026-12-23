@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { TokenScope, UserApiTokenItem } from '@patto-md/shared';
+import { formatRelativeTime } from '../../lib/format/relativeTime';
 import { KeyIcon, TrashIcon } from '../svg/ActionIcons';
 
 /** トークン一覧コンポーネントの `props` 定義。 */
@@ -12,46 +13,6 @@ export interface TokenListProps {
   onCreateClick: () => void;
   /** 現在失効処理中のトークンID(未処理時は `null`)。 */
   isDeletingId: string | null;
-}
-
-/**
- * 日時文字列から相対時間(例: 「3分前」「2日前」)または絶対日時を計算する。
- *
- * @param isoDateString - ISO 8601形式の日時文字列。
- * @returns 表示用の日本語文字列。
- */
-function formatRelativeTime(isoDateString: string): string {
-  const targetTime = new Date(isoDateString).getTime();
-  const diffMs = Date.now() - targetTime;
-
-  if (Number.isNaN(targetTime)) {
-    return '-';
-  }
-
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 60) {
-    return '1分未満前';
-  }
-
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) {
-    return `${diffMin}分前`;
-  }
-
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) {
-    return `${diffHours}時間前`;
-  }
-
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 30) {
-    return `${diffDays}日前`;
-  }
-
-  const date = new Date(isoDateString);
-  return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(
-    date.getDate(),
-  ).padStart(2, '0')}`;
 }
 
 /**

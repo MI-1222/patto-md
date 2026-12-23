@@ -16,7 +16,7 @@ import {
   type DocumentRevisionSettingsResponse,
 } from '@patto-md/shared';
 import { ApiError, getApiBaseUrl } from './client';
-import { sendRequest } from './documentAdmin';
+import { sendDocumentRequest } from './documentRequest';
 
 /** 応答の検証に使うスキーマの、必要な範囲の形。 */
 interface ResponseSchema<T> {
@@ -57,7 +57,7 @@ export async function fetchRevisionList(
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentRevisionListResponse> {
   const operation = '履歴の一覧の取得';
-  const json = await sendRequest<unknown>({
+  const json = await sendDocumentRequest<unknown>({
     method: 'GET',
     documentId,
     suffix: '/revisions',
@@ -83,7 +83,7 @@ export async function fetchRevision(
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentRevisionDetailResponse> {
   const operation = '履歴の本文の取得';
-  const json = await sendRequest<unknown>({
+  const json = await sendDocumentRequest<unknown>({
     method: 'GET',
     documentId,
     suffix: `/revisions/${revisionNumber}`,
@@ -111,7 +111,7 @@ export async function updateRevisionSettings(
   baseUrl: string = getApiBaseUrl(),
 ): Promise<DocumentRevisionSettingsResponse> {
   const operation = '履歴の設定の変更';
-  const json = await sendRequest<unknown>({
+  const json = await sendDocumentRequest<unknown>({
     method: 'PATCH',
     documentId,
     suffix: '/revisions',

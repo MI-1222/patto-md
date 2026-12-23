@@ -54,7 +54,9 @@ describe('同時編集のチケット(`ticket`)', () => {
       await requestCollabTicket('doc-1', { token: null, baseUrl: BASE });
 
       const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(init.headers).toEqual({});
+      expect((init.headers ?? {}) as Record<string, string>).not.toHaveProperty(
+        'Authorization',
+      );
       expect(init.credentials).toBe('include');
     });
 
@@ -102,6 +104,48 @@ describe('同時編集のチケット(`ticket`)', () => {
       expect(getCollabTicketErrorCode(new Error('x'))).toBeNull();
     });
 
+    it('断りの詳細は `ApiError` に持たせず、種別だけを `details` に入れる。', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          { error: { message: '混雑', code: 'X', details: { other: 1 } } },
+          503,
+        ),
+      );
+
+      const error = await requestCollabTicket('doc-1', {
+        token: null,
+        baseUrl: BASE,
+      }).catch((e: unknown) => e);
+
+      expect((error as ApiError).details).toEqual({ code: 'X' });
+    });
+
+    it('断りの種別が無い応答は、`details` を持たない。', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ error: { message: '混雑' } }, 503),
+      );
+
+      const error = await requestCollabTicket('doc-1', {
+        token: null,
+        baseUrl: BASE,
+      }).catch((e: unknown) => e);
+
+      expect((error as ApiError).details).toBeUndefined();
+    });
+
+    it('失敗の応答の本文を解釈できない場合は、操作名から作る文言にする。', async () => {
+      fetchMock.mockResolvedValue(new Response('boom', { status: 500 }));
+
+      const error = await requestCollabTicket('doc-1', {
+        token: null,
+        baseUrl: BASE,
+      }).catch((e: unknown) => e);
+
+      expect((error as ApiError).message).toBe(
+        '同時編集のチケットの取得に失敗しました。',
+      );
+    });
+
     it('回数の上限 (429) の応答は、`Retry-After` の秒数を `ApiError` へ引き継ぐ。', async () => {
       fetchMock.mockResolvedValue(
         new Response(JSON.stringify({ error: { message: '上限' } }), {
@@ -128,6 +172,9 @@ describe('同時編集のチケット(`ticket`)', () => {
       }).catch((e: unknown) => e);
 
       expect((error as ApiError).status).toBe(0);
+      expect((error as ApiError).message).toBe(
+        '同時編集のチケットの取得に失敗しました。APIへ接続できません: network',
+      );
     });
 
     it.each([
@@ -146,6 +193,9 @@ describe('同時編集のチケット(`ticket`)', () => {
         }).catch((e: unknown) => e);
 
         expect((error as ApiError).status).toBe(502);
+        expect((error as ApiError).message).toBe(
+          '同時編集のチケットの取得の応答の形式が不正です。',
+        );
       },
     );
   });

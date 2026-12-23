@@ -1,5 +1,6 @@
 import type { Root } from 'mdast';
 import {
+  getBasename,
   normalizeMatchKey,
   type ExtractedImageRef,
 } from '@patto-md/shared/markdown';
@@ -77,20 +78,6 @@ export interface ReconciliationResult {
   totalResolvedCount: number;
   /** 要求された全画像参照ノードの総数。 */
   totalRefsCount: number;
-}
-
-/**
- * ファイルパスから末尾のファイル名(ベース名)を取得する。
- *
- * @param path - ファイルパス文字列。
- * @returns ファイル名。
- */
-export function getBasename(path: string): string {
-  const normalized = path.replace(/\\/g, '/');
-  const lastSlashIndex = normalized.lastIndexOf('/');
-  return lastSlashIndex === -1
-    ? normalized
-    : normalized.slice(lastSlashIndex + 1);
 }
 
 /**

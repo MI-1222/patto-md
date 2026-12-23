@@ -117,9 +117,12 @@ function resolveWorkersDevCanonicalOrigin(
 /**
  * 設定値を `https` のオリジンとして解釈する。
  *
- * API (`apps/api/src/lib/http/origin.ts` の `resolveFrontendOrigin`) と同じく、前後の空白と末尾のスラッシュを除き、
- * 残りがオリジンそのもの (小文字のホスト、パス・クエリ・既定のポートの明示・ホストの末尾のドットなし) の場合に限って受け付ける。
- * API の CORS は、この値をブラウザの `Origin` と完全一致で比べるため、それ以外の値では API が働かない。
+ * API (`apps/api/src/lib/http/origin.ts` の `resolveFrontendOrigin`) と同じく、前後の空白と末尾のスラッシュを除く。
+ * API は、除いた後の値をそのまま採用して検証しない。ここでは、残りがオリジンそのものの場合に限って受け付ける。
+ * 具体的には、小文字のホスト、パス・クエリなし、既定のポートの明示なしの値である。
+ * API の CORS は、この値をブラウザの `Origin` と完全一致で比べるため、これらを満たさない値では API が働かない。
+ * ホストの末尾のドットは CORS には影響しないが、ドットの有無でオリジンが分かれるのを避けるために落とす。
+ * 検証に落ちた値は `null` とし、転送しない。
  *
  * @param value - 設定値。
  * @returns 解釈した URL。空、解釈できない値、`https` 以外、オリジンそのものでない値の場合は `null`。

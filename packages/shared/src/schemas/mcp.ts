@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_PASSCODE_LENGTH, MIN_PASSCODE_LENGTH } from '../constants/auth.ts';
+import { isValidPasscodeLength } from '../utils/passcode.ts';
 import {
   DOCUMENT_VISIBILITIES,
   MAX_DESCRIPTION_LENGTH,
@@ -23,6 +24,7 @@ import {
   TAG_COUNT_DEFAULT_LIMIT,
 } from '../constants/tag.ts';
 import {
+  BYTES_PER_MIB,
   MAX_FILE_NAME_LENGTH,
   MAX_SINGLE_FILE_SIZE,
   MAX_TOTAL_FILE_SIZE,
@@ -51,7 +53,7 @@ const MCP_DOCUMENT_ID_MESSAGE = '無効なドキュメントID形式です。';
 const TAG_LIMIT_DESCRIPTION = `最大${MAX_TAGS_PER_DOCUMENT}件、1 件${MAX_TAG_LENGTH}文字以内。空白、カンマ、見えない文字は使えない。正規化して重複を除く`;
 
 /** MCP の Markdown 本文の上限(MiB 単位、メッセージ表示用)。 */
-const MAX_MCP_CONTENT_MIB = MAX_MCP_CONTENT_BYTES / (1024 * 1024);
+const MAX_MCP_CONTENT_MIB = MAX_MCP_CONTENT_BYTES / BYTES_PER_MIB;
 
 /** MCP の Markdown 本文。空文字列と、UTF-8 で上限を超えるものを拒否する。 */
 const mcpContentSchema = z
@@ -91,7 +93,7 @@ export const mcpImageItemSchema = z.object({
         return estimatedSize <= MAX_SINGLE_FILE_SIZE;
       },
       {
-        message: `単一画像のサイズは最大${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MBまでです。`,
+        message: `単一画像のサイズは最大${MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB}MBまでです。`,
       },
     )
     .describe('画像データの Base64 文字列(単一最大10MB)'),
@@ -183,12 +185,12 @@ export const mcpPublishDocumentBaseSchema = z.object({
         return totalEstimatedSize <= MAX_TOTAL_FILE_SIZE;
       },
       {
-        message: `添付画像の合計サイズは最大${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MBまでです。`,
+        message: `添付画像の合計サイズは最大${MAX_TOTAL_FILE_SIZE / BYTES_PER_MIB}MBまでです。`,
       },
     )
     .optional()
     .describe(
-      `添付画像リスト(最大${MAX_MCP_IMAGES_PER_REQUEST}件、単一最大${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB、合計最大${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MB)`,
+      `添付画像リスト(最大${MAX_MCP_IMAGES_PER_REQUEST}件、単一最大${MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB}MB、合計最大${MAX_TOTAL_FILE_SIZE / BYTES_PER_MIB}MB)`,
     ),
 
   /** 所属させるフォルダの ID(任意)。 */
@@ -214,8 +216,7 @@ export const mcpPublishDocumentSchema = mcpPublishDocumentBaseSchema.refine(
     if (data.visibility === 'protected') {
       return (
         typeof data.passcode === 'string' &&
-        data.passcode.length >= MIN_PASSCODE_LENGTH &&
-        data.passcode.length <= MAX_PASSCODE_LENGTH
+        isValidPasscodeLength(data.passcode)
       );
     }
     return true;
@@ -311,7 +312,7 @@ export const mcpUpdateDocumentBaseSchema = z.object({
         return totalEstimatedSize <= MAX_TOTAL_FILE_SIZE;
       },
       {
-        message: `添付画像の合計サイズは最大${MAX_TOTAL_FILE_SIZE / (1024 * 1024)}MBまでです。`,
+        message: `添付画像の合計サイズは最大${MAX_TOTAL_FILE_SIZE / BYTES_PER_MIB}MBまでです。`,
       },
     )
     .optional()

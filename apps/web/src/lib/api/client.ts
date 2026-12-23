@@ -1,5 +1,4 @@
 import {
-  DOCUMENT_MODIFIED_REASON,
   documentOwnershipResponseSchema,
   MAX_DOCUMENT_LIST_IDS,
   PRESIGNED_PUT_CONDITION_HEADER,
@@ -25,7 +24,6 @@ import {
   type FolderVerifyPasscodeResponse,
   type ExpirationPreset,
   type FolderDetailResponse,
-  type FolderResponse,
   type SiteConfigResponse,
   type TagCountResponse,
   type UploadSignFileItem,
@@ -33,168 +31,23 @@ import {
   type UploadSignResponse,
   type UserApiTokenListResponse,
 } from '@patto-md/shared';
+import { getApiBaseUrl } from './baseUrl';
+import {
+  ApiError,
+  ProtectedDocumentError,
+  ProtectedFolderError,
+  type ProtectedFolderSummary,
+} from './errors';
 
-/**
- * APIのエンドポイントベースURLを取得する。
- * 環境変数 `PUBLIC_API_URL` が設定されている場合は優先して使用し、
- * 未設定時はローカル開発用デフォルトポート (`http://localhost:8787`) を使用する。
- *
- * @returns 正規化されたAPIベースURL。
- */
-export function getApiBaseUrl(): string {
-  if (
-    typeof globalThis !== 'undefined' &&
-    (globalThis as unknown as { __PATTO_API_URL__?: string }).__PATTO_API_URL__
-  ) {
-    return (
-      globalThis as unknown as { __PATTO_API_URL__?: string }
-    ).__PATTO_API_URL__!.replace(/\/+$/, '');
-  }
-
-  const envUrl = import.meta.env?.PUBLIC_API_URL;
-  if (typeof envUrl === 'string' && envUrl.trim().length > 0) {
-    return envUrl.trim().replace(/\/+$/, '');
-  }
-
-  return 'http://localhost:8787';
-}
-
-/**
- * サーバーサイド(SSR)実行時のAPIベースURLを解決する。
- *
- * 開発モード(`import.meta.env.DEV`)時はローカルAPI(`http://localhost:8787`)を優先し、
- * 本番環境ではCloudflare Workersランタイムの環境変数を参照する。
- *
- * @param locals - Astroの `locals` オブジェクト。
- * @returns 正規化されたAPIベースURL。
- */
-export function resolveServerApiBaseUrl(locals?: unknown): string {
-  if (import.meta.env.DEV) {
-    const devUrl = import.meta.env.PUBLIC_API_URL;
-    return typeof devUrl === 'string' && devUrl.trim().length > 0
-      ? devUrl.trim().replace(/\/+$/, '')
-      : 'http://localhost:8787';
-  }
-
-  const runtimeEnv = (
-    locals as { runtime?: { env?: { PUBLIC_API_URL?: string } } } | undefined
-  )?.runtime?.env;
-
-  const runtimeUrl =
-    runtimeEnv?.PUBLIC_API_URL || import.meta.env.PUBLIC_API_URL;
-  if (typeof runtimeUrl === 'string' && runtimeUrl.trim().length > 0) {
-    return runtimeUrl.trim().replace(/\/+$/, '');
-  }
-
-  return 'http://localhost:8787';
-}
-
-/**
- * Astro locals から Cloudflare Service Binding (`API`) の Fetcher 関数を取得する。
- * Service Binding が存在する場合は内部高速通信用の fetch を返し、
- * 存在しない環境(ローカル開発・テスト等)では標準のグローバル `fetch` を返す。
- *
- * @param locals - Astro の `locals` オブジェクト。
- * @returns リクエスト送信用の fetch 関数。
- */
-export function getFetcher(locals?: unknown): typeof fetch {
-  const service = (
-    locals as
-      { runtime?: { env?: { API?: { fetch: typeof fetch } } } } | undefined
-  )?.runtime?.env?.API;
-
-  if (service && typeof service.fetch === 'function') {
-    return service.fetch.bind(service);
-  }
-
-  return fetch;
-}
-
-/**
- * API通信時のエラーを表現するクラス。
- */
-export class ApiError extends Error {
-  /** HTTPステータスコード。 */
-  readonly status: number;
-  /** 詳細情報オブジェクト。 */
-  readonly details?: unknown;
-  /** 回数の上限 (429) で断られたとき、`Retry-After` が示す、やり直せるまでの秒数。示されなかった場合は `undefined`。 */
-  readonly retryAfterSeconds?: number;
-
-  constructor(
-    message: string,
-    status: number,
-    details?: unknown,
-    options: { retryAfterSeconds?: number } = {},
-  ) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-    this.details = details;
-    this.retryAfterSeconds = options.retryAfterSeconds;
-  }
-}
-
-/**
- * 更新が、編集の元にした版の後に他の更新があったために断られた (409) エラーか判定する。
- *
- * 更新の要求に `expectedUpdatedAt` を指定した場合に限り、API が返す。
- * 他の 409 (他の操作との競合、キーの重複) は含めない。
- *
- * @param error - 捕捉したエラー。
- * @returns 統合が要る断りなら `true`。
- */
-export function isDocumentModifiedError(error: unknown): error is ApiError {
-  if (!(error instanceof ApiError) || error.status !== 409) return false;
-  const details = error.details;
-  return (
-    typeof details === 'object' &&
-    details !== null &&
-    (details as { reason?: unknown }).reason === DOCUMENT_MODIFIED_REASON
-  );
-}
-
-/**
- * `Retry-After` ヘッダーの値を、秒数として読む。
- *
- * 秒数の形式のみを扱い、日時の形式や不正な値は `undefined` とする。
- * API は常に秒数で返す。
- *
- * @param value - ヘッダーの値。無ければ `null`。
- * @returns 0 以上の整数の秒数。読めない場合は `undefined`。
- */
-export function parseRetryAfterSeconds(
-  value: string | null,
-): number | undefined {
-  if (value === null || !/^\d+$/.test(value.trim())) {
-    return undefined;
-  }
-  return Number.parseInt(value.trim(), 10);
-}
-
-/**
- * パスコード保護の文書で、本文が伏せられた応答を表すエラー。
- *
- * 本文を必要とする呼び出しが、空の本文を成功として扱わないようにするために投げる。
- * 解錠の画面の表示など、伏せられた状態を扱う呼び出しは、`fetchDocument` の `allowMasked` を指定して、例外にせず受け取る。
- */
-export class ProtectedDocumentError extends ApiError {
-  /** 本文と添付が伏せられた、保護文書の情報。 */
-  readonly document: DocumentResponse;
-  /** 原因のフォルダ。パスコード保護のフォルダが原因の場合に限り、文書自身の保護が原因なら `undefined`。 */
-  readonly folder?: DocumentFolderSummary;
-
-  constructor(
-    document: DocumentResponse,
-    message: string = 'このドキュメントはパスコードで保護されています。',
-    folder?: DocumentFolderSummary,
-  ) {
-    super(message, 401);
-    this.name = 'ProtectedDocumentError';
-    this.document = document;
-    this.folder = folder;
-  }
-}
+export { getApiBaseUrl, getFetcher, resolveServerApiBaseUrl } from './baseUrl';
+export {
+  ApiError,
+  isDocumentModifiedError,
+  parseRetryAfterSeconds,
+  ProtectedDocumentError,
+  ProtectedFolderError,
+  type ProtectedFolderSummary,
+} from './errors';
 
 /** 署名の要求で、更新する文書を示す情報。 */
 export interface UploadSignDocumentAuth {
@@ -888,31 +741,6 @@ export async function fetchTagCounts(
 
   const data = (await response.json()) as TagCountResponse;
   return { data, cacheControl: response.headers.get('cache-control') };
-}
-
-/** パスコード保護のフォルダで、閲覧の認証が無いときに返る、名前と保護の状態。 */
-export type ProtectedFolderSummary = Pick<
-  FolderResponse,
-  'id' | 'slug' | 'title' | 'isProtected'
->;
-
-/**
- * パスコード保護のフォルダで、閲覧の認証が無く、名前と保護の状態だけが返された応答を表すエラー。
- *
- * 呼び出し側は、これを捕まえて、パスコードの入力画面を出す。
- */
-export class ProtectedFolderError extends ApiError {
-  /** 名前と保護の状態だけを持つ、フォルダの情報。 */
-  readonly folder: ProtectedFolderSummary;
-
-  constructor(
-    folder: ProtectedFolderSummary,
-    message: string = 'このフォルダはパスコードで保護されています。',
-  ) {
-    super(message, 401);
-    this.name = 'ProtectedFolderError';
-    this.folder = folder;
-  }
 }
 
 /** フォルダ取得のオプション。 */

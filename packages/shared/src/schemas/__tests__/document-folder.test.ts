@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import {
+  MAX_PASSCODE_LENGTH,
+  MIN_PASSCODE_LENGTH,
+} from '../../constants/auth.ts';
 import { MAX_TAGS_PER_DOCUMENT } from '../../constants/tag.ts';
 import {
   documentCommitRequestSchema,
@@ -17,6 +21,41 @@ const BASE_COMMIT = {
   attachments: [],
   expiration: '7days',
 } as const;
+
+describe('documentCommitRequestSchema のパスコード', () => {
+  it.each([
+    ['最小の文字数', MIN_PASSCODE_LENGTH],
+    ['最大の文字数', MAX_PASSCODE_LENGTH],
+  ])('パスコード保護で、%sのパスコードの検証に成功。', (_name, length) => {
+    const result = documentCommitRequestSchema.safeParse({
+      ...BASE_COMMIT,
+      visibility: 'protected',
+      passcode: 'a'.repeat(length),
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it.each([
+    ['最小の文字数に満たない', MIN_PASSCODE_LENGTH - 1],
+    ['最大の文字数を超える', MAX_PASSCODE_LENGTH + 1],
+    ['空', 0],
+  ])('パスコード保護で、%sパスコードの検証に失敗。', (_name, length) => {
+    const result = documentCommitRequestSchema.safeParse({
+      ...BASE_COMMIT,
+      visibility: 'protected',
+      passcode: 'a'.repeat(length),
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('パスコード保護で、パスコードが無い場合の検証に失敗。', () => {
+    const result = documentCommitRequestSchema.safeParse({
+      ...BASE_COMMIT,
+      visibility: 'protected',
+    });
+    expect(result.success).toBe(false);
+  });
+});
 
 describe('documentCommitRequestSchema のフォルダとタグ', () => {
   it('フォルダとタグを指定しない要求の検証に成功。', () => {

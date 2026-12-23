@@ -3,6 +3,7 @@
  */
 
 import {
+  BYTES_PER_MIB,
   documentRenewRequestSchema,
   MAX_SINGLE_FILE_SIZE,
   RATE_LIMIT_DOCUMENT_RENEW_LIMIT,
@@ -102,7 +103,7 @@ renewRouter.post(
       case 'content-too-large':
         return c.json(
           errorBody(
-            `本文が上限 (${MAX_SINGLE_FILE_SIZE / (1024 * 1024)}MB) を超えるため、再公開できません。`,
+            `本文が上限 (${MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB}MB) を超えるため、再公開できません。`,
           ),
           413,
         );

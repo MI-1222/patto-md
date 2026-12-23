@@ -18,8 +18,9 @@ describe('有効期限の表示(`formatRemainingTime`)', () => {
     expect(formatRemainingTime(null, NOW)).toBe('無期限');
   });
 
-  it('日時として読めない値は、無期限と同じに表示。', () => {
-    expect(formatRemainingTime('不正な値', NOW)).toBe('無期限');
+  it('日時として読めない値と空文字は、無期限と区別して `-` と表示。', () => {
+    expect(formatRemainingTime('不正な値', NOW)).toBe('-');
+    expect(formatRemainingTime('', NOW)).toBe('-');
   });
 
   it('期限を過ぎていれば、期限切れと表示。', () => {

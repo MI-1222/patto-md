@@ -8,43 +8,25 @@ import {
   type DocumentUpdateResponse,
   type ExpirationPreset,
   type UploadSignFileItem,
-  type UploadSignFileResponseItem,
 } from '@patto-md/shared';
-import { requestUploadSign, uploadToR2, updateDocument } from '../client';
+import { updateDocument } from '../client';
 import { parseMarkdown } from '@patto-md/shared/markdown';
 import { extractDescription } from '../../markdown/description';
+import { reconcileAssets, type ResolvedAsset } from '../../markdown/reconcile';
+import { MAX_RAW_TOTAL_FILE_SIZE } from '../../storage';
 import {
-  getBasename,
-  reconcileAssets,
-  type ResolvedAsset,
-} from '../../markdown/reconcile';
-import {
-  assertCompressedImagesWithinSingleFileLimit,
-  compressImagesConcurrently,
-  type CompressedImageResult,
-  MAX_RAW_TOTAL_FILE_SIZE,
-} from '../../storage';
-import { resolveFileMimeType } from './publish';
-import { measureReplacedMarkdownSize, replaceAssetUrls } from './assetUrls';
-import {
-  isOgpImageRejectedError,
-  prepareOgpImage,
-  uploadOgpImage,
-} from './ogpImage';
+  buildAssetSignItems,
+  buildAttachmentCommits,
+  commitWithOgpFallback,
+  optimizeAssets,
+  signAndUpload,
+  type PipelineProgressInfo,
+} from './steps';
+import { measureReplacedMarkdownSize } from './assetUrls';
+import { prepareOgpImage } from './ogpImage';
 
 /** 更新パイプラインの進行進捗情報の定義。 */
-export interface UpdateProgressInfo {
-  /** 進行ステージ。 */
-  stage: 'optimizing' | 'signing' | 'uploading' | 'committing';
-  /** 完了件数。 */
-  current: number;
-  /** 全体件数。 */
-  total: number;
-  /** ユーザー向けの進捗メッセージ。 */
-  message: string;
-  /** 進捗割合 (0〜100)。 */
-  percent: number;
-}
+export type UpdateProgressInfo = PipelineProgressInfo;
 
 /**
  * 本文の画像の参照に、既存の添付にも新しい画像にも無いものがあるため、更新を中止したことを表すエラー。
@@ -259,45 +241,11 @@ export async function executeUpdatePipeline(
     }
   }
 
-  const totalAssets = uniqueResolvedAssets.length;
   /** 新規追加画像の圧縮・最適化結果マップ。 */
-  const compressedAssetMap = new Map<string, CompressedImageResult>();
-
-  if (totalAssets > 0) {
-    onProgress?.({
-      stage: 'optimizing',
-      current: 0,
-      total: totalAssets,
-      message: `画像を最適化中 (0/${totalAssets})...`,
-      percent: 5,
-    });
-
-    const compressionResults = await compressImagesConcurrently(
-      uniqueResolvedAssets.map((asset) => asset.file),
-      {
-        concurrency: 2,
-        onProgress: (current, total) => {
-          const percent = 5 + Math.floor((current / total) * 15);
-          onProgress?.({
-            stage: 'optimizing',
-            current,
-            total,
-            message: `画像を最適化中 (${current}/${total})...`,
-            percent,
-          });
-        },
-      },
-    );
-
-    assertCompressedImagesWithinSingleFileLimit(compressionResults);
-
-    for (let i = 0; i < totalAssets; i++) {
-      compressedAssetMap.set(
-        uniqueResolvedAssets[i].relativePath,
-        compressionResults[i],
-      );
-    }
-  }
+  const compressedAssetMap = await optimizeAssets(
+    uniqueResolvedAssets,
+    onProgress,
+  );
 
   /** 既存添付ファイルと最適化後新規添付ファイルの最終合計サイズ(バイト)。 */
   const finalTotalAttachmentSize =
@@ -320,25 +268,9 @@ export async function executeUpdatePipeline(
   });
 
   /** 新規画像ごとの署名の要求 (`uniqueResolvedAssets` と同じ順)。 */
-  const assetSignItems: UploadSignFileItem[] = uniqueResolvedAssets.map(
-    (asset) => {
-      const compressed = compressedAssetMap.get(asset.relativePath);
-      const fallbackName =
-        getBasename(asset.relativePath) || asset.file.name || 'image';
-      const fileName = compressed ? compressed.fileName : fallbackName;
-      const fileSize = compressed ? compressed.size : asset.file.size;
-      const mimeType = (
-        compressed?.wasCompressed
-          ? compressed.mimeType
-          : resolveFileMimeType(asset.file)
-      ) as UploadSignFileItem['type'];
-
-      return {
-        name: fileName,
-        size: fileSize,
-        type: mimeType,
-      };
-    },
+  const assetSignItems = buildAssetSignItems(
+    uniqueResolvedAssets,
+    compressedAssetMap,
   );
 
   /**
@@ -368,123 +300,37 @@ export async function executeUpdatePipeline(
           description: extractDescription(markdownContent, 160) || null,
         });
 
-  onProgress?.({
-    stage: 'signing',
-    current: 0,
-    total: uniqueResolvedAssets.length + 1,
-    message: '署名を発行中...',
-    percent: 25,
-  });
-
-  /** 新規画像群および更新後本文Markdownの一括署名発行アイテムリスト。 */
-  const fileSignItems: UploadSignFileItem[] = [
-    ...assetSignItems,
-    {
-      name: 'content.md',
-      size: markdownSize,
-      type: 'text/markdown',
-    },
-  ];
+  /** 更新後本文Markdownの署名の要求。 */
+  const markdownSignItem: UploadSignFileItem = {
+    name: 'content.md',
+    size: markdownSize,
+    type: 'text/markdown',
+  };
 
   // 署名は、ログインしていない共同編集者のために、文書の ID とトークンを付けて許可を得る。
   // 無期限の署名では必須で、匿名の作成を禁止する運用のサイトでは、有期の署名でも更新と認められるために要る。
   // トークンを持たない所有者の署名には、トークンを送らない (セッションで認可する)。
-  const signResponse = await requestUploadSign(
-    fileSignItems,
-    baseUrl,
-    turnstileToken,
-    resolvedExpiration,
-    token ? { documentId, token } : undefined,
-    ogpImage?.signRequest,
-  );
-  const signedFiles = signResponse.files;
-
-  /** 本文Markdown用の署名情報。 */
-  const markdownSign = signedFiles[signedFiles.length - 1];
-
-  /** 新規画像ごとの署名情報マップ。 */
-  const assetSignMap = new Map<string, UploadSignFileResponseItem>();
-  uniqueResolvedAssets.forEach((asset, index) => {
-    assetSignMap.set(asset.relativePath, signedFiles[index]);
-  });
-
-  /** 新規画像参照が永続パスへ置換されたMarkdown本文。 */
-  const replacedMarkdown = replaceAssetUrls(
+  const {
+    markdownSign,
+    assetSignMap,
+    replacedMarkdown,
+    totalUploads,
+    ogpUpload,
+  } = await signAndUpload({
+    assets: uniqueResolvedAssets,
+    compressedAssetMap,
+    assetSignItems,
+    markdownSignItem,
     markdownContent,
-    newImageRefs,
-    reconciliation.resolved,
-    new Map(
-      Array.from(assetSignMap, ([relativePath, sign]) => [
-        relativePath,
-        sign.r2Key,
-      ]),
-    ),
-  );
-
-  /** R2ストレージへ直接PUT送信するMarkdown本文Blob実体。 */
-  const replacedBlob = new Blob([replacedMarkdown], {
-    type: 'text/markdown; charset=utf-8',
+    imageRefs: newImageRefs,
+    resolved: reconciliation.resolved,
+    expiration: resolvedExpiration,
+    turnstileToken,
+    documentAuth: token ? { documentId, token } : undefined,
+    ogpImage,
+    baseUrl,
+    onProgress,
   });
-
-  /** R2ストレージへの並列Direct PUTアップロードタスク一覧。 */
-  const uploadTasks: {
-    name: string;
-    uploadUrl: string;
-    body: Blob | File;
-    mimeType: string;
-  }[] = [
-    ...uniqueResolvedAssets.map((asset) => {
-      const sign = assetSignMap.get(asset.relativePath)!;
-      const compressed = compressedAssetMap.get(asset.relativePath);
-      const body = compressed ? compressed.blob : asset.file;
-      const mimeType = compressed?.wasCompressed
-        ? compressed.mimeType
-        : resolveFileMimeType(asset.file);
-      return {
-        name: sign.fileName,
-        uploadUrl: sign.uploadUrl,
-        body,
-        mimeType,
-      };
-    }),
-    {
-      name: markdownSign.fileName,
-      uploadUrl: markdownSign.uploadUrl,
-      body: replacedBlob,
-      mimeType: 'text/markdown',
-    },
-  ];
-
-  const totalUploads = uploadTasks.length;
-  let completedUploads = 0;
-
-  onProgress?.({
-    stage: 'uploading',
-    current: 0,
-    total: totalUploads,
-    message: `ファイルをアップロード中 (0/${totalUploads})...`,
-    percent: 30,
-  });
-
-  // 画像の送信の失敗は、更新を止めない。本体の送信と並行して行う。
-  const ogpUpload = ogpImage
-    ? uploadOgpImage(ogpImage, signResponse.ogpImage)
-    : Promise.resolve(null);
-
-  await Promise.all(
-    uploadTasks.map(async (task) => {
-      await uploadToR2(task.uploadUrl, task.body, task.mimeType);
-      completedUploads++;
-      const percent = 30 + Math.floor((completedUploads / totalUploads) * 45);
-      onProgress?.({
-        stage: 'uploading',
-        current: completedUploads,
-        total: totalUploads,
-        message: `ファイルをアップロード中 (${completedUploads}/${totalUploads})...`,
-        percent,
-      });
-    }),
-  );
 
   onProgress?.({
     stage: 'committing',
@@ -495,22 +341,11 @@ export async function executeUpdatePipeline(
   });
 
   /** 新規アップロードされた添付ファイルのコミット情報リスト。 */
-  const newlyUploadedAttachments: DocumentAttachmentCommit[] =
-    uniqueResolvedAssets.map((asset) => {
-      const sign = assetSignMap.get(asset.relativePath)!;
-      const compressed = compressedAssetMap.get(asset.relativePath);
-      const fileSize = compressed ? compressed.size : asset.file.size;
-      const mimeType = compressed?.wasCompressed
-        ? compressed.mimeType
-        : resolveFileMimeType(asset.file);
-      return {
-        id: sign.fileId,
-        fileName: sign.fileName,
-        fileSize,
-        mimeType,
-        r2Key: sign.r2Key,
-      };
-    });
+  const newlyUploadedAttachments = buildAttachmentCommits(
+    uniqueResolvedAssets,
+    assetSignMap,
+    compressedAssetMap,
+  );
 
   /** 維持する既存添付ファイルのコミット情報リスト。 */
   const retainedExistingAttachments: DocumentAttachmentCommit[] =
@@ -543,28 +378,11 @@ export async function executeUpdatePipeline(
       : {}),
   };
   /** D1メタデータ更新コミットのレスポンス。 */
-  let updateResponse: DocumentUpdateResponse;
-  try {
-    updateResponse = await updateDocument(
-      documentId,
-      uploadedOgpImage
-        ? { ...updatePayload, ogpImage: uploadedOgpImage }
-        : updatePayload,
-      token ?? null,
-      baseUrl,
-    );
-  } catch (error) {
-    // 保護のフォルダの文書など、画面が事前に知れない場合は、画像なしでやり直す。
-    if (!uploadedOgpImage || !isOgpImageRejectedError(error)) {
-      throw error;
-    }
-    updateResponse = await updateDocument(
-      documentId,
-      updatePayload,
-      token ?? null,
-      baseUrl,
-    );
-  }
+  const updateResponse = await commitWithOgpFallback(
+    updatePayload,
+    uploadedOgpImage,
+    (payload) => updateDocument(documentId, payload, token ?? null, baseUrl),
+  );
 
   onProgress?.({
     stage: 'committing',
