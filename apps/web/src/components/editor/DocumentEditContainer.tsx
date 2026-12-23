@@ -20,12 +20,13 @@ import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import { TurnstileWidget } from '../turnstile';
 import { useTurnstileToken } from '../turnstile/useTurnstileToken';
-import { EditIcon, TrashIcon, CloudUploadSvg } from '../svg';
+import { EditIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from '../../lib/editor/uniqueFileNames';
 import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
 import { UpdateConflictPanel } from './UpdateConflictPanel';
 import { ManualTokenGate } from './ManualTokenGate';
 import { useEditAuthorization } from './useEditAuthorization';
+import { AttachmentList } from './AttachmentList';
 import {
   useUpdateConflict,
   type ConflictResolution,
@@ -721,95 +722,30 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             </p>
           </div>
 
-          {newFiles.length > 0 && (
-            <div className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
-              <h4 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
-                新規追加画像 ({newFiles.length})
-              </h4>
-              <ul className="space-y-2">
-                {newFiles.map((file, idx) => (
-                  <li
-                    key={`${file.name}-${idx}`}
-                    className="flex items-center justify-between rounded-lg border border-neutral-800/80 bg-neutral-950/60 px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="truncate font-mono text-neutral-200">
-                        {file.name}
-                      </span>
-                      <span className="shrink-0 text-neutral-500">
-                        ({(file.size / 1024).toFixed(1)} KB)
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleInsertImageLink(file.name, false)}
-                        disabled={isEditingLocked}
-                        className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
-                      >
-                        末尾に挿入
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveNewFile(idx)}
-                        disabled={isEditingLocked}
-                        className="p-1 text-neutral-500 transition-colors hover:text-rose-400 disabled:opacity-50"
-                        aria-label="削除"
-                      >
-                        <TrashIcon className="size-4" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <AttachmentList
+            heading="新規追加画像"
+            disabled={isEditingLocked}
+            items={newFiles.map((file, idx) => ({
+              key: `${file.name}-${idx}`,
+              fileName: file.name,
+              fileSize: file.size,
+              onInsert: () => handleInsertImageLink(file.name, false),
+              onRemove: () => handleRemoveNewFile(idx),
+            }))}
+          />
 
-          {existingAttachments.length > 0 && (
-            <div className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
-              <h4 className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
-                登録済みの添付ファイル ({existingAttachments.length})
-              </h4>
-              <ul className="space-y-2">
-                {existingAttachments.map((att) => (
-                  <li
-                    key={att.id}
-                    className="flex items-center justify-between rounded-lg border border-neutral-800/80 bg-neutral-950/60 px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="truncate font-mono text-neutral-200">
-                        {att.fileName}
-                      </span>
-                      <span className="shrink-0 text-neutral-500">
-                        ({(att.fileSize / 1024).toFixed(1)} KB)
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleInsertImageLink(att.fileName, true, att.r2Key)
-                        }
-                        disabled={isEditingLocked}
-                        className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
-                      >
-                        末尾に挿入
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveExistingAttachment(att.id)}
-                        disabled={isEditingLocked}
-                        className="p-1 text-neutral-500 transition-colors hover:text-rose-400 disabled:opacity-50"
-                        aria-label="削除"
-                      >
-                        <TrashIcon className="size-4" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <AttachmentList
+            heading="登録済みの添付ファイル"
+            disabled={isEditingLocked}
+            items={existingAttachments.map((att) => ({
+              key: att.id,
+              fileName: att.fileName,
+              fileSize: att.fileSize,
+              onInsert: () =>
+                handleInsertImageLink(att.fileName, true, att.r2Key),
+              onRemove: () => handleRemoveExistingAttachment(att.id),
+            }))}
+          />
         </div>
 
         <div
