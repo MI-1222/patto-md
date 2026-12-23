@@ -7,6 +7,7 @@ export default [
   {
     ignores: [
       '**/dist/**',
+      '**/api-docs/**',
       '**/.astro/**',
       '**/.agents/**',
       '**/.claude/**',

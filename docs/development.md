@@ -154,6 +154,18 @@ pnpm run build          # 全パッケージのビルド
 
 APIの`build`は`wrangler deploy --dry-run`で、デプロイはしない。
 
+## APIドキュメント
+
+ソースコードのdocコメントから、TypeDocで生成する。出力先は`api-docs/`で、Gitには含めない。
+
+```sh
+pnpm run docs
+```
+
+- 設定はルートの`typedoc.json`にある。`apps/*`と`packages/*`の`src`に加えて、READMEと`docs/`の文書も出力する
+- docコメントの` ```mermaid `のコードブロックは図として描画される(`@boneskull/typedoc-plugin-mermaid`)。mermaidは出力に同梱し、CDNから読み込まない
+- 図はES moduleで読み込むため、`file://`で開くと描画されない。確認するときは、`api-docs/`をHTTPサーバーで配信する
+
 ## デプロイ
 
 GitHub Actions のワークフローで行う。
@@ -163,7 +175,9 @@ GitHub Actions のワークフローで行う。
 | `ci.yml`          | `main`と`release/**`へのPR。ほかのワークフローからも呼ぶ | 検証のコマンドを実行する                                                                              |
 | `deploy.yml`      | `main`へのpush, 手動の実行                               | CIの後に、Webをビルドし、API, Web の順にデプロイする                                                  |
 | `release-cli.yml` | `v*`のタグのpush                                         | CIの後にCLIをビルドし、Node.js 22と20で起動を確かめて、`patto-md-cli.tgz`を GitHub Release に添付する |
+| `docs.yml`        | `main`へのpush, 手動の実行                               | TypeDocでAPIドキュメントを生成し、GitHub Pagesに公開する                                              |
 
+- `docs.yml`で公開するには、リポジトリの Settings → Pages の Source を「GitHub Actions」にする
 - `release-cli.yml`は、タグの版と`packages/cli/package.json`の`version`が一致しないと失敗する
 - Releaseを新しく作るとき、`-`を含むタグはプレリリースになる。プレリリースは`releases/latest`の対象にならない
 

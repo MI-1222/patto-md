@@ -8,6 +8,7 @@
     "dev:web": "pnpm --filter @patto-md/web dev",
     "dev:api": "pnpm --filter @patto-md/api dev",
     "build": "pnpm -r build",
+    "docs": "typedoc",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test",
     "lint": "eslint .",
@@ -17,13 +18,17 @@
   },
   "packageManager": "pnpm@10.33.0",
   "devDependencies": {
+    "@boneskull/typedoc-plugin-mermaid": "^0.2.1",
     "eslint": "^10.16.0",
     "eslint-plugin-astro": "^3.2.3",
     "eslint-plugin-tailwindcss": "^4.4.0",
+    "mermaid": "^12.4.1",
     "prettier": "^3.10.2",
     "prettier-plugin-astro": "^1.1.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4.3.5",
+    "typedoc": "^0.28.20",
+    "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0"
   }
 }
