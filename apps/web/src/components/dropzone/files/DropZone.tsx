@@ -1,11 +1,10 @@
 import { useRef } from 'react';
 import { CloudUploadSvg } from '../../svg/CloudUploadIcon';
-import type { DropZoneStatus } from '../types';
 
 /** ドロップゾーンプレゼンテーションコンポーネントのプロパティ定義。 */
 interface DropZoneProps {
-  /** 現在のインタラクション状態。 */
-  status: DropZoneStatus;
+  /** ドロップゾーンの上にドラッグしているか。 */
+  isDragOver: boolean;
   /** ドラッグ侵入イベントハンドラー。 */
   onDragEnter: (e: React.DragEvent) => void;
   /** ドラッグ退出イベントハンドラー。 */
@@ -25,7 +24,7 @@ interface DropZoneProps {
  * @returns ドロップゾーンUI。
  */
 export function DropZone({
-  status,
+  isDragOver,
   onDragEnter,
   onDragLeave,
   onDragOver,
@@ -33,7 +32,6 @@ export function DropZone({
   onFileInputChange,
 }: DropZoneProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const isDragOver = status === 'dragover';
 
   const handleAreaClick = () => {
     fileInputRef.current?.click();
