@@ -714,6 +714,44 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     ).toBeUndefined();
   });
 
+  it('狭い画面では、「プレビュー」のタブを開くまで、本文を変換しない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          matches: query === '(max-width: 767px)',
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    vi.mocked(renderMarkdown).mockClear();
+    const wait = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+    await wait();
+    expect(renderMarkdown).not.toHaveBeenCalled();
+
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'プレビュー')!
+        .click();
+    });
+    await wait();
+
+    expect(renderMarkdown).toHaveBeenCalledTimes(1);
+  });
+
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     vi.mocked(renderMarkdown).mockResolvedValue({

@@ -20,7 +20,6 @@ import {
   type ExistingAttachmentItem,
   UnresolvedImagesError,
 } from '../../lib/api/pipeline/update';
-import { renderMarkdown } from '../../lib/markdown';
 import {
   findDanglingAssetReferences,
   remapAssetKeys,
@@ -38,8 +37,11 @@ import {
   WORKER_TIMEOUT_MS,
 } from '../../lib/revisions/diffClient';
 import type { DiffResult } from '../../lib/revisions/diff';
-import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
-import { renderAllMathBlocks } from '../../lib/math';
+import { useNarrowLayout } from '../../lib/collab/useViewOnlyDevice';
+import {
+  PREVIEW_ARTICLE_CLASS,
+  useMarkdownPreview,
+} from '../../lib/ui/useMarkdownPreview';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import { checkDocumentOwnership } from '../../lib/session/checkDocumentOwnership';
@@ -190,8 +192,6 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
 
-  const [previewHtml, setPreviewHtml] = useState<string>('');
-
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [progressMessage, setProgressMessage] = useState<string>('');
   const [progressPercent, setProgressPercent] = useState<number>(0);
@@ -230,8 +230,6 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
-  /** リアルタイムプレビューDOM要素への参照。 */
-  const previewContainerRef = useRef<HTMLDivElement>(null);
   /** トークンの手動入力欄への参照。 */
   const manualTokenInputRef = useRef<HTMLInputElement>(null);
 
@@ -404,37 +402,14 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   useBeforeUnloadGuard(() => isDirty && (!isSubmitting || isOpeningConflict));
 
-  useEffect(() => {
-    let isCancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const { html } = await renderMarkdown(markdownContent, {
-          assetBaseUrl: apiBaseUrl,
-        });
-        if (!isCancelled) {
-          setPreviewHtml(html);
-        }
-      } catch (error) {
-        console.error('プレビュー生成エラー:', error);
-      }
-    }, 150);
-
-    return () => {
-      isCancelled = true;
-      clearTimeout(timer);
-    };
-  }, [markdownContent, apiBaseUrl]);
-
-  useEffect(() => {
-    void loadPele();
-  }, []);
-
-  useEffect(() => {
-    if (previewContainerRef.current) {
-      void renderAllMermaidBlocks(previewContainerRef.current);
-      void renderAllMathBlocks(previewContainerRef.current);
-    }
-  }, [previewHtml, activeTab]);
+  // 狭い画面の「編集」のタブでは、プレビューが隠れるため、変換と描画を止める。
+  const isNarrowLayout = useNarrowLayout();
+  const { html: previewHtml, containerRef: previewContainerRef } =
+    useMarkdownPreview({
+      markdown: markdownContent,
+      apiBaseUrl,
+      enabled: !isNarrowLayout || activeTab === 'preview',
+    });
 
   /**
    * 手動入力された認可トークンを検証・保存して適用するハンドラー。
@@ -1382,7 +1357,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
               {title || '無題のドキュメント'}
             </h1>
             <article
-              className="prose max-w-none text-neutral-200 prose-invert prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-table:overflow-x-auto prose-img:rounded-lg [&>h1:first-child]:hidden"
+              className={PREVIEW_ARTICLE_CLASS}
               dangerouslySetInnerHTML={{ __html: previewHtml }}
             />
           </div>
