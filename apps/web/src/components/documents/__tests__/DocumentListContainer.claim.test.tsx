@@ -73,6 +73,8 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
   let claimed: { id: string; editToken: string }[];
   /** 保存の要求へ返す状態コード。 */
   let claimStatus: number;
+  /** 保存の要求に応答する前に待つ処理。 */
+  let beforeClaimResponse: () => Promise<void>;
 
   beforeEach(() => {
     clearTagCandidates();
@@ -80,6 +82,7 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
     window.history.replaceState(null, '', '/documents?mine=1');
     claimed = [];
     claimStatus = 200;
+    beforeClaimResponse = async () => {};
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal(
       'fetch',
@@ -91,6 +94,7 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
         if (claimPath) {
           const { editToken } = JSON.parse(String(init?.body));
           claimed.push({ id: claimPath[1], editToken });
+          await beforeClaimResponse();
           return new Response(JSON.stringify({ id: claimPath[1] }), {
             status: claimStatus,
           });
@@ -182,6 +186,31 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
         ([input]) => new URL(String(input)).searchParams.get('mine') === 'true',
       ),
     ).toBe(true);
+  });
+
+  it('保存の間に絞り込みが変わった場合は、変わった後の絞り込みで一覧を取り直すことに成功。', async () => {
+    let finishClaim: () => void = () => {};
+    beforeClaimResponse = () =>
+      new Promise<void>((resolve) => {
+        finishClaim = resolve;
+      });
+    await renderWithLocalDocuments([documentId('a')]);
+    await claimAll();
+    await act(async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&tag=rust');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockClear();
+
+    await act(async () => {
+      finishClaim();
+    });
+
+    const mineRequest = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.searchParams.get('mine') === 'true');
+    expect(mineRequest?.searchParams.get('tag')).toBe('rust');
   });
 
   it('1 件も保存できなかった場合は、失敗を知らせ、案内を残すことに成功。', async () => {

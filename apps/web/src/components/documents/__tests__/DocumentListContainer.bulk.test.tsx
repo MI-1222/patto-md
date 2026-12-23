@@ -221,6 +221,30 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     expect(selectButton('b').getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('検索で隠れた文書は、選択の件数に含めず、検索を解くと選択に戻る。', async () => {
+    await renderList([item('a'), item('b')]);
+    await toggle('a');
+    await toggle('b');
+    const input = container.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!;
+    /** 検索欄の値を変える。 */
+    const search = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+    await search('文書 a');
+    expect(bar().textContent).toContain('1 件を選択中');
+
+    await search('');
+    expect(bar().textContent).toContain('2 件を選択中');
+  });
+
   it('管理できない文書を含む選択では、整理、再公開、削除を押せず、ダウンロードは押せる。', async () => {
     window.history.replaceState(null, '', '/documents');
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
