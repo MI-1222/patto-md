@@ -3,6 +3,7 @@ import {
   renderMermaidToSvg,
   openMermaidModal,
 } from '../../lib/mermaid/renderer';
+import { useTransientValue } from '../../lib/ui/useTransientValue';
 
 /** `MermaidBlock` コンポーネントのプロパティ定義。 */
 export interface MermaidBlockProps {
@@ -24,7 +25,12 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
   /** 原本コードの表示トグル状態。 */
   const [isShowingCode, setIsShowingCode] = useState<boolean>(false);
   /** コピー完了フィードバックの表示状態。 */
-  const [copied, setCopied] = useState<boolean>(false);
+  const {
+    value: copiedState,
+    show: showCopied,
+    clear: clearCopied,
+  } = useTransientValue<true>(1500);
+  const copied = copiedState !== null;
 
   /** 前後の空白を除去したMermaidコード文字列。 */
   const trimmedCode = code.trim();
@@ -65,10 +71,9 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(trimmedCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      showCopied(true);
     } catch {
-      setCopied(false);
+      clearCopied();
     }
   };
 

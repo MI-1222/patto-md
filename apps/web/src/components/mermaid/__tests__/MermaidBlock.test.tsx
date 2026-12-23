@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MermaidBlock } from '../MermaidBlock';
@@ -50,6 +50,8 @@ describe('MermaidBlock', () => {
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('「拡大」ボタンで開いたモーダルを閉じると、そのボタンへフォーカスを戻す。', async () => {
@@ -70,5 +72,33 @@ describe('MermaidBlock', () => {
     });
 
     expect(document.activeElement).toBe(zoomButton);
+  });
+
+  it('原本コードをコピーすると、1.5 秒間だけ完了を表示する。', async () => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
+    await act(async () => {
+      root.render(<MermaidBlock code={'flowchart TD\n  A --> B'} />);
+    });
+    await waitForZoomButton(container);
+    const copyButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'コピー',
+    )!;
+
+    vi.useFakeTimers();
+    await act(async () => {
+      copyButton.click();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(1499);
+    });
+    expect(copyButton.textContent).toBe('コピー完了');
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(copyButton.textContent).toBe('コピー');
   });
 });

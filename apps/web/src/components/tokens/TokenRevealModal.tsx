@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { CreatePatResponse } from '@patto-md/shared';
 import { formatDate } from '../../lib/format/dateTime';
+import { useTransientValue } from '../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
 import { ClientSetupGuide } from './ClientSetupGuide';
 
@@ -22,7 +23,9 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
   token,
   onClose,
 }) => {
-  const [isCopied, setIsCopied] = useState<boolean>(false);
+  const { value: copiedState, show: showCopied } =
+    useTransientValue<true>(3000);
+  const isCopied = copiedState !== null;
   const [copyError, setCopyError] = useState<string | null>(null);
 
   /**
@@ -33,9 +36,8 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(token.token);
-      setIsCopied(true);
+      showCopied(true);
       setCopyError(null);
-      setTimeout(() => setIsCopied(false), 3000);
     } catch {
       const inputEl = document.getElementById(
         'revealed-token-input',

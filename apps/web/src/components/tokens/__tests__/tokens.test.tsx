@@ -34,6 +34,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
   });
 
   describe('TokenList コンポーネント', () => {
@@ -419,6 +420,35 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it('コピー完了の表示は、3 秒後に戻る。', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockResolvedValue(undefined) },
+        configurable: true,
+      });
+      await act(async () => {
+        root.render(
+          <TokenRevealModal token={mockCreatedToken} onClose={vi.fn()} />,
+        );
+      });
+      const copyButton = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent === 'コピー',
+      )!;
+
+      vi.useFakeTimers();
+      await act(async () => {
+        copyButton.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(2999);
+      });
+      expect(copyButton.textContent).toBe('コピー完了');
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(copyButton.textContent).toBe('コピー');
+    });
+
     it('クリップボードコピー失敗時に手動コピーを促すエラー案内が表示される。', async () => {
       Object.defineProperty(navigator, 'clipboard', {
         value: {
@@ -784,6 +814,41 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       );
       expect(installCopyBtn?.textContent).toBe('コピー');
       expect(loginCopyBtn?.textContent).toBe('コピー完了');
+    });
+
+    it('同じボタンを続けて押すと、押し直した時点から 3 秒間、完了を表示する。', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: vi.fn().mockResolvedValue(undefined) },
+        configurable: true,
+      });
+      await act(async () => {
+        root.render(
+          <ClientSetupGuide apiBaseUrl="https://api.patto.example.com" />,
+        );
+      });
+      const copyButton = container.querySelector<HTMLButtonElement>(
+        'button[title="インストールコマンドをコピー"]',
+      )!;
+
+      vi.useFakeTimers();
+      await act(async () => {
+        copyButton.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+      await act(async () => {
+        copyButton.click();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(2999);
+      });
+      expect(copyButton.textContent).toBe('コピー完了');
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(copyButton.textContent).toBe('コピー');
     });
 
     it('接続先 API の URL の末尾のスラッシュを除いてコマンドへ埋め込むこと。', async () => {
