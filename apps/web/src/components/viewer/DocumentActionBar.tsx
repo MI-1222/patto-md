@@ -195,8 +195,16 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   onRenew,
   onDelete,
 }) => {
-  const [feedbackTarget, setFeedbackTarget] = useState<FeedbackTarget>(null);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  /**
+   * 表示中の通知。対象のボタンと文言を持つ。通知が無ければ `null`。
+   * 同じ文言を入れ直すまでの間は、対象を保ったまま文言だけを `null` にする。
+   */
+  const [feedback, setFeedback] = useState<{
+    target: FeedbackTarget;
+    message: string | null;
+  } | null>(null);
+  const feedbackTarget = feedback?.target ?? null;
+  const feedbackMessage = feedback?.message ?? null;
   const [tokenRole, setTokenRole] = useState<DocumentTokenRole>(null);
   const [isMounted, setIsMounted] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -212,18 +220,15 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     ownerUserId && ownerProvider ? { ownerUserId, ownerProvider } : null,
   );
   const [isClaiming, setIsClaiming] = useState(false);
-  const [showLoginModal, setShowLoginModal] = useState(false);
+  /** 開いているモーダル。同時に開くのは 1 つ。 */
+  const [openDialog, setOpenDialog] = useState<
+    'organize' | 'renew' | 'delete' | 'login' | null
+  >(null);
   /** 実行中のダウンロード。実行中は、どちらのダウンロードも受け付けない。 */
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   /** 本文が、同梱できる添付の画像を参照しているか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
   const [hasArchivableImages, setHasArchivableImages] = useState(false);
 
-  /** 整理のモーダルを開いているか。 */
-  const [showOrganize, setShowOrganize] = useState(false);
-  /** 再公開のモーダルを出しているか。 */
-  const [showRenew, setShowRenew] = useState(false);
-  /** 削除のモーダルを出しているか。 */
-  const [showDelete, setShowDelete] = useState(false);
   /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
   const [isAuthResolved, setIsAuthResolved] = useState(false);
   /**
@@ -251,14 +256,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
    */
   useEffect(() => {
     const dialog = loginDialogRef.current;
-    if (!showLoginModal || !dialog) {
+    if (openDialog !== 'login' || !dialog) {
       return;
     }
     if (!dialog.open) {
       dialog.showModal();
     }
     firstLoginLinkRef.current?.focus();
-  }, [showLoginModal]);
+  }, [openDialog]);
 
   /**
    * ログインのモーダルの `close` イベントで、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。
@@ -267,7 +272,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
    * Safari はクリックしたボタンへフォーカスを移さず、ブラウザの既定の復帰に頼れないため、明示的に戻す。
    */
   const handleLoginDialogClose = useCallback(() => {
-    setShowLoginModal(false);
+    setOpenDialog(null);
     claimButtonRef.current?.focus();
   }, []);
 
@@ -410,18 +415,16 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     (target: FeedbackTarget, message: string) => {
       const hideFeedback = () => {
         feedbackMessageRef.current = null;
-        setFeedbackTarget(null);
-        setFeedbackMessage(null);
+        setFeedback(null);
       };
       const showMessage = () => {
         feedbackMessageRef.current = message;
-        setFeedbackMessage(message);
+        setFeedback({ target, message });
         feedbackTimeout.schedule(hideFeedback, FEEDBACK_DISPLAY_MS);
       };
 
-      setFeedbackTarget(target);
       if (feedbackMessageRef.current === message) {
-        setFeedbackMessage(null);
+        setFeedback({ target, message: null });
         feedbackTimeout.schedule(showMessage, LIVE_REGION_REANNOUNCE_DELAY_MS);
         return;
       }
@@ -575,7 +578,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     if (onRenew) {
       onRenew();
     } else {
-      setShowRenew(true);
+      setOpenDialog('renew');
     }
   }, [onRenew]);
 
@@ -584,14 +587,14 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     if (onDelete) {
       onDelete();
     } else {
-      setShowDelete(true);
+      setOpenDialog('delete');
     }
   }, [onDelete]);
 
   /** 匿名ドキュメントの所有権をアカウントへ移譲するハンドラー。 */
   const handleClaim = useCallback(async () => {
     if (!currentUser) {
-      setShowLoginModal(true);
+      setOpenDialog('login');
       return;
     }
 
@@ -728,7 +731,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                 {canOrganize && (
                   <button
                     type="button"
-                    onClick={() => setShowOrganize(true)}
+                    onClick={() => setOpenDialog('organize')}
                     className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
                     title="フォルダへの移動とタグの付け替え"
                   >
@@ -944,7 +947,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
        * 整理のモーダルは、`document.body` へ描画する。
        * このバーは `backdrop-filter` を持つため、その中の `fixed` の要素は画面ではなくバーを基準にしてしまう。
        */}
-      {showOrganize &&
+      {openDialog === 'organize' &&
         organizeTarget &&
         createPortal(
           <Suspense fallback={MODAL_LOADING_FALLBACK}>
@@ -952,7 +955,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               document={organizeTarget}
               token={getDocumentTokens(documentId)?.editToken ?? null}
               isSignedIn={isAuthResolved ? currentUser !== null : null}
-              onClose={() => setShowOrganize(false)}
+              onClose={() => setOpenDialog(null)}
               onOrganized={() => window.location.reload()}
             />
           </Suspense>,
@@ -960,7 +963,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         )}
 
       {/* 再公開と削除のモーダルも、整理と同じ理由で `document.body` へ描画する。 */}
-      {showRenew &&
+      {openDialog === 'renew' &&
         createPortal(
           <Suspense fallback={MODAL_LOADING_FALLBACK}>
             <DocumentRenewModal
@@ -968,19 +971,19 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               token={getDocumentTokens(documentId)?.editToken ?? null}
               // 所有者のいる文書だけ、無期限にできる。
               allowNever={claimedOwner !== null || isSessionOwner}
-              onClose={() => setShowRenew(false)}
+              onClose={() => setOpenDialog(null)}
               onRenewed={() => window.location.reload()}
             />
           </Suspense>,
           document.body,
         )}
-      {showDelete &&
+      {openDialog === 'delete' &&
         createPortal(
           <Suspense fallback={MODAL_LOADING_FALLBACK}>
             <DocumentDeleteModal
               document={{ id: documentId, title }}
               token={getDocumentTokens(documentId)?.editToken ?? null}
-              onClose={() => setShowDelete(false)}
+              onClose={() => setOpenDialog(null)}
               onDeleted={() => {
                 // 削除した文書の、このブラウザの記録を消す。
                 removeDocumentTokens(documentId);
@@ -993,7 +996,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           document.body,
         )}
 
-      {showLoginModal && (
+      {openDialog === 'login' && (
         <dialog
           ref={loginDialogRef}
           aria-labelledby={LOGIN_MODAL_TITLE_ID}

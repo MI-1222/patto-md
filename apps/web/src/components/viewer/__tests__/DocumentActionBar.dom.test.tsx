@@ -1291,6 +1291,25 @@ describe('DocumentActionBar の文書の整理', () => {
     ).toBe('メモ');
   });
 
+  it('整理のモーダルを閉じると、モーダルが消える。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    stubApi({ user: null });
+    await renderBar();
+    const organize = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => getVisibleLabel(candidate) === '整理',
+    );
+    await act(async () => organize!.click());
+
+    const cancel = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button',
+      ),
+    ).find((candidate) => candidate.textContent === 'キャンセル');
+    await act(async () => cancel!.click());
+
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('共同編集のトークンだけでは、「整理」を出さない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { modifyToken: MODIFY_TOKEN });
     stubApi({ user: null });
