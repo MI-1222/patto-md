@@ -287,6 +287,31 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(2);
   });
 
+  it('一覧を取り直している間と、取り直しに失敗した後も、直前の選択肢と移動先を残す。', async () => {
+    mockedMoveFolder.mockRejectedValue(new ApiError('競合しました。', 409));
+    await render();
+    await choose('sib');
+    let fail!: (error: Error) => void;
+    mockedFetchOwnedFolders.mockReturnValue(
+      new Promise<FolderListItem[]>((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    await act(async () => {
+      find('form').dispatchEvent(
+        new Event('submit', { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('sib');
+    expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain('読み込んでいます');
+
+    await act(async () => fail(new Error('取り直しに失敗しました。')));
+
+    expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('sib');
+    expect(container.textContent).toContain('取り直しに失敗しました。');
+  });
+
   it('API が確認を求めたときは、API の件数で警告を出し、確認後に確認付きで送り直す。', async () => {
     mockedMoveFolder
       .mockRejectedValueOnce(new FolderConfirmRequiredError('確認が必要。', 4))

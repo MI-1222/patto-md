@@ -12,6 +12,8 @@ export type OwnedFoldersStatus = AsyncResourceState<FolderListItem[]>['status'];
 export interface OwnedFoldersResult {
   /** 自分のフォルダの一覧。読み込めるまでは空。取り直しの間と失敗では、直前の一覧を残す。 */
   folders: FolderListItem[];
+  /** 一度でも読み込めたか。偽の間の `folders` は、0 件ではなく未取得。 */
+  hasLoaded: boolean;
   /** 読み込みの状態。 */
   status: OwnedFoldersStatus;
   /** 読み込みに失敗したときの例外。失敗していなければ `null`。 */
@@ -47,6 +49,7 @@ export function useOwnedFolders(
 
   return {
     folders: data ?? NO_FOLDERS,
+    hasLoaded: data !== undefined,
     status: state.status,
     error: state.status === 'error' ? state.error : null,
     retry,

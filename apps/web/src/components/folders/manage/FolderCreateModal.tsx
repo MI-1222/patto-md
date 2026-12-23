@@ -11,10 +11,9 @@ import {
   generateRandomFolderSlug,
   MAX_FOLDER_TITLE_LENGTH,
   type FolderCreateResponse,
-  type FolderListItem,
   type FolderVisibility,
 } from '@patto-md/shared';
-import { createFolder, fetchOwnedFolders } from '../../../lib/api/folderAdmin';
+import { createFolder } from '../../../lib/api/folderAdmin';
 import {
   validateFolderCreateForm,
   type FolderFormErrors,
@@ -25,6 +24,7 @@ import {
   describeParentOptionReason,
 } from '../../../lib/folders/folderManage';
 import { FOLDER_VISIBILITY_LABELS } from '../../../lib/folders/folderView';
+import { useOwnedFolders } from '../useOwnedFolders';
 
 /** フォルダの作成モーダルの `props` 定義。 */
 export interface FolderCreateModalProps {
@@ -60,12 +60,34 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
   onClose,
   onCreated,
 }) => {
-  const [folders, setFolders] = useState<FolderListItem[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const [parentId, setParentId] = useState<string | null>(initialParentId);
-  /** 初めの親が一覧に無かったために、最上位へ戻したときの知らせ。 */
-  const [parentNotice, setParentNotice] = useState<string | null>(null);
+  const {
+    folders: ownedFolders,
+    hasLoaded,
+    status,
+    error: fetchError,
+    retry,
+  } = useOwnedFolders(apiBaseUrl, true);
+  /** 読み込めるまでは `null`。 */
+  const folders = hasLoaded ? ownedFolders : null;
+  const loadError =
+    status !== 'error'
+      ? null
+      : fetchError instanceof Error && fetchError.message
+        ? fetchError.message
+        : 'フォルダ一覧の取得に失敗しました。';
+  const [chosenParentId, setParentId] = useState<string | null>(
+    initialParentId,
+  );
+  /** 初めの親が、読み込んだ一覧に無いか。 */
+  const isInitialParentMissing =
+    folders !== null &&
+    initialParentId !== null &&
+    !folders.some((item) => item.id === initialParentId);
+  /** 送る親の ID。初めの親が一覧に無いときは、最上位として扱う。 */
+  const parentId =
+    isInitialParentMissing && chosenParentId === initialParentId
+      ? null
+      : chosenParentId;
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [visibility, setVisibility] = useState<FolderVisibility>('public');
@@ -74,36 +96,6 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadError(null);
-    fetchOwnedFolders(apiBaseUrl)
-      .then((items) => {
-        if (cancelled) return;
-        setFolders(items);
-        if (
-          initialParentId !== null &&
-          !items.some((item) => item.id === initialParentId)
-        ) {
-          setParentId(null);
-          setParentNotice(
-            '指定された親のフォルダが見つからないため、最上位を選んでいます。',
-          );
-        }
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setLoadError(
-          error instanceof Error && error.message
-            ? error.message
-            : 'フォルダ一覧の取得に失敗しました。',
-        );
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiBaseUrl, loadAttempt, initialParentId]);
 
   useEffect(() => {
     titleRef.current?.focus();
@@ -264,16 +256,16 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 {loadError}
                 <button
                   type="button"
-                  onClick={() => setLoadAttempt((count) => count + 1)}
+                  onClick={retry}
                   className="ml-2 underline"
                 >
                   もう一度読み込む
                 </button>
               </p>
             )}
-            {parentNotice && (
+            {isInitialParentMissing && (
               <p role="status" className="mt-1 text-xs text-amber-300">
-                {parentNotice}
+                指定された親のフォルダが見つからないため、最上位を選んでいます。
               </p>
             )}
             {parentProblem && (

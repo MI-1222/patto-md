@@ -65,12 +65,18 @@ describe('自分のフォルダの取得 (`useOwnedFolders`)', () => {
     const error = new Error('失敗');
     fetchOwnedFolders.mockRejectedValueOnce(error);
     await render(true);
-    expect(result).toMatchObject({ folders: [], status: 'error', error });
+    expect(result).toMatchObject({
+      folders: [],
+      hasLoaded: false,
+      status: 'error',
+      error,
+    });
 
     await act(async () => result.retry());
 
     expect(result).toMatchObject({
       folders: FOLDERS,
+      hasLoaded: true,
       status: 'loaded',
       error: null,
     });

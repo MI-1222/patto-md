@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
-import type { FolderListItem } from '@patto-md/shared';
 import {
   FolderConfirmRequiredError,
-  fetchOwnedFolders,
   moveFolder,
 } from '../../../lib/api/folderAdmin';
 import {
@@ -12,6 +10,7 @@ import {
   planMove,
   type MovePlanDescription,
 } from '../../../lib/folders/folderManage';
+import { useOwnedFolders } from '../useOwnedFolders';
 
 /** フォルダの移動モーダルの `props` 定義。 */
 export interface FolderMoveModalProps {
@@ -49,9 +48,21 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   onClose,
   onMoved,
 }) => {
-  const [folders, setFolders] = useState<FolderListItem[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loadAttempt, setLoadAttempt] = useState(0);
+  const {
+    folders: ownedFolders,
+    hasLoaded,
+    status,
+    error: fetchError,
+    retry,
+  } = useOwnedFolders(apiBaseUrl, true);
+  /** 読み込めるまでは `null`。取り直しの間は、直前の一覧を使う。 */
+  const folders = hasLoaded ? ownedFolders : null;
+  const loadError =
+    status !== 'error'
+      ? null
+      : fetchError instanceof Error && fetchError.message
+        ? fetchError.message
+        : 'フォルダ一覧の取得に失敗しました。';
   /** 選んだ移動先。まだ選んでいない間は `undefined` で、今の親を使う。 */
   const [chosenParentId, setChosenParentId] = useState<
     string | null | undefined
@@ -63,26 +74,6 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadError(null);
-    fetchOwnedFolders(apiBaseUrl)
-      .then((items) => {
-        if (!cancelled) setFolders(items);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setLoadError(
-          error instanceof Error && error.message
-            ? error.message
-            : 'フォルダ一覧の取得に失敗しました。',
-        );
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiBaseUrl, loadAttempt]);
 
   useEffect(() => {
     /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
@@ -153,7 +144,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
             : 'フォルダの移動に失敗しました。',
         );
         // 競合や移動先の削除で失敗した可能性があるため、最新の一覧に取り直す。
-        setLoadAttempt((count) => count + 1);
+        retry();
       }
       setIsSubmitting(false);
       return;
@@ -199,11 +190,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
           {loadError !== null && (
             <p role="alert" className="text-sm text-red-400">
               {loadError}
-              <button
-                type="button"
-                onClick={() => setLoadAttempt((count) => count + 1)}
-                className="ml-2 underline"
-              >
+              <button type="button" onClick={retry} className="ml-2 underline">
                 もう一度読み込む
               </button>
             </p>
