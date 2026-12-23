@@ -48,12 +48,7 @@ import {
   downloadDocumentsArchive,
 } from '../../lib/documents/bulkDownload';
 import { saveBlob } from '../../lib/download/saveBlob';
-import {
-  FilterIcon,
-  FolderIcon,
-  SearchIcon,
-  UserCheckIcon,
-} from '../svg/ActionIcons';
+import { FilterIcon, SearchIcon } from '../svg/ActionIcons';
 import { FolderCreateModal } from '../folders/manage/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { BulkActionBar } from './bulk/BulkActionBar';
@@ -78,7 +73,13 @@ import { OwnedFolderTree } from './OwnedFolderTree';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { TagFilterChips } from '../tags/TagFilterChips';
 import { TagFilterModal } from '../tags/TagFilterModal';
-import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
+import { FolderScopeBar } from './FolderScopeBar';
+import { UnclaimedBanner } from './UnclaimedBanner';
+import { DocumentListPagination } from './DocumentListPagination';
+import {
+  DocumentListEmptyState,
+  NoSearchMatch,
+} from './DocumentListEmptyState';
 
 /** 一括の操作のモーダルの種類と、対象の文書。 */
 type BulkAction =
@@ -1137,46 +1138,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           <TagFilterChips filter={tagFilter} onChange={handleTagFilterApply} />
 
           {isFolderActive && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1 rounded-lg border border-blue-500/50 bg-blue-500/10 py-1 pr-1 pl-2.5 text-blue-300">
-                <span>フォルダ: {selectedFolderTitle}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleFolderScopeChange({ folder: '', descendants: false })
-                  }
-                  aria-label="フォルダの絞り込みを解除"
-                  className="rounded px-1 text-blue-300/80 hover:text-blue-100"
-                >
-                  ✕
-                </button>
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  handleFolderScopeChange({
-                    folder: folderScope.folder,
-                    descendants: !folderScope.descendants,
-                  })
-                }
-                disabled={isLoading}
-                aria-pressed={folderScope.descendants}
-                className={`inline-flex items-center rounded-lg border px-2.5 py-1 transition-colors disabled:cursor-wait ${
-                  folderScope.descendants
-                    ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
-                    : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                子孫のフォルダも含める
-              </button>
-              <a
-                href={buildFolderPath(folderScope.folder)}
-                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2.5 py-1 text-neutral-300 transition-colors hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
-              >
-                <FolderIcon className="size-3.5 text-neutral-500" />
-                フォルダのページを開く
-              </a>
-            </div>
+            <FolderScopeBar
+              title={selectedFolderTitle}
+              scope={folderScope}
+              disabled={isLoading}
+              onChange={handleFolderScopeChange}
+            />
           )}
 
           {activeModal?.kind === 'tagFilter' && (
@@ -1241,174 +1208,31 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           )}
 
           {activeTab === 'mine' && currentUser && unclaimedDocs.length > 0 && (
-            <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 sm:p-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <div className="mt-0.5 rounded-lg bg-blue-500/20 p-2 text-blue-400">
-                    <UserCheckIcon className="size-5" />
-                  </div>
-                  <div className="space-y-1">
-                    <h2 className="text-sm font-semibold text-neutral-100">
-                      この端末で作成された未保存のドキュメント（
-                      {unclaimedDocs.length}件）
-                    </h2>
-                    <p className="text-xs text-neutral-400">
-                      このブラウザに保存されている投稿履歴をログイン中のアカウントに統合すると、他端末からも管理できるようになります。
-                    </p>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {unclaimedDocs.slice(0, 5).map((doc) => (
-                        <a
-                          key={doc.id}
-                          href={`/p/${doc.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded bg-neutral-900/60 px-2 py-0.5 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white"
-                          title={doc.title}
-                        >
-                          <span className="max-w-30 truncate">{doc.title}</span>
-                        </a>
-                      ))}
-                      {unclaimedDocs.length > 5 && (
-                        <span className="self-center text-[11px] text-neutral-500">
-                          他 {unclaimedDocs.length - 5} 件
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleBatchClaim}
-                  disabled={isClaimingAll}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
-                >
-                  {isClaimingAll ? (
-                    <>
-                      <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      <span>アカウントに統合中...</span>
-                    </>
-                  ) : (
-                    <span>すべてアカウントに保存</span>
-                  )}
-                </button>
-              </div>
-            </div>
+            <UnclaimedBanner
+              documents={unclaimedDocs}
+              isClaiming={isClaimingAll}
+              onClaimAll={handleBatchClaim}
+            />
           )}
 
           {isLoading ? (
             <DocumentListSkeleton />
           ) : isDataStale ? null : items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
-              <p className="text-sm font-medium text-neutral-300">
-                {isTagActive
-                  ? 'タグの条件に一致するドキュメントはありません。'
-                  : isExpiryActive && folderScope.expiry === 'approaching'
-                    ? '期限が近いドキュメントはありません。'
-                    : isExpiryActive && folderScope.expiry === 'grace'
-                      ? '猶予期間中のドキュメントはありません。'
-                      : isFolderActive
-                        ? 'このフォルダには、表示できるドキュメントがありません。'
-                        : activeTab === 'mine'
-                          ? 'このブラウザから公開されたドキュメントはありません。'
-                          : '現在公開されているドキュメントはありません。'}
-              </p>
-              {isTagActive ? (
-                <button
-                  type="button"
-                  onClick={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
-                  className="mt-3 text-xs text-blue-400 hover:underline"
-                >
-                  絞り込みを解除
-                </button>
-              ) : isExpiryActive ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleExpiryChange(
-                      folderScope.expiry as Exclude<DocumentListExpiry, ''>,
-                    )
-                  }
-                  className="mt-3 text-xs text-blue-400 hover:underline"
-                >
-                  絞り込みを解除
-                </button>
-              ) : isFolderActive ? (
-                <p className="mt-1 text-xs text-neutral-500">
-                  {folderScope.descendants
-                    ? 'このフォルダと、子孫のフォルダのどちらにも文書がありません。'
-                    : '子フォルダの文書は、「子孫のフォルダも含める」で表示できます。'}
-                </p>
-              ) : (
-                <p className="mt-1 text-xs text-neutral-500">
-                  {activeTab === 'mine'
-                    ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
-                    : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
-                </p>
-              )}
-              {activeTab === 'mine' && !isFolderActive && !isExpiryActive && (
-                <>
-                  <p className="mt-1 text-xs text-neutral-500">
-                    {currentUser
-                      ? 'アカウントに保存されたドキュメントおよびこのブラウザで作成されたドキュメントが表示されます。'
-                      : '※ 投稿履歴はこのブラウザのローカルストレージに保存されます。端末やブラウザを変更すると表示されません。'}
-                  </p>
-                  {!currentUser && (
-                    <div className="mt-4 flex items-center gap-3">
-                      <a
-                        href={buildOAuthLoginUrl(
-                          getApiBaseUrl(),
-                          'github',
-                          typeof window !== 'undefined'
-                            ? window.location.pathname + window.location.search
-                            : '',
-                        )}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800/80 px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
-                      >
-                        <span>GitHubでログイン</span>
-                      </a>
-                      <a
-                        href={buildOAuthLoginUrl(
-                          getApiBaseUrl(),
-                          'discord',
-                          typeof window !== 'undefined'
-                            ? window.location.pathname + window.location.search
-                            : '',
-                        )}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
-                      >
-                        <span>Discordでログイン</span>
-                      </a>
-                    </div>
-                  )}
-                </>
-              )}
-              {!isTagActive && !isFolderActive && !isExpiryActive && (
-                <a
-                  href="/"
-                  className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
-                >
-                  ドキュメントを公開する
-                </a>
-              )}
-            </div>
+            <DocumentListEmptyState
+              isMine={activeTab === 'mine'}
+              isSignedIn={currentUser !== null}
+              isTagActive={isTagActive}
+              activeExpiry={isExpiryActive ? folderScope.expiry : ''}
+              isFolderActive={isFolderActive}
+              includesDescendants={folderScope.descendants}
+              onClearTagFilter={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
+              onToggleExpiry={handleExpiryChange}
+            />
           ) : filteredItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center">
-              <p className="text-sm font-medium text-neutral-300">
-                一致するドキュメントが見つかりませんでした。
-              </p>
-              <p className="mt-1 text-xs text-neutral-500">
-                検索キーワード「{searchQuery}
-                」に合致するドキュメントはありません。
-              </p>
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="mt-3 text-xs text-blue-400 hover:underline"
-              >
-                フィルターをクリア
-              </button>
-            </div>
+            <NoSearchMatch
+              query={searchQuery}
+              onClear={() => setSearchQuery('')}
+            />
           ) : (
             <>
               <BulkActionBar
@@ -1461,34 +1285,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           )}
 
           {(currentPage > 1 || hasNext) && !isLoading && !isDataStale && (
-            <div className="flex items-center justify-between border-t border-neutral-800 pt-6">
-              <div className="text-xs text-neutral-400">
-                <span className="font-mono text-neutral-200">
-                  {currentPage}
-                </span>{' '}
-                ページ目
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => handlePageChange(currentPage - 1)}
-                  className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40 disabled:hover:bg-neutral-900/60"
-                >
-                  前へ
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!hasNext}
-                  onClick={() => handlePageChange(currentPage + 1)}
-                  className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40 disabled:hover:bg-neutral-900/60"
-                >
-                  次へ
-                </button>
-              </div>
-            </div>
+            <DocumentListPagination
+              page={currentPage}
+              hasNext={hasNext}
+              onChange={handlePageChange}
+            />
           )}
         </div>
       </div>
