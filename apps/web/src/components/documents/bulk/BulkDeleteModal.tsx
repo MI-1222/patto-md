@@ -33,7 +33,8 @@ export interface BulkDeleteModalProps {
 /**
  * 選んだ文書を、まとめて削除する確認のモーダル。
  *
- * 削除は 1 件ずつ API を呼ぶ。一部が失敗した場合は、失敗した文書を一覧で示し、その分だけをやり直せる。
+ * 削除は文書ごとに API を呼ぶ (同時に `DEFAULT_BULK_CONCURRENCY` 件まで)。
+ * 一部が失敗した場合は、失敗した文書を一覧で示し、その分だけをやり直せる。
  * 削除した文書の、このブラウザのトークンと記録も消す。元に戻せないため、開いたら「キャンセル」へフォーカスを移す。
  */
 export const BulkDeleteModal: FC<BulkDeleteModalProps> = ({

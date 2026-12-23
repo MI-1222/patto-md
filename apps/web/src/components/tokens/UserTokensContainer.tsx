@@ -25,7 +25,7 @@ import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 export interface UserTokensContainerProps {
   /** APIベースURL(省略時は `getApiBaseUrl()` を使用)。 */
   apiBaseUrl?: string;
-  /** SSR側で解決された認証中ユーザー(任意)。 */
+  /** 呼び出し側が取得済みの認証中ユーザー(任意)。 */
   initialUser?: AuthUser | null;
 }
 

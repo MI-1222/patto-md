@@ -69,7 +69,7 @@ export interface ExecutePublishPipelineParams {
 /**
  * Direct Uploadおよびドキュメント確定コミットの全体パイプラインを実行する。
  *
- * ブラウザ、API、R2 の間のやり取りを次の図に示す。上限は、圧縮後の 1 ファイルの大きさと、合計の 30MB である。
+ * ブラウザ、API、R2 の間のやり取りを次の図に示す。上限は、圧縮後の 1 ファイルの大きさと、合計の 30MiB である。
  *
  * ```mermaid
  * sequenceDiagram
@@ -101,7 +101,7 @@ export interface ExecutePublishPipelineParams {
  * @returns 確定コミットレスポンス。
  * @throws {Error} Markdown ファイルか照合の結果が無い場合、照合の結果が古い場合、制約に違反するファイルがある場合、
  *   `allowIncompletePublish` を指定せずに未解決の画像がある場合、圧縮後の画像が 1 ファイルの上限を超える場合、
- *   アップロードの合計が 30MB を超える場合。
+ *   アップロードの合計が 30MiB を超える場合。
  * @throws {ImageMetadataError} 画像のメタデータを取り除けない場合。
  * @throws {ApiError} 署名の発行、R2 への転送、確定の要求のいずれかに失敗した場合。
  */

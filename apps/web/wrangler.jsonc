@@ -13,7 +13,8 @@
     // デプロイ環境のAPI URL。
     // 未指定時はローカルデフォルト、またはCI/CDから注入される。
     "PUBLIC_API_URL": "",
-    // `1` のとき、閲覧ページ (`/p/<id>`) を、Astro で描画せず、静的な殻と API のメタデータだけで返す。
+    // `1` のとき、閲覧ページ (`/p/<id>`) とフォルダのページ (`/f/<slug>`) を、Astro で描画せず、
+    // 静的な HTML と API のメタデータだけで返す。
     // 空のままなら、従来どおり Astro で描画する。
     "VIEWER_SHELL": "",
     "PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFtzKVZTVyT1-Gnc"

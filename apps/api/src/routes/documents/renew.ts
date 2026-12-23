@@ -29,7 +29,7 @@ import { parseJsonBody, errorBody } from '../../lib/http/responses.ts';
 /**
  * 文書の再公開 (`POST /api/documents/:id/renew`) のルーター。
  *
- * 特権 `edit` トークン保持者のみ実行可能。
+ * 実行には `edit` の権限 (`edit` トークン、所有者のセッション、所有者の PAT のいずれか) が要る。
  * 同時編集中 (貸出が有効な間) は、何も変更せず 409 を返す。
  * 現在時刻を起点に指定プリセットから有効期限を再計算し、`status = 'published'` に復帰させる。
  * R2 上の Markdown 本文および添付アセットをコピーして起算日(Creation Time)を更新する。

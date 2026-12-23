@@ -172,14 +172,14 @@ export function resolveUpdateExpiration(params: {
  *
  * 検査の順序と中止する条件を次の図に示す。題名か本文が空の場合は、最初に中止する。
  * OGP 画像は、署名の前に準備する (`ogpImageAllowed` が `false` の場合は作らない)。
- * 上限は、圧縮後の 1 ファイルの大きさと、既存の添付と新しい画像を合わせた 30MB である。
+ * 上限は、圧縮後の 1 ファイルの大きさと、既存の添付と新しい画像を合わせた 30MiB である。
  *
  * ```mermaid
  * flowchart TD
  *   Parse["本文の画像を<br>照合"]
  *   Parse --> Unused{{"未参照の<br>ファイルがある"}}
  *   Unused -->|"はい"| UnusedError["UnreferencedImagesError"]
- *   Unused -->|"いいえ"| Raw{{"追加の合計が<br>100MB 超"}}
+ *   Unused -->|"いいえ"| Raw{{"追加の合計が<br>100MiB 超"}}
  *   Raw -->|"はい"| RawError["Error"]
  *   Raw -->|"いいえ"| Missing{{"許可のない<br>未解決がある"}}
  *   Missing -->|"はい"| MissingError["UnresolvedImagesError"]
@@ -199,8 +199,8 @@ export function resolveUpdateExpiration(params: {
  * @returns ドキュメント更新レスポンス。
  * @throws {UnreferencedImagesError} 本文から参照していない新しい画像がある場合。
  * @throws {UnresolvedImagesError} 本文の画像が見つからず、そのまま保存することが許可されていない場合。
- * @throws {Error} 題名か本文が空の場合、新しいファイルの合計が 100MB を超える場合、
- *   圧縮後の画像が 1 ファイルの上限を超える場合、添付の合計が 30MB を超える場合。
+ * @throws {Error} 題名か本文が空の場合、新しいファイルの合計が 100MiB を超える場合、
+ *   圧縮後の画像が 1 ファイルの上限を超える場合、添付の合計が 30MiB を超える場合。
  * @throws {ImageMetadataError} 画像のメタデータを取り除けない場合。
  * @throws {ApiError} 署名の発行、R2 への転送、更新の要求のいずれかに失敗した場合。
  *   `expectedUpdatedAt` が保存済みの版と食い違う場合は 409。
@@ -265,7 +265,7 @@ export async function executeUpdatePipeline(
     );
   }
 
-  /** 新規追加ファイル (すべて本文が参照している) の生サイズ合計が安全上限(100MB)を超過していないかの事前検証。 */
+  /** 新規追加ファイル (すべて本文が参照している) の生サイズ合計が安全上限(100MiB)を超過していないかの事前検証。 */
   const rawNewFilesSize = newFiles.reduce((sum, file) => sum + file.size, 0);
   if (rawNewFilesSize > MAX_RAW_TOTAL_FILE_SIZE) {
     throw new Error(
