@@ -87,10 +87,14 @@ export const TagSuggestInput: FC<TagSuggestInputProps> = ({
   const isListVisible =
     isOpen && !isComposing && !disabled && suggestions.length > 0;
 
-  // 候補が入れ替わったら、選択を外す。
-  useEffect(() => {
+  /** 選択の位置 (`activeIndex`) が指している候補の一覧。 */
+  const [indexedSuggestions, setIndexedSuggestions] = useState(suggestions);
+
+  // 候補が入れ替わったら、描画の途中で選択を外す。
+  if (indexedSuggestions !== suggestions) {
+    setIndexedSuggestions(suggestions);
     setActiveIndex(-1);
-  }, [suggestions]);
+  }
 
   // 候補を確定した後のカーソルは、値が反映されてから戻す。
   useEffect(() => {

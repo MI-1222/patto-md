@@ -199,6 +199,21 @@ describe('タグの候補つきの入力欄 (`TagSuggestInput`)', () => {
     ).toBe('設計書');
   });
 
+  it('候補が入れ替わったら、選択を外す。', async () => {
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await type('設');
+    await press('ArrowDown');
+    await type('設計');
+
+    expect(options()).toEqual(['設計書']);
+    expect(
+      container.querySelector('[role="option"][aria-selected="true"]'),
+    ).toBeNull();
+    expect(input().getAttribute('aria-activedescendant')).toBeNull();
+  });
+
   it('候補を選んでいない Enter は、入力欄の通常の動作に任せる。', async () => {
     await act(async () => {
       root.render(<Harness />);
