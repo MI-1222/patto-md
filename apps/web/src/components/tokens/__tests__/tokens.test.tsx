@@ -279,6 +279,9 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         scopes: ['documents:read', 'documents:write'],
         expiration: '30days',
       });
+      // 親がダイアログを開いたままでも、発行の後は入力欄を初期値に戻して、続けて使える。
+      expect(input!.value).toBe('');
+      expect(input!.disabled).toBe(false);
     });
 
     it('キャンセル操作または非表示時にフォーム入力状態が初期値にリセットされる。', async () => {

@@ -26,6 +26,7 @@ import {
   REPORT_DETAILS_INPUT_ID,
   REPORT_MODAL_TITLE_ID,
 } from '../../lib/ui/elementIds';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** `ReportModal` コンポーネントのプロパティ定義。 */
 export interface ReportModalProps {
@@ -50,8 +51,13 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
     widgetProps: turnstileProps,
     clear: clearTurnstileToken,
   } = useTurnstileToken();
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const {
+    isSubmitting,
+    error: errorMessage,
+    setError: setErrorMessage,
+    run,
+    finish,
+  } = useSubmitAction('通報の送信に失敗しました。');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   /** 通報モーダルを開くボタン。モーダルを閉じたときにフォーカスを戻す。 */
@@ -157,32 +163,25 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
       return;
     }
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    try {
-      const response = await reportDocument(
+    const outcome = await run(() =>
+      reportDocument(
         documentId,
         {
           reason,
           details: details.trim().length > 0 ? details.trim() : undefined,
         },
         turnstileToken,
-      );
+      ),
+    );
+    if (!outcome) return;
 
-      addReportedDocumentId(documentId);
-      setIsReported(true);
-      setSuccessMessage(response.message || '通報を受け付けました。');
+    addReportedDocumentId(documentId);
+    setIsReported(true);
+    setSuccessMessage(outcome.value.message || '通報を受け付けました。');
+    finish();
 
-      // 1.5秒後にモーダルを自動クローズ。
-      closeTimeout.schedule(() => dialogRef.current?.close(), 1500);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : '通報の送信に失敗しました。';
-      setErrorMessage(message);
-    } finally {
-      setIsSubmitting(false);
-    }
+    // 1.5秒後にモーダルを自動クローズ。
+    closeTimeout.schedule(() => dialogRef.current?.close(), 1500);
   };
 
   return (

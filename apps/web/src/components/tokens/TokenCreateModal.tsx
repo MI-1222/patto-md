@@ -7,6 +7,7 @@ import {
   type TokenExpirationPreset,
   type TokenScope,
 } from '@patto-md/shared';
+import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** トークン新規発行モーダルの `props` 定義。 */
 export interface TokenCreateModalProps {
@@ -56,8 +57,13 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
     'documents:write',
   ]);
   const [expiration, setExpiration] = useState<TokenExpirationPreset>('30days');
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const {
+    isSubmitting,
+    error: errorMessage,
+    setError: setErrorMessage,
+    run,
+    finish,
+  } = useSubmitAction('トークンの発行に失敗しました。');
 
   /** フォーム入力状態およびエラーメッセージを初期値にリセットする。 */
   const resetForm = () => {
@@ -103,25 +109,16 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
     e.preventDefault();
     if (!canSubmit) return;
 
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    try {
-      await onCreateToken({
+    const outcome = await run(() =>
+      onCreateToken({
         name: trimmedName,
         scopes: selectedScopes,
         expiration,
-      });
-      resetForm();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'トークンの発行に失敗しました。',
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
+      }),
+    );
+    if (!outcome) return;
+    resetForm();
+    finish();
   };
 
   return (
