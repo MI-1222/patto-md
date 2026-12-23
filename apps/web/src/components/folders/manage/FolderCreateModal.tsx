@@ -26,6 +26,11 @@ import {
 import { FOLDER_VISIBILITY_LABELS } from '../../../lib/folders/folderView';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { useOwnedFolders } from '../useOwnedFolders';
+import {
+  FOLDER_FORM_INPUT_CLASS,
+  FOLDER_FORM_PRIMARY_BUTTON_CLASS,
+  FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+} from '../../ui/classes';
 
 /** フォルダの作成モーダルの `props` 定義。 */
 export interface FolderCreateModalProps {
@@ -167,9 +172,6 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
     if (outcome) onCreated(outcome.value);
   };
 
-  const inputClass =
-    'mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none';
-
   return (
     <div
       role="dialog"
@@ -214,7 +216,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               disabled={
                 (folders === null && loadError === null) || isSubmitting
               }
-              className={inputClass}
+              className={FOLDER_FORM_INPUT_CLASS}
             >
               <option value="">最上位 (親なし)</option>
               {folders === null && parentId !== null && (
@@ -286,7 +288,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               maxLength={MAX_FOLDER_TITLE_LENGTH}
               disabled={isSubmitting}
               aria-invalid={errors.title ? true : undefined}
-              className={inputClass}
+              className={FOLDER_FORM_INPUT_CLASS}
             />
             {errors.title && (
               <p role="alert" className="mt-1 text-xs text-red-400">
@@ -389,7 +391,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 }}
                 disabled={isSubmitting}
                 aria-invalid={errors.passcode ? true : undefined}
-                className={inputClass}
+                className={FOLDER_FORM_INPUT_CLASS}
               />
               {errors.passcode && (
                 <p role="alert" className="mt-1 text-xs text-red-400">
@@ -410,14 +412,14 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+              className={FOLDER_FORM_SECONDARY_BUTTON_CLASS}
             >
               キャンセル
             </button>
             <button
               type="submit"
               disabled={isSubmitting || isParentUnknown || !!parentProblem}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}
             >
               {isSubmitting ? '作成しています。' : '作成'}
             </button>

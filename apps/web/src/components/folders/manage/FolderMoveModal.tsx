@@ -12,6 +12,10 @@ import {
 } from '../../../lib/folders/folderManage';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { useOwnedFolders } from '../useOwnedFolders';
+import {
+  FOLDER_FORM_PRIMARY_BUTTON_CLASS,
+  FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+} from '../../ui/classes';
 
 /** フォルダの移動モーダルの `props` 定義。 */
 export interface FolderMoveModalProps {
@@ -283,14 +287,14 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+              className={FOLDER_FORM_SECONDARY_BUTTON_CLASS}
             >
               キャンセル
             </button>
             <button
               type="submit"
               disabled={!canSubmit}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}
             >
               {isSubmitting ? '移動しています。' : '移動'}
             </button>

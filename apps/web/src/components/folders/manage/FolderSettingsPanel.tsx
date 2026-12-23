@@ -33,6 +33,11 @@ import {
 } from '../../../lib/folders/folderView';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { FolderTagManager } from './FolderTagManager';
+import {
+  FOLDER_FORM_INPUT_CLASS,
+  FOLDER_FORM_PRIMARY_BUTTON_CLASS,
+  FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+} from '../../ui/classes';
 
 /** フォルダの設定の画面の `props` 定義。 */
 export interface FolderSettingsPanelProps {
@@ -347,8 +352,6 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     values.visibility,
     loaded.parent,
   );
-  const inputClass =
-    'mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none';
   const sectionClass =
     'space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4';
   const errorText = (message: string | undefined) =>
@@ -432,7 +435,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             maxLength={MAX_FOLDER_TITLE_LENGTH}
             disabled={isSaving}
             aria-invalid={shownErrors.title ? true : undefined}
-            className={inputClass}
+            className={FOLDER_FORM_INPUT_CLASS}
           />
           {errorText(shownErrors.title)}
         </div>
@@ -453,7 +456,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             maxLength={MAX_DESCRIPTION_LENGTH}
             disabled={isSaving}
             aria-invalid={shownErrors.description ? true : undefined}
-            className={inputClass}
+            className={FOLDER_FORM_INPUT_CLASS}
           />
           {errorText(shownErrors.description)}
         </div>
@@ -626,7 +629,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               }
               disabled={isSaving}
               aria-invalid={shownErrors.passcode ? true : undefined}
-              className={inputClass}
+              className={FOLDER_FORM_INPUT_CLASS}
             />
             {errorText(shownErrors.passcode)}
           </div>
@@ -693,7 +696,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             placeholder={`空欄なら既定の ${MAX_TAGS_PER_FOLDER} 件`}
             disabled={isSaving}
             aria-invalid={shownErrors.tagLimit ? true : undefined}
-            className={inputClass}
+            className={FOLDER_FORM_INPUT_CLASS}
           />
           <p className="mt-1 text-xs text-neutral-500">
             このフォルダと子孫の文書で使えるタグの種類の上限です。0 から{' '}
@@ -780,14 +783,14 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           type="button"
           onClick={handleReset}
           disabled={!isDirty || isSaving || isDeleting}
-          className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+          className={FOLDER_FORM_SECONDARY_BUTTON_CLASS}
         >
           元に戻す
         </button>
         <button
           type="submit"
           disabled={!isDirty || isSaving || isDeleting}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+          className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}
         >
           {isSaving ? '保存しています。' : '変更を保存'}
         </button>
