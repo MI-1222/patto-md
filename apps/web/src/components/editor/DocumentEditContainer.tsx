@@ -1,13 +1,14 @@
 import { useState, useReducer, useRef, useCallback, type FC } from 'react';
 import { flushSync } from 'react-dom';
 import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
-import { MAX_TITLE_LENGTH, MAX_TOTAL_FILE_SIZE } from '@patto-md/shared';
+import { MAX_TITLE_LENGTH } from '@patto-md/shared';
 import { getDocumentTokens } from '../../lib/storage';
 import { isDocumentModifiedError } from '../../lib/api';
 import { isTokenRejectedError } from '../../lib/api/errors';
 import {
   executeUpdatePipeline,
   type ExistingAttachmentItem,
+  UnreferencedImagesError,
   UnresolvedImagesError,
 } from '../../lib/api/pipeline/update';
 import { useNarrowLayout } from '../../lib/collab/useViewOnlyDevice';
@@ -332,15 +333,6 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       return;
     }
 
-    const totalAttachmentSize =
-      existingAttachments.reduce((sum, att) => sum + att.fileSize, 0) +
-      newFiles.reduce((sum, file) => sum + file.size, 0);
-
-    if (totalAttachmentSize > MAX_TOTAL_FILE_SIZE) {
-      stopWithError('添付ファイルの合計サイズが上限(30MB)を超過しています。');
-      return;
-    }
-
     const tokens = getDocumentTokens(initialDocument.id);
     const token = tokens?.editToken || tokens?.modifyToken;
     if (!token && !isSessionOwner) {
@@ -401,6 +393,12 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         // 編集中の本文は state に残るため、トークンの入力し直しの後に保存を続けられる。
         rejectAuthorization(Boolean(token));
         dispatchSave({ type: 'stopped', errorMessage: null });
+        return;
+      }
+      if (error instanceof UnreferencedImagesError) {
+        stopWithError(
+          `本文から参照していない画像があります。「末尾に挿入」するか、本文の参照を直すか、一覧から削除してから、もう一度保存してください。(${error.fileNames.join('、')})`,
+        );
         return;
       }
       if (error instanceof UnresolvedImagesError) {

@@ -567,6 +567,59 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
     ).rejects.toThrow('添付ファイルの合計サイズが上限(30MB)を超過しています。');
   });
 
+  it('参照していない新しい画像は、生サイズの合計の上限を超えていても、大きさではなく未参照として中止。', async () => {
+    const unused = new File([buildPng()], 'huge.png', { type: 'image/png' });
+    Object.defineProperty(unused, 'size', { value: 101 * 1024 * 1024 });
+
+    await expect(
+      executeUpdatePipeline({
+        documentId: 'slug-test',
+        token: 'token',
+        title: 'タイトル',
+        markdownContent: '# テスト本文',
+        existingAttachments: [],
+        newFiles: [unused],
+      }),
+    ).rejects.toMatchObject({
+      name: 'UnreferencedImagesError',
+      fileNames: ['huge.png'],
+    });
+  });
+
+  it('新しい画像の原本の合計が30MBを超えていても、圧縮後の合計が上限内なら、署名の要求まで進む。', async () => {
+    const { restore } = mockCanvasEncodingEnvironment();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 500 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const names = ['a.png', 'b.png', 'c.png', 'd.png'];
+
+    try {
+      await expect(
+        executeUpdatePipeline({
+          documentId: 'slug-test',
+          token: 'token',
+          title: 'タイトル',
+          markdownContent: names.map((name) => `![図](${name})`).join('\n'),
+          existingAttachments: [],
+          newFiles: names.map(
+            (name) =>
+              new File([buildPng({ idatSize: 8 * 1024 * 1024 })], name, {
+                type: 'image/png',
+              }),
+          ),
+        }),
+      ).rejects.toThrow();
+
+      const signCall = fetchMock.mock.calls.find(([url]) =>
+        String(url).includes('/api/upload/sign'),
+      );
+      expect(signCall).toBeDefined();
+    } finally {
+      restore();
+    }
+  });
+
   it('原本のメタデータを除去できない画像は、署名の前に ImageMetadataError で中止。', async () => {
     vi.stubGlobal('fetch', vi.fn());
 
@@ -582,6 +635,28 @@ describe('ドキュメント更新パイプラインの統合テスト', () => {
         ],
       }),
     ).rejects.toThrow(ImageMetadataError);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('本文から参照していない新しい画像がある場合は、署名の前にファイル名を添えて中止。', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+
+    await expect(
+      executeUpdatePipeline({
+        documentId: 'slug-test',
+        token: 'token',
+        title: 'タイトル',
+        markdownContent: '# テスト\n![使う画像](used.png)',
+        existingAttachments: [],
+        newFiles: [
+          new File([buildPng()], 'used.png', { type: 'image/png' }),
+          new File([buildPng()], 'unused.png', { type: 'image/png' }),
+        ],
+      }),
+    ).rejects.toMatchObject({
+      name: 'UnreferencedImagesError',
+      fileNames: ['unused.png'],
+    });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
