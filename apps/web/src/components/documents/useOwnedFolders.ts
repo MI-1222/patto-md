@@ -36,12 +36,14 @@ export function useOwnedFolders(
   /** 取り直しの要求の回数。増えると取得し直す。 */
   const [attempt, setAttempt] = useState(0);
 
+  // 取得できなくなったら(ログアウトなど)、描画の途中で前の一覧を捨てる。
+  if (!enabled && status !== 'idle') {
+    setFolders([]);
+    setStatus('idle');
+  }
+
   useEffect(() => {
-    if (!enabled) {
-      setFolders([]);
-      setStatus('idle');
-      return;
-    }
+    if (!enabled) return;
     let cancelled = false;
     setStatus('loading');
     fetchOwnedFolders(apiBaseUrl)
