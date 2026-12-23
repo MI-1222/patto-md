@@ -331,6 +331,25 @@ describe('フォルダのタグの管理 (`FolderTagManager`)', () => {
     );
   });
 
+  it('管理するフォルダが変わると、件数を取り直す。', async () => {
+    await render();
+
+    await act(async () => {
+      root.render(
+        <FolderTagManager
+          slug="other"
+          title="別のメモ"
+          tagLimit={null}
+          apiBaseUrl="http://localhost:8787"
+        />,
+      );
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const url = new URL(String(fetchMock.mock.calls[1][0]));
+    expect(url.searchParams.get('folder')).toBe('other');
+  });
+
   it('削除に失敗したときは、候補のキャッシュを消さず、親へ知らせない。', async () => {
     removeFolderTag.mockRejectedValue(new Error('権限がありません。'));
     const onRemoved = vi.fn();
