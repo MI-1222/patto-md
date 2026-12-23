@@ -508,6 +508,14 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       });
       expect(onLeave).not.toHaveBeenCalled();
 
+      // 保存を待つ間は、Esc キーでは取りやめにならない。
+      await act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
+      });
+      expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+
       await act(async () => {
         vi.advanceTimersByTime(5_000);
       });
@@ -620,6 +628,11 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     await act(async () => {
       leave.click();
     });
+    expect(
+      container
+        .querySelector('[role="dialog"]')
+        ?.getAttribute('aria-describedby'),
+    ).toBe('collab-leave-body');
     const buttons = [
       ...container.querySelectorAll('[role="dialog"] button'),
     ] as HTMLButtonElement[];
@@ -664,6 +677,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       const invite = [...container.querySelectorAll('button')].find(
         (button) => button.textContent === '招待',
       ) as HTMLButtonElement;
+      invite.focus();
       await act(async () => {
         invite.click();
       });
@@ -676,6 +690,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
         '取り消せません',
       );
+      expect(document.activeElement?.textContent).toBe('閉じる');
       const copy = [
         ...container.querySelectorAll('[role="dialog"] button'),
       ].find(
@@ -688,9 +703,12 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       expect(container.textContent).toContain('招待のリンクをコピーしました。');
 
       await act(async () => {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
       });
       expect(container.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(invite);
     } finally {
       window.localStorage.clear();
     }

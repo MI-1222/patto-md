@@ -2,9 +2,9 @@
  * 同時編集への招待。本文更新用のトークンを付けたリンクを示す。
  */
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { getDocumentTokens } from '../../lib/storage/tokens';
-import { useDialogBehavior } from './useDialogBehavior';
+import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../ui/ModalShell';
 
 /** `InviteModal` の `props`。 */
 export interface InviteModalProps {
@@ -24,11 +24,7 @@ export interface InviteModalProps {
  * @param props - 文書の ID と、閉じる操作。
  */
 export function InviteModal({ documentId, onClose }: InviteModalProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const initialFocusRef = useRef<HTMLButtonElement>(null);
-  const pressedOnBackdrop = useRef(false);
   const [copyResult, setCopyResult] = useState<string | null>(null);
-  useDialogBehavior(dialogRef, initialFocusRef, onClose);
 
   const modifyToken = getDocumentTokens(documentId)?.modifyToken;
   const inviteUrl = modifyToken
@@ -50,24 +46,13 @@ export function InviteModal({ documentId, onClose }: InviteModalProps) {
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="collab-invite-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onMouseDown={(event) => {
-        pressedOnBackdrop.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (pressedOnBackdrop.current && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+    <ModalShell
+      labelledBy="collab-invite-title"
+      onClose={onClose}
+      initialFocusSelectors={['[data-close]']}
+      className={STATIC_MODAL_OVERLAY_CLASS}
     >
-      <div
-        ref={dialogRef}
-        className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl"
-      >
+      <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <h2
           id="collab-invite-title"
           className="text-lg font-bold text-neutral-100"
@@ -122,7 +107,7 @@ export function InviteModal({ documentId, onClose }: InviteModalProps) {
             </button>
           )}
           <button
-            ref={initialFocusRef}
+            data-close
             type="button"
             onClick={onClose}
             className="min-h-9 rounded-lg border border-neutral-700 px-4 text-sm text-neutral-300 hover:bg-neutral-800"
@@ -131,6 +116,6 @@ export function InviteModal({ documentId, onClose }: InviteModalProps) {
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

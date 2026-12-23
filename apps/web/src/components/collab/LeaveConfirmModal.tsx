@@ -2,8 +2,7 @@
  * 同時編集から退出する (自分だけなら終える) 前の確認。
  */
 
-import { useRef } from 'react';
-import { useDialogBehavior } from './useDialogBehavior';
+import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../ui/ModalShell';
 
 /** `LeaveConfirmModal` の `props`。 */
 export interface LeaveConfirmModalProps {
@@ -38,33 +37,17 @@ export function LeaveConfirmModal({
   onConfirm,
   onCancel,
 }: LeaveConfirmModalProps) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const pressedOnBackdrop = useRef(false);
-  useDialogBehavior(dialogRef, cancelRef, onCancel);
   const verb = othersPresent ? '退出する' : '終える';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="collab-leave-title"
-      aria-describedby="collab-leave-body"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onMouseDown={(event) => {
-        // ダイアログの中で押して、背景の上で離した場合は、取りやめにしない。
-        pressedOnBackdrop.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (pressedOnBackdrop.current && event.target === event.currentTarget) {
-          onCancel();
-        }
-      }}
+    <ModalShell
+      labelledBy="collab-leave-title"
+      describedBy="collab-leave-body"
+      onClose={onCancel}
+      initialFocusSelectors={['[data-cancel]']}
+      className={STATIC_MODAL_OVERLAY_CLASS}
     >
-      <div
-        ref={dialogRef}
-        className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl"
-      >
+      <div className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <h2
           id="collab-leave-title"
           className="text-lg font-bold text-neutral-100"
@@ -91,7 +74,7 @@ export function LeaveConfirmModal({
         </div>
         <div className="mt-6 flex justify-end gap-2">
           <button
-            ref={cancelRef}
+            data-cancel
             type="button"
             onClick={busy ? undefined : onCancel}
             aria-disabled={busy}
@@ -113,6 +96,6 @@ export function LeaveConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }
