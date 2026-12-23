@@ -30,7 +30,7 @@ import {
   UserCheckIcon,
   FolderIcon,
 } from '../svg/ActionIcons';
-import { claimDocument, getApiBaseUrl } from '../../lib/api/client';
+import { claimDocument } from '../../lib/api/client';
 import {
   fetchCurrentUserShared,
   fetchDocumentOwnershipShared,
@@ -54,13 +54,11 @@ import {
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { formatDate } from '../../lib/format/dateTime';
-import { LOGIN_MODAL_TITLE_ID } from '../../lib/ui/elementIds';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
-import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
-import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 import { useActionFeedback } from './useActionFeedback';
 import { useDocumentDownload } from './useDocumentDownload';
+import { LoginRequiredDialog } from './LoginRequiredDialog';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
 const DocumentDeleteModal = lazy(() =>
@@ -219,18 +217,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
   /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
   const claimButtonRef = useRef<HTMLButtonElement>(null);
-  const { dialogRef: loginDialogRef, dialogProps: loginDialogProps } =
-    useNativeDialog(openDialog === 'login');
-  /** ログインのモーダルで最初に操作するリンク。開いたときにフォーカスを移す。 */
-  const firstLoginLinkRef = useRef<HTMLAnchorElement>(null);
-
-  /** ログインのモーダルが開いたら、最初のリンクへフォーカスを移す。 */
-  useEffect(() => {
-    if (openDialog === 'login') {
-      firstLoginLinkRef.current?.focus();
-    }
-  }, [openDialog]);
-
   /**
    * ログインのモーダルの `close` イベントで、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。
    *
@@ -806,60 +792,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         )}
 
       {openDialog === 'login' && (
-        <dialog
-          {...loginDialogProps}
-          aria-labelledby={LOGIN_MODAL_TITLE_ID}
-          onClose={handleLoginDialogClose}
-          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
-        >
-          <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
-            <h2
-              id={LOGIN_MODAL_TITLE_ID}
-              className="text-base font-semibold text-neutral-100"
-            >
-              アカウントに保存
-            </h2>
-            <p className="mt-2 text-xs text-neutral-400">
-              ドキュメントをアカウントに保存すると、別の端末からでも管理・編集できるようになります。
-            </p>
-            <div className="mt-5 space-y-2.5">
-              <a
-                ref={firstLoginLinkRef}
-                href={buildOAuthLoginUrl(
-                  getApiBaseUrl(),
-                  'github',
-                  typeof window !== 'undefined'
-                    ? window.location.pathname + window.location.hash
-                    : '',
-                )}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-neutral-800 px-4 py-2.5 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
-              >
-                <span>GitHubでログインして保存</span>
-              </a>
-              <a
-                href={buildOAuthLoginUrl(
-                  getApiBaseUrl(),
-                  'discord',
-                  typeof window !== 'undefined'
-                    ? window.location.pathname + window.location.hash
-                    : '',
-                )}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#5865F2]/20 px-4 py-2.5 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
-              >
-                <span>Discordでログインして保存</span>
-              </a>
-            </div>
-            <div className="mt-4 text-center">
-              <button
-                type="button"
-                onClick={() => loginDialogRef.current?.close()}
-                className="text-xs text-neutral-500 hover:text-neutral-300"
-              >
-                キャンセル
-              </button>
-            </div>
-          </div>
-        </dialog>
+        <LoginRequiredDialog onClose={handleLoginDialogClose} />
       )}
     </div>
   );

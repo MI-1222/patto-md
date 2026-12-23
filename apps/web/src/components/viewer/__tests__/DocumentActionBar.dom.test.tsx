@@ -549,6 +549,26 @@ describe('DocumentActionBar の描画', () => {
       expect(document.activeElement).toBe(firstLink);
     });
 
+    it('ログインのリンクは、今のパスと URL の断片を、戻り先として付ける。', async () => {
+      const originalUrl = window.location.href;
+      window.history.replaceState(null, '', `/d/${DOCUMENT_ID}?q=1#heading`);
+      try {
+        await openLoginModal();
+
+        const hrefs = Array.from(
+          container.querySelectorAll('dialog a'),
+          (link) => link.getAttribute('href'),
+        );
+        const returnTo = encodeURIComponent(`/d/${DOCUMENT_ID}#heading`);
+        expect(hrefs).toEqual([
+          `${getApiBaseUrl()}/api/auth/github?return_to=${returnTo}`,
+          `${getApiBaseUrl()}/api/auth/discord?return_to=${returnTo}`,
+        ]);
+      } finally {
+        window.history.replaceState(null, '', originalUrl);
+      }
+    });
+
     it('「キャンセル」で閉じると、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。', async () => {
       const claimButton = await openLoginModal();
 
