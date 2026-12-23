@@ -18,14 +18,20 @@ describe('自分のフォルダの取得 (`useOwnedFolders`)', () => {
   let root: Root;
   let result: OwnedFoldersResult;
 
-  function Probe({ enabled }: { enabled: boolean }) {
-    result = useOwnedFolders(undefined, enabled, 'github:1');
+  function Probe({
+    enabled,
+    identityKey,
+  }: {
+    enabled: boolean;
+    identityKey: string;
+  }) {
+    result = useOwnedFolders(undefined, enabled, identityKey);
     return null;
   }
 
-  const render = (enabled: boolean) =>
+  const render = (enabled: boolean, identityKey = 'github:1') =>
     act(async () => {
-      root.render(<Probe enabled={enabled} />);
+      root.render(<Probe enabled={enabled} identityKey={identityKey} />);
     });
 
   beforeEach(() => {
@@ -53,6 +59,31 @@ describe('自分のフォルダの取得 (`useOwnedFolders`)', () => {
     await render(true);
     expect(fetchOwnedFolders).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ folders: FOLDERS, status: 'loaded' });
+  });
+
+  it('失敗の例外を返し、再試行で取り直す。', async () => {
+    const error = new Error('失敗');
+    fetchOwnedFolders.mockRejectedValueOnce(error);
+    await render(true);
+    expect(result).toMatchObject({ folders: [], status: 'error', error });
+
+    await act(async () => result.retry());
+
+    expect(result).toMatchObject({
+      folders: FOLDERS,
+      status: 'loaded',
+      error: null,
+    });
+  });
+
+  it('ログイン中のユーザーが変わると、前の一覧を捨てて取り直す。', async () => {
+    await render(true);
+    fetchOwnedFolders.mockReturnValue(new Promise(() => {}));
+
+    await render(true, 'github:2');
+
+    expect(fetchOwnedFolders).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ folders: [], status: 'loading' });
   });
 
   it('取得の途中で取得できなくなったら、遅れて届いた一覧を反映しない。', async () => {

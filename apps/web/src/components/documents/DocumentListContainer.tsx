@@ -75,7 +75,7 @@ import {
   type RenewTargetDocument,
 } from '../documentActions/DocumentRenewModal';
 import { OwnedFolderTree } from './OwnedFolderTree';
-import { useOwnedFolders } from './useOwnedFolders';
+import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { TagFilterChips } from '../tags/TagFilterChips';
 import { TagFilterModal } from '../tags/TagFilterModal';
 
