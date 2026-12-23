@@ -1,4 +1,4 @@
-import { useEffect, useRef, type FC } from 'react';
+import { useEffect, type FC } from 'react';
 import type { FolderSummary } from '@patto-md/shared';
 import type { TreeFolder } from '../../../lib/folders/folderTree';
 import {
@@ -8,6 +8,7 @@ import {
 } from '../../../lib/folders/folderView';
 import { useTransientValue } from '../../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../../svg/ActionIcons';
+import { useLatest } from '../../../lib/ui/useLatest';
 
 /** フォルダの見出しの `props` 定義。 */
 export interface FolderHeaderProps {
@@ -75,8 +76,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
   const copyState = copyResult ?? 'idle';
 
   /** 最新の選択。コピーの完了待ちの間に変わった場合に、結果を捨てるために持つ。 */
-  const latestSelectedIdRef = useRef<string | undefined>(undefined);
-  latestSelectedIdRef.current = selected?.id;
+  const latestSelectedIdRef = useLatest(selected?.id);
 
   /** 選んでいるフォルダが変わったら、前のフォルダのコピーの結果は消す。 */
   const selectedId = selected?.id;

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -186,12 +187,11 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
   const [diffState, setDiffState] = useState<DiffState | null>(null);
 
   /** 最新の計算の結果。同じ本文の組を再び選んだときに、同じ組の計算を重ねて走らせず、済んだ結果 (失敗を含む) を使い回すために読む。 */
-  const diffStateRef = useRef<DiffState | null>(null);
-  diffStateRef.current = diffState;
+  const readDiffState = useEffectEvent(() => diffState);
 
   useEffect(() => {
     if (oldText === undefined || newText === undefined) return;
-    const current = diffStateRef.current;
+    const current = readDiffState();
     if (
       current !== null &&
       current.oldText === oldText &&

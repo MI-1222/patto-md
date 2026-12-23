@@ -187,15 +187,12 @@ const FolderWorkspace: FC<{
   // 閉じる、再読み込みなどでページを離れるときも、保存していない設定の変更を確認させる。
   useBeforeUnloadGuard(() => settingsDirtyRef.current);
 
-  const selectFolder = useCallback(
-    (folderId: string) => {
-      // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
-      if (folderId !== selectedId && !confirmDiscardSettings()) return;
-      setSelectedId(folderId);
-      expand(folderId);
-    },
-    [expand, selectedId, confirmDiscardSettings],
-  );
+  const selectFolder = (folderId: string) => {
+    // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
+    if (folderId !== selectedId && !confirmDiscardSettings()) return;
+    setSelectedId(folderId);
+    expand(folderId);
+  };
 
   /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
   const applyTagFilter = useCallback(

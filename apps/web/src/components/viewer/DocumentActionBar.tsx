@@ -418,19 +418,13 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   }, [currentUser, documentId, triggerFeedback]);
 
   /** 有効期限の残り時間表示テキスト。 */
-  const remainingText = useMemo(
-    () => formatRemainingTime(expiresAt),
-    [expiresAt],
-  );
+  const remainingText = formatRemainingTime(expiresAt);
 
   /** 猶予の期間中の文書に添える、猶予の残りの表示。猶予の期間中でなければ `null`。 */
-  const graceNote = useMemo(() => formatGraceNote(expiresAt), [expiresAt]);
+  const graceNote = formatGraceNote(expiresAt);
 
   /** 日本語ロケールで整形した公開日文字列。 */
-  const formattedCreatedDate = useMemo(
-    () => formatDate(createdAt),
-    [createdAt],
-  );
+  const formattedCreatedDate = formatDate(createdAt);
 
   const isOwner = tokenRole === 'edit';
   const isEditor = tokenRole === 'modify';
