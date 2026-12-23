@@ -328,6 +328,9 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     );
     expect(props.onMoved).not.toHaveBeenCalled();
     expect(button('移動').disabled).toBe(true);
+    // 確認の要求は誤りではないため、一覧を取り直さず、誤りの文言も出さない。
+    expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain('確認が必要。');
     await toggleConfirm();
     await act(async () => {
       find('form').dispatchEvent(

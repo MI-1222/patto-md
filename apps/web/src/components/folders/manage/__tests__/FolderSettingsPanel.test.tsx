@@ -337,6 +337,11 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     expect(container.textContent).toContain('保存しました。');
     expect(props.onSaved).toHaveBeenCalledWith(updated);
     expect(button('変更を保存').disabled).toBe(true);
+    // 保存の後は、続けて編集できる。
+    expect(
+      container.querySelector<HTMLInputElement>('#folder-settings-title')!
+        .disabled,
+    ).toBe(false);
   });
 
   it('名前が空のまま保存すると、誤りを出し、保存を呼ばない。入力を直すと誤りを消す。', async () => {

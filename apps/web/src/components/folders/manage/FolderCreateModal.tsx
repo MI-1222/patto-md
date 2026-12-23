@@ -24,6 +24,7 @@ import {
   describeParentOptionReason,
 } from '../../../lib/folders/folderManage';
 import { FOLDER_VISIBILITY_LABELS } from '../../../lib/folders/folderView';
+import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { useOwnedFolders } from '../useOwnedFolders';
 
 /** フォルダの作成モーダルの `props` 定義。 */
@@ -93,8 +94,12 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
   const [visibility, setVisibility] = useState<FolderVisibility>('public');
   const [passcode, setPasscode] = useState('');
   const [errors, setErrors] = useState<FolderFormErrors>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const {
+    isSubmitting,
+    error: submitError,
+    setError: setSubmitError,
+    run,
+  } = useSubmitAction('フォルダの作成に失敗しました。');
   const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -158,21 +163,8 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
       return;
     }
     setErrors({});
-    setSubmitError(null);
-    setIsSubmitting(true);
-    let created: FolderCreateResponse;
-    try {
-      created = await createFolder(checked.request, apiBaseUrl);
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'フォルダの作成に失敗しました。',
-      );
-      setIsSubmitting(false);
-      return;
-    }
-    onCreated(created);
+    const outcome = await run(() => createFolder(checked.request, apiBaseUrl));
+    if (outcome) onCreated(outcome.value);
   };
 
   const inputClass =

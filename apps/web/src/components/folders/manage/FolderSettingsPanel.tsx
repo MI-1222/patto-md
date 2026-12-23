@@ -31,6 +31,7 @@ import {
   buildFolderPath,
   FOLDER_VISIBILITY_LABELS,
 } from '../../../lib/folders/folderView';
+import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { FolderTagManager } from './FolderTagManager';
 
 /** フォルダの設定の画面の `props` 定義。 */
@@ -113,8 +114,13 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [values, setValues] = useState<FolderSettingsValues | null>(null);
   const [shownErrors, setShownErrors] = useState<FolderSettingsErrors>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  const {
+    isSubmitting: isSaving,
+    error: submitError,
+    setError: setSubmitError,
+    run: runSave,
+    finish: finishSave,
+  } = useSubmitAction('フォルダの保存に失敗しました。');
   const [savedNotice, setSavedNotice] = useState(false);
   /** 別名の一覧。追加と削除は、保存バーを通さず、その場で反映する。 */
   const [aliases, setAliases] = useState<string[]>([]);
@@ -123,8 +129,12 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
   const [isAliasBusy, setIsAliasBusy] = useState(false);
   /** 削除の確認を出しているか。 */
   const [isDeleteConfirming, setIsDeleteConfirming] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const {
+    isSubmitting: isDeleting,
+    error: deleteError,
+    setError: setDeleteError,
+    run: runDelete,
+  } = useSubmitAction('フォルダの削除に失敗しました。');
 
   useEffect(() => {
     let cancelled = false;
@@ -230,28 +240,20 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
       setShownErrors(result.errors);
       return;
     }
-    if (result.request === null) return;
+    const { request } = result;
+    if (request === null) return;
     setShownErrors({});
-    setSubmitError(null);
-    setIsSaving(true);
-    let updated: FolderResponse;
-    try {
-      updated = await updateFolder(slug, result.request, apiBaseUrl);
-    } catch (error) {
-      setSubmitError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'フォルダの保存に失敗しました。',
-      );
-      setIsSaving(false);
-      return;
-    }
+    const outcome = await runSave(() =>
+      updateFolder(slug, request, apiBaseUrl),
+    );
+    if (!outcome) return;
+    const updated = outcome.value;
     const original = toOriginal(updated);
     setLoaded((current) => (current ? { ...current, original } : current));
     changeValues(original, toSettingsValues(original));
     setAliases(updated.aliases);
     setSavedNotice(true);
-    setIsSaving(false);
+    finishSave();
     onSaved(updated);
   };
 
@@ -311,21 +313,9 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
 
   /** フォルダを削除する。文書や子フォルダが残っていると、API が理由つきで拒否する。 */
   const handleDelete = async () => {
-    if (isDeleting) return;
-    setDeleteError(null);
-    setIsDeleting(true);
-    try {
-      await deleteFolder(slug, apiBaseUrl);
-    } catch (error) {
-      setDeleteError(
-        error instanceof Error && error.message
-          ? error.message
-          : 'フォルダの削除に失敗しました。',
-      );
-      setIsDeleting(false);
-      return;
-    }
-    onDeleted(loaded?.parent?.slug ?? null);
+    const outcome = await runDelete(() => deleteFolder(slug, apiBaseUrl));
+    // 削除した後は送信中の状態を保つ。
+    if (outcome) onDeleted(loaded?.parent?.slug ?? null);
   };
 
   if (loadError !== null) {

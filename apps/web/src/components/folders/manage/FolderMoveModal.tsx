@@ -10,6 +10,7 @@ import {
   planMove,
   type MovePlanDescription,
 } from '../../../lib/folders/folderManage';
+import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { useOwnedFolders } from '../useOwnedFolders';
 
 /** フォルダの移動モーダルの `props` 定義。 */
@@ -72,8 +73,12 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   const [serverLoosenedCount, setServerLoosenedCount] = useState<number | null>(
     null,
   );
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const {
+    isSubmitting,
+    error: submitError,
+    setError: setSubmitError,
+    run,
+  } = useSubmitAction('フォルダの移動に失敗しました。');
 
   useEffect(() => {
     /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
@@ -123,33 +128,27 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!canSubmit) return;
-    setSubmitError(null);
-    setIsSubmitting(true);
-    try {
-      await moveFolder(
-        folder.slug,
-        requiresConfirm
-          ? { parentId: newParentId, confirm: true }
-          : { parentId: newParentId },
-        apiBaseUrl,
-      );
-    } catch (error) {
-      if (error instanceof FolderConfirmRequiredError) {
-        setServerLoosenedCount(error.loosenedCount);
-        setIsConfirmed(false);
-      } else {
-        setSubmitError(
-          error instanceof Error && error.message
-            ? error.message
-            : 'フォルダの移動に失敗しました。',
-        );
+    const outcome = await run(
+      () =>
+        moveFolder(
+          folder.slug,
+          requiresConfirm
+            ? { parentId: newParentId, confirm: true }
+            : { parentId: newParentId },
+          apiBaseUrl,
+        ),
+      (error) => {
+        if (error instanceof FolderConfirmRequiredError) {
+          setServerLoosenedCount(error.loosenedCount);
+          setIsConfirmed(false);
+          return true;
+        }
         // 競合や移動先の削除で失敗した可能性があるため、最新の一覧に取り直す。
         retry();
-      }
-      setIsSubmitting(false);
-      return;
-    }
-    onMoved();
+        return false;
+      },
+    );
+    if (outcome) onMoved();
   };
 
   return (
