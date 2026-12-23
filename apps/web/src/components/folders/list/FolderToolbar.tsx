@@ -1,4 +1,4 @@
-import { useEffect, useState, type FC, type FormEvent } from 'react';
+import { useState, type FC, type FormEvent } from 'react';
 import { MAX_DOCUMENT_TITLE_QUERY_LENGTH } from '@patto-md/shared';
 import {
   isTagFilterActive,
@@ -51,11 +51,14 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
   const count = tagFilter.expression.trim() ? 1 : tagFilter.chips.length;
   /** 入力中の検索語。実行するまでは、表に反映しない。 */
   const [draft, setDraft] = useState(searchQuery);
+  /** 入力欄を最後に合わせた、実行中の検索語。 */
+  const [syncedQuery, setSyncedQuery] = useState(searchQuery);
 
-  // 実行中の検索語が外から変わったとき(チップでの解除など)は、入力欄も合わせる。
-  useEffect(() => {
+  // 実行中の検索語が変わったとき(送信、チップでの解除など)は、描画の途中で入力欄も合わせる。
+  if (syncedQuery !== searchQuery) {
+    setSyncedQuery(searchQuery);
     setDraft(searchQuery);
-  }, [searchQuery]);
+  }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
