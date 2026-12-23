@@ -173,15 +173,21 @@ export function usePublishDestination(
     }
   }, [readQuery]);
 
+  // 未ログインになったら、描画の途中で前のユーザーのフォルダを捨てる。
+  if (isSignedIn === false && ownedStatus !== 'idle') {
+    setOwnedItems([]);
+    setOwnedStatus('idle');
+  }
+
   useEffect(() => {
-    if (isSignedIn === null) return;
-    if (!isSignedIn) {
-      setOwnedItems([]);
-      setOwnedStatus('idle');
-      return;
-    }
+    if (!isSignedIn) return;
     let cancelled = false;
     setOwnedStatus('loading');
+    /** 読み込み中の案内は、読み込みが済んだら消す。 */
+    const clearLoadingNotice = () =>
+      setReferenceError((current) =>
+        current?.message === OWNED_LOADING_MESSAGE ? null : current,
+      );
     fetchOwnedFolders(apiBaseUrl)
       .then((items) => {
         if (cancelled) return;
@@ -191,25 +197,19 @@ export function usePublishDestination(
           ...createdItemsRef.current.filter((item) => !fetchedIds.has(item.id)),
         ]);
         setOwnedStatus('loaded');
+        clearLoadingNotice();
       })
       .catch((error) => {
         if (cancelled) return;
         console.warn('自分のフォルダの取得に失敗。', error);
         setOwnedItems([...createdItemsRef.current]);
         setOwnedStatus('error');
+        clearLoadingNotice();
       });
     return () => {
       cancelled = true;
     };
   }, [isSignedIn, apiBaseUrl]);
-
-  // 読み込み中の案内は、読み込みが済んだら消す。
-  useEffect(() => {
-    if (ownedStatus !== 'loaded' && ownedStatus !== 'error') return;
-    setReferenceError((current) =>
-      current?.message === OWNED_LOADING_MESSAGE ? null : current,
-    );
-  }, [ownedStatus]);
 
   /**
    * slug のフォルダを調べ、投稿先にできれば加えて選ぶ。
