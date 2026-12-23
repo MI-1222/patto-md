@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
+import { useMemo, useState, type FC, type FormEvent } from 'react';
 import {
   FolderConfirmRequiredError,
   moveFolder,
@@ -16,6 +16,7 @@ import {
   FOLDER_FORM_PRIMARY_BUTTON_CLASS,
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
 } from '../../ui/classes';
+import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
 
 /** フォルダの移動モーダルの `props` 定義。 */
 export interface FolderMoveModalProps {
@@ -84,17 +85,6 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
     run,
   } = useSubmitAction('フォルダの移動に失敗しました。');
 
-  useEffect(() => {
-    /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSubmitting, onClose]);
-
   const moving = folders?.find((item) => item.id === folder.id);
   const currentParentId = moving?.parentId ?? null;
   const newParentId =
@@ -156,14 +146,12 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="folder-move-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !isSubmitting) onClose();
-      }}
+    <ModalShell
+      labelledBy="folder-move-title"
+      onClose={onClose}
+      isBusy={isSubmitting}
+      initialFocusSelectors={['[data-cancel]']}
+      className={STATIC_MODAL_OVERLAY_CLASS}
     >
       <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
@@ -285,6 +273,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
           <div className="flex justify-end gap-2 border-t border-neutral-800 pt-4">
             <button
               type="button"
+              data-cancel
               onClick={onClose}
               disabled={isSubmitting}
               className={FOLDER_FORM_SECONDARY_BUTTON_CLASS}
@@ -301,6 +290,6 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FC,
-  type FormEvent,
-} from 'react';
+import { useMemo, useState, type FC, type FormEvent } from 'react';
 import {
   FOLDER_VISIBILITIES,
   generateRandomFolderSlug,
@@ -31,6 +24,7 @@ import {
   FOLDER_FORM_PRIMARY_BUTTON_CLASS,
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
 } from '../../ui/classes';
+import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
 
 /** フォルダの作成モーダルの `props` 定義。 */
 export interface FolderCreateModalProps {
@@ -105,22 +99,6 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
     setError: setSubmitError,
     run,
   } = useSubmitAction('フォルダの作成に失敗しました。');
-  const titleRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    titleRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    /** Escape キーで閉じる。日本語の変換中の Escape と、送信中は閉じない。 */
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isSubmitting, onClose]);
 
   const options = useMemo(
     () => (folders ? buildParentOptions(folders, {}) : []),
@@ -173,14 +151,12 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="folder-create-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !isSubmitting) onClose();
-      }}
+    <ModalShell
+      labelledBy="folder-create-title"
+      onClose={onClose}
+      isBusy={isSubmitting}
+      initialFocusSelectors={['#folder-create-title-input']}
+      className={STATIC_MODAL_OVERLAY_CLASS}
     >
       <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
@@ -278,7 +254,6 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
             </label>
             <input
               id="folder-create-title-input"
-              ref={titleRef}
               type="text"
               value={title}
               onChange={(event) => {
@@ -426,6 +401,6 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

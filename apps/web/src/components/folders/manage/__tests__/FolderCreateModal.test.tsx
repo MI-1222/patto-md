@@ -131,6 +131,11 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
     container.remove();
   });
 
+  it('開くと、名前の入力欄へフォーカスを移す。', async () => {
+    await render();
+    expect(document.activeElement).toBe(field('#folder-create-title-input'));
+  });
+
   it('自分のフォルダを階層の順に親の選択肢へ出し、初めの親を選んだ状態にする。', async () => {
     await render({ initialParentId: 'a1' });
     const select = field<HTMLSelectElement>('#folder-create-parent');
@@ -318,7 +323,11 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
     await submit();
     await submit();
     expect(mockedCreateFolder).toHaveBeenCalledTimes(1);
-    await act(async () => field('[role="dialog"]').click());
+    await act(async () => {
+      const backdrop = field('[role="dialog"]');
+      backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      backdrop.click();
+    });
     expect(props.onClose).not.toHaveBeenCalled();
     expect(button('✕').disabled).toBe(true);
   });

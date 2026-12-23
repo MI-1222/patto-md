@@ -9,6 +9,10 @@ import { useModalFocus } from '../../lib/ui/modalFocus';
 export const MODAL_OVERLAY_CLASS =
   'fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/60 p-4 backdrop-blur-sm focus:outline-none';
 
+/** フェードインしない背景の見た目。 */
+export const STATIC_MODAL_OVERLAY_CLASS =
+  'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm focus:outline-none';
+
 /** `ModalShell` の `props`。 */
 export interface ModalShellProps {
   /** 見出しの要素の `id`。 */
