@@ -49,7 +49,8 @@ import { CollabPreview } from './CollabPreview';
 import { InviteModal } from './InviteModal';
 import { LeaveConfirmModal } from './LeaveConfirmModal';
 import { PersonAddIcon, SaveIcon, SyncDisabledIcon } from '../svg';
-import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
+import { TurnstileWidget } from '../turnstile';
+import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { useCollabImageUpload } from './useCollabImageUpload';
 
 /** CodeMirror は大きいため、同時編集の画面を開いたときだけ読み込む。 */
@@ -142,10 +143,7 @@ export function CollabWorkspace({
     snapshot.readOnlyReason === null;
 
   // 画像のアップロードの署名には、Turnstile のトークンを 1 回ずつ使う。
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
-  const turnstileTokenRef = useRef('');
-  turnstileTokenRef.current = turnstileToken;
+  const turnstile = useTurnstileToken();
   const imageUpload = useCollabImageUpload({
     session,
     documentId,
@@ -154,12 +152,7 @@ export function CollabWorkspace({
     expiresAt,
     createdAt,
     turnstileRequired: turnstileSiteKey !== '',
-    takeTurnstileToken: () => {
-      const token = turnstileTokenRef.current;
-      setTurnstileToken('');
-      turnstileRef.current?.reset();
-      return token;
-    },
+    takeTurnstileToken: () => turnstile.take() ?? '',
   });
 
   // 題名は、入力が止まってから部屋へ送る。空の題名と長すぎる題名は、部屋が断るため送らない。
@@ -469,11 +462,8 @@ export function CollabWorkspace({
               {turnstileSiteKey && (
                 <div className="mt-2">
                   <TurnstileWidget
-                    ref={turnstileRef}
+                    {...turnstile.widgetProps}
                     siteKey={turnstileSiteKey}
-                    onSuccess={(token) => setTurnstileToken(token)}
-                    onExpire={() => setTurnstileToken('')}
-                    onError={() => setTurnstileToken('')}
                     size="compact"
                   />
                 </div>

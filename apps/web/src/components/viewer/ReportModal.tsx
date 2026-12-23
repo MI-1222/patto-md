@@ -15,6 +15,7 @@ import {
 } from '@patto-md/shared';
 import { FlagIcon, CheckIcon } from '../svg/ActionIcons';
 import { TurnstileWidget } from '../turnstile/TurnstileWidget';
+import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { reportDocument } from '../../lib/api/client';
 import {
   isDocumentReported,
@@ -44,7 +45,11 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   const [isReported, setIsReported] = useState(false);
   const [reason, setReason] = useState<AbuseReportReason>('spam');
   const [details, setDetails] = useState('');
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const {
+    token: turnstileToken,
+    widgetProps: turnstileProps,
+    clear: clearTurnstileToken,
+  } = useTurnstileToken();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -130,7 +135,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
     }
     setReason('spam');
     setDetails('');
-    setTurnstileToken(null);
+    clearTurnstileToken();
     setErrorMessage(null);
     setSuccessMessage(null);
     setIsOpen(true);
@@ -305,9 +310,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                 </div>
 
                 <div className="flex justify-center">
+                  {/* 検証の失敗では、保持しているトークンを捨てない。 */}
                   <TurnstileWidget
-                    onSuccess={(token) => setTurnstileToken(token)}
-                    onExpire={() => setTurnstileToken(null)}
+                    onSuccess={turnstileProps.onSuccess}
+                    onExpire={turnstileProps.onExpire}
                     theme="dark"
                     size="flexible"
                   />

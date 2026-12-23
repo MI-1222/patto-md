@@ -1,4 +1,4 @@
-import { useState, useRef, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Root } from 'mdast';
 import {
   isValidPasscodeLength,
@@ -19,7 +19,8 @@ import {
 import { EyeIcon, EyeSlashIcon, LockIcon } from '../../svg/ActionIcons';
 import { PublishSvg } from '../../svg/PublishIcon';
 import { MarkdownPreview } from './MarkdownPreview';
-import { TurnstileWidget, type TurnstileWidgetHandle } from '../../turnstile';
+import { TurnstileWidget } from '../../turnstile';
+import { useTurnstileToken } from '../../turnstile/useTurnstileToken';
 import { AnonymousUploadWarning } from '../notices/AnonymousUploadWarning';
 import type { ParsedFiles, VirtualFile } from '../../../lib/publish/types';
 import { compareRelativePaths } from '../../../lib/publish/scanFiles';
@@ -226,8 +227,11 @@ export function SelectedFileList({
   const [visibility, setVisibility] = useState<DocumentVisibility>('public');
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
+  const {
+    token: turnstileToken,
+    widgetProps: turnstileProps,
+    take: takeTurnstileToken,
+  } = useTurnstileToken();
 
   const assetList = Array.from(assetFiles.values());
   const missingCount = reconciliation?.missing.length || 0;
@@ -297,9 +301,7 @@ export function SelectedFileList({
       return;
     }
 
-    const currentToken = turnstileToken;
-    setTurnstileToken(null);
-    turnstileRef.current?.reset();
+    const currentToken = takeTurnstileToken();
 
     onPublishClick?.({
       expiration,
@@ -762,20 +764,7 @@ export function SelectedFileList({
       {destinationFields}
 
       <div className="flex justify-center border-t border-neutral-800/60 pt-4">
-        <TurnstileWidget
-          ref={turnstileRef}
-          theme="dark"
-          size="flexible"
-          onSuccess={(token) => {
-            setTurnstileToken(token);
-          }}
-          onExpire={() => {
-            setTurnstileToken(null);
-          }}
-          onError={() => {
-            setTurnstileToken(null);
-          }}
-        />
+        <TurnstileWidget {...turnstileProps} theme="dark" size="flexible" />
       </div>
 
       {/* 公開アクションエリア */}

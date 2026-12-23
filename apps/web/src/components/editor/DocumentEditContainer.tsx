@@ -47,7 +47,8 @@ import { renderAllMermaidBlocks, loadPele } from '../../lib/mermaid';
 import { renderAllMathBlocks } from '../../lib/math';
 import { getProgressBarFillStyle } from '../../lib/ui/progressBar';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
-import { TurnstileWidget, type TurnstileWidgetHandle } from '../turnstile';
+import { TurnstileWidget } from '../turnstile';
+import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { EditIcon, KeyIcon, TrashIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from '../../lib/editor/uniqueFileNames';
 import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
@@ -207,7 +208,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
    */
   const [allowedMissingPaths, setAllowedMissingPaths] =
     useState<ReadonlySet<string> | null>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string>('');
+  // 保存で使うトークンは使い捨てのため、保存の開始時に取り出して、ウィジェットをリセットする。
+  const { widgetProps: turnstileProps, take: takeTurnstileToken } =
+    useTurnstileToken();
   /** 更新の競合の最新の本文を取得し、統合を計算している間か。この間は、離脱の警告を保つ。 */
   const [isOpeningConflict, setIsOpeningConflict] = useState<boolean>(false);
   /** 更新の競合の統合の状態。競合が無ければ `null`。 */
@@ -229,8 +232,6 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const [focusEditorRequest, setFocusEditorRequest] = useState<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  /** Turnstile ウィジェットの操作ハンドル。保存で使ったトークンは使い捨てのため、保存の開始時にリセットする。 */
-  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
   /** リアルタイムプレビューDOM要素への参照。 */
@@ -862,9 +863,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     }
 
     // 使ったトークンは再利用できないため、保存の再試行に備えて、ここでリセットする。
-    const currentTurnstileToken = turnstileToken;
-    setTurnstileToken('');
-    turnstileRef.current?.reset();
+    const currentTurnstileToken = takeTurnstileToken();
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -951,7 +950,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     initialDocument.id,
     existingAttachments,
     newFiles,
-    turnstileToken,
+    takeTurnstileToken,
     apiBaseUrl,
     isSessionOwner,
   ]);
@@ -1413,11 +1412,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       {turnstileSiteKey && (
         <div className="flex justify-end pt-2">
           <TurnstileWidget
-            ref={turnstileRef}
+            {...turnstileProps}
             siteKey={turnstileSiteKey}
-            onSuccess={(token) => setTurnstileToken(token)}
-            onExpire={() => setTurnstileToken('')}
-            onError={() => setTurnstileToken('')}
             size="compact"
           />
         </div>
