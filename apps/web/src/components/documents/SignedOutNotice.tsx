@@ -11,12 +11,12 @@ import { SignInButtons } from './SignInButtons';
  */
 export function SignedOutNotice() {
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-neutral-800 bg-neutral-900/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 rounded-surface border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="space-y-1 text-xs">
-        <p className="text-neutral-200">
+        <p className="text-fg">
           このブラウザに保存された投稿の履歴を表示しています。端末やブラウザを変更すると表示されません。
         </p>
-        <p className="text-fg-subtle">
+        <p className="text-fg-muted">
           ログインしてアカウントに保存すると、ほかの端末からも管理できます。
         </p>
       </div>

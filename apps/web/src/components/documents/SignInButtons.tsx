@@ -9,7 +9,7 @@ import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 
 /** ボタンの共通のクラス。狭い画面とタッチ端末では、押せる範囲を 44px 以上にする。 */
 const BUTTON_CLASS =
-  'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors max-sm:min-h-11 pointer-coarse:min-h-11';
+  'inline-flex items-center gap-1.5 rounded-control px-3.5 py-2 text-xs font-medium transition-colors max-sm:min-h-11 pointer-coarse:min-h-11';
 
 /** `SignInButtons` の `props`。 */
 export interface SignInButtonsProps {
@@ -36,7 +36,7 @@ export function SignInButtons({ isCentered = false }: SignInButtonsProps) {
     >
       <a
         href={buildOAuthLoginUrl(getApiBaseUrl(), 'github', returnTo)}
-        className={`${BUTTON_CLASS} border border-neutral-700 bg-neutral-800/80 text-neutral-200 hover:bg-neutral-700`}
+        className={`${BUTTON_CLASS} border border-line-strong bg-surface text-fg hover:bg-surface-strong`}
       >
         GitHubでログイン
       </a>
