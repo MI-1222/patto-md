@@ -811,6 +811,63 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     expect(pressed()).toEqual(['false', 'true']);
   });
 
+  it('プレビューは、本文の入力欄の高さにそろえ、非表示で高さが 0 の間は直前の値を保つ。', async () => {
+    const observed: { target: Element; notify: () => void }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(target: Element) {
+          observed.push({ target, notify: this.callback });
+        }
+        disconnect() {}
+      },
+    );
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      '#markdown-editor-textarea',
+    )!;
+    const preview = container.querySelector<HTMLElement>(
+      '[role="region"][aria-label="プレビュー"]',
+    )!;
+    const resize = async (height: number) => {
+      Object.defineProperty(textarea, 'offsetHeight', {
+        configurable: true,
+        value: height,
+      });
+      await act(async () => {
+        observed
+          .filter((entry) => entry.target === textarea)
+          .forEach((entry) => entry.notify());
+      });
+    };
+
+    await resize(640);
+    expect(preview.style.getPropertyValue('--editor-height')).toBe('640px');
+    expect([...preview.classList]).toEqual(
+      expect.arrayContaining([
+        'md:h-(--editor-height,31.25rem)',
+        // 最小の高さが残ると、入力欄より高くなる。
+        'md:min-h-0',
+        'md:overflow-y-auto',
+      ]),
+    );
+    // 長い本文は中をスクロールするため、キーボードでも届くようにする。
+    expect(preview.tabIndex).toBe(0);
+
+    await resize(0);
+    expect(preview.style.getPropertyValue('--editor-height')).toBe('640px');
+  });
+
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     vi.mocked(renderMarkdown).mockResolvedValue({

@@ -1,4 +1,11 @@
-import { useState, useReducer, useRef, useCallback, type FC } from 'react';
+import {
+  useState,
+  useReducer,
+  useRef,
+  useCallback,
+  type CSSProperties,
+  type FC,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
 import { MAX_TITLE_LENGTH } from '@patto-md/shared';
@@ -125,6 +132,28 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
+  /** 本文の入力欄の高さ。測る前は `null`。 */
+  const [editorHeight, setEditorHeight] = useState<number | null>(null);
+  /**
+   * 本文の入力欄を参照し、高さを追う。利用者が入力欄の高さを変えても、プレビューをそろえる。
+   * 狭い画面の「プレビュー」のタブでは入力欄が非表示で高さが 0 になるため、その値は使わない。
+   */
+  const attachTextarea = useCallback((element: HTMLTextAreaElement | null) => {
+    markdownTextareaRef.current = element;
+    if (!element || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      if (element.offsetHeight > 0) {
+        setEditorHeight(element.offsetHeight);
+      }
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      markdownTextareaRef.current = null;
+    };
+  }, []);
   /** 保存を押した回数。押すたびにエラーの表示を作り直し、見える位置へ移して読み上げさせる。 */
   const [saveAttempt, setSaveAttempt] = useState(0);
 
@@ -761,7 +790,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
           <textarea
             id="markdown-editor-textarea"
-            ref={markdownTextareaRef}
+            ref={attachTextarea}
             value={markdownContent}
             onChange={(e) => setMarkdownContent(e.target.value)}
             readOnly={isEditingLocked}
@@ -832,9 +861,20 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             </span>
           </div>
 
+          {/* 2 列の画面では入力欄と同じ高さにして、中をスクロールする。 */}
           <div
             ref={previewContainerRef}
-            className="min-h-125 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 backdrop-blur-sm"
+            role="region"
+            aria-label="プレビュー"
+            tabIndex={0}
+            style={
+              editorHeight === null
+                ? undefined
+                : ({
+                    '--editor-height': `${editorHeight}px`,
+                  } as CSSProperties)
+            }
+            className="min-h-125 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 outline-focus backdrop-blur-sm focus-visible:outline-2 md:h-(--editor-height,31.25rem) md:min-h-0 md:overflow-y-auto print:h-auto print:overflow-visible"
           >
             <h1 className="mb-6 border-b border-neutral-800 pb-4 text-2xl font-bold tracking-tight text-neutral-100">
               {title || '無題のドキュメント'}
