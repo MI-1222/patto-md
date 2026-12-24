@@ -716,6 +716,64 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       expect(container.textContent).not.toContain('再試行');
     });
 
+    it.each(['github', 'discord'] as const)(
+      '期限切れの「再ログイン」は、ログイン中だった %s の認証へ向かう。',
+      async (provider) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue({
+            ok: false,
+            status: 401,
+            json: async () => ({ error: { message: '認証が必要です。' } }),
+          } as unknown as Response),
+        );
+
+        await act(async () => {
+          root.render(
+            <UserTokensContainer
+              apiBaseUrl="http://localhost:8787"
+              initialUser={{ ...mockUser, provider }}
+            />,
+          );
+        });
+
+        const relogin = Array.from(container.querySelectorAll('a')).find(
+          (anchor) => anchor.textContent === '再ログイン',
+        );
+        expect(relogin?.getAttribute('href')).toContain(
+          `/api/auth/${provider}?`,
+        );
+      },
+    );
+
+    it('利用者を画面の側で解決した場合も、「再ログイン」はその認証へ向かう。', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string) => {
+          const isMe = url.includes('/api/auth/me');
+          return Promise.resolve({
+            ok: isMe,
+            status: isMe ? 200 : 401,
+            json: async () =>
+              isMe
+                ? { user: { ...mockUser, provider: 'discord' } }
+                : { error: { message: '認証が必要です。' } },
+          } as unknown as Response);
+        }),
+      );
+
+      await act(async () => {
+        root.render(<UserTokensContainer apiBaseUrl="http://localhost:8787" />);
+      });
+
+      const relogin = Array.from(container.querySelectorAll('a')).find(
+        (anchor) => anchor.textContent === '再ログイン',
+      );
+      expect(relogin?.getAttribute('href')).toContain('/api/auth/discord?');
+    });
+
     it('トークン一覧の取得が別の理由で失敗した場合は、文言に 401 を含んでいても、期限切れとして扱わない。', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.stubGlobal(
