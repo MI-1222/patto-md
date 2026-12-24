@@ -528,10 +528,10 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
           {isMounted &&
             (hasManagementPermission || canOrganize || canDelete) && (
-              <div className="flex items-center gap-1.5 border-r border-neutral-700/60 pr-2">
+              <div className="flex basis-full flex-wrap items-center gap-1.5">
                 {canOrganize && (
                   <button
                     type="button"

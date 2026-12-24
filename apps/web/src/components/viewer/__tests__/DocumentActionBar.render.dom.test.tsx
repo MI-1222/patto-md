@@ -122,6 +122,37 @@ describe('DocumentActionBar の描画', () => {
   );
 
   /**
+   * 文言を含むボタンを探し、それを直接並べている要素を返す。
+   *
+   * @param label - ボタンの文言。
+   * @returns ボタンの親要素。
+   */
+  function findButtonRow(label: string): HTMLElement {
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.includes(label),
+    );
+    expect(button).toBeDefined();
+    return button?.parentElement as HTMLElement;
+  }
+
+  it('狭い幅でも、ボタンの文言を縦に折り返さず、管理のボタンは行を分ける。', async () => {
+    await renderWithTokens({ editToken: EDIT_TOKEN });
+
+    expect(findButtonRow('URL共有').classList).toContain('whitespace-nowrap');
+    const management = findButtonRow('アカウント保存');
+    expect(management.classList).toContain('flex-wrap');
+    expect(management.classList).toContain('basis-full');
+  });
+
+  it('管理のボタンの区切りは行の分けで示し、行末に残る縦の線を引かない。', async () => {
+    await renderWithTokens({ editToken: EDIT_TOKEN });
+
+    expect(findButtonRow('アカウント保存').className).not.toMatch(
+      /\bborder-r\b/,
+    );
+  });
+
+  /**
    * 作成者のトークンを保存して未ログインで描画し、「アカウント保存」を押してログインのモーダルを開く。
    *
    * @returns 押した「アカウント保存」のボタン。
