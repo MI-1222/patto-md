@@ -27,9 +27,10 @@ export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'text';
  * ホバーの指定は、押せないボタンに効かないよう `not-disabled:` を付ける。
  * `enabled:` は `<a>` に当たらないため使わない。
  * 640px 未満とタッチ端末では、押せる範囲を 44px 以上にする。
+ * 文字は折り返さず、縮めない。ラベルは短くし、ボタンを横に並べる親の要素は `flex-wrap` にする。
  */
 const BUTTON_BASE_CLASS =
-  'inline-flex items-center justify-center gap-2 rounded-control border py-2 text-sm font-semibold outline-focus transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:cursor-not-allowed disabled:text-fg-subtle';
+  'inline-flex shrink-0 items-center justify-center gap-2 rounded-control border py-2 text-sm font-semibold whitespace-nowrap outline-focus transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:cursor-not-allowed disabled:text-fg-subtle';
 
 /** 共通のボタンの、種類ごとのクラス。 */
 const BUTTON_VARIANT_CLASS: Record<ButtonVariant, string> = {
@@ -46,6 +47,7 @@ const BUTTON_VARIANT_CLASS: Record<ButtonVariant, string> = {
  * 共通のボタンのクラスを返す。
  *
  * ボタンの見た目のリンクには、この戻り値を直接指定する。
+ * 文字は折り返さず縮めないため、ラベルは短くし、横に並べる親の要素は `flex-wrap` にする。
  *
  * @param variant - ボタンの種類。
  * @param className - 配置のために足すクラス。色や余白の上書きには使わない。

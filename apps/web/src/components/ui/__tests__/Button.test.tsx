@@ -192,6 +192,9 @@ describe('共通のボタンのクラス (`buttonClass`)', () => {
         // 高さがそろうよう、枠線の無い種類も透明の枠を持つ。
         'border',
         'rounded-control',
+        // 狭い画面で文字を折り返さず、flex の行でも縮めない。
+        'whitespace-nowrap',
+        'shrink-0',
         // 640px 未満とタッチ端末では、押せる範囲を 44px 以上にする。
         'max-sm:min-h-11',
         'pointer-coarse:min-h-11',
