@@ -174,8 +174,11 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
           aria-labelledby="document-tab-history"
           className="border-t border-line"
         >
-          {/* パネルは自身の余白を持つため、画面の左右の余白まで広げる。 */}
-          <div className="-mx-4 sm:-mx-6">
+          {/*
+           * パネルは自身の余白を持つため、画面の左右の余白まで広げる。
+           * 広い画面の幅は、`global.css` の `revision-history-frame` の指定で決める。
+           */}
+          <div className="revision-history-frame -mx-4 sm:-mx-6">
             <Suspense
               fallback={
                 <p

@@ -329,6 +329,10 @@ describe('文書の閲覧画面', () => {
     expect(body?.className).toBe(VIEWER_BODY_CLASS);
     expect(body?.parentElement?.className).toBe(VIEWER_CONTAINER_CLASS);
     expect(body?.nextElementSibling?.className).toBe(VIEWER_FOOTER_CLASS);
+    // 読み物の幅の制限は画面向けで、印刷では 896px まで使う。
+    expect(VIEWER_CONTAINER_CLASS.split(' ')).toEqual(
+      expect.arrayContaining(['max-w-[43rem]', 'print:max-w-4xl']),
+    );
   });
 
   it('所属のフォルダへの入口を表示。', async () => {

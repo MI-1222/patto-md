@@ -130,6 +130,29 @@ article > h1[data-title-heading] + * {
   margin-top: 0;
 }
 
+/*
+ * 閲覧ページの表、コード、図は、900px 以上の画面で本文より左右に 6rem ずつ広げる (本文 640px に対して 832px)。
+ * 引用と箇条書きの中のものは、字下げを保つために広げない。
+ * ブラウザで描画する前に出す原文は、本文の代わりのため広げない。
+ * 文字サイズの設定を大きくしても画面からはみ出さないように、境界は rem で指定する。
+ */
+@media screen and (min-width: 56.25rem) {
+  .viewer-article
+    > :is(pre:not([data-render-source]), .table-container, .mermaid-block) {
+    margin-inline: -6rem;
+  }
+}
+
+/*
+ * 変更履歴の差分は、行の折り返しを減らすために、読み物の幅より広い 896px まで出す。
+ * `100vw` は縦のスクロールバーの幅を含むため、左右に 0.75rem ずつ残して横スクロールを防ぐ。
+ */
+@media screen and (min-width: 43rem) {
+  .revision-history-frame {
+    margin-inline: calc(50% - min(28rem, 50vw - 0.75rem));
+  }
+}
+
 /* 左側パーマリンクアンカー(見出しおよび本文共通)。 */
 .line-anchor {
   position: absolute;

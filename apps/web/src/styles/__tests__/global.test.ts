@@ -152,6 +152,38 @@ describe('全体のスタイル (`global.css`)', () => {
     ).toContain(`scroll-margin-top: -${rem}rem`);
   });
 
+  it('閲覧ページの表、コード、図は、900px 以上の画面でだけ本文より広げる。', () => {
+    const bodies = collectAtRuleBodies(
+      stripComments(globalCss),
+      /@media screen and \(min-width: 56\.25rem\)/,
+    );
+    /** 空白をそろえたセレクタが、表などを広げる規則のものかを返す。 */
+    const isWideRule = (rule: CssRule) =>
+      rule.selectors.join(', ').replace(/\s+/g, ' ') ===
+      '.viewer-article > :is(pre:not([data-render-source]), .table-container, .mermaid-block)';
+    const rule = bodies.flatMap((body) => collectRules(body)).find(isWideRule);
+    // 本文 640px の左右に 6rem (96px) ずつ広げて、832px にする。
+    expect(rule?.declarations).toContain('margin-inline: -6rem');
+    // メディアクエリの外に、同じ規則を置かない。
+    expect(
+      collectRules(stripComments(globalCss)).filter(isWideRule),
+    ).toHaveLength(1);
+  });
+
+  it('変更履歴の差分は、広い画面で 896px まで広げ、画面の左右には余白を残す。', () => {
+    const rule = collectAtRuleBodies(
+      stripComments(globalCss),
+      /@media screen and \(min-width: 43rem\)/,
+    )
+      .flatMap((body) => collectRules(body))
+      .find((candidate) =>
+        candidate.selectors.includes('.revision-history-frame'),
+      );
+    expect(rule?.declarations).toContain(
+      'margin-inline: calc(50% - min(28rem, 50vw - 0.75rem))',
+    );
+  });
+
   describe('タッチ操作の端末での入力欄の文字サイズ', () => {
     const css = stripComments(globalCss);
     const bodies = collectAtRuleBodies(css, /@media\s*\(pointer:\s*coarse\)/);

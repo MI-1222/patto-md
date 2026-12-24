@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import { DOCUMENT_TITLE_ID } from '../../lib/ui/elementIds';
+import { VIEWER_WIDTH_CLASS } from '../../lib/viewer/viewerLayout';
 
 /** ヘッダーを測れない場合に使う高さ (px)。文字サイズが既定の場合の、中身の 56px と下の線の 1px。 */
 const DEFAULT_HEADER_HEIGHT_PX = 57;
@@ -52,7 +53,9 @@ export function PinnedTitleBar({ title }: PinnedTitleBarProps) {
       hidden={!isPinned}
       className="fixed inset-x-0 top-[calc(3.5rem+1px)] z-30 h-10 border-b border-line bg-canvas print:hidden"
     >
-      <div className="mx-auto flex h-full max-w-4xl items-center px-4 sm:px-6">
+      <div
+        className={`mx-auto flex h-full ${VIEWER_WIDTH_CLASS} items-center px-4 sm:px-6`}
+      >
         <p
           aria-hidden="true"
           className="line-clamp-2 min-w-0 text-xs leading-4 font-bold wrap-anywhere text-heading"

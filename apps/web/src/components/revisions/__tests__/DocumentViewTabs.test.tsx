@@ -179,6 +179,12 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     expect(body.hidden).toBe(true);
     expect(fetchRevisionList).toHaveBeenCalledTimes(1);
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    // 広い画面の幅を決める `global.css` の規則の目印。
+    expect(
+      container.querySelector(
+        '#document-history-panel > .revision-history-frame',
+      ),
+    ).not.toBeNull();
 
     await act(async () => {
       tabs[0].click();
