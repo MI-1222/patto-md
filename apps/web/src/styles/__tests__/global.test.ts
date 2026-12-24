@@ -687,8 +687,7 @@ describe('印刷のスタイル (`global.css`)', () => {
       ),
     ]);
     const colors = Array.from(merged).filter(
-      ([name]) =>
-        !['--pele-bg', '--pele-font', '--pele-radius'].includes(name),
+      ([name]) => !['--pele-bg', '--pele-font', '--pele-radius'].includes(name),
     );
 
     expect(colors.map(([name]) => name).sort()).toEqual([
