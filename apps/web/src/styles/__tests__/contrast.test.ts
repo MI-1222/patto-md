@@ -127,3 +127,29 @@ describe('主要ボタンのホバーの色', () => {
     expect(found.map((path) => relative(sourceRoot, path))).toEqual([]);
   });
 });
+
+describe('主要ボタンの地の色', () => {
+  it.each([
+    ['404.astro', 1],
+    ['500.astro', 1],
+    ['migrate.astro', 2],
+  ])('%s の主要ボタンは、青の地と白の文字にする。', (name, count) => {
+    const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
+    // 形が同じ要素を主要ボタンとみなし、要素ごとに色の指定を確かめる。
+    const buttons = Array.from(
+      page.matchAll(/class="(inline-flex [^"]*)"/g),
+      (match) => match[1].split(' '),
+    );
+
+    expect(buttons).toHaveLength(count);
+    for (const classes of buttons) {
+      expect(classes).toEqual(
+        expect.arrayContaining([
+          'bg-primary',
+          'text-white',
+          'hover:bg-primary-hover',
+        ]),
+      );
+    }
+  });
+});
