@@ -8,6 +8,7 @@
 | :------------------------ | :---------------------------------------------------------------------- |
 | `DocumentViewer.tsx`      | ブラウザだけで閲覧画面を組み立てる island。取得、解除の画面、本文の描画 |
 | `DocumentHeading.tsx`     | 所属フォルダへの入口と題名                                              |
+| `PublishedNotice.tsx`     | 公開した直後の 1 回だけ出す案内。共有用と管理用の URL のコピー          |
 | `DocumentControls.tsx`    | 操作バーとタブをまとめた island と、文書の応答からの `props` の作成     |
 | `PinnedTitleBar.tsx`      | 題名が画面の外へ出た後に、ヘッダーの下へ題名を固定するバー              |
 | `SkipBodyLink.tsx`        | 本文を飛ばして後ろの欄へ移る、キーボード向けのリンク                    |
@@ -39,6 +40,7 @@ flowchart LR
   Unlock["PasscodeUnlockCard"]:::own
   Folder["FolderUnlockCard"]:::own
   Report["ReportModal"]:::own
+  Published["PublishedNotice"]:::own
   Revisions["revisions/"]:::ext
   Actions["documentActions/"]:::ext
   Folders["folders/"]:::ext
@@ -52,6 +54,8 @@ flowchart LR
   Index --> Unlock
   Index --> Folder
   Index --> Report
+  Index --> Published
+  Viewer --> Published
   ShellPage --> Viewer
   Viewer --> Layout
   Viewer --> Heading

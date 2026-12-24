@@ -319,10 +319,34 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
     expect(html).not.toContain('data-render-source');
     expect(html).not.toContain('秘密の本文。');
     expect(renderMarkdown).not.toHaveBeenCalled();
+    // 公開直後の印は、解錠の後の画面まで残す。
+    expect(hasIsland(html, 'PublishedNotice')).toBe(false);
   });
 });
 
 describe('文書の閲覧ページ (/p/:id) の画面の並び', () => {
+  it.each([
+    [null, true],
+    ['user-1', false],
+  ])(
+    '公開直後の案内の island は題名の前に置き、所有者が %s の文書は匿名かを %s で渡す。',
+    async (ownerUserId, isAnonymous) => {
+      const api = createApiBinding(() =>
+        jsonResponse({ ...publicDocument('本文。'), ownerUserId }, 200),
+      );
+
+      const { html } = await renderViewerPage(api);
+
+      expect(extractProps(html, 'PublishedNotice')).toEqual({
+        documentId: DOCUMENT_ID,
+        isAnonymous,
+      });
+      expect(html.indexOf('component-export="PublishedNotice"')).toBeLessThan(
+        html.indexOf('<h1'),
+      );
+    },
+  );
+
   it('題名、操作の island、本文、通報の順に並べ、本文と通報をそれぞれの要素に入れる。', async () => {
     const api = createApiBinding(() =>
       jsonResponse(

@@ -10,6 +10,7 @@ import {
 } from '../../lib/api/pipeline/publish';
 import { ApiError } from '../../lib/api/client';
 import { addMyDocumentId, saveDocumentTokens } from '../../lib/storage';
+import { markPublished } from '../../lib/publish/publishedMarker';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import type {
   MarkdownParseResult,
@@ -163,6 +164,8 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
         if (onSuccess) {
           onSuccess(commitResponse);
         } else if (typeof window !== 'undefined') {
+          // 移動先の閲覧ページで、公開直後の案内を 1 回だけ出す。
+          markPublished(commitResponse.id);
           window.location.href = commitResponse.url;
         }
 

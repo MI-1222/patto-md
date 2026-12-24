@@ -33,8 +33,10 @@ export function DocumentHeading({ title, folder }: DocumentHeadingProps) {
           <span className="truncate">{folder.title}</span>
         </a>
       )}
+      {/* 公開直後の案内を閉じたときに、フォーカスの移し先にする。 */}
       <h1
         id={DOCUMENT_TITLE_ID}
+        tabIndex={-1}
         className="text-[22px] leading-snug font-bold tracking-tight wrap-anywhere text-heading sm:text-[28px]"
       >
         {title}

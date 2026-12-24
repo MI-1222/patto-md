@@ -44,6 +44,7 @@ import { DocumentControls, toDocumentControlsProps } from './DocumentControls';
 import { DocumentHeading } from './DocumentHeading';
 import { FolderUnlockCard } from './FolderUnlockCard';
 import { PasscodeUnlockCard } from './PasscodeUnlockCard';
+import { PublishedNotice } from './PublishedNotice';
 import { ReportModal } from './ReportModal';
 
 /** 閲覧画面の状態。 */
@@ -157,6 +158,7 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
 
   return (
     <div className={VIEWER_CONTAINER_CLASS}>
+      <PublishedNotice documentId={doc.id} isAnonymous={!doc.ownerUserId} />
       <DocumentHeading title={doc.title} folder={doc.folder} />
       <DocumentControls {...toDocumentControlsProps(doc)} />
       <div id={DOCUMENT_BODY_CONTAINER_ID} className={VIEWER_BODY_CLASS}>

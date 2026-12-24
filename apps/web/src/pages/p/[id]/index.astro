@@ -32,6 +32,7 @@ import {
   DocumentHeading,
   FolderUnlockCard,
   PasscodeUnlockCard,
+  PublishedNotice,
   ReportModal,
   toDocumentControlsProps,
 } from '../../../components/viewer';
@@ -163,6 +164,11 @@ const articleClass = VIEWER_ARTICLE_CLASS;
     </div>
   ) : (
     <div class:list={VIEWER_CONTAINER_CLASS}>
+      <PublishedNotice
+        client:load
+        documentId={doc.id}
+        isAnonymous={!doc.ownerUserId}
+      />
       <DocumentHeading title={doc.title} folder={doc.folder} />
       <DocumentControls client:load {...toDocumentControlsProps(doc)} />
       {/* 本文は、React の部品の slot に入れない (理由は `lib/viewer/viewerLayout.ts`)。 */}

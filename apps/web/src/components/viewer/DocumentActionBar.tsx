@@ -63,6 +63,7 @@ import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { formatDate } from '../../lib/format/dateTime';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
+import { buildAdminUrl, buildShareUrl } from '../../lib/viewer/documentUrls';
 import { useActionFeedback } from './useActionFeedback';
 import { useDocumentDownload } from './useDocumentDownload';
 import {
@@ -325,11 +326,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
    */
   const handleCopyUrl = useCallback(async () => {
     try {
-      const shareUrl =
-        typeof window !== 'undefined'
-          ? `${window.location.origin}${window.location.pathname}`
-          : '';
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(buildShareUrl());
       triggerFeedback('url', 'URLをコピーしました。');
     } catch (_error) {
       triggerFeedback('url', 'コピーに失敗しました。');
@@ -344,8 +341,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         triggerFeedback('admin-url', '管理トークンが見つかりません。');
         return;
       }
-      const adminUrl = `${window.location.origin}${window.location.pathname}#edit_token=${tokens.editToken}`;
-      await navigator.clipboard.writeText(adminUrl);
+      await navigator.clipboard.writeText(buildAdminUrl(tokens.editToken));
       triggerFeedback('admin-url', '管理用URLをコピーしました。');
     } catch (_error) {
       triggerFeedback('admin-url', 'コピーに失敗しました。');

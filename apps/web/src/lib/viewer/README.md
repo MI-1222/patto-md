@@ -14,6 +14,7 @@
 | `lineLinkToast.ts`          | リンクのコピーを知らせるトースト                   |
 | `printDocument.ts`          | 文書の題名を保存の既定のファイル名にした印刷       |
 | `articleClass.ts`           | 本文に付ける Tailwind CSS のクラス                 |
+| `documentUrls.ts`           | コピー用の、共有用と管理用の URL                   |
 | `viewerLayout.ts`           | 閲覧画面の配置のクラスと、本文を包む要素の `id`    |
 
 ## 関係図

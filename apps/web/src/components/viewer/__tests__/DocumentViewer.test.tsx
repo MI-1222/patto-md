@@ -29,7 +29,8 @@ vi.mock(
 
 const getPasscodeViewTokenMock = vi.fn<(id: string) => string | null>();
 const getFolderPasscodeViewTokenMock = vi.fn<(id: string) => string | null>();
-vi.mock('../../../lib/storage/tokens', () => ({
+vi.mock('../../../lib/storage/tokens', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/storage/tokens')>()),
   getPasscodeViewToken: (id: string) => getPasscodeViewTokenMock(id),
   getFolderPasscodeViewToken: (id: string) =>
     getFolderPasscodeViewTokenMock(id),
@@ -82,6 +83,8 @@ vi.mock('../FolderUnlockCard', () => ({
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+import { saveDocumentTokens } from '../../../lib/storage';
+import { PUBLISHED_MARKER_STORAGE_KEY } from '../../../lib/publish/publishedMarker';
 import { buildSourceHtml, DocumentViewer } from '../DocumentViewer';
 
 /** テスト用の文書の ID。 */
@@ -169,6 +172,8 @@ describe('文書の閲覧画面', () => {
     await renderViewer();
 
     expect(container.querySelector('h1')?.textContent).toBe('検査の題名');
+    // 公開直後の案内を閉じたときの、フォーカスの移し先にする。
+    expect(container.querySelector('h1')?.getAttribute('tabindex')).toBe('-1');
     expect(container.querySelector('[data-testid="report"]')?.textContent).toBe(
       DOCUMENT_ID,
     );
@@ -238,6 +243,61 @@ describe('文書の閲覧画面', () => {
     // `<pre>` は開始タグの直後の改行を 1 つ読み捨てるため、本文の先頭の改行を保つには、もう 1 つ要る。
     expect(html).toContain('>\n\n&lt;b&gt;&amp;</pre>');
     expect(html).not.toContain('<b>');
+  });
+
+  it('公開の印がある文書は、公開直後の案内を出して、印を消す。', async () => {
+    window.sessionStorage.setItem(PUBLISHED_MARKER_STORAGE_KEY, DOCUMENT_ID);
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument(),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    expect(container.textContent).toContain('公開しました');
+    expect(
+      window.sessionStorage.getItem(PUBLISHED_MARKER_STORAGE_KEY),
+    ).toBeNull();
+  });
+
+  it.each([
+    [null, true],
+    ['user-1', false],
+  ])(
+    '所有者が %s の文書は、公開直後の案内に管理用URLのコピーを出すかを %s にする。',
+    async (ownerUserId, hasAdminUrl) => {
+      window.sessionStorage.setItem(PUBLISHED_MARKER_STORAGE_KEY, DOCUMENT_ID);
+      saveDocumentTokens(DOCUMENT_ID, {
+        editToken: 'pt_edt_0123456789abcdef0123456789abcdef0123456789a',
+      });
+      fetchDocumentMock.mockResolvedValue({
+        document: createDocument({ ownerUserId }),
+        cacheControl: null,
+      });
+
+      await renderViewer();
+
+      expect(container.textContent?.includes('管理用URLをコピー')).toBe(
+        hasAdminUrl,
+      );
+      window.localStorage.clear();
+    },
+  );
+
+  it('パスコード保護の文書の解錠の画面では、公開の印を残す。', async () => {
+    window.sessionStorage.setItem(PUBLISHED_MARKER_STORAGE_KEY, DOCUMENT_ID);
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument({ isProtected: true, content: '' }),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    expect(container.textContent).not.toContain('公開しました');
+    expect(window.sessionStorage.getItem(PUBLISHED_MARKER_STORAGE_KEY)).toBe(
+      DOCUMENT_ID,
+    );
+    window.sessionStorage.clear();
   });
 
   it('パスコード保護の文書は、解錠の画面を表示し、本文は描画しない。', async () => {

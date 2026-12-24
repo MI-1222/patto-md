@@ -40,3 +40,6 @@ export const REPORT_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}report-modal-title
 
 /** 通報モーダルの補足説明の入力欄の ID。`<label>` の `htmlFor` から参照する。 */
 export const REPORT_DETAILS_INPUT_ID = `${APP_ELEMENT_ID_PREFIX}report-details`;
+
+/** 公開直後の案内の見出しの ID。`aria-labelledby` から参照する。 */
+export const PUBLISHED_NOTICE_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}published-notice-title`;
