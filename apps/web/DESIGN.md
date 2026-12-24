@@ -80,6 +80,7 @@ omitted: [colors, typography, spacing, rounded, motion, components]
 - 強調色は青の 1 色にする。`red` と `rose`、`emerald` と `green` を併用しない
 - 状態の枠は同じ色の 40% 前後の透明度にし、状態は色だけで示さない。通常の文字は 4.5:1 以上にする
 - アイコンは、地との比が 3:1 以上あれば、弱い文字の色より暗くしてよい
+- 本文のリンクは、色のほかに下線でも区別する
 
 ## Typography
 
