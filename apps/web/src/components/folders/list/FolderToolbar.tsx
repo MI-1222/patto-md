@@ -7,7 +7,7 @@ import {
 import { TagFilterChips } from '../../tags/TagFilterChips';
 import { FilterIcon, SearchIcon } from '../../svg/ActionIcons';
 
-/** フォルダの表のツールバーの `props` 定義。 */
+/** フォルダの中身のツールバーの `props` 定義。 */
 export interface FolderToolbarProps {
   /** 現在のタグの絞り込み。 */
   tagFilter: TagFilterState;
@@ -32,10 +32,10 @@ const SCOPE_OPTIONS = [
 ] as const;
 
 /**
- * フォルダの表の上のツールバー。
+ * フォルダの中身の一覧の上のツールバー。
  *
  * タグの絞り込みのボタン(アイコンのみ。絞り込み中は選んだ数を添える)、題名の検索欄、
- * 表に出す範囲の切り替えを 1 行に置き、選んだタグと検索語のチップは、その下の別の行に出す。
+ * 一覧に出す範囲の切り替えを 1 行に置き、選んだタグと検索語のチップは、その下の別の行に出す。
  * 検索は、Enter か検索ボタンを押したときに実行する(入力のたびには実行しない)。
  */
 export const FolderToolbar: FC<FolderToolbarProps> = ({
@@ -49,7 +49,7 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
 }) => {
   const isActive = isTagFilterActive(tagFilter);
   const count = tagFilter.expression.trim() ? 1 : tagFilter.chips.length;
-  /** 入力中の検索語。実行するまでは、表に反映しない。 */
+  /** 入力中の検索語。実行するまでは、一覧に反映しない。 */
   const [draft, setDraft] = useState(searchQuery);
   /** 入力欄を最後に合わせた、実行中の検索語。 */
   const [syncedQuery, setSyncedQuery] = useState(searchQuery);
@@ -109,7 +109,7 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
         </form>
         <div
           role="group"
-          aria-label="表に出す範囲"
+          aria-label="一覧に出す範囲"
           className="inline-flex overflow-hidden rounded-lg border border-neutral-800 text-xs"
         >
           {SCOPE_OPTIONS.map((option) => (

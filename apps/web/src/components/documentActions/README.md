@@ -1,6 +1,6 @@
 # components/documentActions
 
-公開済みの文書に対する整理 (フォルダとタグの付け替え)、再公開、削除のモーダルと、操作をまとめるメニューです。文書一覧と閲覧ページから使います。
+公開済みの文書に対する整理 (フォルダとタグの付け替え)、再公開、削除のモーダルと、操作をまとめるメニューです。文書一覧と閲覧ページ、フォルダのページから使います。
 
 ## ファイル
 
@@ -12,6 +12,7 @@
 | `DocumentDeleteModal.tsx`   | 削除の確認と実行                                       |
 | `RowActionMenu.tsx`         | キーボードで操作できる、操作をまとめるメニュー         |
 | `visibilityDisplay.ts`      | 公開範囲の表示名とアイコン                             |
+| `DocumentMeta.tsx`          | 行の 2 段目の期限、公開範囲、タグ                      |
 
 ## 関係図
 
@@ -24,7 +25,9 @@ flowchart LR
   Users --> Delete["DocumentDeleteModal"]
   Row["documents の DocumentRow"] --> Menu["RowActionMenu"]
   Bar["viewer の DocumentActionBar"] --> Menu
-  Row --> Visibility["visibilityDisplay"]
+  Row --> Meta["DocumentMeta"]
+  Folder["folders の FolderContentsList"] --> Meta
+  Meta --> Visibility["visibilityDisplay"]
   Bar --> Visibility
   Others["documents の bulk・revisions"] --> Frame["DocumentActionModal"]
   Renew --> Frame
@@ -39,8 +42,8 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Organize,Renew,Delete,Menu,Frame,Visibility own
-  class Users,Row,Bar,Others,Shell,Destination,Lib,API ext
+  class Organize,Renew,Delete,Menu,Frame,Meta,Visibility own
+  class Users,Row,Folder,Bar,Others,Shell,Destination,Lib,API ext
 ```
 
 ## 担当する範囲

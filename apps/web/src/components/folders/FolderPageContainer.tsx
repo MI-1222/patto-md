@@ -33,9 +33,9 @@ import { buildPublishHref } from '../../lib/publish/destination';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import { TagFilterModal } from '../tags/TagFilterModal';
 import {
-  FolderContentsTable,
-  type FolderContentsTableProps,
-} from './list/FolderContentsTable';
+  FolderContentsList,
+  type FolderContentsListProps,
+} from './list/FolderContentsList';
 import { FolderCreateModal } from './manage/FolderCreateModal';
 import { FolderHeader } from './list/FolderHeader';
 import { FolderMoveModal } from './manage/FolderMoveModal';
@@ -126,7 +126,7 @@ const FolderWorkspace: FC<{
     () => setOpenModal((current) => (current === 'tagFilter' ? null : current)),
     [],
   );
-  /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
+  /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、一覧を合わせるため再読み込みする。 */
   const [hasRemovedTag, setHasRemovedTag] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
   const isOwner = useFolderOwnership(detail, apiBaseUrl);
@@ -146,7 +146,7 @@ const FolderWorkspace: FC<{
     ? filteredDescendants
     : plainDescendants;
   /**
-   * 表に、フォルダ別のツリーの読み込みではなく、文書だけの 1 本の一覧を出すか。
+   * 中身の一覧に、フォルダ別のツリーの読み込みではなく、文書だけの 1 本の一覧を出すか。
    * 子孫をまとめるときと、題名で検索するとき(子フォルダの行は出さない)が当たる。
    */
   const isFlat = includeDescendants || searchQuery !== '';
@@ -215,7 +215,7 @@ const FolderWorkspace: FC<{
   /**
    * タグを削除できたときに、絞り込みから、削除したタグを外す。
    * 絞り込みの式にそのタグが含まれる場合は、式を使えなくなるため、絞り込みを解除する。
-   * 表は、モーダルを閉じたときに、再読み込みして合わせる。
+   * 中身の一覧は、モーダルを閉じたときに、再読み込みして合わせる。
    */
   const handleTagRemoved = useCallback(
     (tag: string) => {
@@ -237,7 +237,7 @@ const FolderWorkspace: FC<{
     [changeTagFilter],
   );
 
-  // タグを削除していたら、モーダルや設定の表示がどの経路で閉じても、表のタグを合わせるため、再読み込みする。
+  // タグを削除していたら、モーダルや設定の表示がどの経路で閉じても、一覧のタグを合わせるため、再読み込みする。
   useEffect(() => {
     if (!isTagModalOpen && view !== 'settings' && hasRemovedTag) {
       setHasRemovedTag(false);
@@ -321,14 +321,14 @@ const FolderWorkspace: FC<{
     entry.childrenStatus === 'loading' ||
     entry.documentsStatus === 'idle' ||
     entry.documentsStatus === 'loading';
-  const status: FolderContentsTableProps['status'] = hasLoadError
+  const status: FolderContentsListProps['status'] = hasLoadError
     ? 'error'
     : isLoading
       ? 'loading'
       : 'loaded';
 
-  /** 表に渡す文書と状態。子孫をまとめるときと検索中は、まとめて取得した一覧を使う。 */
-  const table = isFlat
+  /** 中身の一覧に渡す文書と状態。子孫をまとめるときと検索中は、まとめて取得した一覧を使う。 */
+  const contents = isFlat
     ? {
         documents: flat.items,
         status: flat.status,
@@ -414,11 +414,12 @@ const FolderWorkspace: FC<{
                     isFiltered ? setFilteredDescendants : setPlainDescendants
                   }
                 />
-                <FolderContentsTable
+                <FolderContentsList
+                  currentFolderSlug={entry.folder.slug}
                   folders={folders}
                   isFiltered={isFiltered}
                   onSelectFolder={selectFolder}
-                  {...table}
+                  {...contents}
                 />
               </>
             )}

@@ -79,7 +79,6 @@ describe('弱い文字の色', () => {
       'components/documents/FolderScopeBar.tsx': 1,
       'components/documents/OwnedFolderTree.tsx': 1,
       'components/documents/bulk/BulkActionBar.tsx': 1,
-      'components/folders/list/FolderContentsTable.tsx': 1,
       'components/folders/tree/FolderTree.tsx': 1,
       'components/revisions/RevisionHistoryPanel.tsx': 2,
     };

@@ -1,12 +1,5 @@
 import React from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
-import {
-  formatGraceNote,
-  formatRemainingTime,
-  isExpiringSoon,
-} from '../../lib/documents/expiry';
-import { describeGracePeriod } from '../../lib/documents/gracePeriod';
-import { foldTags } from '../../lib/documents/tagFold';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { formatDateTime } from '../../lib/format/dateTime';
 import { formatRelativeTime } from '../../lib/format/relativeTime';
@@ -15,7 +8,6 @@ import {
   MarkdownCopyIcon,
   DownloadIcon,
   CheckIcon,
-  ClockIcon,
   DocumentIcon,
   FolderIcon,
   MoreHorizIcon,
@@ -23,11 +15,11 @@ import {
   TrashIcon,
   PhotoIcon,
 } from '../svg/ActionIcons';
+import { DocumentMeta } from '../documentActions/DocumentMeta';
 import {
   RowActionMenu,
   type RowActionMenuItem,
 } from '../documentActions/RowActionMenu';
-import { VISIBILITY_DISPLAY } from '../documentActions/visibilityDisplay';
 import { useRowDocumentActions } from './useRowDocumentActions';
 
 /**
@@ -140,14 +132,6 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     downloadMarkdown,
   } = useRowDocumentActions(doc, documentUrl);
 
-  const remaining = formatRemainingTime(doc.expiresAt);
-  const graceNote = formatGraceNote(doc.expiresAt);
-  const isNearExpiry = isExpiringSoon(doc.expiresAt);
-
-  const { visible: visibleTags, hiddenCount: hiddenTagCount } = foldTags(
-    doc.tags,
-  );
-
   /** コピーかダウンロードが完了したばかりか。「⋯」のボタンのアイコンをチェックにして示す。 */
   const isActionDone = completedAction !== null;
   /** 「⋯」のボタンの説明。完了の直後は、完了した操作を示す。 */
@@ -214,19 +198,6 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         ]
       : []),
   ];
-
-  /** 公開範囲の表示。全体公開は、表示しない。 */
-  const visibility =
-    doc.visibility && doc.visibility !== 'public'
-      ? VISIBILITY_DISPLAY[doc.visibility]
-      : undefined;
-  const isExpired = remaining === '期限切れ';
-  /** 期限の表示の枠と色。枠は、注意が要る状態 (期限切れと、残り 24 時間未満) だけに付ける。 */
-  const expiryClass = isExpired
-    ? 'rounded-md border border-danger/30 px-1.5 text-danger'
-    : isNearExpiry
-      ? 'rounded-md border border-warning/30 px-1.5 text-warning'
-      : '';
 
   return (
     <li>
@@ -302,34 +273,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
 
         {/* 期限、公開範囲、タグ、所属フォルダ、作成 */}
         <div className="col-span-2 col-start-2 mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-          <span
-            className={`inline-flex items-center gap-1 whitespace-nowrap ${expiryClass}`}
-          >
-            {expiryClass && <ClockIcon className="size-3" />}
-            {remaining}
-          </span>
-          {graceNote && (
-            <span className="text-danger" title={describeGracePeriod()}>
-              {graceNote}
-            </span>
-          )}
-          {visibility && (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <visibility.Icon className="size-3" />
-              {visibility.label}
-            </span>
-          )}
-          {visibleTags.map((tag) => (
-            <span
-              key={tag}
-              className="max-w-full truncate rounded border border-line-strong px-1.5"
-            >
-              {tag}
-            </span>
-          ))}
-          {hiddenTagCount > 0 && (
-            <span className="text-fg-subtle">ほか {hiddenTagCount} 件</span>
-          )}
+          <DocumentMeta document={doc} />
           {doc.folder && (
             <a
               href={buildFolderPath(doc.folder.slug)}

@@ -58,14 +58,14 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     });
   }
 
-  /** 表の行の文字を返す。 */
-  function tableRows(): string[] {
-    return [...container.querySelectorAll('tbody tr')].map(
-      (row) => row.textContent ?? '',
-    );
+  /** 中身の一覧の行の文字を返す。 */
+  function contentRows(): string[] {
+    return [
+      ...container.querySelectorAll('ul[aria-label="フォルダの中身"] > li'),
+    ].map((row) => row.textContent ?? '');
   }
 
-  it('サーバーで取得した詳細から、見出し、ツリー、表を描画し、文書を取得する。', async () => {
+  it('サーバーで取得した詳細から、見出し、ツリー、中身の一覧を描画し、文書を取得する。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
       jsonResponse(documents(['d1']));
     await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
@@ -75,7 +75,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       '/f/up',
     );
     expect(container.querySelector('[role="tree"]')).not.toBeNull();
-    expect(tableRows()).toEqual([
+    expect(contentRows()).toEqual([
       expect.stringContaining('子 a'),
       expect.stringContaining('文書 d1'),
     ]);
@@ -105,7 +105,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     });
 
     expect(container.querySelector('h1')?.textContent).toBe('子 a');
-    expect(tableRows()).toEqual([expect.stringContaining('文書 d2')]);
+    expect(contentRows()).toEqual([expect.stringContaining('文書 d2')]);
     expect(
       [...container.querySelectorAll('nav li')].map((li) => li.textContent),
     ).toContain('/フォルダ r');
@@ -170,7 +170,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     });
   });
 
-  it('選んだフォルダをツリーで閉じても、表の中身と再試行は保たれる。', async () => {
+  it('選んだフォルダをツリーで閉じても、一覧の中身と再試行は保たれる。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
       jsonResponse(documents(['d1']));
     routes['/api/folders/a'] = () =>
@@ -205,7 +205,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(tableRows()).toEqual([expect.stringContaining('文書 d2')]);
+    expect(contentRows()).toEqual([expect.stringContaining('文書 d2')]);
   });
 
   it('詳細が無いときは、ブラウザから取得して描画する。', async () => {
@@ -329,7 +329,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         await Promise.resolve();
       });
       expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
-      expect(tableRows()).toEqual([expect.stringContaining('文書 d1')]);
+      expect(contentRows()).toEqual([expect.stringContaining('文書 d1')]);
     });
 
     it('照合に成功しても保護のままなら、認証が保たれなかった可能性を知らせる。', async () => {
@@ -396,7 +396,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       protectedFolder: { id: 'r', slug: 'r', title: '秘密', isProtected: true },
     });
     expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
-    expect(tableRows()).toEqual([expect.stringContaining('文書 d1')]);
+    expect(contentRows()).toEqual([expect.stringContaining('文書 d1')]);
   });
 
   it('存在しないフォルダは、見つからない旨を出す。', async () => {
@@ -429,7 +429,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
   });
 
-  it('文書の取得に失敗したときは、表に理由と再試行を出す。', async () => {
+  it('文書の取得に失敗したときは、一覧に理由と再試行を出す。', async () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
       jsonResponse({ error: { message: '一覧を取れません。' } }, 500);
     await render({ initialDetail: detailOf('r') });

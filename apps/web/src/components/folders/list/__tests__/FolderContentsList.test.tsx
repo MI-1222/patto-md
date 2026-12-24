@@ -4,10 +4,9 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentListItem } from '@patto-md/shared';
 import {
-  describeDocumentHover,
-  FolderContentsTable,
-  type FolderContentsTableProps,
-} from '../FolderContentsTable';
+  FolderContentsList,
+  type FolderContentsListProps,
+} from '../FolderContentsList';
 import type { TreeFolder } from '../../../../lib/folders/folderTree';
 
 // React 19 の act 環境フラグを有効化。
@@ -45,10 +44,10 @@ function doc(
   } as DocumentListItem;
 }
 
-describe('フォルダの中身の表(`FolderContentsTable`)', () => {
+describe('フォルダの中身の一覧 (`FolderContentsList`)', () => {
   let container: HTMLDivElement;
   let root: Root;
-  let props: FolderContentsTableProps;
+  let props: FolderContentsListProps;
 
   beforeEach(() => {
     container = window.document.createElement('div');
@@ -57,6 +56,7 @@ describe('フォルダの中身の表(`FolderContentsTable`)', () => {
     props = {
       folders: [],
       documents: [],
+      currentFolderSlug: 'f',
       status: 'loaded',
       errorMessage: null,
       hasMore: false,
@@ -75,10 +75,10 @@ describe('フォルダの中身の表(`FolderContentsTable`)', () => {
   });
 
   /** 描画する。 */
-  function render(overrides: Partial<FolderContentsTableProps> = {}) {
+  function render(overrides: Partial<FolderContentsListProps> = {}) {
     props = { ...props, ...overrides };
     act(() => {
-      root.render(<FolderContentsTable {...props} />);
+      root.render(<FolderContentsList {...props} />);
     });
   }
 
@@ -89,17 +89,12 @@ describe('フォルダの中身の表(`FolderContentsTable`)', () => {
     );
   }
 
-  it('列見出しは、タイトル、タグ、期限の 3 つ。', () => {
-    render();
-    expect(
-      [...container.querySelectorAll('th')].map((th) => th.textContent),
-    ).toEqual(['タイトル', 'タグ', '期限']);
-  });
+  /** 一覧の行。 */
+  const rows = () => [...container.querySelectorAll('li')];
 
   it('子フォルダを先に、文書を後に並べる。', () => {
     render({ folders: [folder('a')], documents: [doc('d1')] });
-    const rows = [...container.querySelectorAll('tbody tr')];
-    expect(rows.map((row) => row.textContent)).toEqual([
+    expect(rows().map((row) => row.textContent)).toEqual([
       expect.stringContaining('フォルダ a'),
       expect.stringContaining('文書 d1'),
     ]);
@@ -120,32 +115,75 @@ describe('フォルダの中身の表(`FolderContentsTable`)', () => {
     render({
       documents: [doc('d1', { tags: ['t1', 't2', 't3', 't4', 't5'] })],
     });
-    const cell = container.querySelectorAll('tbody tr td')[1];
-    expect(cell.textContent).toContain('t1t2t3');
-    expect(cell.textContent).not.toContain('t4');
-    expect(cell.textContent).toContain('ほか 2 件');
+    expect(rows()[0].textContent).toContain('t1t2t3');
+    expect(rows()[0].textContent).not.toContain('t4');
+    expect(rows()[0].textContent).toContain('ほか 2 件');
   });
 
   it('期限を表示し、24 時間未満なら強調する。', () => {
     const soon = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
     render({ documents: [doc('d1', { expiresAt: soon }), doc('d2')] });
-    const cells = [...container.querySelectorAll('tbody tr td:last-child')];
-    expect(cells[0].textContent).toMatch(/^残り [23]時間$/);
-    expect(cells[0].className).toContain('text-amber-300');
-    expect(cells[1].textContent).toBe('無期限');
-    expect(cells[1].className).not.toContain('text-amber-300');
+    const expiryOf = (row: Element, pattern: RegExp) =>
+      [...row.querySelectorAll('span')].find((span) =>
+        pattern.test(span.textContent ?? ''),
+      );
+    expect(expiryOf(rows()[0], /^残り [23]時間$/)?.className).toContain(
+      'text-warning',
+    );
+    expect(expiryOf(rows()[1], /^無期限$/)?.className).not.toContain(
+      'text-warning',
+    );
   });
 
-  it('文書の行の title に、説明、フォルダ、作成日を出す。', () => {
-    const document = doc('d1', {
-      description: '概要',
-      folder: { id: 'f', slug: 'f', title: '資料' },
+  it('抜粋と子フォルダの説明と件数を、ホバーしなくても読める形で出す。', () => {
+    render({
+      folders: [folder('a')],
+      documents: [doc('d1', { description: '概要' })],
     });
-    expect(describeDocumentHover(document)).toBe(
-      '文書 d1\n概要\nフォルダ: 資料\n作成: 2026-12-01',
-    );
-    expect(describeDocumentHover(doc('d2'))).toBe('文書 d2\n作成: 2026-12-01');
+    expect(rows()[0].querySelector('p')?.textContent).toBe('説明');
+    expect(rows()[0].textContent).toContain('文書 2 件');
+    expect(rows()[1].querySelector('p')?.textContent).toBe('概要');
+    expect(
+      rows().flatMap((row) => [...row.querySelectorAll('[title]')]),
+    ).toEqual([...container.querySelectorAll('time')]);
   });
+
+  it('作成の日時を、行の中に出す。', () => {
+    render({ documents: [doc('d1')] });
+    const time = rows()[0].querySelector('time');
+    expect(time?.getAttribute('dateTime')).toBe('2026-12-01T09:00:00.000Z');
+    expect(time?.textContent).not.toBe('');
+  });
+
+  it('別のフォルダの文書には、行のリンクより前面に、所属フォルダのリンクを添える。', () => {
+    render({
+      documents: [
+        doc('d1', { folder: { id: 'x', slug: 'other', title: '資料' } }),
+      ],
+    });
+    const link = container.querySelector('a[href="/f/other"]');
+    expect(link?.textContent).toBe('資料');
+    expect(link?.classList).toContain('relative');
+    expect(link?.classList).toContain('z-10');
+  });
+
+  it('表示中のフォルダの文書には、所属フォルダを添えない。', () => {
+    render({
+      documents: [doc('d1', { folder: { id: 'x', slug: 'f', title: '資料' } })],
+    });
+    expect(container.querySelector('a[href="/f/f"]')).toBeNull();
+    expect(rows()[0].textContent).not.toContain('資料');
+  });
+
+  it.each([true, false])(
+    '子フォルダの投稿の受付が %s のとき、「投稿受付中」の有無を合わせる。',
+    (acceptSubmissions) => {
+      render({ folders: [{ ...folder('a'), acceptSubmissions }] });
+      expect(rows()[0].textContent?.includes('投稿受付中')).toBe(
+        acceptSubmissions,
+      );
+    },
+  );
 
   it('読み込み中は、読み込み中の表示を出し、空の表示は出さない。', () => {
     render({ status: 'loading' });
@@ -177,18 +215,6 @@ describe('フォルダの中身の表(`FolderContentsTable`)', () => {
     render({ folders: [folder('a')], isFiltered: true });
     expect(container.textContent).toContain(
       '絞り込みの条件に一致する文書はありません。',
-    );
-  });
-
-  it('行の title に、フォルダと文書の説明を付ける。', () => {
-    render({
-      folders: [folder('a')],
-      documents: [doc('d1', { description: '概要' })],
-    });
-    const rows = container.querySelectorAll('tbody tr');
-    expect(rows[0].getAttribute('title')).toBe('フォルダ a\n説明\n文書 2 件');
-    expect(rows[1].getAttribute('title')).toBe(
-      '文書 d1\n概要\n作成: 2026-12-01',
     );
   });
 

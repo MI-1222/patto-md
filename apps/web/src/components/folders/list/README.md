@@ -1,16 +1,16 @@
 # components/folders/list
 
-フォルダのページで、選んだフォルダの見出しと中身を表示する部品です。表、絞り込みと検索のツールバー、文書と設定の切り替え、一覧の取得を持ちます。
+フォルダのページで、選んだフォルダの見出しと中身を表示する部品です。中身の一覧、絞り込みと検索のツールバー、文書と設定の切り替え、一覧の取得を持ちます。
 
 ## ファイル
 
-| ファイル                  | 内容                                                                       |
-| :------------------------ | :------------------------------------------------------------------------- |
-| `FolderContentsTable.tsx` | 子フォルダと文書の表 (タイトル、タグ、期限) と、読み込み中や空の表示       |
-| `FolderHeader.tsx`        | パンくず、名前と説明文、リンクのコピー、チップ、所有者向けの操作と戻り先   |
-| `FolderToolbar.tsx`       | タグの絞り込み、題名の検索、表に出す範囲の切り替え                         |
-| `FolderViewTabs.tsx`      | 「文書」と「設定」のタブ (所有者にだけ出す)                                |
-| `useFolderDocuments.ts`   | フォルダの文書を 1 本の一覧で取得する hook。子孫をまとめる場合と検索に使う |
+| ファイル                 | 内容                                                                       |
+| :----------------------- | :------------------------------------------------------------------------- |
+| `FolderContentsList.tsx` | 子フォルダと文書の一覧 (2 段の行) と、読み込み中や空の表示                 |
+| `FolderHeader.tsx`       | パンくず、名前と説明文、リンクのコピー、チップ、所有者向けの操作と戻り先   |
+| `FolderToolbar.tsx`      | タグの絞り込み、題名の検索、一覧に出す範囲の切り替え                       |
+| `FolderViewTabs.tsx`     | 「文書」と「設定」のタブ (所有者にだけ出す)                                |
+| `useFolderDocuments.ts`  | フォルダの文書を 1 本の一覧で取得する hook。子孫をまとめる場合と検索に使う |
 
 ## 関係図
 
@@ -19,7 +19,7 @@
 ```mermaid
 flowchart LR
   Container["FolderPageContainer"]:::ext
-  Table["FolderContentsTable"]:::own
+  List["FolderContentsList"]:::own
   Header["FolderHeader"]:::own
   Toolbar["FolderToolbar"]:::own
   Tabs["FolderViewTabs"]:::own
@@ -28,12 +28,12 @@ flowchart LR
   Chips["tags/TagFilterChips"]:::ext
   Ui["ui/Tabs"]:::ext
 
-  Container --> Table
+  Container --> List
   Container --> Header
   Container --> Toolbar
   Container --> Tabs
   Container --> Docs
-  Table --> Tree
+  List --> Meta["documentActions/DocumentMeta"]:::ext
   Docs --> Tree
   Toolbar --> Chips
   Tabs --> Ui

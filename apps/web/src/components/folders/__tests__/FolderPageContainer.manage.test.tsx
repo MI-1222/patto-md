@@ -352,7 +352,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         jsonResponse({ items: [], page: 1, limit: 50, hasNext: false });
     }
 
-    it('設定でタグを削除したら、設定を離れたときに再読み込みして、表のタグを合わせる。', async () => {
+    it('設定でタグを削除したら、設定を離れたときに再読み込みして、一覧のタグを合わせる。', async () => {
       routeForSettings();
       routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
         jsonResponse({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });

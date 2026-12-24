@@ -10,7 +10,7 @@ import { EMPTY_TAG_FILTER } from '../../../../lib/documents/tagFilter';
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('フォルダの表のツールバー(`FolderToolbar`)', () => {
+describe('フォルダの中身のツールバー(`FolderToolbar`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   let props: FolderToolbarProps;

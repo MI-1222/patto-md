@@ -58,11 +58,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     });
   }
 
-  /** 表の行の文字を返す。 */
-  function tableRows(): string[] {
-    return [...container.querySelectorAll('tbody tr')].map(
-      (row) => row.textContent ?? '',
-    );
+  /** 中身の一覧の行の文字を返す。 */
+  function contentRows(): string[] {
+    return [
+      ...container.querySelectorAll('ul[aria-label="フォルダの中身"] > li'),
+    ].map((row) => row.textContent ?? '');
   }
 
   describe('タグの絞り込みと範囲の切り替え', () => {
@@ -100,7 +100,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
         'true',
       );
-      expect(tableRows()).toEqual([
+      expect(contentRows()).toEqual([
         expect.stringContaining('文書 flat1'),
         expect.stringContaining('文書 flat2'),
       ]);
@@ -129,10 +129,36 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       });
       expect(window.location.search).toBe('?x=1');
       expect(button('このフォルダ').getAttribute('aria-pressed')).toBe('true');
-      expect(tableRows()).toEqual([
+      expect(contentRows()).toEqual([
         expect.stringContaining('子 a'),
         expect.stringContaining('文書 plain1'),
       ]);
+    });
+
+    it('子孫をまとめた一覧では、表示中のフォルダと違うフォルダの文書にだけ、所属フォルダを添える。', async () => {
+      routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+        jsonResponse(documents([]));
+      const list = documents(['own1', 'sub1']);
+      routes['/api/documents?page=1&limit=20&folder=r&descendants=true'] = () =>
+        jsonResponse({
+          ...list,
+          items: [
+            { ...list.items[0], folder: { id: 'r', slug: 'r', title: '根' } },
+            { ...list.items[1], folder: { id: 'a', slug: 'a', title: '子' } },
+          ],
+        });
+      await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+      await act(async () => button('子孫をまとめて').click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const rows = container.querySelectorAll(
+        'ul[aria-label="フォルダの中身"] > li',
+      );
+      expect(rows[0].querySelector('a[href="/f/r"]')).toBeNull();
+      expect(rows[1].querySelector('a[href="/f/a"]')?.textContent).toBe('子');
     });
 
     it('絞り込まずに「子孫をまとめて」を選ぶと、タグ無しで子孫の文書をまとめて取得する。', async () => {
@@ -146,7 +172,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(tableRows()).toEqual([expect.stringContaining('文書 deep1')]);
+      expect(contentRows()).toEqual([expect.stringContaining('文書 deep1')]);
     });
 
     it('絞り込みのボタンを押すと、タグの絞り込みのモーダルを開く。', async () => {
@@ -218,7 +244,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         await Promise.resolve();
       });
       expect(button('タグ go を外す')).toBeDefined();
-      expect(tableRows()).toEqual([
+      expect(contentRows()).toEqual([
         expect.stringContaining('文書 flat1'),
         expect.stringContaining('文書 flat2'),
       ]);
@@ -282,12 +308,12 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         .filter((url) => url.startsWith('/api/documents'));
     }
 
-    it('入力しただけでは取得せず、送信すると、子孫をまとめた検索結果だけを表に出す。', async () => {
+    it('入力しただけでは取得せず、送信すると、子孫をまとめた検索結果だけを一覧に出す。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
         jsonResponse(documents(['d1']));
       routes[flatKey] = () => jsonResponse(documents(['hit1', 'hit2']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
-      expect(tableRows()).toHaveLength(2);
+      expect(contentRows()).toHaveLength(2);
 
       await type('設計');
       expect(documentUrls()).toEqual([
@@ -296,7 +322,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
       await submit();
       expect(documentUrls()).toContain(flatKey);
-      expect(tableRows()).toEqual([
+      expect(contentRows()).toEqual([
         expect.stringContaining('文書 hit1'),
         expect.stringContaining('文書 hit2'),
       ]);
@@ -319,10 +345,10 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         await Promise.resolve();
       });
       expect(documentUrls()).toContain(thisFolderKey);
-      expect(tableRows()).toEqual([expect.stringContaining('文書 own1')]);
+      expect(contentRows()).toEqual([expect.stringContaining('文書 own1')]);
     });
 
-    it('検索語のチップを押すと解除し、元の表(子フォルダ付き)へ戻る。取り直しはしない。', async () => {
+    it('検索語のチップを押すと解除し、元の一覧 (子フォルダ付き)へ戻る。取り直しはしない。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
         jsonResponse(documents(['d1']));
       routes[flatKey] = () => jsonResponse(documents(['hit1']));
@@ -335,7 +361,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(tableRows()).toEqual([
+      expect(contentRows()).toEqual([
         expect.stringContaining('子 a'),
         expect.stringContaining('文書 d1'),
       ]);
@@ -352,7 +378,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await submit();
       await type('');
       await submit();
-      expect(tableRows()).toEqual([
+      expect(contentRows()).toEqual([
         expect.stringContaining('子 a'),
         expect.stringContaining('文書 d1'),
       ]);
@@ -380,7 +406,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(tableRows()).toEqual([expect.stringContaining('文書 hitA')]);
+      expect(contentRows()).toEqual([expect.stringContaining('文書 hitA')]);
       expect(container.textContent).toContain('題名: 設計');
     });
 
@@ -399,7 +425,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       });
       await type('設計');
       await submit();
-      expect(tableRows()).toEqual([expect.stringContaining('文書 both1')]);
+      expect(contentRows()).toEqual([expect.stringContaining('文書 both1')]);
     });
 
     it('検索結果が無いときは、絞り込み中の空表示を出す。', async () => {
@@ -409,7 +435,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
       await type('設計');
       await submit();
-      expect(tableRows()).toEqual([]);
+      expect(contentRows()).toEqual([]);
       expect(container.textContent).toContain('一致する文書');
     });
   });
