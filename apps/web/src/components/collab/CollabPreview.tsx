@@ -39,7 +39,13 @@ export function CollabPreview({
   });
 
   return (
-    <div className="min-h-64 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 md:max-h-130 md:overflow-y-auto">
+    // 2 列以上の画面では入力欄と同じ高さにして、中をスクロールする。
+    <div
+      role="region"
+      aria-label="プレビューの本文"
+      tabIndex={0}
+      className="min-h-64 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 outline-focus focus-visible:outline-2 md:h-130 md:overflow-y-auto print:h-auto print:overflow-visible"
+    >
       {failed && (
         <p role="alert" className="mb-3 text-sm text-red-400">
           プレビューの生成に失敗しました。本文は、そのまま残っています。

@@ -837,6 +837,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     vi.mocked(uploadCollabImages).mockResolvedValue([
       { fileName: 'shot.png', message: '添付ファイルは20件までです。' },
     ]);
+    const scrollSpy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     await mount();
 
     await pasteFiles([new File(['x'], 'shot.png', { type: 'image/png' })]);
@@ -850,6 +851,20 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     );
     expect(alert?.textContent).toContain(
       'shot.png: 添付ファイルは20件までです。',
+    );
+    // 欄が下に回る幅でも見えるように、失敗の表示まで移す。
+    expect(scrollSpy.mock.contexts).toContain(alert);
+    // 表示が残ったまま次の失敗が起きても、もう一度移す。
+    scrollSpy.mockClear();
+    vi.mocked(uploadCollabImages).mockRejectedValueOnce(
+      new Error('通信に失敗しました。'),
+    );
+    await pasteFiles([new File(['y'], 'next.png', { type: 'image/png' })]);
+    await settle();
+    expect(scrollSpy.mock.contexts).toContain(
+      [...container.querySelectorAll('[role="alert"]')].find((element) =>
+        element.textContent?.includes('画像を挿入できませんでした'),
+      ),
     );
 
     await act(async () => {
@@ -928,6 +943,38 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       restart.click();
     });
     expect(onRestart).toHaveBeenCalledTimes(1);
+  });
+
+  it('768px からは入力欄とプレビューの 2 列にして参加者の欄を下に回し、1024px から 3 列にする。', async () => {
+    await mount();
+
+    const aside = container.querySelector('#collab-panel-people')!;
+    const grid = aside.parentElement!;
+    expect([...grid.classList]).toEqual(
+      expect.arrayContaining([
+        'md:grid-cols-2',
+        'lg:grid-cols-[15rem_minmax(0,1fr)_minmax(0,0.8fr)]',
+      ]),
+    );
+    expect([...aside.classList]).toEqual(
+      expect.arrayContaining([
+        'md:order-last',
+        'md:col-span-full',
+        // 768px からは常に出し、1024px 以上は縦に並べる。
+        'md:grid',
+        'lg:order-first',
+        'lg:col-span-1',
+        'lg:block',
+      ]),
+    );
+    // プレビューは入力欄と同じ高さにする。
+    const preview = container.querySelector<HTMLElement>(
+      '[role="region"][aria-label="プレビューの本文"]',
+    )!;
+    expect([...preview.classList]).toEqual(
+      expect.arrayContaining(['md:h-130', 'md:overflow-y-auto']),
+    );
+    expect(preview.tabIndex).toBe(0);
   });
 
   it('プレビューを隠すと、プレビューを作らず、表示すると作る。', async () => {
