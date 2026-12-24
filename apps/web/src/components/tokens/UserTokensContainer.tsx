@@ -52,6 +52,10 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
   const [tokens, setTokens] = useState<UserApiTokenItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  /** 一覧を一度でも取得できたか。`false` の間は、`tokens` が空でも件数は分からない。 */
+  const [hasTokenList, setHasTokenList] = useState<boolean>(false);
+  /** 最初の読み込みが、成否を問わず終わったか。 */
+  const [isSettled, setIsSettled] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSessionExpired, setIsSessionExpired] = useState<boolean>(false);
 
@@ -87,6 +91,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
       const res = await fetchUserTokens(apiBaseUrl);
       setTokens(res.tokens);
+      setHasTokenList(true);
     } catch (error) {
       console.error('PAT一覧の取得に失敗。', error);
       const isAuthError = isUnauthorizedError(error);
@@ -105,6 +110,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
       }
     } finally {
       setIsLoading(false);
+      setIsSettled(true);
     }
   }, [apiBaseUrl]);
 
@@ -247,7 +253,16 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
         />
       ) : null}
 
-      <ClientSetupGuide apiBaseUrl={apiBaseUrl} />
+      {/*
+        トークンが無いうちは手順を最後まで進めないため閉じておき、発行のボタンを目立たせる。
+        件数が分かる前に置き換わらないように最初の読み込みの間は出さず、取得できず件数が分からない場合は開いて出す。
+      */}
+      {isSettled && (
+        <ClientSetupGuide
+          apiBaseUrl={apiBaseUrl}
+          collapsible={hasTokenList && tokens.length === 0}
+        />
+      )}
 
       <TokenCreateModal
         isOpen={isCreateOpen}

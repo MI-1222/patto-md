@@ -64,5 +64,6 @@ flowchart LR
 
 - 平文のトークンを表示できるのは発行の直後だけのため、`TokenRevealModal` は Esc キーや背景のクリックでは閉じません
 - `ClientSetupGuide` は、シェルの履歴に残らないよう、CLI のコマンドにトークンを埋め込みません。MCP の設定のスニペットには埋め込みます
+- 接続の手順は、取得に成功してトークンが 0 件と分かったときだけ閉じた状態で出します。件数が分からないときは開いて出し、最初の読み込みの間は出しません (`UserTokensContainer`)
 - `ClientSetupGuide` の `CLI_INSTALL_COMMAND` は、GitHub の Release に添付するファイル名 (`patto-md-cli.tgz`) に依存します
 - テストは `__tests__/` にあります

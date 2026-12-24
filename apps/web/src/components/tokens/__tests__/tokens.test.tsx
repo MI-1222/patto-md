@@ -867,6 +867,195 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       ).toHaveLength(1);
     });
 
+    /** トークン一覧の応答を固定して、トークン管理を描画する。 */
+    const renderWithTokens = async (tokens: unknown[]) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ tokens }),
+        } as unknown as Response),
+      );
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+    };
+
+    it('トークンが無いときは、接続の手順を閉じておく。', async () => {
+      await renderWithTokens([]);
+
+      const details = container.querySelector('details');
+      expect(details?.open).toBe(false);
+      // 見出し、タブ、手順を 1 つの枠にまとめ、見出しは重ねない。
+      expect(details?.querySelector('summary')?.textContent).toBe(
+        '外部クライアント設定ガイド',
+      );
+      expect(container.querySelectorAll('details h3')).toHaveLength(1);
+      expect(details?.textContent).toContain('Claude等(MCP)');
+      expect(details?.textContent).toContain(CLI_INSTALL_COMMAND);
+    });
+
+    it('トークンがあるときは、接続の手順を開いたまま出す。', async () => {
+      await renderWithTokens([
+        {
+          id: 'token-1',
+          name: 'CLI',
+          tokenMasked: 'pmd_pat_...1234',
+          scopes: ['documents:read'],
+          expiresAt: null,
+          lastUsedAt: null,
+          createdAt: '2026-11-01T00:00:00.000Z',
+        },
+      ]);
+
+      expect(container.querySelector('details')).toBeNull();
+      expect(container.textContent).toContain(CLI_INSTALL_COMMAND);
+    });
+
+    it('トークン一覧の読み込み中は、接続の手順を出さない。', async () => {
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async () => {
+          await held;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ tokens: [] }),
+          } as unknown as Response;
+        }),
+      );
+
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+
+      expect(container.textContent).toContain('トークン一覧を読み込み中');
+      expect(container.textContent).not.toContain(CLI_INSTALL_COMMAND);
+
+      await act(async () => {
+        release();
+      });
+
+      expect(container.querySelector('details')?.textContent).toContain(
+        CLI_INSTALL_COMMAND,
+      );
+    });
+
+    it('トークン一覧を取得できなければ、接続の手順を開いて出し、再試行の間も残す。', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let isDown = true;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async () => {
+          if (isDown) {
+            return { ok: false, status: 500, json: async () => ({}) };
+          }
+          await held;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ tokens: [] }),
+          };
+        }),
+      );
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+
+      expect(container.querySelector('details')).toBeNull();
+      expect(container.textContent).toContain(CLI_INSTALL_COMMAND);
+
+      isDown = false;
+      await act(async () => {
+        Array.from(container.querySelectorAll('button'))
+          .find((button) => button.textContent === '再試行')
+          ?.click();
+      });
+      expect(container.querySelector('details')).toBeNull();
+      expect(container.textContent).toContain(CLI_INSTALL_COMMAND);
+
+      await act(async () => {
+        release();
+      });
+      expect(container.querySelector('details')?.open).toBe(false);
+    });
+
+    it('最後のトークンを失効させると、接続の手順を閉じた形にする。', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockImplementation(async (_url: string, init?: RequestInit) => ({
+            ok: true,
+            status: 200,
+            json: async () =>
+              init?.method === 'DELETE'
+                ? { success: true }
+                : {
+                    tokens: [
+                      {
+                        id: 'token-1',
+                        name: 'CLI',
+                        tokenMasked: 'pmd_pat_...1234',
+                        scopes: ['documents:read'],
+                        expiresAt: null,
+                        lastUsedAt: null,
+                        createdAt: '2026-11-01T00:00:00.000Z',
+                      },
+                    ],
+                  },
+          })),
+      );
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+      expect(container.querySelector('details')).toBeNull();
+
+      const click = async (title: string) => {
+        await act(async () => {
+          Array.from(container.querySelectorAll('button'))
+            .find((button) => (button.title || button.textContent) === title)
+            ?.click();
+        });
+      };
+      await click('トークンを失効');
+      await click('失効する');
+
+      expect(container.textContent).toContain(
+        'パーソナルアクセストークンは未発行です。',
+      );
+      expect(container.querySelector('details')?.open).toBe(false);
+    });
+
     it('発行すると平文の表示へ切り替わり、背景を不活性にしたまま、閉じると発行のボタンへフォーカスを戻す。', async () => {
       vi.stubGlobal(
         'fetch',
@@ -899,6 +1088,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       const trigger = Array.from(container.querySelectorAll('button')).find(
         (button) => button.textContent === '＋ 新規トークンを発行',
       )!;
+      expect(container.querySelector('details')).not.toBeNull();
       trigger.focus();
       await act(async () => {
         trigger.click();
@@ -919,6 +1109,8 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
           );
       });
 
+      // ダイアログにも手順があるため、画面側の手順が閉じた形でなくなったことを確かめる。
+      expect(container.querySelector('details')).toBeNull();
       expect(document.activeElement?.id).toBe('revealed-token-input');
       expect(trigger.closest('[inert]')).not.toBeNull();
 
