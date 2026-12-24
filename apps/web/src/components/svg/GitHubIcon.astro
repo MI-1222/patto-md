@@ -3,7 +3,8 @@ import type { HTMLAttributes } from 'astro/types';
 
 /**
  * GitHub公式のシンボルマーク (Invertocat) アイコンコンポーネント。
- * GitHubのブランドガイドラインに厳格準拠し、ライトテーマ時は黒(#000000)、ダークテーマ時は白(#ffffff)を表示する。
+ * 暗い地に合わせて、白(#ffffff)で表示する。
+ * サイトは暗い配色に固定するため、OSの配色の設定(`prefers-color-scheme`)には追従しない。
  * 変形や独自配色は行わず、オパシティの変化等でインタラクションを表現する。
  */
 interface Props extends HTMLAttributes<'svg'> {
@@ -22,7 +23,7 @@ const { class: className, ariaLabel, ariaHidden = true, ...rest } = Astro.props;
   xmlns="http://www.w3.org/2000/svg"
   viewBox="0 0 98 96"
   focusable="false"
-  class:list={['inline-block shrink-0 fill-black dark:fill-white', className]}
+  class:list={['inline-block shrink-0 fill-white', className]}
   aria-label={ariaLabel}
   aria-hidden={ariaHidden ? 'true' : undefined}
   {...rest}

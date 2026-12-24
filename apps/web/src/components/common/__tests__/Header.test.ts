@@ -128,3 +128,20 @@ describe('ヘッダーの項目の見た目 (`Header.astro` の描画)', () => {
     }
   });
 });
+
+describe('GitHub のアイコン (`Header.astro` の描画)', () => {
+  it('OS の配色の設定に関係なく、白で塗る。', async () => {
+    const renderers = await loadRenderers([getContainerRenderer()]);
+    const container = await AstroContainer.create({ renderers });
+    const html = await container.renderToString(Header);
+    const link =
+      /<a\b[^>]*aria-label="GitHub Repository"[^>]*>([\s\S]*?)<\/a>/.exec(
+        html,
+      )?.[1];
+    const classes = /<svg\b[^>]*class="([^"]*)"/.exec(link ?? '')?.[1];
+    expect(classes?.split(' ')).toContain('fill-white');
+    // `fill-black` は暗い地で見えず、`dark:` の指定は OS の配色で色が変わる。
+    expect(classes).not.toContain('fill-black');
+    expect(classes).not.toContain('dark:');
+  });
+});
