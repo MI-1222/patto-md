@@ -4,12 +4,12 @@
 
 ## ファイル
 
-| ファイル              | 内容                                                      |
-| :-------------------- | :-------------------------------------------------------- |
-| `MyPageContainer.tsx` | 設定画面全体の構成と、旧 `/my` のリンクの文書一覧への転送 |
-| `ProfileSection.tsx`  | 表示名の編集と保存                                        |
-| `LogoutSection.tsx`   | この端末のログアウト                                      |
-| `index.ts`            | `MyPageContainer` の再エクスポート                        |
+| ファイル              | 内容                                                    |
+| :-------------------- | :------------------------------------------------------ |
+| `MyPageContainer.tsx` | 画面の構成、ログイン状態の確認、旧 `/my` のリンクの転送 |
+| `ProfileSection.tsx`  | 表示名の編集と保存                                      |
+| `LogoutSection.tsx`   | この端末のログアウト                                    |
+| `index.ts`            | `MyPageContainer` の再エクスポート                      |
 
 ## 関係図
 
@@ -30,6 +30,7 @@ flowchart LR
   Container --> Profile
   Container --> Logout
   Container --> Tokens
+  Container -. "HTTP（ログイン状態）" .-> Api
   Profile -. "HTTP" .-> Api
   Logout -. "HTTP" .-> Api
 

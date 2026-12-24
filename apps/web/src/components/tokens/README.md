@@ -4,14 +4,15 @@
 
 ## ファイル
 
-| ファイル                  | 内容                                                         |
-| :------------------------ | :----------------------------------------------------------- |
-| `UserTokensContainer.tsx` | トークン管理の全体。一覧の取得、発行、失効、未ログインの案内 |
-| `TokenList.tsx`           | 発行済みトークンの一覧と、行内の失効の確認                   |
-| `TokenCreateModal.tsx`    | 名前、スコープ、有効期限を指定して発行するモーダル           |
-| `TokenRevealModal.tsx`    | 発行の直後に平文のトークンを見せるモーダル                   |
-| `ClientSetupGuide.tsx`    | CLI のインストールとログイン、MCP の設定の案内               |
-| `index.ts`                | このディレクトリのコンポーネントの再エクスポート             |
+| ファイル                  | 内容                                               |
+| :------------------------ | :------------------------------------------------- |
+| `UserTokensContainer.tsx` | トークン管理の全体。一覧の取得、発行、失効         |
+| `TokenLoginPrompt.tsx`    | 未ログインのときのログインの案内                   |
+| `TokenList.tsx`           | 発行済みトークンの一覧と、行内の失効の確認         |
+| `TokenCreateModal.tsx`    | 名前、スコープ、有効期限を指定して発行するモーダル |
+| `TokenRevealModal.tsx`    | 発行の直後に平文のトークンを見せるモーダル         |
+| `ClientSetupGuide.tsx`    | CLI のインストールとログイン、MCP の設定の案内     |
+| `index.ts`                | このディレクトリのコンポーネントの再エクスポート   |
 
 ## 関係図
 
@@ -23,15 +24,18 @@ flowchart LR
   Index["index.ts"]:::own
   Container["UserTokensContainer"]:::own
   List["TokenList"]:::own
+  Login["TokenLoginPrompt"]:::own
   Create["TokenCreateModal"]:::own
   Reveal["TokenRevealModal"]:::own
   Guide["ClientSetupGuide"]:::own
   Modal["ui/ModalShell"]:::ext
   Api["API（apps/api）"]:::ext
 
-  My --> Index
+  My --> Container
+  My --> Login
   Index --> Container
   Container --> List
+  Container --> Login
   Container --> Create
   Container --> Reveal
   Container --> Guide

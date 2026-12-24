@@ -68,7 +68,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     expect(container.textContent).not.toContain('マイドキュメント');
   });
 
-  it('静的な画面では、トークン管理とログアウトの欄で、ログイン状態の要求を 1 本にまとめる。', async () => {
+  it('静的な画面では、ログイン状態の要求を 1 本だけ送る。', async () => {
     window.history.replaceState(null, '', '/my?tab=tokens');
 
     await act(async () => {
@@ -200,6 +200,121 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     expect(authMeCallCount).toBe(0);
   });
 
+  /** 表示名とログアウトの欄の見出し。 */
+  const headings = () =>
+    Array.from(container.querySelectorAll('h2')).map((h2) => h2.textContent);
+
+  it('静的な画面でログイン済みなら、ログイン状態を 1 回だけ取得し、3 つの欄を出す。', async () => {
+    window.history.replaceState(null, '', '/my?tab=tokens');
+    const user: AuthUser = {
+      provider: 'github',
+      providerUserId: '999',
+      username: 'Logged-in Dev',
+      avatarUrl: 'https://example.com/avatar.png',
+    };
+    const fetchMock = vi.fn().mockImplementation(async (url: unknown) =>
+      String(url).includes('/api/auth/me')
+        ? new Response(JSON.stringify({ user }), { status: 200 })
+        : new Response(JSON.stringify({ tokens: [], displayName: null }), {
+            status: 200,
+          }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await act(async () => {
+      root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
+    });
+
+    expect(headings()).toEqual(
+      expect.arrayContaining(['表示名', 'ログアウト']),
+    );
+    expect(container.textContent).toContain('APIトークン設定 (PAT)');
+    expect(container.textContent).not.toContain('でログイン');
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/api/auth/me'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('ログイン状態が分かるまでは、読み込み中の表示だけにする。', async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => {
+        await held;
+        return new Response(JSON.stringify({ user: null }), { status: 200 });
+      }),
+    );
+
+    await act(async () => {
+      root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
+    });
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      '読み込み中です。',
+    );
+    expect(headings()).toEqual([]);
+    expect(container.textContent).not.toContain('でログイン');
+
+    await act(async () => {
+      release();
+    });
+  });
+
+  it('未ログインでは、ログインの案内だけを出し、表示名とログアウトの欄は出さない。', async () => {
+    window.history.replaceState(null, '', '/my?tab=tokens');
+
+    await act(async () => {
+      root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
+    });
+
+    expect(headings()).toEqual(['パーソナルアクセストークン(PAT)の発行・管理']);
+    const login = Array.from(container.querySelectorAll('a')).find(
+      (a) => a.textContent === 'GitHubでログイン',
+    );
+    expect(new URL(login!.href).searchParams.get('return_to')).toBe(
+      '/my?tab=tokens',
+    );
+  });
+
+  it('ログイン状態を取得できなければ、ログインを促さず、再試行で取り直す。', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let isDown = true;
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockImplementation(async () =>
+          isDown
+            ? new Response('{}', { status: 503 })
+            : new Response(JSON.stringify({ user: null }), { status: 200 }),
+        ),
+    );
+
+    await act(async () => {
+      root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'ログイン状態の取得に失敗しました。',
+    );
+    expect(container.textContent).not.toContain('でログイン');
+
+    isDown = false;
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent === '再試行')
+        ?.click();
+    });
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain('GitHubでログイン');
+  });
+
   describe('旧 /my(マイドキュメント)からの転送', () => {
     /** `window.location.replace` に渡された転送先を集めるスパイ。 */
     let replaceSpy: ReturnType<typeof vi.fn>;
@@ -224,6 +339,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
 
       expect(replaceSpy).toHaveBeenCalledWith('/documents?mine=1');
       expect(container.textContent).toBe('');
+      expect(fetch).not.toHaveBeenCalled();
     });
 
     it('旧 /my の page と tag は、転送先へ引き継ぐ。', async () => {
