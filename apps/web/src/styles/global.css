@@ -167,10 +167,6 @@
   .heading-anchor {
     opacity: 0.35;
   }
-
-  .table-container > .line-anchor {
-    top: 0.65rem;
-  }
 }
 
 pre[class*='language-'] {
@@ -389,6 +385,31 @@ code[class*='language-'],
 
 .table-container > .line-anchor {
   top: 0.65rem;
+}
+
+/* 列が 1 字ずつの折り返しになるまで縮まないようにする。足りない幅は、表の横スクロールになる。 */
+@media screen {
+  .table-scroll th,
+  .table-scroll td {
+    min-width: 4em;
+  }
+}
+
+/*
+ * 狭い画面の 4 列以上の表は、内容の幅まで広げる。
+ * 列の最小の幅だけでは全ての列が同じ幅になり、長い文章の列が細くなる。
+ * 3 列以下の表は、画面の幅の中で折り返す。
+ */
+@media screen and (max-width: 640px) {
+  .table-scroll table:has(th:nth-child(4)) {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .table-scroll table:has(th:nth-child(4)) th,
+  .table-scroll table:has(th:nth-child(4)) td {
+    max-width: 16em;
+  }
 }
 
 /* 通常ブロック要素(段落・リスト等)に対するハイライト表示。 */

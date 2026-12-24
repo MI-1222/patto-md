@@ -374,6 +374,42 @@ describe('本文の折り返しのスタイル (`global.css`)', () => {
   );
 });
 
+describe('本文の表の列の幅 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  /** 指定の `@media` の中で、指定のセレクタを持つ規則の宣言を集める。 */
+  const declarationsIn = (prelude: RegExp, selector: string): string[] =>
+    collectAtRuleBodies(css, prelude)
+      .flatMap((body) => collectRules(body))
+      .filter((rule) => rule.selectors.includes(selector))
+      .flatMap((rule) => rule.declarations);
+
+  const screen = /@media\s+screen\s*\{/;
+  const narrow = /@media\s+screen\s+and\s*\(max-width:\s*640px\)/;
+  const wideTable = '.table-scroll table:has(th:nth-child(4))';
+
+  it.each(['.table-scroll th', '.table-scroll td'])(
+    '`%s` に最小の幅を持たせ、1 字ずつの折り返しを防ぐ。',
+    (selector) => {
+      expect(declarationsIn(screen, selector)).toEqual(['min-width: 4em']);
+    },
+  );
+
+  it('狭い画面の 4 列以上の表は、内容の幅まで広げて横に送る。', () => {
+    expect(declarationsIn(narrow, wideTable)).toEqual([
+      'width: max-content',
+      'min-width: 100%',
+    ]);
+  });
+
+  it.each([`${wideTable} th`, `${wideTable} td`])(
+    '`%s` の幅に上限を置き、長い文章の列は折り返す。',
+    (selector) => {
+      expect(declarationsIn(narrow, selector)).toEqual(['max-width: 16em']);
+    },
+  );
+});
+
 describe('数式のスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 
