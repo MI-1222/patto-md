@@ -7,6 +7,7 @@
 | ファイル                    | 内容                                               |
 | :-------------------------- | :------------------------------------------------- |
 | `renderedArticle.ts`        | 描画済みの本文への、行リンク、Mermaid、数式の適用  |
+| `tableOverflow.ts`          | 横にはみ出した表の、続きがある側の目印             |
 | `browserRenderedArticle.ts` | サーバーで描画しなかった本文の描画と差し替え       |
 | `lineNumbers.ts`            | 行と見出しのリンクのコピー、ハイライト、スクロール |
 | `lineHash.ts`               | `#L15`、`#L15-L30` の形式の解析と組み立て          |
@@ -27,6 +28,7 @@ flowchart LR
   Lines["lineNumbers.ts"]
   Hash["lineHash.ts"]
   Toast["lineLinkToast.ts"]
+  Overflow["tableOverflow.ts"]
   Print["printDocument.ts"]
   Class["articleClass.ts"]
   Layout["viewerLayout.ts"]
@@ -41,6 +43,7 @@ flowchart LR
   Users --> Print
   Rendered --> Lines
   Rendered --> Toast
+  Rendered --> Overflow
   Rendered --> Draw
   Browser --> Client
   Lines --> Hash
@@ -49,7 +52,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Rendered,Browser,Lines,Hash,Toast,Print,Class,Layout own
+  class Rendered,Browser,Lines,Hash,Toast,Overflow,Print,Class,Layout own
   class Users,Draw,Client,Ui ext
 ```
 

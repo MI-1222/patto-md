@@ -611,6 +611,47 @@ describe('本文の見出しの階層 (`global.css`)', () => {
   });
 });
 
+describe('横にはみ出した表の陰影 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  const screenRules = collectAtRuleBodies(css, /@media screen(?= \{)/).flatMap(
+    (body) => collectRules(body),
+  );
+
+  it('画面でだけ、続きがある側の陰影を表示する。', () => {
+    const rule = screenRules.find(
+      (candidate) =>
+        candidate.selectors.join(', ').replace(/\s+/g, ' ') ===
+        '.table-container.has-more-left::before, .table-container.has-more-right::after',
+    );
+
+    expect(rule?.declarations).toContain('opacity: 1');
+  });
+
+  it('陰影は、表の操作を遮らない。', () => {
+    const rule = screenRules.find((candidate) =>
+      candidate.selectors.includes('.table-container::after'),
+    );
+
+    expect(rule?.declarations).toContain('pointer-events: none');
+    expect(rule?.declarations).toContain('opacity: 0');
+    expect(rule?.declarations).toContain("content: ''");
+  });
+
+  it.each([
+    ['.table-container::before', 'left: 0', 'to right'],
+    ['.table-container::after', 'right: 0', 'to left'],
+  ])('%s の陰影は、表の端から内側へ薄くする。', (selector, side, direction) => {
+    const rule = screenRules.find(
+      (candidate) => candidate.selectors.join(', ') === selector,
+    );
+
+    expect(rule?.declarations).toContain(side);
+    expect(rule?.declarations.join(';')).toContain(
+      `linear-gradient(${direction},`,
+    );
+  });
+});
+
 describe('コードブロックのスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 

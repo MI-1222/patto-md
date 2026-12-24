@@ -588,6 +588,39 @@ html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) * {
   top: 0.65rem;
 }
 
+/*
+ * 横にはみ出した表は、続きがある側の端を暗くする。目印のクラスは `lib/viewer/tableOverflow.ts` が付ける。
+ * 地が暗いため、暗さが分かるのは文字と罫線のある所である。
+ */
+@media screen {
+  .table-container::before,
+  .table-container::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3rem;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .table-container::before {
+    left: 0;
+    background: linear-gradient(to right, rgb(0 0 0 / 0.92), transparent);
+  }
+
+  .table-container::after {
+    right: 0;
+    background: linear-gradient(to left, rgb(0 0 0 / 0.92), transparent);
+  }
+
+  .table-container.has-more-left::before,
+  .table-container.has-more-right::after {
+    opacity: 1;
+  }
+}
+
 /* 列が 1 字ずつの折り返しになるまで縮まないようにする。足りない幅は、表の横スクロールになる。 */
 @media screen {
   .table-scroll th,

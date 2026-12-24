@@ -29,6 +29,14 @@ vi.mock('../lineNumbers', () => ({
   ) => initLineNumbersViewerMock(container, onCopySuccess),
 }));
 
+const cleanupTableOverflowMock = vi.fn();
+const initTableOverflowMock = vi.fn(
+  (_article: HTMLElement) => cleanupTableOverflowMock,
+);
+vi.mock('../tableOverflow', () => ({
+  initTableOverflow: (article: HTMLElement) => initTableOverflowMock(article),
+}));
+
 import { initRenderedArticle } from '../renderedArticle';
 
 describe('描画済みの本文への機能の取り付け', () => {
@@ -53,6 +61,14 @@ describe('描画済みの本文への機能の取り付け', () => {
     );
     cleanup();
     expect(cleanupMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('本文の表の目印を取り付け、返す関数で取り外す。', () => {
+    const cleanup = initRenderedArticle(article);
+
+    expect(initTableOverflowMock).toHaveBeenCalledWith(article);
+    cleanup();
+    expect(cleanupTableOverflowMock).toHaveBeenCalledTimes(1);
   });
 
   it('行番号リンクのコピーに成功したら、通知を表示する。', () => {
