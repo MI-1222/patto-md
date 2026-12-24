@@ -293,6 +293,50 @@ describe('行内コードのスタイル (`global.css`)', () => {
   });
 });
 
+describe('コードブロックのスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  it('行内コード用の背景、余白、角丸を、`pre` の中の `code` に当てない。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose pre code'),
+    );
+
+    expect(rule?.declarations).toEqual([
+      'background-color: transparent',
+      'padding: 0',
+      'border-radius: 0',
+    ]);
+  });
+
+  it('言語の指定が無いコードブロックの文字色、大きさ、行の高さを、言語の指定があるブロックと揃える。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes("code[class*='language-']"),
+    );
+
+    // 印刷用の `article.prose pre code` に勝たないよう、セレクタ全体を `:where` に入れて詳細度を 0 にする。
+    // `code-highlight` の無い `code` は、公開前のプレビューのように `pre` の指定を引き継ぐため対象にしない。
+    expect(rule?.selectors).toEqual([
+      "code[class*='language-']",
+      ":where(.prose pre code.code-highlight:not([class*='language-']))",
+    ]);
+    expect(rule?.declarations).toEqual([
+      'color: #e4e4e7',
+      'font-size: 0.875rem',
+      'line-height: 1.5',
+    ]);
+  });
+
+  it('本文のクラスの指定に勝つよう、打ち消す規則をレイヤーの外に置く。', () => {
+    const index = css.search(/^\.prose pre code\s*\{/m);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const before = css.slice(0, index);
+    const depth =
+      (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+
+    expect(depth).toBe(0);
+  });
+});
+
 describe('数式のスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 

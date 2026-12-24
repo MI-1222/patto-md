@@ -181,7 +181,13 @@ pre[class*='language-'] {
   overflow-x: auto;
 }
 
-code[class*='language-'] {
+/*
+ * コードブロックの文字。言語の指定が無いブロックにも当て、本文の行内コード向けの指定を残さない。
+ * `code-highlight` は Markdown の変換が付けるクラスで、これが無い `code` は `pre` の指定を引き継ぐ。
+ * 印刷用の `article.prose pre code` に勝たないよう、セレクタ全体を `:where` に入れて詳細度を 0 にする。
+ */
+code[class*='language-'],
+:where(.prose pre code.code-highlight:not([class*='language-'])) {
   color: #e4e4e7;
   font-size: 0.875rem;
   line-height: 1.5;
@@ -194,6 +200,16 @@ code[class*='language-'] {
 .prose code::before,
 .prose code::after {
   content: none;
+}
+
+/*
+ * 本文のクラスの `prose-code:*` は行内コード向けの指定だが、`pre` の中の `code` にも当たる。
+ * 背景と余白が残ると、コードブロックの上下に灰色の棒が出るため打ち消す。
+ */
+.prose pre code {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
 }
 
 .token.comment,
@@ -636,8 +652,8 @@ h6.line-highlight {
   }
 
   /*
-   * `pre` の中の `code`。言語の指定が無いコードブロックは `language-*` の class が付かず、
-   * `prose-code` の文字色と背景 (暗い配色) が残るため、`pre` の配色を引き継がせる。
+   * `pre` の中の `code`。画面用の暗い配色の文字色が残るため、`pre` の配色を引き継がせる。
+   * 言語の指定が無いコードブロックは、`language-*` の class が付かない。
    */
   article.prose pre code,
   code[class*='language-'] {
