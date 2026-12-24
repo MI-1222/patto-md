@@ -4,6 +4,7 @@ import { loadRenderers } from 'astro:container';
 import { getContainerRenderer } from '@astrojs/react';
 import ViewerPage from '../index.astro';
 import { renderMarkdown } from '../../../../lib/markdown';
+import { DOCUMENT_AFTER_BODY_ID } from '../../../../lib/ui/elementIds';
 import {
   VIEWER_BODY_CLASS,
   VIEWER_CONTAINER_CLASS,
@@ -362,6 +363,11 @@ describe('文書の閲覧ページ (/p/:id) の画面の並び', () => {
       expect(html).toContain(`class="${className}"`);
     }
     expect(html).toMatch(/<div\b[^>]*id="document-body"[^>]*>\s*<article\b/);
+    // 「本文の後へ」の移動先。フォーカスを受け取れること。
+    const afterBody = html.match(
+      new RegExp(`<footer\\b[^>]*id="${DOCUMENT_AFTER_BODY_ID}"[^>]*>`),
+    )?.[0];
+    expect(afterBody).toContain('tabindex="-1"');
     // island の前には水和のスクリプトが入るため、`<footer>` の中にあることだけを確かめる。
     const footer = /<footer\b[^>]*print:hidden[^>]*>([\s\S]*?)<\/footer>/g;
     expect(

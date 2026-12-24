@@ -46,6 +46,12 @@ const ANCHOR_BLOCK_TAGS = new Set([
 ]);
 
 /**
+ * マウスとタッチだけで使う行リンクの属性。Tab で止めず、読み上げもしない。
+ * 行と段落のすべてで止まると、キーボードで本文の後ろへ進めないため、キーボードの対象は見出しのアンカーに限る。
+ */
+const POINTER_ONLY_PROPERTIES = { ariaHidden: 'true' } as const;
+
+/**
  * Markdown原本の位置情報(`position`)に基づき、ブロック要素・テーブル・別行立ての数式・コード行へ行番号属性を付与し、
  * 左側アンカーボタンを注入するHAST走査プラグイン。
  */
@@ -114,11 +120,9 @@ export function rehypeAddLineNumbers() {
                   type: 'element',
                   tagName: 'span',
                   properties: {
-                    role: 'button',
-                    tabIndex: 0,
+                    ...POINTER_ONLY_PROPERTIES,
                     className: ['line-number'],
                     'data-line': String(lineNumber),
-                    ariaLabel: `L${lineNumber}へのパーマリンク`,
                     title:
                       'クリックで行リンクをコピー (Shift+クリックで範囲選択)',
                   },
@@ -167,11 +171,9 @@ export function rehypeAddLineNumbers() {
               type: 'element',
               tagName: 'span',
               properties: {
-                role: 'button',
-                tabIndex: 0,
+                ...POINTER_ONLY_PROPERTIES,
                 className: ['line-anchor'],
                 'data-line': String(startLine),
-                ariaLabel: `L${startLine}へのパーマリンク`,
                 title: 'クリックで行リンクをコピー (Shift+クリックで範囲選択)',
               },
               children: [
@@ -261,11 +263,9 @@ export function rehypeAddLineNumbers() {
               type: 'element',
               tagName: 'span',
               properties: {
-                role: 'button',
-                tabIndex: 0,
+                ...POINTER_ONLY_PROPERTIES,
                 className: ['line-anchor'],
                 'data-line': String(startLine),
-                ariaLabel: `L${startLine}へのパーマリンク`,
                 title: 'クリックで行リンクをコピー (Shift+クリックで範囲選択)',
               },
               children: [
@@ -338,16 +338,18 @@ export function rehypeAddLineNumbers() {
             type: 'element',
             tagName: 'span',
             properties: {
-              role: 'button',
-              tabIndex: 0,
+              ...(isHeading
+                ? {
+                    role: 'button',
+                    tabIndex: 0,
+                    ariaLabel: `${headingId || `L${startLine}`} へのパーマリンク`,
+                  }
+                : POINTER_ONLY_PROPERTIES),
               className: isHeading
                 ? ['line-anchor', 'heading-anchor']
                 : ['line-anchor'],
               'data-line': String(startLine),
               ...(headingId ? { 'data-heading-id': headingId } : {}),
-              ariaLabel: isHeading
-                ? `${headingId || `L${startLine}`} へのパーマリンク`
-                : `L${startLine}へのパーマリンク`,
               title: 'クリックでリンクをコピー (Shift+クリックで範囲選択)',
             },
             children: [

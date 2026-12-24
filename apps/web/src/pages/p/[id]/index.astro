@@ -36,6 +36,7 @@ import {
   toDocumentControlsProps,
 } from '../../../components/viewer';
 import { VIEWER_ARTICLE_CLASS } from '../../../lib/viewer/articleClass';
+import { DOCUMENT_AFTER_BODY_ID } from '../../../lib/ui/elementIds';
 import {
   DOCUMENT_BODY_CONTAINER_ID,
   VIEWER_BODY_CLASS,
@@ -185,7 +186,11 @@ const articleClass = VIEWER_ARTICLE_CLASS;
           <article class:list={articleClass} set:html={renderedHtml} />
         )}
       </div>
-      <footer class:list={VIEWER_FOOTER_CLASS}>
+      <footer
+        id={DOCUMENT_AFTER_BODY_ID}
+        tabindex="-1"
+        class:list={VIEWER_FOOTER_CLASS}
+      >
         <ReportModal client:idle documentId={doc.id} />
       </footer>
     </div>

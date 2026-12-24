@@ -14,6 +14,7 @@ import {
   type DocumentActionBarProps,
 } from './DocumentActionBar';
 import { PinnedTitleBar } from './PinnedTitleBar';
+import { SkipBodyLink } from './SkipBodyLink';
 import { DOCUMENT_BODY_CONTAINER_ID } from '../../lib/viewer/viewerLayout';
 
 /** `DocumentControls` の `props`。 */
@@ -71,6 +72,7 @@ export function DocumentControls({
         revisionsEnabled={revisions.enabled}
         onRequestRevisions={canEdit ? revisions.onRequestChange : undefined}
       />
+      <SkipBodyLink />
       <DocumentViewTabs
         {...revisions}
         documentId={actionBarProps.documentId}

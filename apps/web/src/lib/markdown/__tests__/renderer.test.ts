@@ -52,8 +52,7 @@ describe('Markdownレンダリングパイプライン(renderMarkdown)', () => {
 
     const { html } = await renderMarkdown(markdown);
     // `line-anchor` ボタンの出現回数が箇条書き項目数(2個)と一致すること(p要素への二重付与防止)。
-    const anchorMatches =
-      html.match(/role="button"[^>]*class="[^"]*line-anchor[^"]*"/g) || [];
+    const anchorMatches = html.match(/class="[^"]*line-anchor"/g) || [];
     expect(anchorMatches).toHaveLength(2);
 
     // p要素には `line-block` が付与されていないこと。
@@ -378,7 +377,7 @@ describe('数式の原文の出力(renderMarkdown)', () => {
     expect(html).toContain(
       [
         '<div class="math-container line-block" data-line-start="3" data-line-end="5" data-line="3" id="L3">',
-        '<span role="button" tabindex="0" class="line-anchor" data-line="3" aria-label="L3へのパーマリンク" title="クリックで行リンクをコピー (Shift+クリックで範囲選択)">',
+        '<span aria-hidden="true" class="line-anchor" data-line="3" title="クリックで行リンクをコピー (Shift+クリックで範囲選択)">',
         '<span class="line-anchor-icon" aria-hidden="true">#</span></span>',
         '<div class="math-display math-source">x^2</div></div>',
       ].join(''),
@@ -582,5 +581,54 @@ describe('脚注の出力 (renderMarkdown)', () => {
       '\u21A9\uFE0E<sup>2</sup>',
       '\u21A9\uFE0E',
     ]);
+  });
+});
+
+describe('行リンクの Tab の停止 (renderMarkdown)', () => {
+  const markdown = [
+    '## 見出し',
+    '',
+    '段落',
+    '',
+    '- 項目',
+    '',
+    '> 引用',
+    '',
+    '| 列 |',
+    '| - |',
+    '| 値 |',
+    '',
+    '```ts',
+    'const a = 1;',
+    '```',
+    '',
+    '$$',
+    'x',
+    '$$',
+  ].join('\n');
+
+  it('Tab で止まる行リンクは、見出しのアンカーだけにする。', async () => {
+    const { html } = await renderMarkdown(markdown);
+    const stops = html.match(/<[^>]*tabindex="0"[^>]*>/g) ?? [];
+
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toContain('heading-anchor');
+    expect(stops[0]).toContain('role="button"');
+    expect(stops[0]).toContain('aria-label="見出し へのパーマリンク"');
+    expect(stops[0]).not.toContain('aria-hidden');
+  });
+
+  it('見出しのほかの行リンクは、読み上げの対象にしない。', async () => {
+    const { html } = await renderMarkdown(markdown);
+    const links =
+      html.match(/<span[^>]*class="(?:line-anchor|line-number)"[^>]*>/g) ?? [];
+
+    // 段落、項目、引用、表、数式のアンカーと、コードの行番号。
+    expect(links).toHaveLength(6);
+    for (const link of links) {
+      expect(link).toContain('aria-hidden="true"');
+      expect(link).not.toContain('role=');
+      expect(link).not.toContain('aria-label=');
+    }
   });
 });

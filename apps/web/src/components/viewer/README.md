@@ -10,6 +10,7 @@
 | `DocumentHeading.tsx`     | 所属フォルダへの入口と題名                                              |
 | `DocumentControls.tsx`    | 操作バーとタブをまとめた island と、文書の応答からの `props` の作成     |
 | `PinnedTitleBar.tsx`      | 題名が画面の外へ出た後に、ヘッダーの下へ題名を固定するバー              |
+| `SkipBodyLink.tsx`        | 本文を飛ばして後ろの欄へ移る、キーボード向けのリンク                    |
 | `DocumentActionBar.tsx`   | URL のコピー、「ダウンロード」、権限に応じた「編集」と「⋯」の操作       |
 | `PasscodeUnlockCard.tsx`  | 保護された文書のパスコードの解除                                        |
 | `FolderUnlockCard.tsx`    | 保護されたフォルダにある文書の、フォルダのパスコードの解除              |
@@ -33,6 +34,7 @@ flowchart LR
   Heading["DocumentHeading"]:::own
   Controls["DocumentControls"]:::own
   Pinned["PinnedTitleBar"]:::own
+  Skip["SkipBodyLink"]:::own
   Bar["DocumentActionBar"]:::own
   Unlock["PasscodeUnlockCard"]:::own
   Folder["FolderUnlockCard"]:::own
@@ -59,6 +61,7 @@ flowchart LR
   Viewer --> Report
   Controls --> Bar
   Controls --> Pinned
+  Controls --> Skip
   Controls --> Revisions
   Controls --> Layout
   Bar --> Folders

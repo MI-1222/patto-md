@@ -33,6 +33,7 @@ import {
 } from '../../lib/viewer/browserRenderedArticle';
 import { initRenderedArticle } from '../../lib/viewer/renderedArticle';
 import { VIEWER_ARTICLE_CLASS } from '../../lib/viewer/articleClass';
+import { DOCUMENT_AFTER_BODY_ID } from '../../lib/ui/elementIds';
 import {
   DOCUMENT_BODY_CONTAINER_ID,
   VIEWER_BODY_CLASS,
@@ -170,7 +171,11 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
           dangerouslySetInnerHTML={sourceHtml}
         />
       </div>
-      <footer className={VIEWER_FOOTER_CLASS}>
+      <footer
+        id={DOCUMENT_AFTER_BODY_ID}
+        tabIndex={-1}
+        className={VIEWER_FOOTER_CLASS}
+      >
         <ReportModal documentId={doc.id} />
       </footer>
     </div>
