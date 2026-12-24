@@ -503,6 +503,20 @@ html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) * {
   scroll-margin-top: -6.5rem;
 }
 
+/*
+ * 公開の画面の狭い幅では、公開の操作を画面の下端に固定する。キーボードのフォーカスが
+ * その裏に隠れないよう、ページの側で下の余白を取る。
+ * 固定した欄の中の要素は、打ち消さないと、フォーカスしたときにページが動く。
+ * 欄の高さは `PublishForm` が測って `--publish-bar-height` に入れる。
+ */
+html:has([data-publish-bar]) {
+  scroll-padding-bottom: calc(var(--publish-bar-height, 11rem) + 0.5rem);
+}
+
+html:has([data-publish-bar]) [data-publish-bar] * {
+  scroll-margin-bottom: calc(-0.5rem - var(--publish-bar-height, 11rem));
+}
+
 .code-line {
   display: block;
   padding-left: 0.5rem;

@@ -15,6 +15,8 @@ export interface DropZoneProps {
   onDrop: (e: React.DragEvent) => void;
   /** ファイル選択変更イベントハンドラー。 */
   onFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  /** ファイルを選んだ後の、追加の受付欄にするか。1 行の小さな領域にする。 */
+  compact?: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export function DropZone({
   onDragOver,
   onDrop,
   onFileInputChange,
+  compact = false,
 }: DropZoneProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -52,7 +55,11 @@ export function DropZone({
           handleAreaClick();
         }
       }}
-      className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-[background-color,border-color,box-shadow,scale] duration-200 sm:p-12 ${
+      className={`group relative flex cursor-pointer items-center justify-center border-dashed text-center transition-[background-color,border-color,box-shadow,scale] duration-200 ${
+        compact
+          ? 'min-h-11 flex-wrap gap-x-2 rounded-surface border p-3'
+          : 'flex-col rounded-2xl border-2 p-8 sm:p-12'
+      } ${
         isDragOver
           ? 'border-blue-500 bg-blue-950/20 shadow-lg shadow-blue-950/40 motion-safe:scale-101'
           : 'border-neutral-700/80 bg-neutral-900/30 hover:border-neutral-500 hover:bg-neutral-900/60'
@@ -68,43 +75,56 @@ export function DropZone({
         aria-label="Markdownまたは添付ファイルを選択"
       />
 
-      <div
-        className={`pointer-events-none mb-4 flex size-14 items-center justify-center rounded-2xl border transition-colors ${
-          isDragOver
-            ? 'border-blue-500/50 bg-blue-600/20 text-blue-400'
-            : 'border-neutral-800 bg-neutral-800/80 text-neutral-400 group-hover:border-neutral-700 group-hover:text-neutral-200'
-        }`}
-      >
-        <CloudUploadSvg className="size-7" />
-      </div>
-
-      <div className="pointer-events-none space-y-1.5">
-        <p className="text-base font-semibold text-neutral-100 sm:text-lg">
-          Markdownファイルや画像をここにドロップ
-        </p>
-        <p className="text-xs text-neutral-400 sm:text-sm">
-          または
-          <span className="mx-1 font-medium text-blue-400 underline underline-offset-2">
-            ファイルを選択
+      {compact ? (
+        <>
+          <span className="pointer-events-none text-sm font-medium text-accent underline underline-offset-2">
+            ファイルを追加
           </span>
-          (フォルダは、ドロップすると中の画像も読み込みます)
-        </p>
-      </div>
+          <span className="pointer-events-none text-xs text-fg-muted">
+            ここにドロップもできます
+          </span>
+        </>
+      ) : (
+        <>
+          <div
+            className={`pointer-events-none mb-4 flex size-14 items-center justify-center rounded-2xl border transition-colors ${
+              isDragOver
+                ? 'border-blue-500/50 bg-blue-600/20 text-blue-400'
+                : 'border-neutral-800 bg-neutral-800/80 text-neutral-400 group-hover:border-neutral-700 group-hover:text-neutral-200'
+            }`}
+          >
+            <CloudUploadSvg className="size-7" />
+          </div>
 
-      <div className="pointer-events-none mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-fg-subtle">
-        <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
-          .md / .markdown
-        </span>
-        <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
-          PNG / JPEG / WebP / GIF / SVG
-        </span>
-        <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
-          画像最大 25MB (その他 10MB)
-        </span>
-        <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
-          合計最大 30MB
-        </span>
-      </div>
+          <div className="pointer-events-none space-y-1.5">
+            <p className="text-base font-semibold text-neutral-100 sm:text-lg">
+              Markdownファイルや画像をここにドロップ
+            </p>
+            <p className="text-xs text-neutral-400 sm:text-sm">
+              または
+              <span className="mx-1 font-medium text-blue-400 underline underline-offset-2">
+                ファイルを選択
+              </span>
+              (フォルダは、ドロップすると中の画像も読み込みます)
+            </p>
+          </div>
+
+          <div className="pointer-events-none mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-fg-subtle">
+            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+              .md / .markdown
+            </span>
+            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+              PNG / JPEG / WebP / GIF / SVG
+            </span>
+            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+              画像最大 25MB (その他 10MB)
+            </span>
+            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+              合計最大 30MB
+            </span>
+          </div>
+        </>
+      )}
     </div>
   );
 }

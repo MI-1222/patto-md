@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   isValidPasscodeLength,
   MAX_PASSCODE_LENGTH,
@@ -7,7 +7,6 @@ import {
   type ExpirationPreset,
 } from '@patto-md/shared';
 import { SpinnerSvg } from '../../svg/FileIcons';
-import { EyeIcon, EyeSlashIcon, LockIcon } from '../../svg/ActionIcons';
 import { PublishSvg } from '../../svg/PublishIcon';
 import { TurnstileWidget } from '../../turnstile';
 import { useTurnstileToken } from '../../turnstile/useTurnstileToken';
@@ -19,21 +18,32 @@ import {
   describeGracePeriodSummary,
 } from '../../../lib/documents/gracePeriod';
 import { getProgressBarFillStyle } from '../../../lib/ui/progressBar';
+import { useMediaQuery } from '../../../lib/ui/useMediaQuery';
+import { PublishSettingsFields } from './PublishSettingsFields';
 
-/** 有効期限プリセットの選択肢定義。 */
-const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
-  { value: '1day', label: '24時間' },
-  { value: '7days', label: '7日間 (推奨)' },
-  { value: '30days', label: '30日間' },
-  { value: 'never', label: '無期限' },
-];
+/** 2 列にする画面の幅。これより狭い画面は 1 列にし、公開の操作を下端に置く。 */
+const WIDE_LAYOUT_QUERY = '(min-width: 900px)';
 
-/** 公開範囲の選択肢定義。 */
-const VISIBILITY_OPTIONS: { value: DocumentVisibility; label: string }[] = [
-  { value: 'public', label: '全体公開' },
-  { value: 'unlisted', label: '限定公開 (URLを知る人のみ)' },
-  { value: 'protected', label: 'パスコード保護' },
-];
+/**
+ * 下端に固定する欄の高さを測り、ページの下の余白 (global.css) に渡す。
+ * エラーの文の長さで高さが変わるため、固定の値にはしない。
+ */
+function useBarHeightProperty() {
+  return useCallback((bar: HTMLDivElement | null) => {
+    if (!bar || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const { style } = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      style.setProperty('--publish-bar-height', `${bar.offsetHeight}px`);
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      style.removeProperty('--publish-bar-height');
+    };
+  }, []);
+}
 
 /** 公開の欄のうち、呼び出し元の画面の状態から決まるプロパティ。 */
 export interface PublishFormOptions {
@@ -61,15 +71,22 @@ export interface PublishFormOptions {
    */
   isFolderRequiredToPublish?: boolean;
   /**
-   * 公開のボタンの近くに、悪質な文書を削除することがあるという注意書きを出すか。
+   * 公開の操作と同じ列に、悪質な文書を削除することがあるという注意書きを出すか。
    * 一般のアップロードを許可しているサイトで真にする。省略した場合は、偽として扱う。
    */
   showAnonymousUploadWarning?: boolean;
   /**
-   * 公開の操作の上に置く、投稿先 (フォルダとタグ) の入力欄。
+   * ファイルの一覧の下に置く、投稿先 (フォルダとタグ) の入力欄。
    * 省略した場合は、何も出さない。
    */
   destinationFields?: ReactNode;
+  /**
+   * 投稿先の欄を開いて見せる理由を表す文字列。指定の有無や、直す点の内容を入れる。
+   * 空でない別の値に変わるたびに開き、その後は利用者が閉じられる。省略した場合は、開かない。
+   */
+  destinationOpenReason?: string;
+  /** 投稿先の下に置く、ファイルを追加する受付欄。省略した場合は、何も出さない。 */
+  appendArea?: ReactNode;
   /**
    * 投稿先の指定が、公開してよい状態か。偽の間は公開できない。
    * 省略した場合は、真として扱う。
@@ -101,12 +118,20 @@ export interface PublishFormProps extends PublishFormOptions {
   isResolving: boolean;
   /** 公開処理の実行中か。 */
   isPublishing: boolean;
+  /** 受け付けた内容の表示。投稿先より上に置く。 */
+  children?: ReactNode;
 }
 
 /**
- * 公開の設定 (公開範囲、有効期限、パスコード) と、公開の操作を表示する。
+ * 公開の画面の、ファイルを選んだ後の配置と、公開の設定と操作を表示する。
  *
- * 要素で囲まずに返すため、間隔は呼び出し側が決める。
+ * - 900px 以上は 2 列にする。左は受け付けた内容 (`children`)、投稿先、追加の受付欄。
+ *   右は公開の設定、ボット検証、公開の操作、注意書きで、スクロールしても見える位置に置く。
+ * - 900px 未満は 1 列にし、左の列の内容、注意書き、公開の設定、ボット検証の順に並べ、
+ *   公開できない理由と公開ボタンは下端に固定する。
+ *
+ * 見た目の順、記述の順、Tab の順をそろえるため、並べ替えは描画で切り替える。
+ * ボット検証の欄と受け付けた内容は、幅が変わっても作り直さない位置に置く。
  *
  * 公開できない場合に表示する理由は、次の順に調べて、最初に該当した 1 つを選ぶ。
  *
@@ -140,6 +165,9 @@ export function PublishForm({
   isFolderRequiredToPublish = false,
   showAnonymousUploadWarning = false,
   destinationFields,
+  destinationOpenReason = '',
+  appendArea,
+  children,
   isDestinationValid = true,
   isDestinationPending = false,
   onPublishClick,
@@ -162,13 +190,22 @@ export function PublishForm({
   if (canSelectNeverExpiration !== true && expiration === 'never') {
     setExpiration('7days');
   }
-  /** 現在の利用者が選べる有効期限の選択肢。 */
-  const expirationOptions = canSelectNeverExpiration
-    ? EXPIRATION_OPTIONS
-    : EXPIRATION_OPTIONS.filter((option) => option.value !== 'never');
   const [visibility, setVisibility] = useState<DocumentVisibility>('public');
   const [passcode, setPasscode] = useState('');
-  const [showPasscode, setShowPasscode] = useState(false);
+  const isWide = useMediaQuery(WIDE_LAYOUT_QUERY);
+  const turnstileSectionRef = useRef<HTMLDivElement>(null);
+  const publishBarRef = useBarHeightProperty();
+  const [isDestinationOpen, setIsDestinationOpen] = useState(
+    destinationOpenReason !== '',
+  );
+  /** 直前の描画の `destinationOpenReason`。別の理由に変わったときに開く。 */
+  const [lastOpenReason, setLastOpenReason] = useState(destinationOpenReason);
+  if (lastOpenReason !== destinationOpenReason) {
+    setLastOpenReason(destinationOpenReason);
+    if (destinationOpenReason !== '') {
+      setIsDestinationOpen(true);
+    }
+  }
   const {
     token: turnstileToken,
     failed: isTurnstileFailed,
@@ -228,245 +265,249 @@ export function PublishForm({
     });
   };
 
-  return (
-    <>
-      {/* 未解決画像が存在する場合のエスケープハッチ */}
-      {missingCount > 0 && !hasFileErrors && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-neutral-800 bg-neutral-900/50 p-3 text-xs text-neutral-300">
-          <input
-            id="allow-incomplete"
-            type="checkbox"
-            disabled={isPublishing || isResolving}
-            checked={allowIncompletePublish}
-            onChange={(e) =>
-              setConsentedMissingPaths(
-                e.target.checked
-                  ? new Set(
-                      reconciliation?.missing.map((asset) => asset.cleanPath),
-                    )
-                  : null,
-              )
-            }
-            className="size-4 rounded border-neutral-700 bg-neutral-800 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-          />
-          <label
-            htmlFor="allow-incomplete"
-            className="cursor-pointer text-neutral-300 select-none"
-          >
-            不足画像をリンク切れのまま公開することを許可する
-          </label>
-        </div>
-      )}
+  /** ボット検証の欄を画面の中央に出して、フォーカスを移す。 */
+  const goToTurnstile = () => {
+    const section = turnstileSectionRef.current;
+    section?.scrollIntoView?.({ block: 'center' });
+    section?.focus({ preventScroll: true });
+  };
 
+  /** 公開できない理由の文から、ボット検証の欄へ移るボタン (1 列の場合)。 */
+  const turnstileShortcut = !isWide && (
+    <button
+      type="button"
+      onClick={goToTurnstile}
+      className="ml-1 inline-flex min-h-11 items-center text-accent underline underline-offset-2 sm:min-h-6 pointer-coarse:min-h-11"
+    >
+      検証の欄へ
+    </button>
+  );
+
+  /** 照合の途中は、前の結果で公開できる状態でも、公開を受け付けない。 */
+  const isPublishable = canPublish && !isResolving;
+
+  const consent = missingCount > 0 && !hasFileErrors && (
+    <div className="flex items-center gap-2.5 rounded-surface border border-line p-3 text-xs text-fg">
+      <input
+        id="allow-incomplete"
+        type="checkbox"
+        disabled={isPublishing || isResolving}
+        checked={allowIncompletePublish}
+        onChange={(e) =>
+          setConsentedMissingPaths(
+            e.target.checked
+              ? new Set(reconciliation?.missing.map((asset) => asset.cleanPath))
+              : null,
+          )
+        }
+        className="size-4 rounded border-line-strong bg-surface text-primary focus:ring-focus disabled:cursor-not-allowed disabled:opacity-50"
+      />
+      <label htmlFor="allow-incomplete" className="cursor-pointer select-none">
+        不足画像をリンク切れのまま公開することを許可する
+      </label>
+    </div>
+  );
+
+  const destination = destinationFields && (
+    <details
+      open={isDestinationOpen}
+      onToggle={(e) => setIsDestinationOpen(e.currentTarget.open)}
+      className="border-y border-line"
+    >
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm text-fg select-none">
+        投稿先とタグ (任意)
+      </summary>
+      <div className="pb-3">{destinationFields}</div>
+    </details>
+  );
+
+  const notes = (
+    <div className="space-y-2">
+      {showAnonymousUploadWarning && <AnonymousUploadWarning />}
+      <details className="text-xs text-fg-muted">
+        <summary className="flex min-h-11 cursor-pointer items-center select-none sm:min-h-8 pointer-coarse:min-h-11">
+          期限を過ぎた後の扱い
+        </summary>
+        <p className="leading-relaxed">{describeGracePeriodSummary()}</p>
+        <p className="mt-1 leading-relaxed">{describeDeletionSchedule()}</p>
+      </details>
+    </div>
+  );
+
+  const settings = (
+    <section aria-labelledby="publish-settings-heading" className="space-y-3">
+      <h2
+        id="publish-settings-heading"
+        className="text-sm font-bold text-heading"
+      >
+        公開の設定
+      </h2>
+      <PublishSettingsFields
+        visibility={visibility}
+        onVisibilityChange={setVisibility}
+        passcode={passcode}
+        onPasscodeChange={setPasscode}
+        expiration={expiration}
+        onExpirationChange={setExpiration}
+        canSelectNeverExpiration={canSelectNeverExpiration}
+        disabled={isPublishing}
+      />
+    </section>
+  );
+
+  const turnstile = (
+    <div
+      ref={turnstileSectionRef}
+      tabIndex={-1}
+      role="group"
+      aria-label="ボット検証"
+      className="flex justify-center"
+    >
+      <TurnstileWidget {...turnstileProps} theme="dark" size="flexible" />
+    </div>
+  );
+
+  const actions = (
+    <div className="space-y-3">
       {publishErrorMessage && (
         <div
           role="alert"
-          className="rounded-xl border border-red-500/30 bg-red-950/20 p-3.5 text-xs text-red-300"
+          className="rounded-surface border border-danger/40 p-3 text-xs text-danger"
         >
           <p className="font-semibold">公開の処理でエラーが発生しました。</p>
-          <p className="mt-1 text-red-400">{publishErrorMessage}</p>
+          <p className="mt-1">{publishErrorMessage}</p>
         </div>
       )}
 
-      {destinationFields}
-
-      <div className="flex justify-center border-t border-neutral-800/60 pt-4">
-        <TurnstileWidget {...turnstileProps} theme="dark" size="flexible" />
-      </div>
-
-      {/* 公開アクションエリア */}
-      <div className="flex flex-col gap-4 border-t border-neutral-800 pt-5">
-        {/* 公開できない理由と進捗の変化を読み上げる。 */}
-        <div className="min-w-0" aria-live="polite">
-          {isPublishing ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-neutral-300">
-                <span className="font-medium">{progressMessage}</span>
-                <span aria-hidden="true" className="font-mono text-neutral-400">
-                  {progressPercent}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-800">
-                <div
-                  className="size-full origin-left bg-blue-500 transition-transform duration-300 ease-out"
-                  style={getProgressBarFillStyle(progressPercent)}
-                />
-              </div>
-            </div>
-          ) : !canPublish ? (
-            <p className="text-xs text-amber-400/90">
-              {isLoginRequiredToPublish
-                ? '公開するには、ログインしてください。'
-                : markdownFile === null
-                  ? 'Markdownファイルをドロップしてください。'
-                  : hasFileErrors
-                    ? 'ファイルエラーを解消してください。'
-                    : missingCount > 0 && !allowIncompletePublish
-                      ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、「不足画像をリンク切れのまま公開することを許可する」にチェックを入れてください。`
-                      : !isPasscodeValid
-                        ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
-                        : isFolderRequiredToPublish
-                          ? 'このサイトでは、指定のフォルダの中にだけ公開できます。投稿先のフォルダを選んでください。'
-                          : !isDestinationValid
-                            ? isDestinationPending
-                              ? '投稿先のフォルダを確認しています...'
-                              : '投稿先の入力を直してください。'
-                            : isFilesReady && !turnstileToken
-                              ? isTurnstileFailed
-                                ? 'ボット検証に失敗しました。上の欄から再試行してください。'
-                                : 'ボット検証(認証)を行っています...'
-                              : 'ファイルを解決中...'}
-            </p>
-          ) : (
-            <p className="text-xs text-emerald-400">
-              {missingCount > 0
-                ? `未解決画像が ${missingCount} 件ありますが、公開準備が整いました。`
-                : 'すべての画像が正常に解決されました。公開可能です。'}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-          <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="visibility-select"
-              className="text-xs text-neutral-400"
-            >
-              公開範囲:
-            </label>
-            <select
-              id="visibility-select"
-              disabled={isPublishing}
-              value={visibility}
-              onChange={(e) =>
-                setVisibility(e.target.value as DocumentVisibility)
-              }
-              className="rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {VISIBILITY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {visibility === 'protected' && (
-            <div className="relative flex items-center">
-              <span className="pointer-events-none absolute left-2.5 text-neutral-400">
-                <LockIcon className="size-3.5" />
+      {/* 公開できない理由と進捗の変化を読み上げる。 */}
+      <div className="min-w-0" aria-live="polite">
+        {isPublishing ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-fg">
+              <span className="font-medium">{progressMessage}</span>
+              <span aria-hidden="true" className="font-mono text-fg-muted">
+                {progressPercent}%
               </span>
-              <input
-                aria-label="パスコード"
-                type={showPasscode ? 'text' : 'password'}
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                placeholder={`パスコード (${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字)`}
-                disabled={isPublishing}
-                maxLength={MAX_PASSCODE_LENGTH}
-                className="w-44 rounded-lg border border-neutral-700 bg-neutral-900 px-8 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-strong">
+              <div
+                className="size-full origin-left bg-focus transition-transform duration-300 ease-out"
+                style={getProgressBarFillStyle(progressPercent)}
               />
-              <button
-                type="button"
-                onClick={() => setShowPasscode(!showPasscode)}
-                aria-label={
-                  showPasscode ? 'パスコードを隠す' : 'パスコードを表示'
-                }
-                className="absolute right-1 rounded-sm p-1 text-neutral-400 hover:text-neutral-200"
-              >
-                {showPasscode ? (
-                  <EyeSlashIcon className="size-3.5" />
-                ) : (
-                  <EyeIcon className="size-3.5" />
-                )}
-              </button>
             </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <label
-              htmlFor="expiration-select"
-              className="text-xs text-neutral-400"
-            >
-              有効期限:
-            </label>
-            <select
-              id="expiration-select"
-              aria-describedby={
-                canSelectNeverExpiration === false
-                  ? 'expiration-login-hint'
-                  : undefined
-              }
-              disabled={isPublishing}
-              value={expiration}
-              onChange={(e) =>
-                setExpiration(e.target.value as ExpirationPreset)
-              }
-              className="rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {expirationOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            {canSelectNeverExpiration === false && (
-              <span
-                id="expiration-login-hint"
-                className="text-xs text-fg-subtle"
-              >
-                無期限はログインすると選べます
-              </span>
-            )}
           </div>
-
-          <button
-            type="button"
-            disabled={!canPublish || isResolving || isPublishing}
-            onClick={handlePublish}
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-md transition-[color,background-color,box-shadow,scale] ${
-              canPublish && !isResolving && !isPublishing
-                ? 'cursor-pointer bg-primary text-white hover:bg-primary-hover hover:shadow-blue-500/20 active:scale-98'
-                : 'cursor-not-allowed bg-neutral-800 text-fg-subtle'
-            }`}
-          >
-            {isPublishing ? (
-              <>
-                <SpinnerSvg className="size-4" />
-                <span>公開中...</span>
-              </>
-            ) : isFilesReady && !turnstileToken && isTurnstileFailed ? (
-              <span>認証できません</span>
+        ) : !isPublishable ? (
+          <p className="text-xs text-warning">
+            {isLoginRequiredToPublish ? (
+              '公開するには、ログインしてください。'
+            ) : markdownFile === null ? (
+              'Markdownファイルをドロップしてください。'
+            ) : hasFileErrors ? (
+              'ファイルエラーを解消してください。'
+            ) : missingCount > 0 && !allowIncompletePublish ? (
+              `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、「不足画像をリンク切れのまま公開することを許可する」にチェックを入れてください。`
+            ) : !isPasscodeValid ? (
+              `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
+            ) : isFolderRequiredToPublish ? (
+              'このサイトでは、指定のフォルダの中にだけ公開できます。投稿先のフォルダを選んでください。'
+            ) : !isDestinationValid ? (
+              isDestinationPending ? (
+                '投稿先のフォルダを確認しています...'
+              ) : (
+                '投稿先の入力を直してください。'
+              )
             ) : isFilesReady && !turnstileToken ? (
               <>
-                <SpinnerSvg className="size-4 animate-spin text-neutral-400" />
-                <span>認証中...</span>
+                {isTurnstileFailed
+                  ? 'ボット検証に失敗しました。上の欄から再試行してください。'
+                  : 'ボット検証(認証)を行っています...'}
+                {turnstileShortcut}
               </>
             ) : (
-              <>
-                <PublishSvg className="size-4" />
-                <span>
-                  {missingCount > 0 && allowIncompletePublish
-                    ? '未解決画像を残してWeb公開する'
-                    : 'Web公開する'}
-                </span>
-              </>
+              'ファイルを解決中...'
             )}
-          </button>
-        </div>
-
-        {showAnonymousUploadWarning && (
-          <AnonymousUploadWarning className="sm:text-right" />
+          </p>
+        ) : (
+          <p className="text-xs text-success">
+            {missingCount > 0
+              ? `未解決画像が ${missingCount} 件ありますが、公開準備が整いました。`
+              : 'すべての画像が正常に解決されました。公開可能です。'}
+          </p>
         )}
-
-        <details className="rounded-lg border border-neutral-800 bg-neutral-900/40 px-3 py-2 text-xs text-neutral-400">
-          <summary className="cursor-pointer text-neutral-300 select-none">
-            期限を過ぎた後の扱い
-          </summary>
-          <p className="mt-2 leading-relaxed">{describeGracePeriodSummary()}</p>
-          <p className="mt-1 leading-relaxed">{describeDeletionSchedule()}</p>
-        </details>
       </div>
-    </>
+
+      <button
+        type="button"
+        disabled={!isPublishable || isPublishing}
+        onClick={handlePublish}
+        className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-control px-5 py-2.5 text-sm font-semibold transition-[color,background-color,scale] ${
+          isPublishable && !isPublishing
+            ? 'cursor-pointer bg-primary text-white hover:bg-primary-hover active:scale-98'
+            : 'cursor-not-allowed bg-surface-strong text-fg-subtle'
+        }`}
+      >
+        {isPublishing ? (
+          <>
+            <SpinnerSvg className="size-4" />
+            <span>公開中...</span>
+          </>
+        ) : isFilesReady && !turnstileToken && isTurnstileFailed ? (
+          <span>認証できません</span>
+        ) : isFilesReady && !turnstileToken ? (
+          <>
+            <SpinnerSvg className="size-4 animate-spin text-fg-muted" />
+            <span>認証中...</span>
+          </>
+        ) : (
+          <>
+            <PublishSvg className="size-4" />
+            <span>
+              {missingCount > 0 && allowIncompletePublish
+                ? '未解決画像を残してWeb公開する'
+                : 'Web公開する'}
+            </span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+
+  return (
+    <div
+      className={
+        isWide
+          ? 'grid grid-cols-[minmax(0,1fr)_22.5rem] items-start gap-8'
+          : 'space-y-6'
+      }
+    >
+      <div className="min-w-0 space-y-6">
+        {children}
+        {consent}
+        {destination}
+        {appendArea}
+      </div>
+      <div
+        className={
+          isWide
+            ? 'sticky top-18 max-h-[calc(100dvh-5.5rem)] space-y-4 overflow-y-auto rounded-surface border border-line p-4'
+            : 'space-y-4'
+        }
+      >
+        {!isWide && notes}
+        {settings}
+        {turnstile}
+        {isWide && actions}
+        {isWide && notes}
+      </div>
+      {!isWide && (
+        <div
+          ref={publishBarRef}
+          data-publish-bar
+          className="sticky bottom-0 z-10 -mx-4 border-t border-line bg-canvas px-4 py-3 sm:-mx-6 sm:px-6"
+        >
+          {actions}
+        </div>
+      )}
+    </div>
   );
 }

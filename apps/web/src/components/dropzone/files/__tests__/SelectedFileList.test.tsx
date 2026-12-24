@@ -119,7 +119,7 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
     ).toBe('7days');
   });
 
-  it('パスコード保護を選んでも、通知の文言と操作群を同じ行に並べず、通知を操作群より前に置く。', async () => {
+  it('パスコード保護を選んでも、公開できない理由は設定の欄の後ろ、公開ボタンの前に置く。', async () => {
     await renderList();
 
     const visibilitySelect =
@@ -135,33 +135,27 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
       nativeSetter?.call(visibilitySelect, 'protected');
       visibilitySelect!.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    const passcodeInput = container.querySelector(
-      'input[placeholder="パスコード (8〜32文字)"]',
-    );
-    expect(passcodeInput).not.toBeNull();
+    const passcodeInput = container.querySelector('#passcode-input');
+    expect(passcodeInput?.getAttribute('placeholder')).toBe('8〜32文字');
 
     const notice = Array.from(container.querySelectorAll('p')).find(
       (element) =>
         element.textContent === 'Markdownファイルをドロップしてください。',
-    );
-    expect(notice).toBeDefined();
+    )!;
+    const publishButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Web公開する'),
+    )!;
 
-    // 通知と操作群を含む最も内側の要素を、公開の操作部の外枠とみなす。
-    let actionArea: Element | null = notice!.parentElement;
-    while (actionArea && !actionArea.contains(passcodeInput)) {
-      actionArea = actionArea.parentElement;
+    // 見た目の順と記述の順が同じになるように、設定、理由、ボタンの順に置く。
+    for (const [before, after] of [
+      [passcodeInput!, notice],
+      [notice, publishButton],
+    ]) {
+      expect(
+        before.compareDocumentPosition(after) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     }
-    expect(actionArea).not.toBeNull();
-
-    const layoutClasses = Array.from(actionArea!.classList);
-    expect(layoutClasses).toContain('flex-col');
-    expect(
-      layoutClasses.filter((name) => /(^|:)flex-row(-reverse)?$/.test(name)),
-    ).toEqual([]);
-    expect(
-      notice!.compareDocumentPosition(visibilitySelect!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   it('パスコードの欄と表示の切り替えは、名前があり、キーボードで操作できる。', async () => {

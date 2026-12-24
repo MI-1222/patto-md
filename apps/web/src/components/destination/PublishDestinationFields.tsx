@@ -84,7 +84,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
 
   return (
     <fieldset
-      className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/40 p-3.5"
+      className="min-w-0 space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/40 p-3.5"
       disabled={disabled}
     >
       <legend className="px-1 text-xs font-semibold text-neutral-300">

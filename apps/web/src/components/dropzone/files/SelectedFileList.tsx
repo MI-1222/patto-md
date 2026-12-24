@@ -122,12 +122,20 @@ export function SelectedFileList({
   const [activeTab, setActiveTab] = useState<FileListView>('files');
   const assetList = Array.from(assetFiles.values());
   return (
-    <div className="space-y-6">
+    <PublishForm
+      markdownFile={markdownFile}
+      reconciliation={reconciliation}
+      hasBlockingIssues={hasBlockingIssues}
+      hasFileErrors={hasFileErrors}
+      isResolving={isResolving}
+      isPublishing={isPublishing}
+      {...publishOptions}
+    >
       {/* 全体サマリーおよびタブ切替 */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-4">
         <div>
           <h2 className="text-base font-bold text-neutral-100">
-            受け付けたドキュメント
+            受け付けた内容
           </h2>
           <p className="mt-0.5 text-xs text-neutral-400">
             合計: {assetList.length + markdownCandidates.length} 件 (
@@ -243,16 +251,6 @@ export function SelectedFileList({
           />
         )}
       </div>
-
-      <PublishForm
-        markdownFile={markdownFile}
-        reconciliation={reconciliation}
-        hasBlockingIssues={hasBlockingIssues}
-        hasFileErrors={hasFileErrors}
-        isResolving={isResolving}
-        isPublishing={isPublishing}
-        {...publishOptions}
-      />
-    </div>
+    </PublishForm>
   );
 }

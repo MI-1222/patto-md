@@ -13,6 +13,7 @@ import { DropZone } from './files/DropZone';
 import { SelectedFileList } from './files/SelectedFileList';
 import { MissingAssetsModal } from './files/MissingAssetsModal';
 import { PublishDestinationFields } from '../destination/PublishDestinationFields';
+import { describeDestinationOpenReason } from './destinationOpenReason';
 import { usePublishDestination } from '../destination/usePublishDestination';
 
 /** フォルダの作成のモーダル。「作る」を押すまで使わないため、開いたときに読み込む。 */
@@ -264,69 +265,47 @@ export function DropZoneContainer() {
           )}
         </>
       ) : (
-        <div className="space-y-6 rounded-2xl border border-neutral-800 bg-neutral-900/40 p-6 sm:p-8">
-          <SelectedFileList
-            parsedFiles={parsedFiles}
-            reconciliation={reconciliation}
-            previewUrlMap={previewUrlMap}
-            ast={parseResult?.ast || null}
-            title={parseResult?.title || null}
-            nonImageNotations={parseResult?.nonImageNotations ?? []}
-            hostedAssetUrls={parseResult?.hostedAssetUrls ?? []}
-            isResolving={isResolving}
-            hasParseFailed={hasParseFailed}
-            hasEmptyContent={hasEmptyContent}
-            isReadyToPublish={isReadyToPublish}
-            isPublishing={isPublishing}
-            progressMessage={progressMessage}
-            progressPercent={progressPercent}
-            publishErrorMessage={publishErrorMessage}
-            canSelectNeverExpiration={isSignedIn ?? undefined}
-            isLoginRequiredToPublish={isLoginRequired}
-            isFolderRequiredToPublish={isFolderRequiredButMissing}
-            showAnonymousUploadWarning={isAnonymousUploadAllowed}
-            destinationFields={
-              <PublishDestinationFields
-                destination={destination}
-                isSignedIn={isSignedIn}
-                disabled={isPublishing}
-                onCreateFolder={() => setIsCreateFolderOpen(true)}
-              />
-            }
-            isDestinationValid={destination.isValid}
-            isDestinationPending={destination.isPending}
-            onOpenMissingModal={() => setIsMissingModalOpen(true)}
-            onClearCandidateSelection={handleClearCandidateSelection}
-            onRemoveAsset={handleRemoveAsset}
-            onSelectMarkdownFile={selectMarkdownFile}
-            onReset={handleReset}
-            onPublishClick={async ({
-              expiration,
-              visibility,
-              passcode,
-              allowIncompletePublish,
-              turnstileToken,
-            }) => {
-              await publish({
-                parsedFiles,
-                reconciliation,
-                parseResult,
-                markdownContent,
-                expiration,
-                visibility,
-                passcode,
-                allowIncompletePublish,
-                turnstileToken,
-                folderId: destination.folderId,
-                ogpImageAllowed: !destination.isFolderProtected,
-                tags: destination.tags,
-              });
-            }}
-          />
-
-          {!isPublishing && (
-            <div className="pt-2">
+        <SelectedFileList
+          parsedFiles={parsedFiles}
+          reconciliation={reconciliation}
+          previewUrlMap={previewUrlMap}
+          ast={parseResult?.ast || null}
+          title={parseResult?.title || null}
+          nonImageNotations={parseResult?.nonImageNotations ?? []}
+          hostedAssetUrls={parseResult?.hostedAssetUrls ?? []}
+          isResolving={isResolving}
+          hasParseFailed={hasParseFailed}
+          hasEmptyContent={hasEmptyContent}
+          isReadyToPublish={isReadyToPublish}
+          isPublishing={isPublishing}
+          progressMessage={progressMessage}
+          progressPercent={progressPercent}
+          publishErrorMessage={publishErrorMessage}
+          canSelectNeverExpiration={isSignedIn ?? undefined}
+          isLoginRequiredToPublish={isLoginRequired}
+          isFolderRequiredToPublish={isFolderRequiredButMissing}
+          showAnonymousUploadWarning={isAnonymousUploadAllowed}
+          destinationFields={
+            <PublishDestinationFields
+              destination={destination}
+              isSignedIn={isSignedIn}
+              disabled={isPublishing}
+              legend="フォルダとタグ"
+              onCreateFolder={() => setIsCreateFolderOpen(true)}
+            />
+          }
+          destinationOpenReason={describeDestinationOpenReason({
+            hasFolder: Boolean(destination.selectedFolder),
+            isPending: destination.isPending,
+            tagCount: destination.tags.length,
+            referenceErrorMessage: destination.referenceError?.message,
+            tagErrorMessage: destination.tagResult.error,
+            isFolderRequiredButMissing,
+          })}
+          appendArea={
+            !isPublishing && (
               <DropZone
+                compact
                 isDragOver={isDragOver}
                 onDragEnter={handleDragEnter}
                 onDragLeave={handleDragLeave}
@@ -334,9 +313,38 @@ export function DropZoneContainer() {
                 onDrop={handleAppendDrop}
                 onFileInputChange={handleAppendFileInputChange}
               />
-            </div>
-          )}
-        </div>
+            )
+          }
+          isDestinationValid={destination.isValid}
+          isDestinationPending={destination.isPending}
+          onOpenMissingModal={() => setIsMissingModalOpen(true)}
+          onClearCandidateSelection={handleClearCandidateSelection}
+          onRemoveAsset={handleRemoveAsset}
+          onSelectMarkdownFile={selectMarkdownFile}
+          onReset={handleReset}
+          onPublishClick={async ({
+            expiration,
+            visibility,
+            passcode,
+            allowIncompletePublish,
+            turnstileToken,
+          }) => {
+            await publish({
+              parsedFiles,
+              reconciliation,
+              parseResult,
+              markdownContent,
+              expiration,
+              visibility,
+              passcode,
+              allowIncompletePublish,
+              turnstileToken,
+              folderId: destination.folderId,
+              ogpImageAllowed: !destination.isFolderProtected,
+              tags: destination.tags,
+            });
+          }}
+        />
       )}
 
       {/* 不足画像追加入力モーダル */}

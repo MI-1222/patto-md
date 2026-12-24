@@ -152,6 +152,24 @@ describe('全体のスタイル (`global.css`)', () => {
     ).toContain(`scroll-margin-top: -${rem}rem`);
   });
 
+  it('公開の操作を下端に固定する画面は、下の余白を取り、固定した欄の中では打ち消す。', () => {
+    const rules = collectRules(stripComments(globalCss));
+    /** 空白をそろえたセレクタで、規則の宣言を返す。 */
+    const declarationsOf = (selector: string) =>
+      rules.find(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )?.declarations;
+
+    expect(declarationsOf('html:has([data-publish-bar])')).toContain(
+      'scroll-padding-bottom: calc(var(--publish-bar-height, 11rem) + 0.5rem)',
+    );
+    expect(
+      declarationsOf('html:has([data-publish-bar]) [data-publish-bar] *'),
+    ).toContain(
+      'scroll-margin-bottom: calc(-0.5rem - var(--publish-bar-height, 11rem))',
+    );
+  });
+
   it('閲覧ページの表、コード、図は、900px 以上の画面でだけ本文より広げる。', () => {
     const bodies = collectAtRuleBodies(
       stripComments(globalCss),

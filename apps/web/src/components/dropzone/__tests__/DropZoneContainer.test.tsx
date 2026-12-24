@@ -932,3 +932,121 @@ describe('DropZoneContainer フォルダのページから引き継いだ投稿�
     expect(fetchFolder).not.toHaveBeenCalled();
   });
 });
+
+describe('DropZoneContainer 投稿先の欄の開閉と、ファイルの追加の受付欄', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    vi.mocked(fetchFolder).mockReset();
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:url');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.history.replaceState({}, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  const selectMarkdown = async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Markdownまたは添付ファイルを選択"]',
+    )!;
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [createFile('doc.md', '# 本文', 'text/markdown')],
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+
+  const destinationDetails = () =>
+    Array.from(container.querySelectorAll('details')).find(
+      (element) =>
+        element.querySelector('summary')?.textContent === '投稿先とタグ (任意)',
+    )!;
+
+  it('投稿先の指定がないときは閉じ、ファイルを追加する受付欄を小さく出す。', async () => {
+    await selectMarkdown();
+
+    expect(destinationDetails().open).toBe(false);
+    expect(container.textContent).toContain('ここにドロップもできます');
+  });
+
+  it('タグを入力してから選び直した場合は、次にファイルを選んだ後も開いておく。', async () => {
+    await selectMarkdown();
+    const tags = Array.from(
+      destinationDetails().querySelectorAll('input'),
+    ).find((element) =>
+      element.placeholder.startsWith('空白かカンマで区切る'),
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(tags, '設計');
+      tags.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const reset = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('選び直す'),
+    )!;
+    await act(async () => reset.click());
+
+    await selectMarkdown();
+
+    expect(destinationDetails().open).toBe(true);
+  });
+
+  it('URL の folder を投稿先にできた場合は、ファイルを選んだ後に開いておく。', async () => {
+    window.history.replaceState({}, '', '/?folder=team-notes');
+    vi.mocked(fetchFolder).mockResolvedValue({
+      data: {
+        id: 'team-id',
+        slug: 'team-notes',
+        title: 'チームのメモ',
+        acceptSubmissions: true,
+      },
+      cacheControl: null,
+    } as Awaited<ReturnType<typeof fetchFolder>>);
+
+    await selectMarkdown();
+
+    expect(destinationDetails().open).toBe(true);
+  });
+
+  it('URL の folder の確認中に閉じても、確認に失敗したら開き直す。', async () => {
+    window.history.replaceState({}, '', '/?folder=missing');
+    let rejectFetch!: (error: Error) => void;
+    vi.mocked(fetchFolder).mockReturnValue(
+      new Promise((_, reject) => {
+        rejectFetch = reject;
+      }),
+    );
+    await selectMarkdown();
+    expect(destinationDetails().open).toBe(true);
+
+    await act(async () => {
+      destinationDetails().open = false;
+      destinationDetails().dispatchEvent(new Event('toggle'));
+    });
+    await act(async () => {
+      rejectFetch(new ApiError('not found', 404));
+    });
+
+    expect(destinationDetails().open).toBe(true);
+    expect(destinationDetails().textContent).toContain(
+      'フォルダが見つかりません。',
+    );
+  });
+});

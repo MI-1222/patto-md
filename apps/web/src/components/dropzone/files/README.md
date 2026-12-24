@@ -4,18 +4,19 @@
 
 ## ファイル
 
-| ファイル                   | 内容                                                     |
-| :------------------------- | :------------------------------------------------------- |
-| `DropZone.tsx`             | ドロップとファイル選択の受付欄                           |
-| `useFileDrop.ts`           | ドロップや選択の処理と、本文・本文の候補・添付への分類   |
-| `useMarkdownReconcile.ts`  | 本文の解析、画像の照合、プレビュー用 URL の管理          |
-| `SelectedFileList.tsx`     | 受け付けた内容の表示。ファイル構成とプレビューの切り替え |
-| `FileListNotices.tsx`      | ファイルの問題や不足している画像の知らせ                 |
-| `MarkdownFilesSection.tsx` | 本文の Markdown の表示と選び直し                         |
-| `AssetList.tsx`            | 添付の一覧と照合の結果                                   |
-| `MarkdownPreview.tsx`      | 公開前の本文のプレビュー                                 |
-| `MissingAssetsModal.tsx`   | 不足している画像の追加と、同名ファイルの選択             |
-| `PublishForm.tsx`          | 公開範囲、有効期限、パスコード、ボット検証、公開の操作   |
+| ファイル                    | 内容                                                     |
+| :-------------------------- | :------------------------------------------------------- |
+| `DropZone.tsx`              | ドロップとファイル選択の受付欄                           |
+| `useFileDrop.ts`            | ドロップや選択の処理と、本文・本文の候補・添付への分類   |
+| `useMarkdownReconcile.ts`   | 本文の解析、画像の照合、プレビュー用 URL の管理          |
+| `SelectedFileList.tsx`      | 受け付けた内容の表示。ファイル構成とプレビューの切り替え |
+| `FileListNotices.tsx`       | ファイルの問題や不足している画像の知らせ                 |
+| `MarkdownFilesSection.tsx`  | 本文の Markdown の表示と選び直し                         |
+| `AssetList.tsx`             | 添付の一覧と照合の結果                                   |
+| `MarkdownPreview.tsx`       | 公開前の本文のプレビュー                                 |
+| `MissingAssetsModal.tsx`    | 不足している画像の追加と、同名ファイルの選択             |
+| `PublishForm.tsx`           | 選んだ後の 2 列と 1 列の配置、ボット検証、公開の操作     |
+| `PublishSettingsFields.tsx` | 公開範囲、パスコード、有効期限の入力欄                   |
 
 ## 関係図
 
@@ -30,6 +31,7 @@ flowchart LR
   List --> Parts["FileListNotices・<br>MarkdownFilesSection・<br>AssetList"]
   List --> Preview["MarkdownPreview"]
   List --> Form["PublishForm"]
+  Form --> Settings["PublishSettingsFields"]
   Preview --> Mermaid["mermaid"]
   Form --> Turnstile["turnstile"]
   Form --> Warning["notices の<br>AnonymousUploadWarning"]
@@ -39,7 +41,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Drop,Hooks,List,Missing,Parts,Preview,Form own
+  class Drop,Hooks,List,Missing,Parts,Preview,Form,Settings own
   class Container,Mermaid,Turnstile,Warning,Shell,Lib,Shared ext
 ```
 
