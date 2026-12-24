@@ -88,8 +88,8 @@ flowchart LR
 
 ## 注意
 
-- 閲覧画面の並びは、`DocumentViewer.tsx` と `pages/p/[id]/index.astro` の 2 か所にあります。枠のクラスは `lib/viewer/viewerLayout.ts`、見出しと操作は `DocumentHeading` と `DocumentControls` を共有します。枠を React の部品の slot にすると、Astro の文字列置換で本文が書き換わり、スクリプトの混入を招くため、枠は部品にしません。Worker の環境変数 `VIEWER_SHELL` が `1` のときは静的な HTML (`DocumentViewer`) で応答し、扱えない場合は `index.astro` が描画します
+- 閲覧画面の並びは、`DocumentViewer.tsx` と `pages/p/[id]/index.astro` の 2 か所にあります。配置のクラスは `lib/viewer/viewerLayout.ts`、見出しと操作は `DocumentHeading` と `DocumentControls` を共有します。配置を React の部品の slot にすると、Astro の文字列置換で本文が書き換わり、スクリプトの混入を招くため、配置は部品にしません。Worker の環境変数 `VIEWER_SHELL` が `1` のときは静的な HTML (`DocumentViewer`) で応答し、扱えない場合は `index.astro` が描画します
 - 本文の要素の ID は `DOCUMENT_BODY_CONTAINER_ID` です。`DocumentViewTabs` に渡して本文の表示の切り替えに使います
-- 操作バーは `backdrop-filter` を持つため、整理、延長、削除のモーダルは `createPortal` で `document.body` へ描画します
+- 操作バーは重なりの順 (`z-10`) を持つため、整理、延長、削除のモーダルは `createPortal` で `document.body` へ描画します
 - 操作の出し分けは画面の表示の判定です。権限と操作の対応は `DocumentActionBar` の doc コメントの図にあります
 - テストは `__tests__/` にあります

@@ -36,7 +36,6 @@ import { VIEWER_ARTICLE_CLASS } from '../../lib/viewer/articleClass';
 import {
   DOCUMENT_BODY_CONTAINER_ID,
   VIEWER_BODY_CLASS,
-  VIEWER_CARD_CLASS,
   VIEWER_CONTAINER_CLASS,
   VIEWER_FOOTER_CLASS,
 } from '../../lib/viewer/viewerLayout';
@@ -157,25 +156,23 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
 
   return (
     <div className={VIEWER_CONTAINER_CLASS}>
-      <div className={VIEWER_CARD_CLASS}>
-        <DocumentHeading title={doc.title} folder={doc.folder} />
-        <DocumentControls {...toDocumentControlsProps(doc)} />
-        <div id={DOCUMENT_BODY_CONTAINER_ID} className={VIEWER_BODY_CLASS}>
-          <article
-            ref={articleRef}
-            className={VIEWER_ARTICLE_CLASS}
-            {...{
-              [BROWSER_RENDER_ATTRIBUTE]: 'browser',
-              [ASSET_BASE_URL_ATTRIBUTE]: apiBaseUrl,
-              [DOCUMENT_TITLE_ATTRIBUTE]: doc.title,
-            }}
-            dangerouslySetInnerHTML={sourceHtml}
-          />
-        </div>
-        <footer className={VIEWER_FOOTER_CLASS}>
-          <ReportModal documentId={doc.id} />
-        </footer>
+      <DocumentHeading title={doc.title} folder={doc.folder} />
+      <DocumentControls {...toDocumentControlsProps(doc)} />
+      <div id={DOCUMENT_BODY_CONTAINER_ID} className={VIEWER_BODY_CLASS}>
+        <article
+          ref={articleRef}
+          className={VIEWER_ARTICLE_CLASS}
+          {...{
+            [BROWSER_RENDER_ATTRIBUTE]: 'browser',
+            [ASSET_BASE_URL_ATTRIBUTE]: apiBaseUrl,
+            [DOCUMENT_TITLE_ATTRIBUTE]: doc.title,
+          }}
+          dangerouslySetInnerHTML={sourceHtml}
+        />
       </div>
+      <footer className={VIEWER_FOOTER_CLASS}>
+        <ReportModal documentId={doc.id} />
+      </footer>
     </div>
   );
 }

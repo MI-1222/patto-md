@@ -286,7 +286,7 @@ describe('DocumentActionBar の再公開と削除', () => {
 
     await act(async () => barButton('延長').click());
     const dialog = document.body.querySelector('[role="dialog"]');
-    // バーの `backdrop-filter` の影響を避けるため、バーの外 (`document.body`) へ描画される。
+    // バーの重なりの順の影響を避けるため、バーの外 (`document.body`) へ描画される。
     expect(container.contains(dialog)).toBe(false);
     expect(dialog?.textContent).toContain('「見出し」を再公開');
     // 開いたら、選ばれている (既定の) 選択肢へフォーカスを移す。

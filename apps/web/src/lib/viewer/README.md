@@ -13,7 +13,7 @@
 | `lineLinkToast.ts`          | リンクのコピーを知らせるトースト                   |
 | `printDocument.ts`          | 文書の題名を保存の既定のファイル名にした印刷       |
 | `articleClass.ts`           | 本文に付ける Tailwind CSS のクラス                 |
-| `viewerLayout.ts`           | 閲覧画面の枠のクラスと、本文を包む要素の `id`      |
+| `viewerLayout.ts`           | 閲覧画面の配置のクラスと、本文を包む要素の `id`    |
 
 ## 関係図
 

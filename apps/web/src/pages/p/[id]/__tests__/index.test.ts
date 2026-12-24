@@ -6,7 +6,6 @@ import ViewerPage from '../index.astro';
 import { renderMarkdown } from '../../../../lib/markdown';
 import {
   VIEWER_BODY_CLASS,
-  VIEWER_CARD_CLASS,
   VIEWER_CONTAINER_CLASS,
   VIEWER_FOOTER_CLASS,
 } from '../../../../lib/viewer/viewerLayout';
@@ -323,7 +322,7 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
 });
 
 describe('文書の閲覧ページ (/p/:id) の画面の並び', () => {
-  it('題名、操作の island、本文、通報の順に並べ、本文と通報を枠の要素に入れる。', async () => {
+  it('題名、操作の island、本文、通報の順に並べ、本文と通報をそれぞれの要素に入れる。', async () => {
     const api = createApiBinding(() =>
       jsonResponse(
         {
@@ -357,7 +356,6 @@ describe('文書の閲覧ページ (/p/:id) の画面の並び', () => {
     expect(html).toMatch(/<a\b[^>]*href="\/f\/notes"/);
     for (const className of [
       VIEWER_CONTAINER_CLASS,
-      VIEWER_CARD_CLASS,
       VIEWER_BODY_CLASS,
       VIEWER_FOOTER_CLASS,
     ]) {

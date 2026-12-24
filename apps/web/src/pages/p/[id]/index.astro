@@ -39,7 +39,6 @@ import { VIEWER_ARTICLE_CLASS } from '../../../lib/viewer/articleClass';
 import {
   DOCUMENT_BODY_CONTAINER_ID,
   VIEWER_BODY_CLASS,
-  VIEWER_CARD_CLASS,
   VIEWER_CONTAINER_CLASS,
   VIEWER_FOOTER_CLASS,
 } from '../../../lib/viewer/viewerLayout';
@@ -163,34 +162,32 @@ const articleClass = VIEWER_ARTICLE_CLASS;
     </div>
   ) : (
     <div class:list={VIEWER_CONTAINER_CLASS}>
-      <div class:list={VIEWER_CARD_CLASS}>
-        <DocumentHeading title={doc.title} folder={doc.folder} />
-        <DocumentControls client:load {...toDocumentControlsProps(doc)} />
-        {/* 本文は、React の部品の slot に入れない (理由は `lib/viewer/viewerLayout.ts`)。 */}
-        <div id={DOCUMENT_BODY_CONTAINER_ID} class:list={VIEWER_BODY_CLASS}>
-          {renderInBrowser ? (
-            <article class:list={articleClass} {...browserRenderAttributes}>
-              <p
-                {...{ [STATUS_ATTRIBUTE]: '' }}
-                role="status"
-                class="not-prose mb-4 text-sm text-neutral-400"
-              >
-                {ORIGINAL_TEXT_MESSAGE}
-              </p>
-              <pre
-                {...{ [SOURCE_ATTRIBUTE]: '' }}
-                class="whitespace-pre-wrap wrap-break-word"
-                set:text={browserRenderSource}
-              />
-            </article>
-          ) : (
-            <article class:list={articleClass} set:html={renderedHtml} />
-          )}
-        </div>
-        <footer class:list={VIEWER_FOOTER_CLASS}>
-          <ReportModal client:idle documentId={doc.id} />
-        </footer>
+      <DocumentHeading title={doc.title} folder={doc.folder} />
+      <DocumentControls client:load {...toDocumentControlsProps(doc)} />
+      {/* 本文は、React の部品の slot に入れない (理由は `lib/viewer/viewerLayout.ts`)。 */}
+      <div id={DOCUMENT_BODY_CONTAINER_ID} class:list={VIEWER_BODY_CLASS}>
+        {renderInBrowser ? (
+          <article class:list={articleClass} {...browserRenderAttributes}>
+            <p
+              {...{ [STATUS_ATTRIBUTE]: '' }}
+              role="status"
+              class="not-prose mb-4 text-sm text-neutral-400"
+            >
+              {ORIGINAL_TEXT_MESSAGE}
+            </p>
+            <pre
+              {...{ [SOURCE_ATTRIBUTE]: '' }}
+              class="whitespace-pre-wrap wrap-break-word"
+              set:text={browserRenderSource}
+            />
+          </article>
+        ) : (
+          <article class:list={articleClass} set:html={renderedHtml} />
+        )}
       </div>
+      <footer class:list={VIEWER_FOOTER_CLASS}>
+        <ReportModal client:idle documentId={doc.id} />
+      </footer>
     </div>
   )}
 </BaseLayout>

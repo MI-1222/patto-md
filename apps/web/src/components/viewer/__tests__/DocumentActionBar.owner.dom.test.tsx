@@ -306,7 +306,7 @@ describe('DocumentActionBar の文書の整理', () => {
     );
     await act(async () => button!.click());
 
-    // モーダルは、バーの `backdrop-filter` の影響を避けるため、`document.body` へ描画される。
+    // モーダルは、バーの重なりの順の影響を避けるため、`document.body` へ描画される。
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('「見出し」を整理');

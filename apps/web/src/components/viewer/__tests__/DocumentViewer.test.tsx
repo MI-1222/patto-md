@@ -6,7 +6,6 @@ import type { DocumentResponse } from '@patto-md/shared';
 import { ApiError } from '../../../lib/api/client';
 import {
   VIEWER_BODY_CLASS,
-  VIEWER_CARD_CLASS,
   VIEWER_CONTAINER_CLASS,
   VIEWER_FOOTER_CLASS,
 } from '../../../lib/viewer/viewerLayout';
@@ -317,7 +316,7 @@ describe('文書の閲覧画面', () => {
     expect(tabs?.getAttribute('data-revisions')).toBe('true');
   });
 
-  it('枠は、サーバーで描画する閲覧ページと同じクラスにする。', async () => {
+  it('配置は、サーバーで描画する閲覧ページと同じクラスにする。', async () => {
     fetchDocumentMock.mockResolvedValue({
       document: createDocument(),
       cacheControl: null,
@@ -327,10 +326,7 @@ describe('文書の閲覧画面', () => {
 
     const body = container.querySelector('#document-body');
     expect(body?.className).toBe(VIEWER_BODY_CLASS);
-    expect(body?.parentElement?.className).toBe(VIEWER_CARD_CLASS);
-    expect(body?.parentElement?.parentElement?.className).toBe(
-      VIEWER_CONTAINER_CLASS,
-    );
+    expect(body?.parentElement?.className).toBe(VIEWER_CONTAINER_CLASS);
     expect(body?.nextElementSibling?.className).toBe(VIEWER_FOOTER_CLASS);
   });
 

@@ -21,18 +21,18 @@ export interface DocumentHeadingProps {
 /** 閲覧画面の見出し。 */
 export function DocumentHeading({ title, folder }: DocumentHeadingProps) {
   return (
-    <header className="border-b border-neutral-800 p-6 sm:p-8 print:border-0 print:px-0 print:pt-0 print:pb-4">
+    <header className="print:pb-4">
       {folder && (
         <a
           href={buildFolderPath(folder.slug)}
           title="このフォルダのページを開く"
-          className="mb-3 inline-flex max-w-full items-center gap-1.5 rounded text-xs text-neutral-400 transition-colors hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none print:hidden"
+          className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-sm text-xs text-fg-muted outline-focus transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 print:hidden"
         >
-          <FolderIcon className="size-3.5 shrink-0 text-neutral-500" />
+          <FolderIcon className="size-3.5 shrink-0" />
           <span className="truncate">{folder.title}</span>
         </a>
       )}
-      <h1 className="text-2xl font-bold tracking-tight wrap-anywhere text-neutral-100 sm:text-3xl">
+      <h1 className="text-[22px] leading-snug font-bold tracking-tight wrap-anywhere text-heading sm:text-[28px]">
         {title}
       </h1>
     </header>

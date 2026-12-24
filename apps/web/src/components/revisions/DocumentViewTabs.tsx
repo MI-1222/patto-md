@@ -132,15 +132,15 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
   }
 
   const tabClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 ${
+    `inline-flex items-center gap-1.5 border-b-2 py-2.5 text-sm transition-colors max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 ${
       active
         ? 'border-blue-400 text-blue-300'
         : 'border-transparent text-neutral-400 hover:text-neutral-200'
     }`;
 
   return (
-    <div className="border-b border-neutral-800 bg-neutral-900/30 print:hidden">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6">
+    <div className="print:hidden">
+      <div className="flex items-center justify-between gap-3">
         <Tabs<ActiveTab>
           label="文書の表示"
           items={[
@@ -164,7 +164,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
           ]}
           selected={tab}
           onSelect={setTab}
-          className="flex gap-1"
+          className="-mb-px flex gap-5"
           tabClassName={tabClass}
         />
 
@@ -189,7 +189,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
         )}
       </div>
 
-      <div role="status" aria-live="polite" className="px-4 sm:px-6">
+      <div role="status" aria-live="polite">
         {notice !== null && (
           <p className="py-2 text-xs text-emerald-400">{notice}</p>
         )}
@@ -200,25 +200,28 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
           id="document-history-panel"
           role="tabpanel"
           aria-labelledby="document-tab-history"
-          className="border-t border-neutral-800 bg-neutral-900/40"
+          className="border-t border-line"
         >
-          <Suspense
-            fallback={
-              <p
-                role="status"
-                className="px-6 py-10 text-center text-sm text-fg-subtle"
-              >
-                履歴を読み込み中…
-              </p>
-            }
-          >
-            <RevisionHistoryPanel
-              key={panelKey}
-              documentId={documentId}
-              canEdit={canEdit}
-              onRequestEnable={() => setModalNextEnabled(true)}
-            />
-          </Suspense>
+          {/* パネルは自身の余白を持つため、画面の左右の余白まで広げる。 */}
+          <div className="-mx-4 sm:-mx-6">
+            <Suspense
+              fallback={
+                <p
+                  role="status"
+                  className="px-6 py-10 text-center text-sm text-fg-subtle"
+                >
+                  履歴を読み込み中…
+                </p>
+              }
+            >
+              <RevisionHistoryPanel
+                key={panelKey}
+                documentId={documentId}
+                canEdit={canEdit}
+                onRequestEnable={() => setModalNextEnabled(true)}
+              />
+            </Suspense>
+          </div>
         </div>
       )}
 

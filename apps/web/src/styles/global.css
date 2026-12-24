@@ -125,16 +125,24 @@
   position: relative;
 }
 
+/* 題名の h1 は画面に出さないため、続く要素の上の余白をなくす。表や図の余白に勝たせるため、レイヤーの外に置く。 */
+article > h1[data-title-heading] + * {
+  margin-top: 0;
+}
+
 /* 左側パーマリンクアンカー(見出しおよび本文共通)。 */
 .line-anchor {
   position: absolute;
-  left: -1.75rem;
+  /* 本文の左に余白を持たせず、画面の左右の余白に置く。 */
+  left: -1.5rem;
   top: 0.15rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 1.25rem;
   height: 1.25rem;
+  /* 見出しの文字の大きさを継がせず、`#` をどの行でも同じ大きさにする。 */
+  font-size: 1rem;
   opacity: 0;
   text-decoration: none !important;
   color: var(--color-fg-subtle);
@@ -146,6 +154,11 @@
     color 0.15s ease-in-out,
     background-color 0.15s ease-in-out;
   scroll-margin-top: 5rem;
+}
+
+/* 箇条書きは字下げの中に置けるため、行頭記号から離す。 */
+li > .line-anchor {
+  left: -1.75rem;
 }
 
 /* 見出し要素内のアンカー中央揃え。 */
@@ -176,15 +189,20 @@
 
 .line-anchor:focus-visible {
   outline: 2px solid #60a5fa;
-  outline-offset: 1px;
+  /* アンカーは画面の端に接することがあるため、枠は内側に描く。 */
+  outline-offset: -2px;
 }
 
 /* モバイル端末(画面幅640px未満)におけるアンカー位置とサイズの微調整。 */
 @media (max-width: 640px) {
   .line-anchor {
-    left: -1.25rem;
-    width: 1.125rem;
+    left: -1rem;
+    width: 1rem;
     height: 1.125rem;
+  }
+
+  li > .line-anchor {
+    left: -1.25rem;
   }
 
   .line-anchor-icon {
@@ -453,7 +471,12 @@ code[class*='language-'],
   }
 }
 
-/* 通常ブロック要素(段落・リスト等)に対するハイライト表示。 */
+/*
+ * 通常ブロック要素(段落・リスト等)と数式に対するハイライト表示。
+ * 左の線と、線から本文までの背景は影で描き、`margin` と `padding` を変えない。
+ * 余白を書き換えると、箇条書きの字下げとアンカーの位置がずれる。
+ * `--line-highlight-outset` は、本文の左端から線の左端までの幅である。
+ */
 p.line-highlight,
 blockquote.line-highlight,
 ul.line-highlight,
@@ -464,12 +487,40 @@ h2.line-highlight,
 h3.line-highlight,
 h4.line-highlight,
 h5.line-highlight,
-h6.line-highlight {
+h6.line-highlight,
+.math-container.line-highlight {
+  --line-highlight-outset: 0.25rem;
   background-color: rgba(59, 130, 246, 0.1);
-  box-shadow: inset 3px 0 0 #3b82f6;
-  padding-left: 0.5rem;
-  margin-left: -0.5rem;
+  box-shadow:
+    calc(3px - var(--line-highlight-outset)) 0 0 0
+      color-mix(in srgb, #3b82f6 10%, var(--color-canvas)),
+    calc(-1 * var(--line-highlight-outset)) 0 0 0 #3b82f6;
   border-radius: 0.25rem;
+}
+
+/*
+ * 狭い画面のアンカーは左の余白を使い切るため、線は画面の端に寄せて `#` を避ける。
+ * 箇条書きの項目と、箇条書きや引用の中の要素は、字下げの中に行頭記号や引用の線があるため、寄せない。
+ */
+@media (max-width: 640px) {
+  p.line-highlight,
+  blockquote.line-highlight,
+  h1.line-highlight,
+  h2.line-highlight,
+  h3.line-highlight,
+  h4.line-highlight,
+  h5.line-highlight,
+  h6.line-highlight,
+  .math-container.line-highlight {
+    --line-highlight-outset: 0.9375rem;
+  }
+
+  li .line-highlight,
+  li .math-container.line-highlight,
+  blockquote .line-highlight,
+  blockquote .math-container.line-highlight {
+    --line-highlight-outset: 0.25rem;
+  }
 }
 
 /* テーブルコンテナに対するハイライト表示。 */
@@ -569,14 +620,6 @@ h6.line-highlight {
   .math-container > .line-anchor {
     margin-top: -0.5625rem;
   }
-}
-
-/* 段落のハイライトと同じく、左の線の分だけ外側へ広げ、数式の幅 (縮める計算の基準) を変えない。 */
-.math-container.line-highlight {
-  background-color: rgba(59, 130, 246, 0.1);
-  box-shadow: inset 3px 0 0 #3b82f6;
-  padding-left: 0.5rem;
-  margin-left: -0.5rem;
 }
 
 .math-display {
@@ -693,7 +736,6 @@ h6.line-highlight {
     --tw-prose-th-borders: var(--color-line-strong);
     --tw-prose-td-borders: var(--color-line);
     color: var(--color-fg);
-    padding-left: 0;
   }
 
   article.prose :is(h1, h2, h3, h4, h5, h6, th) {

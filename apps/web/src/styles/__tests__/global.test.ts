@@ -255,6 +255,29 @@ describe('全体のスタイル (`global.css`)', () => {
       expect(selectors).toEqual(['from']);
     });
 
+    it('ハイライトの規則は、余白と位置を変えない。', () => {
+      // 余白を書き換えると、箇条書きの字下げと、行のアンカーの位置がずれる。
+      const changes = collectRules(css)
+        .filter((rule) =>
+          rule.selectors.some((selector) =>
+            /\.line-highlight(?![\w-])/.test(selector),
+          ),
+        )
+        .flatMap((rule) =>
+          rule.declarations
+            .filter((declaration) =>
+              /^(?:margin|padding|left|top|inset|translate|transform)(?:-[a-z]+)*\s*:/.test(
+                declaration,
+              ),
+            )
+            .map(
+              (declaration) =>
+                `${rule.selectors.join(', ')} { ${declaration} }`,
+            ),
+        );
+      expect(changes).toEqual([]);
+    });
+
     it('動きを減らす設定でも、ハイライトの点滅を止めない。', () => {
       // 背景色の変化だけで移動を伴わないため、止める必要は無い。
       const reducedMotionBodies = collectAtRuleBodies(

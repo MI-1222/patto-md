@@ -458,8 +458,8 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   );
 
   return (
-    <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md print:hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <div className="relative z-10 flex flex-col print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div className="flex flex-wrap items-center gap-2.5 text-xs text-neutral-400">
           <span>公開日: {formattedCreatedDate}</span>
           <span className="text-neutral-700">•</span>
@@ -733,7 +733,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
        */}
       <span
         role="status"
-        className="pointer-events-none absolute top-full right-4 mt-2 sm:right-6"
+        className="pointer-events-none absolute top-full right-0 mt-2"
       >
         {feedbackMessage && (
           <span className="block max-w-xs animate-fade-in rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs font-medium text-emerald-400 shadow-2xl">
@@ -749,7 +749,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       */}
       {/*
        * 整理のモーダルは、`document.body` へ描画する。
-       * このバーは `backdrop-filter` を持つため、その中の `fixed` の要素は画面ではなくバーを基準にしてしまう。
+       * このバーは重なりの順 (`z-10`) を持つため、中に描画すると、固定したヘッダーがモーダルの手前に出る。
        */}
       {openDialog === 'organize' &&
         organizeTarget &&

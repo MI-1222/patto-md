@@ -83,7 +83,6 @@ describe('弱い文字の色', () => {
       'components/folders/list/FolderContentsTable.tsx': 1,
       'components/folders/tree/FolderTree.tsx': 1,
       'components/revisions/RevisionHistoryPanel.tsx': 2,
-      'components/viewer/DocumentHeading.tsx': 1,
     };
     const found = Object.fromEntries(
       sourceFiles.flatMap((path) => {
