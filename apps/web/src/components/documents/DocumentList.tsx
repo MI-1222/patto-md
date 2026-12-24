@@ -27,7 +27,7 @@ export const DocumentListSkeleton: FC<DocumentListSkeletonProps> = ({
     {Array.from({ length: rows }).map((_, index) => (
       <div
         key={index}
-        className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-2 border-b border-line px-1 py-3 sm:px-3"
+        className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-2 border-b border-line px-1 py-3 max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:px-3 pointer-coarse:grid-cols-[2.75rem_minmax(0,1fr)_auto]"
       >
         <div className="size-4 animate-pulse justify-self-center rounded bg-surface-strong" />
         <div className="h-4 w-3/5 animate-pulse rounded bg-surface-strong" />

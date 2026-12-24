@@ -13,7 +13,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentListItem } from '@patto-md/shared';
 import { strFromU8, unzipSync } from 'fflate';
 import { DocumentRow } from '../DocumentRow';
-import { DocumentList } from '../DocumentList';
+import { DocumentList, DocumentListSkeleton } from '../DocumentList';
 import { findFontSizeClass } from '../../../test-utils/fontSize';
 import {
   fetchDocument,
@@ -1123,20 +1123,20 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
     container.remove();
   });
 
-  const selectButton = () =>
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-label="「サンプル」を選択"]',
+  const checkbox = () =>
+    container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][aria-label="「サンプル」を選択"]',
     );
 
-  it('選択のコールバックを渡さなければ、文書のアイコンはボタンにしない。', async () => {
+  it('選択のコールバックを渡さなければ、チェックボックスを出さない。', async () => {
     await act(async () => {
       root.render(<DocumentRow document={sampleDocument} />);
     });
 
-    expect(selectButton()).toBeNull();
+    expect(checkbox()).toBeNull();
   });
 
-  it('選択のボタンを押すと、コールバックを呼ぶ。行の全面のリンクより前に出す。', async () => {
+  it('チェックボックスを押すと、コールバックを呼ぶ。押せる範囲は、行の全面のリンクより前に出し、狭い画面とタッチ端末で 44px にする。', async () => {
     const onToggleSelect = vi.fn();
     await act(async () => {
       root.render(
@@ -1147,33 +1147,38 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
       );
     });
 
-    await act(async () => selectButton()!.click());
+    await act(async () => checkbox()!.click());
 
     expect(onToggleSelect).toHaveBeenCalledTimes(1);
-    expect(selectButton()!.classList.contains('z-10')).toBe(true);
+    const target = checkbox()!.closest('label')!;
+    expect(target.classList.contains('z-10')).toBe(true);
+    expect(target.classList.contains('max-sm:size-11')).toBe(true);
+    expect(target.classList.contains('pointer-coarse:size-11')).toBe(true);
   });
 
-  it('選択すると、`aria-pressed` を真にし、文書のアイコンを緑のチェックに替え、行の背景を変える。', async () => {
+  it('行と読み込み中の表示は、先頭の列の幅をそろえる。', async () => {
     await act(async () => {
       root.render(
-        <DocumentRow
-          document={sampleDocument}
-          onToggleSelect={() => {}}
-          isSelected={false}
-        />,
+        <>
+          <DocumentRow document={sampleDocument} onToggleSelect={() => {}} />
+          <DocumentListSkeleton rows={1} />
+        </>,
       );
     });
-    const button = selectButton()!;
-    const layers = Array.from(button.querySelectorAll('svg')).map(
-      (svg) => svg.parentElement as HTMLElement,
+    const columns = (element: Element) =>
+      Array.from(element.classList)
+        .filter((name) => name.includes('grid-cols-'))
+        .sort();
+    const row = container.querySelector('article')!;
+    const skeleton = container.querySelector('[aria-hidden="true"] > .grid')!;
+
+    expect(columns(row)).toContain(
+      'max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto]',
     );
-    const done = layers.find((layer) =>
-      layer.querySelector(`path[d="${CHECK_ICON_PATH}"]`),
-    )!;
+    expect(columns(skeleton)).toEqual(columns(row));
+  });
 
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    expect(done.classList.contains('opacity-0')).toBe(true);
-
+  it('選択中は、チェックを付け、行の背景を変える。', async () => {
     await act(async () => {
       root.render(
         <DocumentRow
@@ -1184,11 +1189,7 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
       );
     });
 
-    expect(selectButton()!.getAttribute('aria-pressed')).toBe('true');
-    expect(done.classList.contains('opacity-100')).toBe(true);
-    expect(done.querySelector('svg')?.getAttribute('class')).toContain(
-      'text-emerald-400',
-    );
+    expect(checkbox()!.checked).toBe(true);
     expect(
       container.querySelector('article')!.className.includes('bg-success/5'),
     ).toBe(true);

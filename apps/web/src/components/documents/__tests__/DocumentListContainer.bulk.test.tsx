@@ -132,11 +132,11 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     });
   }
 
-  const selectButton = (id: string) =>
-    container.querySelector<HTMLButtonElement>(
-      `button[aria-label="「文書 ${id}」を選択"]`,
+  const checkbox = (id: string) =>
+    container.querySelector<HTMLInputElement>(
+      `input[type="checkbox"][aria-label="「文書 ${id}」を選択"]`,
     )!;
-  const toggle = (id: string) => act(async () => selectButton(id).click());
+  const toggle = (id: string) => act(async () => checkbox(id).click());
   const buttonByText = (text: string, scope: ParentNode = container) =>
     Array.from(scope.querySelectorAll<HTMLButtonElement>('button')).find(
       (button) => button.textContent?.trim() === text,
@@ -148,27 +148,31 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
   const requestedIds = () =>
     requests.map((request) => /documents\/([^/]+)/.exec(request.url)![1]);
 
-  it('文書のアイコンを押すと選択でき、緑のチェックに替わる。もう一度押すと解除する。', async () => {
+  it('チェックボックスで選択でき、もう一度押すと解除する。', async () => {
     await renderList([item('a'), item('b')]);
 
-    expect(bar().textContent).toContain('文書のアイコンを押すと');
+    expect(bar().textContent).not.toContain('選択中');
+    expect(bar().textContent).not.toContain('まとめて操作できます');
     await toggle('a');
 
-    expect(selectButton('a').getAttribute('aria-pressed')).toBe('true');
-    expect(selectButton('b').getAttribute('aria-pressed')).toBe('false');
+    expect(checkbox('a').checked).toBe(true);
+    expect(checkbox('b').checked).toBe(false);
     expect(bar().textContent).toContain('1 件を選択中');
-    const check = selectButton('a').querySelector('path[d="M20 6 9 17l-5-5"]');
-    expect(check?.parentElement?.getAttribute('class')).toContain(
-      'text-emerald-400',
-    );
-    expect(check?.closest('span')?.classList.contains('opacity-100')).toBe(
-      true,
-    );
 
     await toggle('a');
 
-    expect(selectButton('a').getAttribute('aria-pressed')).toBe('false');
-    expect(bar().textContent).toContain('文書のアイコンを押すと');
+    expect(checkbox('a').checked).toBe(false);
+    expect(bar().textContent).not.toContain('選択中');
+  });
+
+  it('一括の操作のバーのボタンは、狭い画面とタッチ端末で、押せる高さを 44px にする。', async () => {
+    await renderList([item('a')]);
+    await toggle('a');
+
+    for (const button of bar().querySelectorAll('button')) {
+      expect(button.classList.contains('max-sm:min-h-11')).toBe(true);
+      expect(button.classList.contains('pointer-coarse:min-h-11')).toBe(true);
+    }
   });
 
   it('「このページをすべて選択」で全件を選び、押し直すとすべて解除する。', async () => {
@@ -188,8 +192,8 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
 
     await act(async () => buttonByText('選択を解除')!.click());
 
-    expect(selectButton('a').getAttribute('aria-pressed')).toBe('false');
-    expect(selectButton('b').getAttribute('aria-pressed')).toBe('false');
+    expect(checkbox('a').checked).toBe(false);
+    expect(checkbox('b').checked).toBe(false);
   });
 
   it('一覧から外れた文書は選択から外し、一覧に戻っても選ばないままにする。', async () => {
@@ -217,8 +221,8 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     expect(bar().textContent).toContain('1 件を選択中');
 
     await reloadList([item('a'), item('b')], '/documents?mine=1');
-    expect(selectButton('a').getAttribute('aria-pressed')).toBe('false');
-    expect(selectButton('b').getAttribute('aria-pressed')).toBe('true');
+    expect(checkbox('a').checked).toBe(false);
+    expect(checkbox('b').checked).toBe(true);
   });
 
   it('検索で隠れた文書は、選択の件数に含めず、検索を解くと選択に戻る。', async () => {
@@ -249,15 +253,10 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     window.history.replaceState(null, '', '/documents');
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678'), item('other1234567')], null);
-    const selectById = (id: string) =>
-      container.querySelector<HTMLButtonElement>(
-        `button[aria-label="「文書 ${id}」を選択"]`,
-      )!;
-
-    await act(async () => selectById('mine12345678').click());
+    await toggle('mine12345678');
     expect(buttonByText('削除', bar())!.disabled).toBe(false);
 
-    await act(async () => selectById('other1234567').click());
+    await toggle('other1234567');
 
     expect(container.textContent).toContain(
       '管理できない文書が含まれているため',
@@ -646,6 +645,14 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
         '1 件とも取得できなかった',
       );
 
+      for (const name of [
+        'max-sm:min-h-11',
+        'max-sm:min-w-11',
+        'pointer-coarse:min-h-11',
+        'pointer-coarse:min-w-11',
+      ]) {
+        expect(buttonByText('✕')!.classList.contains(name)).toBe(true);
+      }
       await act(async () => buttonByText('✕')!.click());
       expect(container.querySelector('[role="alert"]')).toBeNull();
     });

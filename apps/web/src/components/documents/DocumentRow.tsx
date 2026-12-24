@@ -42,7 +42,7 @@ export interface DocumentRowProps {
   isSelected?: boolean;
   /**
    * 選択を切り替えるコールバック。
-   * 渡した場合だけ、行の先頭の文書のアイコンを、選択のボタンにする。選択すると、緑のチェックに替わる。
+   * 渡した場合だけ、行の先頭に選択のチェックボックスを置く。
    */
   onToggleSelect?: () => void;
   /**
@@ -112,7 +112,7 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
  * 行の全面を閲覧のリンクとし、整理、再公開、削除、URL のコピー、Markdown のコピー、
  * Markdown のダウンロードを、行ごとの「⋯」のメニュー 1 つにまとめて前面 (z-10) に置く。
  * 操作を並べると、一覧で最も読みたい題名の列の幅を取るためである。
- * 行の先頭の文書のアイコンは、押すと緑のチェックに替わる選択のボタンになる (`onToggleSelect` を渡した場合)。
+ * 行の先頭には、選択のチェックボックスを置く (`onToggleSelect` を渡した場合。渡さなければ文書のアイコン)。
  * コピーとダウンロードの完了は、メニューを閉じた後も分かるよう、「⋯」のボタンのアイコンをチェックに入れ替えて示す。
  * どの画面幅でも 2 段にする。1 段目は題名と抜粋、2 段目は期限、公開範囲、タグ、所属フォルダ、作成を並べる。
  */
@@ -231,7 +231,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   return (
     <li>
       <article
-        className={`group relative grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-2 border-b border-line px-1 py-2.5 transition-colors sm:px-3 ${
+        className={`group relative grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-2 border-b border-line px-1 py-2.5 transition-colors max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:px-3 pointer-coarse:grid-cols-[2.75rem_minmax(0,1fr)_auto] ${
           isSelected
             ? 'bg-success/5 hover:bg-success/10'
             : 'hover:bg-surface/60'
@@ -239,19 +239,16 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
       >
         <div className="flex h-5 items-center justify-center">
           {onToggleSelect ? (
-            <button
-              type="button"
-              onClick={onToggleSelect}
-              aria-pressed={isSelected}
-              aria-label={`「${doc.title}」を選択`}
-              title={isSelected ? '選択を解除' : '選択'}
-              className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-surface-strong focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
-            >
-              <CompletionIcon
-                isDone={isSelected}
-                idleIcon={<DocumentIcon className="size-4 text-fg-subtle" />}
+            // 押せる範囲は、狭い画面とタッチ端末で 44px にする。
+            <label className="relative z-10 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-surface-strong max-sm:size-11 pointer-coarse:size-11">
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={onToggleSelect}
+                aria-label={`「${doc.title}」を選択`}
+                className="size-4 cursor-pointer accent-accent outline-focus focus-visible:outline-2 focus-visible:outline-offset-2"
               />
-            </button>
+            </label>
           ) : (
             <DocumentIcon className="size-4 shrink-0 text-fg-subtle" />
           )}
