@@ -1,6 +1,6 @@
 # components/ui
 
-複数の画面で共有する、見た目と操作の基本の部品です。モーダルの外枠、タブ、パスコードの入力欄、共通のクラス名を持ちます。
+複数の画面で共有する、見た目と操作の基本の部品です。モーダルの外枠、タブ、ボタン、パスコードの入力欄、共通のクラス名を持ちます。
 
 ## ファイル
 
@@ -9,7 +9,8 @@
 | `ModalShell.tsx`   | モーダルの外枠。フォーカスの管理、背景の不活性化、Esc キーや背景のクリックで閉じる操作 |
 | `Tabs.tsx`         | タブの並びとキーボード操作                                                             |
 | `PasscodeForm.tsx` | パスコードの入力欄と送信ボタン                                                         |
-| `classes.ts`       | 共有する Tailwind CSS のクラス名 (現状はフォルダのフォーム用)                          |
+| `Button.tsx`       | 主要、副、危険、文字だけの 4 種のボタン                                                |
+| `classes.ts`       | 共有する Tailwind CSS のクラス名 (ボタンと、フォルダのフォーム)                        |
 
 ## 関係図
 
@@ -24,6 +25,7 @@ flowchart LR
   Shell["ModalShell"]:::own
   Tabs["Tabs"]:::own
   Passcode["PasscodeForm"]:::own
+  Button["Button"]:::own
   Classes["classes.ts"]:::own
   Lib["lib/ui<br>（modalFocus、tabKeys）"]:::ext
   Svg["svg/"]:::ext
@@ -32,6 +34,7 @@ flowchart LR
   Tabbed --> Tabs
   Locked --> Passcode
   Forms --> Classes
+  Button --> Classes
   Shell --> Lib
   Tabs --> Lib
   Passcode --> Svg

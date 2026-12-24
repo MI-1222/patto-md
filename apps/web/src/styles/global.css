@@ -40,11 +40,13 @@
   --color-fg-muted: var(--color-neutral-400);
   --color-fg-subtle: #8a8a8a;
 
-  /* 強調と状態。`accent` はリンク、`primary` は主要な操作の地。 */
+  /* 強調と状態。`accent` はリンク、`primary` は主要な操作の地、`danger-solid` は戻せない操作のボタンの地。 */
   --color-accent: var(--color-blue-400);
   --color-primary: var(--color-blue-600);
   --color-primary-hover: var(--color-blue-700);
   --color-danger: var(--color-red-400);
+  --color-danger-solid: var(--color-red-600);
+  --color-danger-solid-hover: var(--color-red-700);
   --color-warning: var(--color-amber-400);
   --color-success: var(--color-emerald-400);
   --color-focus: var(--color-blue-400);

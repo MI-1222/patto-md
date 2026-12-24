@@ -318,6 +318,8 @@ describe('役割の変数 (`global.css`)', () => {
     '--color-primary',
     '--color-primary-hover',
     '--color-danger',
+    '--color-danger-solid',
+    '--color-danger-solid-hover',
     '--color-warning',
     '--color-success',
     '--color-focus',

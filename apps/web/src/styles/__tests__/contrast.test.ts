@@ -128,6 +128,18 @@ describe('主要ボタンのホバーの色', () => {
   });
 });
 
+describe('戻せない操作のボタンの色', () => {
+  it.each([
+    ['--color-danger-solid', '--color-red-600'],
+    ['--color-danger-solid-hover', '--color-red-700'],
+  ])(
+    '`%s` は、白い文字との比が 4.5:1 以上の `%s` にする。',
+    (role, standard) => {
+      expect(resolveColor(role)).toBe(resolveColor(standard));
+    },
+  );
+});
+
 describe('主要ボタンの地の色', () => {
   it.each([
     ['404.astro', 1],
