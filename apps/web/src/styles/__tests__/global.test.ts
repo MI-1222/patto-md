@@ -270,6 +270,167 @@ describe('全体のスタイル (`global.css`)', () => {
   });
 });
 
+describe('行内コードのスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  it('`prose` が行内コードの前後に足すバッククォートを消す。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose code::before'),
+    );
+
+    expect(rule?.selectors).toContain('.prose code::after');
+    expect(rule?.declarations).toContain('content: none');
+  });
+
+  it('`prose` の規則に勝つよう、バッククォートを消す規則をレイヤーの外に置く。', () => {
+    const index = css.indexOf('.prose code::before');
+    expect(index).toBeGreaterThanOrEqual(0);
+    const before = css.slice(0, index);
+    const depth =
+      (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+
+    expect(depth).toBe(0);
+  });
+});
+
+describe('引用のスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  it('引用を斜体にしない。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose blockquote'),
+    );
+
+    expect(rule?.declarations).toContain('font-style: normal');
+  });
+
+  it('`prose` が引用の前後に足す引用符を消す。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose blockquote p::before'),
+    );
+
+    expect(rule?.selectors).toContain('.prose blockquote p::after');
+    expect(rule?.declarations).toContain('content: none');
+  });
+});
+
+describe('コードブロックのスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  it('行内コード用の背景、余白、角丸を、`pre` の中の `code` に当てない。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose pre code'),
+    );
+
+    expect(rule?.declarations).toEqual([
+      'background-color: transparent',
+      'padding: 0',
+      'border-radius: 0',
+    ]);
+  });
+
+  it('言語の指定が無いコードブロックの文字色、大きさ、行の高さを、言語の指定があるブロックと揃える。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes("code[class*='language-']"),
+    );
+
+    // 印刷用の `article.prose pre code` に勝たないよう、セレクタ全体を `:where` に入れて詳細度を 0 にする。
+    // `code-highlight` の無い `code` は、公開前のプレビューのように `pre` の指定を引き継ぐため対象にしない。
+    expect(rule?.selectors).toEqual([
+      "code[class*='language-']",
+      ":where(.prose pre code.code-highlight:not([class*='language-']))",
+    ]);
+    expect(rule?.declarations).toEqual([
+      'color: #e4e4e7',
+      'font-size: 0.875rem',
+      'line-height: 1.5',
+    ]);
+  });
+
+  it('本文のクラスの指定に勝つよう、打ち消す規則をレイヤーの外に置く。', () => {
+    const index = css.search(/^\.prose pre code\s*\{/m);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const before = css.slice(0, index);
+    const depth =
+      (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+
+    expect(depth).toBe(0);
+  });
+});
+
+describe('本文の折り返しのスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  /** 指定のセレクタを持つ、最初の規則の宣言を返す。 */
+  const declarationsOf = (selector: string): string[] | undefined =>
+    collectRules(css).find((rule) => rule.selectors.includes(selector))
+      ?.declarations;
+
+  it('区切りの無い長い URL と文字列を、本文の幅で折り返す。', () => {
+    expect(declarationsOf('.prose')).toEqual(['overflow-wrap: anywhere']);
+  });
+
+  it('表のセルは、列が文字単位まで縮まない折り返しにする。', () => {
+    expect(declarationsOf('.prose td')).toEqual(['overflow-wrap: break-word']);
+    expect(declarationsOf('.prose th')).toEqual(['overflow-wrap: break-word']);
+  });
+
+  it('図の中の文字は、図の描画で測った幅のまま折り返さない。', () => {
+    expect(declarationsOf('.prose .mermaid-rendered')).toEqual([
+      'overflow-wrap: normal',
+    ]);
+  });
+
+  it.each(['.prose {', '.prose th,', '.prose .mermaid-rendered {'])(
+    '本文のクラスに勝つよう、`%s` の規則をレイヤーと `@media` の外に置く。',
+    (head) => {
+      const index = css.indexOf(`\n${head}`);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const before = css.slice(0, index);
+      const depth =
+        (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+
+      expect(depth).toBe(0);
+    },
+  );
+});
+
+describe('本文の表の列の幅 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  /** 指定の `@media` の中で、指定のセレクタを持つ規則の宣言を集める。 */
+  const declarationsIn = (prelude: RegExp, selector: string): string[] =>
+    collectAtRuleBodies(css, prelude)
+      .flatMap((body) => collectRules(body))
+      .filter((rule) => rule.selectors.includes(selector))
+      .flatMap((rule) => rule.declarations);
+
+  const screen = /@media\s+screen\s*\{/;
+  const narrow = /@media\s+screen\s+and\s*\(max-width:\s*640px\)/;
+  const wideTable = '.table-scroll table:has(th:nth-child(4))';
+
+  it.each(['.table-scroll th', '.table-scroll td'])(
+    '`%s` に最小の幅を持たせ、1 字ずつの折り返しを防ぐ。',
+    (selector) => {
+      expect(declarationsIn(screen, selector)).toEqual(['min-width: 4em']);
+    },
+  );
+
+  it('狭い画面の 4 列以上の表は、内容の幅まで広げて横に送る。', () => {
+    expect(declarationsIn(narrow, wideTable)).toEqual([
+      'width: max-content',
+      'min-width: 100%',
+    ]);
+  });
+
+  it.each([`${wideTable} th`, `${wideTable} td`])(
+    '`%s` の幅に上限を置き、長い文章の列は折り返す。',
+    (selector) => {
+      expect(declarationsIn(narrow, selector)).toEqual(['max-width: 16em']);
+    },
+  );
+});
+
 describe('数式のスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 

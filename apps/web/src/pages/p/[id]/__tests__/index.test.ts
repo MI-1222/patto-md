@@ -199,6 +199,16 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
     expect(renderMarkdown).toHaveBeenCalledTimes(1);
   });
 
+  it('区切りの無い長い題名を、カードの幅で折り返す。', async () => {
+    const api = createApiBinding(() =>
+      jsonResponse(publicDocument('本文。'), 200),
+    );
+
+    const { html } = await renderViewerPage(api);
+
+    expect(html).toMatch(/<h1\b[^>]*class="[^"]*\bwrap-anywhere\b/);
+  });
+
   it('大きい本文は、サーバーで描画せず、原文を返してブラウザでの描画の印を付ける。', async () => {
     const content = `\n# 題\n\n${'段落の本文。\n\n'.repeat(1000)}`;
     const api = createApiBinding(() =>

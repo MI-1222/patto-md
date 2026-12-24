@@ -253,8 +253,9 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
       'このフォルダには、表示できるドキュメントがありません。',
     );
     expect(container.textContent).toContain('「子孫のフォルダも含める」');
+    expect(container.textContent).not.toContain('あなたの文書はありません。');
     expect(container.textContent).not.toContain(
-      'このブラウザから公開されたドキュメントはありません。',
+      'アカウントに保存した文書が表示されます。',
     );
   });
 

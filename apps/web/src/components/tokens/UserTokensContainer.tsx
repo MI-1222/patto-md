@@ -234,9 +234,14 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
         <div className="flex flex-col gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-300 sm:flex-row sm:items-center sm:justify-between">
           <span>{errorMessage}</span>
           <div className="flex items-center gap-2">
-            {isSessionExpired ? (
+            {isSessionExpired && currentUser ? (
               <a
-                href={buildOAuthLoginUrl(apiBaseUrl, 'github', returnToUrl)}
+                // 別のアカウントに切り替わらないように、ログイン中だった認証の提供元へ向かう。
+                href={buildOAuthLoginUrl(
+                  apiBaseUrl,
+                  currentUser.provider,
+                  returnToUrl,
+                )}
                 className="rounded bg-red-500/20 px-3 py-1 font-semibold text-red-200 transition-colors hover:bg-red-500/30"
               >
                 再ログイン

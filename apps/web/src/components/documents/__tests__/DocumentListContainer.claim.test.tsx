@@ -288,7 +288,10 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(container.textContent).toContain(
-      '検索キーワード「無い題名」に合致するドキュメントはありません。',
+      'このページには、一致する文書がありません。',
+    );
+    expect(container.textContent).toContain(
+      '「無い題名」の絞り込みは、表示中のページだけが対象です。',
     );
 
     await act(async () => {

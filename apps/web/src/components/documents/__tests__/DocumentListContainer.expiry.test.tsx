@@ -225,7 +225,9 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
       await renderList();
 
       expect(container.textContent).toContain(message);
-      expect(container.textContent).not.toContain('アカウントに保存された');
+      expect(container.textContent).not.toContain(
+        'アカウントに保存した文書が表示されます。',
+      );
       expect(container.textContent).not.toContain('ドキュメントを公開する');
       await click(button('絞り込みを解除'));
       expect(window.location.search).toBe('?mine=1');

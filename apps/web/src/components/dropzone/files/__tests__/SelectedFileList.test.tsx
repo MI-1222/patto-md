@@ -379,6 +379,15 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
     expect(container.querySelectorAll('article img')).toHaveLength(0);
   });
 
+  it('プレビューの引用は、斜体にしない。', async () => {
+    await renderReconciled('readme.md', '> 引用の文\n', []);
+
+    await clickTab('プレビュー');
+    const quote = container.querySelector('article blockquote');
+    expect(quote?.textContent).toContain('引用の文');
+    expect(quote?.classList.contains('italic')).toBe(false);
+  });
+
   it('外部の画像は、未解決とせずにそのまま表示する。', async () => {
     await renderReconciled(
       'readme.md',

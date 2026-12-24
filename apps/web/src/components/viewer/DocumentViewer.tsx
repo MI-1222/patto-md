@@ -167,7 +167,7 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
               <span className="truncate">{doc.folder.title}</span>
             </a>
           )}
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
+          <h1 className="text-2xl font-bold tracking-tight wrap-anywhere text-neutral-100 sm:text-3xl">
             {doc.title}
           </h1>
         </header>

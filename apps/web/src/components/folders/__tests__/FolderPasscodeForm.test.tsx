@@ -79,6 +79,11 @@ describe('フォルダのパスコードの入力欄(`FolderPasscodeForm`)', () 
     expect(container.textContent).toContain('パスコードで保護されています。');
   });
 
+  it('区切りの無い長いフォルダの名前を、カードの幅で折り返す。', () => {
+    render();
+    expect(container.querySelector('h1')?.classList).toContain('wrap-anywhere');
+  });
+
   it('入力が空の間は、送信できない。', () => {
     render();
     expect(submit().disabled).toBe(true);

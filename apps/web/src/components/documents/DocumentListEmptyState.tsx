@@ -43,6 +43,7 @@ function describeEmptyList({
   activeExpiry,
   isFolderActive,
   isMine,
+  isSignedIn,
 }: DocumentListEmptyStateProps): string {
   if (isTagActive) {
     return 'タグの条件に一致するドキュメントはありません。';
@@ -56,9 +57,12 @@ function describeEmptyList({
   if (isFolderActive) {
     return 'このフォルダには、表示できるドキュメントがありません。';
   }
-  return isMine
-    ? 'このブラウザから公開されたドキュメントはありません。'
-    : '現在公開されているドキュメントはありません。';
+  if (!isMine) {
+    return '現在公開されているドキュメントはありません。';
+  }
+  return isSignedIn
+    ? 'あなたの文書はありません。'
+    : 'このブラウザから公開された文書はありません。';
 }
 
 /**
@@ -122,7 +126,7 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
         <>
           <p className="mt-1 text-xs text-neutral-500">
             {isSignedIn
-              ? 'アカウントに保存されたドキュメントおよびこのブラウザで作成されたドキュメントが表示されます。'
+              ? 'アカウントに保存した文書が表示されます。'
               : '※ 投稿履歴はこのブラウザのローカルストレージに保存されます。端末やブラウザを変更すると表示されません。'}
           </p>
           {!isSignedIn && (
@@ -164,7 +168,8 @@ export interface NoSearchMatchProps {
 }
 
 /**
- * タイトルでの絞り込みに、一致する文書が無いことを示す。
+ * このページ内の絞り込みに、一致する文書が無いことを示す。
+ * 絞り込みは取得済みのページだけが対象のため、ほかのページに無いとは書かない。
  *
  * @param props - 検索の文字列と、解除の操作。
  */
@@ -172,11 +177,10 @@ export function NoSearchMatch({ query, onClear }: NoSearchMatchProps) {
   return (
     <div className={EMPTY_BOX_CLASS}>
       <p className="text-sm font-medium text-neutral-300">
-        一致するドキュメントが見つかりませんでした。
+        このページには、一致する文書がありません。
       </p>
       <p className="mt-1 text-xs text-neutral-500">
-        検索キーワード「{query}
-        」に合致するドキュメントはありません。
+        「{query}」の絞り込みは、表示中のページだけが対象です。
       </p>
       <button
         type="button"

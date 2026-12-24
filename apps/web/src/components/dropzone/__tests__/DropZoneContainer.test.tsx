@@ -349,6 +349,55 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
     expect(dropZone.className).not.toContain('border-blue-500');
   });
 
+  it('フォルダはドロップで中の画像も読み込むと案内し、選択でも受け付けるとは書かない。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+
+    expect(container.textContent).toContain(
+      '(フォルダは、ドロップすると中の画像も読み込みます)',
+    );
+    expect(container.textContent).not.toContain(
+      'フォルダ内の画像も同時に受け付けます',
+    );
+  });
+
+  it('画像が足りない場合の案内は、同意のチェックボックスのラベルをそのまま示す。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile('notes/doc.md', '![図](img/b.png)\n', 'text/markdown'),
+    ]);
+    await waitForText('未解決の画像が 1 件');
+
+    const label = container.querySelector(
+      'label[for="allow-incomplete"]',
+    )?.textContent;
+    expect(label).toBeTruthy();
+    await waitForText(`「${label}」にチェックを入れてください。`);
+    expect(container.textContent).not.toContain('そのまま公開にチェック');
+  });
+
+  it('ファイルのエラーがある間は、表示していないチェックボックスを案内しない。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile(
+        'notes/doc.md',
+        '![図](img/a.heic)\n![図](img/missing.png)\n',
+        'text/markdown',
+      ),
+      createFile('notes/img/a.heic', 'heic', 'image/heic'),
+    ]);
+
+    await waitForText('未解決の画像が 1 件');
+    await waitForText('ファイルエラーを解消してください。');
+    expect(container.querySelector('#allow-incomplete')).toBeNull();
+    expect(container.textContent).not.toContain('にチェックを入れてください。');
+  });
+
   /** 表示中のドロップゾーン。準備が済んだ画面では、追加のドロップゾーンを指す。 */
   const dropZone = () =>
     container.querySelector<HTMLInputElement>(

@@ -82,6 +82,12 @@ describe('PasscodeUnlockCard 解錠画面', () => {
     expect(container.textContent).toContain('保護された文書');
   });
 
+  it('区切りの無い長い題名を、カードの幅で折り返す。', async () => {
+    await renderCard();
+
+    expect(container.querySelector('h2')?.classList).toContain('wrap-anywhere');
+  });
+
   it('送信ボタンの押下時の縮小は、押せる状態のときに限る。', async () => {
     await renderCard();
 

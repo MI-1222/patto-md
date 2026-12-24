@@ -1,7 +1,8 @@
 ---
 /**
  * 404 Not Found エラーページ。
- * 存在しないドキュメントまたは有効期限が切れたドキュメントへのアクセス時に表示する。
+ * 文書とフォルダで、ページが存在しないか公開されていない場合に表示する。
+ * 理由は区別できないため、文言で期限切れなどと断定しない。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 
@@ -10,8 +11,8 @@ export const prerender = true;
 ---
 
 <BaseLayout
-  title="ドキュメントが見つかりません - patto-md"
-  description="指定されたドキュメントは存在しないか、有効期限が切れています。"
+  title="ページが見つかりません - patto-md"
+  description="指定されたページは存在しないか、公開されていません。"
   noindex={true}
 >
   <div class="mx-auto flex max-w-3xl flex-col items-center justify-center px-4 py-24 text-center sm:px-6">
@@ -20,11 +21,11 @@ export const prerender = true;
     </div>
 
     <h1 class="mb-3 text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
-      ドキュメントが見つかりません
+      ページが見つかりません
     </h1>
 
     <p class="mb-8 max-w-md text-sm text-neutral-400">
-      指定されたURLのドキュメントは存在しないか、設定された有効期限を経過したため削除されました。
+      指定されたURLのページは存在しないか、公開されていません。URLをご確認ください。
     </p>
 
     <a

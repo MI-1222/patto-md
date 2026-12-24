@@ -74,7 +74,7 @@ export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
           <div className="flex size-12 items-center justify-center rounded-2xl bg-neutral-800 text-amber-400">
             <LockIcon className="size-6" />
           </div>
-          <h1 className="mt-4 text-lg font-bold text-neutral-100 sm:text-xl">
+          <h1 className="mt-4 text-lg font-bold wrap-anywhere text-neutral-100 sm:text-xl">
             {title}
           </h1>
           <p className="mt-2 text-xs leading-relaxed text-neutral-400">

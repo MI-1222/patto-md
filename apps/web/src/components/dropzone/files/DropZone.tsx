@@ -87,7 +87,7 @@ export function DropZone({
           <span className="mx-1 font-medium text-blue-400 underline underline-offset-2">
             ファイルを選択
           </span>
-          (フォルダ内の画像も同時に受け付けます)
+          (フォルダは、ドロップすると中の画像も読み込みます)
         </p>
       </div>
 

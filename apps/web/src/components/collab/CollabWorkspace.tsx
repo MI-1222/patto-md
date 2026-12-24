@@ -312,7 +312,7 @@ export function CollabWorkspace({
       <CollabTabBar active={activeTab} onChange={setActiveTab} />
 
       <div
-        className={`grid gap-5 md:items-start ${
+        className={`grid grid-cols-1 gap-5 md:items-start ${
           previewVisible
             ? 'md:grid-cols-[15rem_minmax(0,1fr)_minmax(0,0.8fr)]'
             : 'md:grid-cols-[15rem_minmax(0,1fr)]'

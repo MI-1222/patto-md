@@ -484,7 +484,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 </div>
                 <input
                   type="search"
-                  placeholder="タイトルで絞り込み..."
+                  placeholder="このページ内を絞り込み..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none"

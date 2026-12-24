@@ -169,6 +169,17 @@ describe('文書の閲覧画面', () => {
     );
   });
 
+  it('区切りの無い長い題名を、カードの幅で折り返す。', async () => {
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument(),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    expect(container.querySelector('h1')?.classList).toContain('wrap-anywhere');
+  });
+
   it('本文の描画に成功したら、行番号などの機能を取り付ける。', async () => {
     fetchDocumentMock.mockResolvedValue({
       document: createDocument(),

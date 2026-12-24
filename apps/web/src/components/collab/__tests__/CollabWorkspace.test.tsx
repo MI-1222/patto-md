@@ -206,6 +206,15 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     );
   });
 
+  it('狭い幅の配置では、横に長い表やコードで、列が画面の幅を超えて広がらない。', async () => {
+    await mount();
+
+    const layout = container.querySelector(
+      '#collab-panel-preview',
+    )?.parentElement;
+    expect(layout?.classList).toContain('grid-cols-1');
+  });
+
   it('「同時編集を終える」は、確認を挟み、キャンセルすると接続を保つ。', async () => {
     await mount();
     const leave = [...container.querySelectorAll('button')].find(

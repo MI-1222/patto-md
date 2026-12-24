@@ -90,6 +90,43 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     );
   });
 
+  it('ログイン中に自分の文書が無い場合は、このブラウザに限った表現を使わない。', async () => {
+    window.history.replaceState(null, '', '/documents?mine=1');
+    await renderList();
+
+    expect(container.textContent).toContain('あなたの文書はありません。');
+    expect(container.textContent).toContain(
+      'アカウントに保存した文書が表示されます。',
+    );
+    expect(container.textContent).not.toContain('このブラウザ');
+  });
+
+  it('未ログインで自分の文書が無い場合は、このブラウザから公開した文書が無いと示す。', async () => {
+    window.history.replaceState(null, '', '/documents?mine=1');
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+
+    expect(container.textContent).toContain(
+      'このブラウザから公開された文書はありません。',
+    );
+  });
+
+  it('検索の入力欄で、表示中のページだけの絞り込みであることを示す。', async () => {
+    await renderList();
+
+    expect(
+      container
+        .querySelector('input[type="search"]')
+        ?.getAttribute('placeholder'),
+    ).toBe('このページ内を絞り込み...');
+  });
+
   it('mine=1 の URL で開くと、自分の文書を取得し、切り替えを押した状態で見出しをマイ文書にする。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList();

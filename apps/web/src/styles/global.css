@@ -167,10 +167,6 @@
   .heading-anchor {
     opacity: 0.35;
   }
-
-  .table-container > .line-anchor {
-    top: 0.65rem;
-  }
 }
 
 pre[class*='language-'] {
@@ -181,10 +177,66 @@ pre[class*='language-'] {
   overflow-x: auto;
 }
 
-code[class*='language-'] {
+/*
+ * コードブロックの文字。言語の指定が無いブロックにも当て、本文の行内コード向けの指定を残さない。
+ * `code-highlight` は Markdown の変換が付けるクラスで、これが無い `code` は `pre` の指定を引き継ぐ。
+ * 印刷用の `article.prose pre code` に勝たないよう、セレクタ全体を `:where` に入れて詳細度を 0 にする。
+ */
+code[class*='language-'],
+:where(.prose pre code.code-highlight:not([class*='language-'])) {
   color: #e4e4e7;
   font-size: 0.875rem;
   line-height: 1.5;
+}
+
+/*
+ * `prose` は行内コードの前後にバッククォートを足すため、消す。行内コードは背景色で区別する。
+ * `prose` の規則に勝つよう、レイヤーの外に置く。
+ */
+.prose code::before,
+.prose code::after {
+  content: none;
+}
+
+/*
+ * `prose` は引用を斜体にし、前後に引用符を足すため、打ち消す。引用は左の線で区別する。
+ * `prose` の規則に勝つよう、レイヤーの外に置く。
+ */
+.prose blockquote {
+  font-style: normal;
+}
+
+.prose blockquote p::before,
+.prose blockquote p::after {
+  content: none;
+}
+
+/*
+ * 本文のクラスの `prose-code:*` は行内コード向けの指定だが、`pre` の中の `code` にも当たる。
+ * 背景と余白が残ると、コードブロックの上下に灰色の棒が出るため打ち消す。
+ */
+.prose pre code {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+/*
+ * 区切りの無い長い URL と文字列が、本文の幅からはみ出さないように折り返す。
+ * `anywhere` は列の最小の幅も縮めるため、表のセルには `break-word` を使う。
+ * 図の文字は描画の時に幅を測っているため、折り返しを引き継がせない。
+ */
+.prose {
+  overflow-wrap: anywhere;
+}
+
+.prose th,
+.prose td {
+  overflow-wrap: break-word;
+}
+
+.prose .mermaid-rendered {
+  overflow-wrap: normal;
 }
 
 .token.comment,
@@ -346,6 +398,31 @@ code[class*='language-'] {
 
 .table-container > .line-anchor {
   top: 0.65rem;
+}
+
+/* 列が 1 字ずつの折り返しになるまで縮まないようにする。足りない幅は、表の横スクロールになる。 */
+@media screen {
+  .table-scroll th,
+  .table-scroll td {
+    min-width: 4em;
+  }
+}
+
+/*
+ * 狭い画面の 4 列以上の表は、内容の幅まで広げる。
+ * 列の最小の幅だけでは全ての列が同じ幅になり、長い文章の列が細くなる。
+ * 3 列以下の表は、画面の幅の中で折り返す。
+ */
+@media screen and (max-width: 640px) {
+  .table-scroll table:has(th:nth-child(4)) {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .table-scroll table:has(th:nth-child(4)) th,
+  .table-scroll table:has(th:nth-child(4)) td {
+    max-width: 16em;
+  }
 }
 
 /* 通常ブロック要素(段落・リスト等)に対するハイライト表示。 */
@@ -627,19 +704,14 @@ h6.line-highlight {
   }
 
   /*
-   * `pre` の中の `code`。言語の指定が無いコードブロックは `language-*` の class が付かず、
-   * `prose-code` の文字色と背景 (暗い配色) が残るため、`pre` の配色を引き継がせる。
+   * `pre` の中の `code`。画面用の暗い配色の文字色が残るため、`pre` の配色を引き継がせる。
+   * 言語の指定が無いコードブロックは、`language-*` の class が付かない。
    */
   article.prose pre code,
   code[class*='language-'] {
     background: transparent;
     padding: 0;
     color: #24292f;
-  }
-
-  pre code::before,
-  pre code::after {
-    content: none;
   }
 
   .line-number {
