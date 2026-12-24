@@ -104,7 +104,7 @@ export function sanitizeCollabUser(
 
 /** 表示名の候補。上のものほど優先する。 */
 export interface DisplayNameSources {
-  /** マイページで保存した表示名。 */
+  /** 設定画面で保存した表示名。 */
   profileName: string | null;
   /** ログイン名 (OAuth のユーザー名)。 */
   username: string | null;
@@ -113,7 +113,7 @@ export interface DisplayNameSources {
 }
 
 /**
- * 同時編集で使う表示名を決める。マイページの表示名、ログイン名、ゲストの名前の順に使う。
+ * 同時編集で使う表示名を決める。設定画面の表示名、ログイン名、ゲストの名前の順に使う。
  *
  * @param sources - 表示名の候補。
  * @returns 表示名。候補がすべて空の場合は `null`。

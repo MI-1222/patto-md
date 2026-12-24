@@ -1,7 +1,7 @@
 ---
 /**
  * 全画面共通ヘッダーコンポーネント。
- * アプリケーションのロゴ、公開一覧・マイ文書・マイページへのリンク、リポジトリのリンクを表示する。
+ * アプリケーションのロゴ、公開一覧・マイ文書・設定へのリンク、リポジトリのリンクを表示する。
  */
 import { BrandLogoSvg } from '../svg/BrandLogo';
 import GitHubIconSvg from '../svg/GitHubIcon.astro';
@@ -72,7 +72,7 @@ const isMineActive =
             : 'text-neutral-400',
         ]}
       >
-        マイページ
+        設定
       </a>
       <a
         href="https://github.com/MI-1222/patto-md"

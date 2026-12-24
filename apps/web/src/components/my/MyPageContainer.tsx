@@ -5,7 +5,7 @@ import { LogoutSection } from './LogoutSection';
 import { ProfileSection } from './ProfileSection';
 import { buildLegacyMyRedirect } from '../../lib/documents/listUrl';
 
-/** マイページメインコンテナの `props` 定義。 */
+/** 設定画面のメインコンテナの `props` 定義。 */
 export interface MyPageContainerProps {
   /** APIベースURL。 */
   apiBaseUrl?: string;
@@ -17,7 +17,7 @@ export interface MyPageContainerProps {
 }
 
 /**
- * マイページ画面のコンポーネント。
+ * 設定画面のコンポーネント。
  *
  * 同時編集で見せる表示名の編集と、外部連携用のAPIトークン(PAT)の発行・管理、ログアウトを提供する。
  * 自分の文書の一覧は、文書一覧画面(`/documents?mine=1`)が担う。
@@ -51,7 +51,7 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
-              マイページ
+              設定
             </h1>
             <p className="mt-1 text-xs text-neutral-400">
               表示名と、外部連携用のAPIトークン(PAT)の設定。

@@ -48,3 +48,15 @@ describe('ヘッダーの文書一覧の強調 (`Header.astro` の描画)', () =
     },
   );
 });
+
+describe('ヘッダーの項目名 (`Header.astro` の描画)', () => {
+  it('`/my` へのリンクの文字は「設定」にする。', async () => {
+    const renderers = await loadRenderers([getContainerRenderer()]);
+    const container = await AstroContainer.create({ renderers });
+    const html = await container.renderToString(Header);
+    const link = /<a\b[^>]*href="\/my\?tab=tokens"[^>]*>([\s\S]*?)<\/a>/.exec(
+      html,
+    );
+    expect(link?.[1].trim()).toBe('設定');
+  });
+});

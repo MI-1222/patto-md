@@ -23,7 +23,7 @@ function renderSection(mode: 'export' | 'import'): HTMLElement {
   section.innerHTML = `
     <p data-migration-summary>初期の文言</p>
     <button type="button" data-migration-action hidden>実行</button>
-    <a data-migration-done hidden href="/my">マイページ</a>
+    <a data-migration-done hidden href="/my">設定</a>
   `;
   document.body.append(section);
   return section;

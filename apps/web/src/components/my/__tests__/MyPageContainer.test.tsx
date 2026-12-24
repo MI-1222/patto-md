@@ -60,7 +60,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
       );
     });
 
-    expect(container.textContent).toContain('マイページ');
+    expect(container.querySelector('h1')?.textContent).toBe('設定');
     expect(container.textContent).toContain(
       'パーソナルアクセストークン(PAT)の発行・管理',
     );
@@ -238,7 +238,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
       await renderWithSearch('?tab=tokens');
 
       expect(replaceSpy).not.toHaveBeenCalled();
-      expect(container.textContent).toContain('マイページ');
+      expect(container.querySelector('h1')?.textContent).toBe('設定');
     });
   });
 });
