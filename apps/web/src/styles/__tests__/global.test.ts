@@ -337,6 +337,43 @@ describe('コードブロックのスタイル (`global.css`)', () => {
   });
 });
 
+describe('本文の折り返しのスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  /** 指定のセレクタを持つ、最初の規則の宣言を返す。 */
+  const declarationsOf = (selector: string): string[] | undefined =>
+    collectRules(css).find((rule) => rule.selectors.includes(selector))
+      ?.declarations;
+
+  it('区切りの無い長い URL と文字列を、本文の幅で折り返す。', () => {
+    expect(declarationsOf('.prose')).toEqual(['overflow-wrap: anywhere']);
+  });
+
+  it('表のセルは、列が文字単位まで縮まない折り返しにする。', () => {
+    expect(declarationsOf('.prose td')).toEqual(['overflow-wrap: break-word']);
+    expect(declarationsOf('.prose th')).toEqual(['overflow-wrap: break-word']);
+  });
+
+  it('図の中の文字は、図の描画で測った幅のまま折り返さない。', () => {
+    expect(declarationsOf('.prose .mermaid-rendered')).toEqual([
+      'overflow-wrap: normal',
+    ]);
+  });
+
+  it.each(['.prose {', '.prose th,', '.prose .mermaid-rendered {'])(
+    '本文のクラスに勝つよう、`%s` の規則をレイヤーと `@media` の外に置く。',
+    (head) => {
+      const index = css.indexOf(`\n${head}`);
+      expect(index).toBeGreaterThanOrEqual(0);
+      const before = css.slice(0, index);
+      const depth =
+        (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+
+      expect(depth).toBe(0);
+    },
+  );
+});
+
 describe('数式のスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 

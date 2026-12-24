@@ -212,6 +212,24 @@ code[class*='language-'],
   border-radius: 0;
 }
 
+/*
+ * 区切りの無い長い URL と文字列が、本文の幅からはみ出さないように折り返す。
+ * `anywhere` は列の最小の幅も縮めるため、表のセルには `break-word` を使う。
+ * 図の文字は描画の時に幅を測っているため、折り返しを引き継がせない。
+ */
+.prose {
+  overflow-wrap: anywhere;
+}
+
+.prose th,
+.prose td {
+  overflow-wrap: break-word;
+}
+
+.prose .mermaid-rendered {
+  overflow-wrap: normal;
+}
+
 .token.comment,
 .token.prolog,
 .token.doctype,

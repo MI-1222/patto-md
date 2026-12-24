@@ -65,7 +65,7 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
             <LockIcon className="size-6" />
           </div>
 
-          <h2 className="mt-4 text-lg font-bold text-neutral-100 sm:text-xl">
+          <h2 className="mt-4 text-lg font-bold wrap-anywhere text-neutral-100 sm:text-xl">
             {title}
           </h2>
 
