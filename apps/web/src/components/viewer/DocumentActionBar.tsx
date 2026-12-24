@@ -23,8 +23,6 @@ import {
   PersonIcon,
   TrashIcon,
   RenewIcon,
-  EyeSlashIcon,
-  GlobeIcon,
   ChevronRightIcon,
   MarkdownCopyIcon,
   MoreHorizIcon,
@@ -32,7 +30,6 @@ import {
   HistoryOffIcon,
   PhotoIcon,
   KeyIcon,
-  LockIcon,
   UserCheckIcon,
   FolderIcon,
 } from '../svg/ActionIcons';
@@ -64,6 +61,7 @@ import { formatDate } from '../../lib/format/dateTime';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
 import { buildAdminUrl, buildShareUrl } from '../../lib/viewer/documentUrls';
+import { VISIBILITY_DISPLAY } from '../documentActions/visibilityDisplay';
 import { useActionFeedback } from './useActionFeedback';
 import { useDocumentDownload } from './useDocumentDownload';
 import {
@@ -100,16 +98,6 @@ const MODAL_LOADING_FALLBACK = (
     操作の画面を読み込んでいます。
   </p>
 );
-
-/** 公開範囲ごとの表示名とアイコン。 */
-const VISIBILITY_DISPLAY: Record<
-  DocumentVisibility,
-  { label: string; Icon: typeof GlobeIcon }
-> = {
-  public: { label: '全体公開', Icon: GlobeIcon },
-  unlisted: { label: '限定公開', Icon: EyeSlashIcon },
-  protected: { label: 'パスコード保護', Icon: LockIcon },
-};
 
 /** ドキュメント閲覧アクションバーの `Props` 定義。 */
 export interface DocumentActionBarProps {

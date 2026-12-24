@@ -76,7 +76,6 @@ describe('弱い文字の色', () => {
     // ここに足してよいのは、アイコンの色だけである。
     const iconUses: Record<string, number> = {
       'components/documents/DocumentListContainer.tsx': 1,
-      'components/documents/DocumentRow.tsx': 2,
       'components/documents/FolderScopeBar.tsx': 1,
       'components/documents/OwnedFolderTree.tsx': 1,
       'components/documents/bulk/BulkActionBar.tsx': 1,

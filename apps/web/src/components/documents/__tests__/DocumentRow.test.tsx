@@ -711,23 +711,25 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
     }
   });
 
-  it('期限まで 24 時間未満の文書の期限の表示を、強調する。', async () => {
+  it('期限まで 24 時間未満の文書の期限の表示に、注意の色の枠を付ける。', async () => {
     await renderWithExpiry(0.5);
 
-    expect(findExpiryBadge()?.className).toContain('text-amber-300');
+    expect(findExpiryBadge()?.className).toContain('border-warning/30');
+    expect(findExpiryBadge()?.className).toContain('text-warning');
   });
 
-  it('期限まで 24 時間以上ある文書の期限の表示を、強調しない。', async () => {
+  it('期限まで 24 時間以上ある文書の期限の表示には、枠を付けない。', async () => {
     await renderWithExpiry(2);
 
-    expect(findExpiryBadge()?.className).not.toContain('text-amber-300');
+    expect(findExpiryBadge()?.className).not.toContain('border');
   });
 
-  it('期限を過ぎた文書の期限の表示を、強調しない。', async () => {
+  it('期限を過ぎた文書の期限の表示に、危険の色の枠を付ける。', async () => {
     await renderWithExpiry(-1.5);
 
     expect(findExpiryBadge()?.textContent).toContain('期限切れ');
-    expect(findExpiryBadge()?.className).not.toContain('text-amber-300');
+    expect(findExpiryBadge()?.className).toContain('border-danger/30');
+    expect(findExpiryBadge()?.className).toContain('text-danger');
   });
 });
 
@@ -978,7 +980,7 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     container.remove();
   });
 
-  it('文書を 1 件ずつリストの項目として並べ、列の見出しを支援技術から隠す。', async () => {
+  it('文書を 1 件ずつリストの項目として並べ、列の見出しは出さない。', async () => {
     await act(async () => {
       root.render(
         <DocumentList>
@@ -989,10 +991,46 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     });
 
     expect(container.querySelectorAll('ul > li > article')).toHaveLength(2);
-    const header = container.querySelector('[aria-hidden="true"]');
-    expect(header?.textContent).toContain('タイトル');
-    expect(header?.textContent).toContain('期限');
-    expect(header?.textContent).toContain('操作');
+    expect(container.textContent).not.toContain('タイトル');
+    expect(container.textContent).not.toContain('操作');
+  });
+
+  it.each([
+    ['public', ''],
+    ['unlisted', '限定公開'],
+    ['protected', 'パスコード保護'],
+  ] as const)(
+    '公開範囲が %s の行は、「%s」を示す。',
+    async (visibility, label) => {
+      await act(async () => {
+        root.render(
+          <DocumentList>
+            <DocumentRow document={{ ...sampleDocument, visibility }} />
+          </DocumentList>,
+        );
+      });
+
+      const shown = ['限定公開', 'パスコード保護', '全体公開'].filter((text) =>
+        container.textContent?.includes(text),
+      );
+      expect(shown).toEqual(label ? [label] : []);
+    },
+  );
+
+  it('無期限は、枠の無い文字にする。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow document={{ ...sampleDocument, expiresAt: null }} />
+        </DocumentList>,
+      );
+    });
+
+    const expiry = Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent === '無期限',
+    );
+    expect(expiry?.className).not.toContain('border');
+    expect(expiry?.querySelector('svg')).toBeNull();
   });
 
   it('題名を文書のページへのリンクにし、自分の投稿の印と添付の件数を題名に添える。', async () => {
@@ -1031,6 +1069,26 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     expect(container.textContent).toContain('ほか 2 件');
     expect(container.textContent).toContain('議事録');
     expect(container.textContent).not.toContain('保留');
+  });
+
+  it('題名は折り返し、所属フォルダは常に出して行の全面のリンクより前に置く。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow
+            document={{
+              ...sampleDocument,
+              folder: { id: 'folder-1', slug: 'notes', title: 'ノート' },
+            }}
+          />
+        </DocumentList>,
+      );
+    });
+
+    expect(container.querySelector('h2')?.className).not.toContain('truncate');
+    const folder = container.querySelector('a[href="/f/notes"]')!;
+    expect(folder.className).not.toContain('opacity-0');
+    expect(folder.classList.contains('z-10')).toBe(true);
   });
 
   it('作成日時の説明に、文書の ID を添える。', async () => {
@@ -1132,7 +1190,7 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
       'text-emerald-400',
     );
     expect(
-      container.querySelector('article')!.className.includes('bg-emerald-500'),
+      container.querySelector('article')!.className.includes('bg-success/5'),
     ).toBe(true);
   });
 });

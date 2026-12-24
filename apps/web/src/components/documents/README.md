@@ -7,7 +7,7 @@
 | ファイル                     | 内容                                                             |
 | :--------------------------- | :--------------------------------------------------------------- |
 | `DocumentListContainer.tsx`  | 画面全体の組み立てと、開いているモーダルの管理                   |
-| `DocumentList.tsx`           | 一覧の外枠、列の見出し、読み込み中の表示                         |
+| `DocumentList.tsx`           | 一覧の外枠と、読み込み中の表示                                   |
 | `DocumentRow.tsx`            | 一覧の 1 行と、行の操作メニュー                                  |
 | `DocumentListEmptyState.tsx` | 表示する文書が無いときの案内                                     |
 | `DocumentListPagination.tsx` | ページ送り                                                       |
@@ -67,6 +67,6 @@ flowchart LR
 
 ## 注意
 
-- `DocumentRow` は `DocumentList` の列の定義を subgrid で引き継ぎます。列を変えるときは両方を直します
+- 読み込み中の表示 (`DocumentListSkeleton`) は `DocumentRow` の 2 段の形に合わせます。行の形を変えるときは両方を直します
 - 行の全面は閲覧ページへのリンクです。行の中に操作を足すときは、リンクより前面に置きます (`relative z-10`)
 - テストは `__tests__/` にあります

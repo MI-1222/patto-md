@@ -624,7 +624,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   <DocumentRow
                     key={doc.id}
                     document={doc}
-                    isMine={myDocumentIds.includes(doc.id)}
+                    // 「あなたの投稿」は、公開一覧だけに添える (マイ文書は、全て自分の文書)。
+                    isMine={
+                      activeTab === 'all' && myDocumentIds.includes(doc.id)
+                    }
                     isSelected={selectedIds.has(doc.id)}
                     onToggleSelect={() => handleToggleSelect(doc.id)}
                     // 編集用トークンを持つ文書と、ログイン中の自分の文書の一覧の文書だけを、整理できる。

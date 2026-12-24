@@ -11,6 +11,7 @@
 | `DocumentRenewModal.tsx`    | 有効期限を選び直す再公開                               |
 | `DocumentDeleteModal.tsx`   | 削除の確認と実行                                       |
 | `RowActionMenu.tsx`         | キーボードで操作できる、操作をまとめるメニュー         |
+| `visibilityDisplay.ts`      | 公開範囲の表示名とアイコン                             |
 
 ## 関係図
 
@@ -23,6 +24,8 @@ flowchart LR
   Users --> Delete["DocumentDeleteModal"]
   Row["documents の DocumentRow"] --> Menu["RowActionMenu"]
   Bar["viewer の DocumentActionBar"] --> Menu
+  Row --> Visibility["visibilityDisplay"]
+  Bar --> Visibility
   Others["documents の bulk・revisions"] --> Frame["DocumentActionModal"]
   Renew --> Frame
   Delete --> Frame
@@ -36,7 +39,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Organize,Renew,Delete,Menu,Frame own
+  class Organize,Renew,Delete,Menu,Frame,Visibility own
   class Users,Row,Bar,Others,Shell,Destination,Lib,API ext
 ```
 

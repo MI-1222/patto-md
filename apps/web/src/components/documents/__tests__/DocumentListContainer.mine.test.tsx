@@ -6,6 +6,7 @@ import { renderToString } from 'react-dom/server';
 import type { AuthUser, DocumentListResponse } from '@patto-md/shared';
 import { DocumentListContainer } from '../DocumentListContainer';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
+import { addMyDocumentId } from '../../../lib/storage/myDocuments';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -116,6 +117,44 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
       'このブラウザから公開された文書はありません。',
     );
   });
+
+  it.each([
+    ['/documents', true],
+    ['/documents?mine=1', false],
+  ])(
+    '%s では、このブラウザで公開した文書の「あなたの投稿」の有無を %s にする。',
+    async (path, isShown) => {
+      const list: DocumentListResponse = {
+        ...EMPTY_LIST,
+        items: [
+          {
+            id: 'AbCdEf123456',
+            title: '自分の文書',
+            description: null,
+            expiresAt: null,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            attachmentCount: 0,
+          },
+        ],
+      };
+      addMyDocumentId('AbCdEf123456');
+      fetchMock.mockImplementation(
+        async () => new Response(JSON.stringify(list), { status: 200 }),
+      );
+      window.history.replaceState(null, '', path);
+      await act(async () => {
+        root.render(
+          <DocumentListContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={USER}
+          />,
+        );
+      });
+
+      expect(container.textContent).toContain('自分の文書');
+      expect(container.textContent?.includes('あなたの投稿')).toBe(isShown);
+    },
+  );
 
   it('検索の入力欄で、表示中のページだけの絞り込みであることを示す。', async () => {
     await renderList();
