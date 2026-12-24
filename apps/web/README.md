@@ -20,6 +20,7 @@ pnpm --filter @patto-md/web test        # Vitest
 
 | ファイル           | 内容                                                                       |
 | :----------------- | :------------------------------------------------------------------------- |
+| `DESIGN.md`        | 画面の見た目、情報の順位、用語の規則                                       |
 | `astro.config.mjs` | Cloudflare アダプター、React、Tailwind CSS v4、Web Worker のバンドルの設定 |
 | `vitest.config.ts` | Astro の Vite の設定を引き継ぐテストの設定                                 |
 | `wrangler.jsonc`   | Worker の環境変数、API への Service Binding、静的な資産の配信の設定        |
