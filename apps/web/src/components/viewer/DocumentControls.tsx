@@ -1,0 +1,68 @@
+/**
+ * 閲覧画面の操作の行とタブ。
+ *
+ * 操作の行とタブで状態を共有できるよう、1 つの island にまとめる。
+ *
+ * @module
+ */
+import type { DocumentResponse } from '@patto-md/shared';
+import { DocumentViewTabs } from '../revisions/DocumentViewTabs';
+import {
+  DocumentActionBar,
+  type DocumentActionBarProps,
+} from './DocumentActionBar';
+import { DOCUMENT_BODY_CONTAINER_ID } from '../../lib/viewer/viewerLayout';
+
+/** `DocumentControls` の `props`。 */
+export interface DocumentControlsProps extends DocumentActionBarProps {
+  /** 描画の時点での、履歴の保存の設定。 */
+  initialRevisionsEnabled: boolean;
+}
+
+/**
+ * 文書の応答から、操作の行とタブに渡す `props` を作る。
+ *
+ * 閲覧ページは island の `props` として HTML に書き出すため、添付は zip の作成に使う項目だけを渡す。
+ *
+ * @param doc - 文書の応答。
+ * @returns `DocumentControls` の `props`。
+ */
+export function toDocumentControlsProps(
+  doc: DocumentResponse,
+): DocumentControlsProps {
+  return {
+    documentId: doc.id,
+    title: doc.title,
+    rawMarkdown: doc.content,
+    attachments: doc.attachments.map(({ fileName, r2Key, mimeType }) => ({
+      fileName,
+      r2Key,
+      mimeType,
+    })),
+    expiresAt: doc.expiresAt,
+    createdAt: doc.createdAt,
+    visibility: doc.visibility,
+    ownerUserId: doc.ownerUserId,
+    ownerProvider: doc.ownerProvider,
+    folder: doc.folder,
+    tags: doc.tags,
+    initialRevisionsEnabled: doc.revisionsEnabled ?? false,
+  };
+}
+
+/** 閲覧画面の操作の行とタブ。 */
+export function DocumentControls({
+  initialRevisionsEnabled,
+  ...actionBarProps
+}: DocumentControlsProps) {
+  return (
+    <>
+      <DocumentActionBar {...actionBarProps} />
+      <DocumentViewTabs
+        documentId={actionBarProps.documentId}
+        initialRevisionsEnabled={initialRevisionsEnabled}
+        bodyContainerId={DOCUMENT_BODY_CONTAINER_ID}
+      />
+    </>
+  );
+}

@@ -4,6 +4,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentResponse } from '@patto-md/shared';
 import { ApiError } from '../../../lib/api/client';
+import {
+  VIEWER_BODY_CLASS,
+  VIEWER_CARD_CLASS,
+  VIEWER_CONTAINER_CLASS,
+  VIEWER_FOOTER_CLASS,
+} from '../../../lib/viewer/viewerLayout';
 
 const fetchDocumentMock = vi.fn();
 vi.mock('../../../lib/api/client', async (importOriginal) => ({
@@ -43,8 +49,16 @@ vi.mock('../DocumentActionBar', () => ({
   ),
 }));
 vi.mock('../../revisions/DocumentViewTabs', () => ({
-  DocumentViewTabs: (props: { bodyContainerId: string }) => (
-    <div data-testid="tabs">{props.bodyContainerId}</div>
+  DocumentViewTabs: (props: {
+    bodyContainerId: string;
+    initialRevisionsEnabled: boolean;
+  }) => (
+    <div
+      data-testid="tabs"
+      data-revisions={String(props.initialRevisionsEnabled)}
+    >
+      {props.bodyContainerId}
+    </div>
   ),
 }));
 vi.mock('../ReportModal', () => ({
@@ -288,6 +302,36 @@ describe('文書の閲覧画面', () => {
         mimeType: 'image/png',
       },
     ]);
+  });
+
+  it('タブへ、本文の要素の ID と、履歴の保存の設定を渡す。', async () => {
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument({ revisionsEnabled: true }),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    const tabs = container.querySelector('[data-testid="tabs"]');
+    expect(tabs?.textContent).toBe('document-body');
+    expect(tabs?.getAttribute('data-revisions')).toBe('true');
+  });
+
+  it('枠は、サーバーで描画する閲覧ページと同じクラスにする。', async () => {
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument(),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    const body = container.querySelector('#document-body');
+    expect(body?.className).toBe(VIEWER_BODY_CLASS);
+    expect(body?.parentElement?.className).toBe(VIEWER_CARD_CLASS);
+    expect(body?.parentElement?.parentElement?.className).toBe(
+      VIEWER_CONTAINER_CLASS,
+    );
+    expect(body?.nextElementSibling?.className).toBe(VIEWER_FOOTER_CLASS);
   });
 
   it('所属のフォルダへの入口を表示。', async () => {

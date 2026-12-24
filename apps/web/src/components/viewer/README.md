@@ -1,12 +1,14 @@
 # components/viewer
 
-文書の閲覧ページ (`/p/:id`) の部品です。操作バー、パスコードの解除、通報と、静的な HTML の中で閲覧画面を組み立てる `DocumentViewer` を持ちます。
+文書の閲覧ページ (`/p/:id`) の部品です。見出し、操作バー、パスコードの解除、通報と、静的な HTML の中で閲覧画面を組み立てる `DocumentViewer` を持ちます。
 
 ## ファイル
 
 | ファイル                  | 内容                                                                    |
 | :------------------------ | :---------------------------------------------------------------------- |
 | `DocumentViewer.tsx`      | ブラウザだけで閲覧画面を組み立てる island。取得、解除の画面、本文の描画 |
+| `DocumentHeading.tsx`     | 所属フォルダへの入口と題名                                              |
+| `DocumentControls.tsx`    | 操作バーとタブをまとめた island と、文書の応答からの `props` の作成     |
 | `DocumentActionBar.tsx`   | コピー、保存、印刷と、権限に応じた編集、整理、延長、削除などの操作      |
 | `PasscodeUnlockCard.tsx`  | 保護された文書のパスコードの解除                                        |
 | `FolderUnlockCard.tsx`    | 保護されたフォルダにある文書の、フォルダのパスコードの解除              |
@@ -14,7 +16,7 @@
 | `ReportModal.tsx`         | 規約違反の通報のボタンとモーダル                                        |
 | `useActionFeedback.ts`    | 操作の結果の通知                                                        |
 | `useDocumentDownload.ts`  | zip と Markdown のダウンロード                                          |
-| `index.ts`                | `DocumentActionBar`、2 つの解除の部品、`ReportModal` の再エクスポート   |
+| `index.ts`                | Astro の閲覧ページが使う部品の再エクスポート                            |
 
 ## 関係図
 
@@ -26,6 +28,9 @@ flowchart LR
   ShellPage["pages/viewer-shell.astro"]:::ext
   Index["index.ts"]:::own
   Viewer["DocumentViewer"]:::own
+  Layout["lib/viewer/viewerLayout"]:::ext
+  Heading["DocumentHeading"]:::own
+  Controls["DocumentControls"]:::own
   Bar["DocumentActionBar"]:::own
   Unlock["PasscodeUnlockCard"]:::own
   Folder["FolderUnlockCard"]:::own
@@ -37,17 +42,22 @@ flowchart LR
   Api["API（apps/api）"]:::ext
 
   SsrPage --> Index
-  SsrPage --> Revisions
-  Index --> Bar
+  SsrPage --> Layout
+  Index --> Heading
+  Index --> Controls
   Index --> Unlock
   Index --> Folder
   Index --> Report
   ShellPage --> Viewer
-  Viewer --> Bar
+  Viewer --> Layout
+  Viewer --> Heading
+  Viewer --> Controls
   Viewer --> Unlock
   Viewer --> Folder
   Viewer --> Report
-  Viewer --> Revisions
+  Controls --> Bar
+  Controls --> Revisions
+  Controls --> Layout
   Bar --> Folders
   Bar -. "遅延読み込み" .-> Actions
   Folder --> Folders
@@ -78,8 +88,8 @@ flowchart LR
 
 ## 注意
 
-- 閲覧画面の構成は、`DocumentViewer.tsx` と `pages/p/[id]/index.astro` の 2 か所にあります。見出し、操作バー、本文、通報の並びを変える場合は、両方を直します。Worker の環境変数 `VIEWER_SHELL` が `1` のときは静的な HTML (`DocumentViewer`) で応答し、扱えない場合は `index.astro` が描画します
-- 本文の要素の ID `document-body` は、`DocumentViewTabs` に渡して本文の表示の切り替えに使います
+- 閲覧画面の並びは、`DocumentViewer.tsx` と `pages/p/[id]/index.astro` の 2 か所にあります。枠のクラスは `lib/viewer/viewerLayout.ts`、見出しと操作は `DocumentHeading` と `DocumentControls` を共有します。枠を React の部品の slot にすると、Astro の文字列置換で本文が書き換わり、スクリプトの混入を招くため、枠は部品にしません。Worker の環境変数 `VIEWER_SHELL` が `1` のときは静的な HTML (`DocumentViewer`) で応答し、扱えない場合は `index.astro` が描画します
+- 本文の要素の ID は `DOCUMENT_BODY_CONTAINER_ID` です。`DocumentViewTabs` に渡して本文の表示の切り替えに使います
 - 操作バーは `backdrop-filter` を持つため、整理、延長、削除のモーダルは `createPortal` で `document.body` へ描画します
 - 操作の出し分けは画面の表示の判定です。権限と操作の対応は `DocumentActionBar` の doc コメントの図にあります
 - テストは `__tests__/` にあります

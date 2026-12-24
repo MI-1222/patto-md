@@ -13,6 +13,7 @@
 | `lineLinkToast.ts`          | リンクのコピーを知らせるトースト                   |
 | `printDocument.ts`          | 文書の題名を保存の既定のファイル名にした印刷       |
 | `articleClass.ts`           | 本文に付ける Tailwind CSS のクラス                 |
+| `viewerLayout.ts`           | 閲覧画面の枠のクラスと、本文を包む要素の `id`      |
 
 ## 関係図
 
@@ -28,6 +29,7 @@ flowchart LR
   Toast["lineLinkToast.ts"]
   Print["printDocument.ts"]
   Class["articleClass.ts"]
+  Layout["viewerLayout.ts"]
   Draw["lib/math・lib/mermaid"]
   Client["lib/markdown/<br>browserRenderClient.ts"]
   Ui["lib/ui"]
@@ -35,6 +37,7 @@ flowchart LR
   Users --> Rendered
   Users --> Browser
   Users --> Class
+  Users --> Layout
   Users --> Print
   Rendered --> Lines
   Rendered --> Toast
@@ -46,7 +49,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Rendered,Browser,Lines,Hash,Toast,Print,Class own
+  class Rendered,Browser,Lines,Hash,Toast,Print,Class,Layout own
   class Users,Draw,Client,Ui ext
 ```
 

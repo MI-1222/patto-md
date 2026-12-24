@@ -28,15 +28,21 @@ import {
 } from '../../../lib/viewer/browserRenderedArticle';
 import { resolveDocumentOgp } from '../../../lib/ogp';
 import {
-  DocumentActionBar,
+  DocumentControls,
+  DocumentHeading,
   FolderUnlockCard,
   PasscodeUnlockCard,
   ReportModal,
+  toDocumentControlsProps,
 } from '../../../components/viewer';
-import { DocumentViewTabs } from '../../../components/revisions/DocumentViewTabs';
-import { FolderIcon } from '../../../components/svg/ActionIcons';
-import { buildFolderPath } from '../../../lib/folders/folderView';
 import { VIEWER_ARTICLE_CLASS } from '../../../lib/viewer/articleClass';
+import {
+  DOCUMENT_BODY_CONTAINER_ID,
+  VIEWER_BODY_CLASS,
+  VIEWER_CARD_CLASS,
+  VIEWER_CONTAINER_CLASS,
+  VIEWER_FOOTER_CLASS,
+} from '../../../lib/viewer/viewerLayout';
 
 const { id } = Astro.params;
 
@@ -156,54 +162,12 @@ const articleClass = VIEWER_ARTICLE_CLASS;
       </div>
     </div>
   ) : (
-    <div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12 print:p-0">
-      <div class="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40 shadow-2xl backdrop-blur-sm print:overflow-visible print:rounded-none print:border-0 print:bg-transparent print:shadow-none print:backdrop-blur-none">
-        <header class="border-b border-neutral-800 p-6 sm:p-8 print:border-0 print:px-0 print:pt-0 print:pb-4">
-          {
-            /* 所属フォルダへの入口。限定公開とパスコード保護のフォルダは、API が folder を省くため出ない。 */
-            doc.folder && (
-              <a
-                href={buildFolderPath(doc.folder.slug)}
-                title="このフォルダのページを開く"
-                class="mb-3 inline-flex max-w-full items-center gap-1.5 rounded text-xs text-neutral-400 print:hidden transition-colors hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
-              >
-                <FolderIcon className="size-3.5 shrink-0 text-neutral-500" />
-                <span class="truncate">{doc.folder.title}</span>
-              </a>
-            )
-          }
-          <h1 class="text-2xl font-bold tracking-tight wrap-anywhere text-neutral-100 sm:text-3xl">
-            {doc.title}
-          </h1>
-        </header>
-
-        <DocumentActionBar
-          client:load
-          documentId={doc.id}
-          title={doc.title}
-          rawMarkdown={doc.content}
-          attachments={doc.attachments.map(({ fileName, r2Key, mimeType }) => ({
-            fileName,
-            r2Key,
-            mimeType,
-          }))}
-          expiresAt={doc.expiresAt}
-          createdAt={doc.createdAt}
-          visibility={doc.visibility}
-          ownerUserId={doc.ownerUserId}
-          ownerProvider={doc.ownerProvider}
-          folder={doc.folder}
-          tags={doc.tags}
-        />
-
-        <DocumentViewTabs
-          client:load
-          documentId={doc.id}
-          initialRevisionsEnabled={doc.revisionsEnabled ?? false}
-          bodyContainerId="document-body"
-        />
-
-        <div id="document-body" class="px-4 py-6 sm:px-8 sm:py-10 print:p-0">
+    <div class:list={VIEWER_CONTAINER_CLASS}>
+      <div class:list={VIEWER_CARD_CLASS}>
+        <DocumentHeading title={doc.title} folder={doc.folder} />
+        <DocumentControls client:load {...toDocumentControlsProps(doc)} />
+        {/* 本文は、React の部品の slot に入れない (理由は `lib/viewer/viewerLayout.ts`)。 */}
+        <div id={DOCUMENT_BODY_CONTAINER_ID} class:list={VIEWER_BODY_CLASS}>
           {renderInBrowser ? (
             <article class:list={articleClass} {...browserRenderAttributes}>
               <p
@@ -223,8 +187,7 @@ const articleClass = VIEWER_ARTICLE_CLASS;
             <article class:list={articleClass} set:html={renderedHtml} />
           )}
         </div>
-
-        <footer class="border-t border-neutral-800/60 bg-neutral-950/20 px-6 py-4 sm:px-8 print:hidden">
+        <footer class:list={VIEWER_FOOTER_CLASS}>
           <ReportModal client:idle documentId={doc.id} />
         </footer>
       </div>

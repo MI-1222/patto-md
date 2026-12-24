@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { DocumentActionBar } from '../DocumentActionBar';
-import { DocumentViewTabs } from '../../revisions/DocumentViewTabs';
+import type { DocumentResponse } from '@patto-md/shared';
+import { DocumentControls, toDocumentControlsProps } from '../DocumentControls';
 import { saveDocumentTokens } from '../../../lib/storage';
 
 vi.mock('../../../lib/api/folderAdmin', () => ({
@@ -23,12 +23,10 @@ vi.mock('../../../lib/api/revisions', () => ({
 /** テスト用の文書の ID。 */
 const DOCUMENT_ID = 'doc123456789';
 
-describe('文書ページの island 間の権限の確認', () => {
-  let actionBarContainer: HTMLDivElement;
-  let tabsContainer: HTMLDivElement;
+describe('文書ページの操作の行とタブの権限の確認', () => {
+  let controlsContainer: HTMLDivElement;
   let body: HTMLDivElement;
-  let actionBarRoot: Root;
-  let tabsRoot: Root;
+  let controlsRoot: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   /** 呼ばれた URL のうち、指定の文字列を含むものの数。 */
@@ -62,24 +60,18 @@ describe('文書ページの island 間の権限の確認', () => {
       { status: 200 },
     );
 
-  /** 2 つの island を、文書のページと同じく別のルートで描画する。 */
-  async function renderIslands(): Promise<void> {
+  /** 文書のページと同じく、操作の行とタブをまとめた部品を描画する。 */
+  async function renderControls(): Promise<void> {
     await act(async () => {
-      actionBarRoot.render(
-        <DocumentActionBar
+      controlsRoot.render(
+        <DocumentControls
           documentId={DOCUMENT_ID}
           title="見出し"
           rawMarkdown="# 見出し"
           attachments={[]}
           expiresAt={null}
           createdAt="2026-12-01T00:00:00.000Z"
-        />,
-      );
-      tabsRoot.render(
-        <DocumentViewTabs
-          documentId={DOCUMENT_ID}
           initialRevisionsEnabled={false}
-          bodyContainerId="document-body"
         />,
       );
     });
@@ -93,13 +85,13 @@ describe('文書ページの island 間の権限の確認', () => {
 
   /** 変更履歴のタブが出ているか。履歴を保存していない文書では、編集の権限を持つ人にだけ出る。 */
   const hasHistoryTab = (): boolean =>
-    Array.from(tabsContainer.querySelectorAll('[role="tab"]')).some((tab) =>
+    Array.from(controlsContainer.querySelectorAll('[role="tab"]')).some((tab) =>
       tab.textContent?.includes('変更履歴'),
     );
 
   /** 操作の部品に、指定の権限のバッジが出ているか。 */
   const hasBadge = (label: string): boolean =>
-    Array.from(actionBarContainer.querySelectorAll('span')).some(
+    Array.from(controlsContainer.querySelectorAll('span')).some(
       (span) => span.textContent === label,
     );
 
@@ -109,26 +101,22 @@ describe('文書ページの island 間の権限の確認', () => {
     body = document.createElement('div');
     body.id = 'document-body';
     document.body.appendChild(body);
-    actionBarContainer = document.createElement('div');
-    tabsContainer = document.createElement('div');
-    document.body.append(actionBarContainer, tabsContainer);
-    actionBarRoot = createRoot(actionBarContainer);
-    tabsRoot = createRoot(tabsContainer);
+    controlsContainer = document.createElement('div');
+    document.body.append(controlsContainer);
+    controlsRoot = createRoot(controlsContainer);
   });
 
   afterEach(async () => {
     await act(async () => {
-      actionBarRoot.unmount();
-      tabsRoot.unmount();
+      controlsRoot.unmount();
     });
-    actionBarContainer.remove();
-    tabsContainer.remove();
+    controlsContainer.remove();
     body.remove();
     window.localStorage.clear();
     vi.unstubAllGlobals();
   });
 
-  it('トークンを持たないログイン中の所有者でも、ログイン状態と所有者の照会を、それぞれ 1 回だけ送り、両方の island が所有者として動く。', async () => {
+  it('トークンを持たないログイン中の所有者でも、ログイン状態と所有者の照会を、それぞれ 1 回だけ送り、操作の行とタブの両方が所有者として動く。', async () => {
     stubApi({
       me: loggedInResponse(),
       ownership: new Response(JSON.stringify({ isOwner: true }), {
@@ -136,7 +124,7 @@ describe('文書ページの island 間の権限の確認', () => {
       }),
     });
 
-    await renderIslands();
+    await renderControls();
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(1);
@@ -147,7 +135,7 @@ describe('文書ページの island 間の権限の確認', () => {
   it('未ログインの閲覧者では、ログイン状態を 1 回だけ送り、所有者の照会は送らない。', async () => {
     stubApi({ me: new Response(null, { status: 401 }) });
 
-    await renderIslands();
+    await renderControls();
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
@@ -155,7 +143,7 @@ describe('文書ページの island 間の権限の確認', () => {
     expect(hasHistoryTab()).toBe(false);
   });
 
-  it('ログインしているが所有者でない閲覧者には、どちらの island も権限を与えない。', async () => {
+  it('ログインしているが所有者でない閲覧者には、操作の行とタブのどちらにも権限を与えない。', async () => {
     stubApi({
       me: loggedInResponse(),
       ownership: new Response(JSON.stringify({ isOwner: false }), {
@@ -163,7 +151,7 @@ describe('文書ページの island 間の権限の確認', () => {
       }),
     });
 
-    await renderIslands();
+    await renderControls();
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(1);
@@ -171,11 +159,11 @@ describe('文書ページの island 間の権限の確認', () => {
     expect(hasHistoryTab()).toBe(false);
   });
 
-  it('ログイン状態の取得に失敗したときは、1 回だけ送り、どちらの island も権限を与えない。', async () => {
+  it('ログイン状態の取得に失敗したときは、1 回だけ送り、操作の行とタブのどちらにも権限を与えない。', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     stubApi({ me: new Response(null, { status: 500 }) });
 
-    await renderIslands();
+    await renderControls();
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
@@ -187,11 +175,66 @@ describe('文書ページの island 間の権限の確認', () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: `pt_edt_${'x'.repeat(43)}` });
     stubApi({ me: new Response(null, { status: 401 }) });
 
-    await renderIslands();
+    await renderControls();
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
     expect(hasBadge('作成者')).toBe(true);
     expect(hasHistoryTab()).toBe(true);
+  });
+});
+
+describe('閲覧画面の操作の部品に渡す値の組み立て', () => {
+  /** 任意の項目まで埋めた文書の応答。 */
+  const document = {
+    id: DOCUMENT_ID,
+    title: '見出し',
+    content: '# 見出し',
+    visibility: 'unlisted',
+    ownerUserId: 'user-1',
+    ownerProvider: 'github',
+    expiresAt: '2026-12-31T00:00:00.000Z',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    folder: { id: 'folder-1', slug: 'notes', title: 'ノート' },
+    tags: ['memo'],
+    attachments: [
+      {
+        fileName: 'a.png',
+        r2Key: 'permanent/uploads/a.png',
+        mimeType: 'image/png',
+        fileSize: 10,
+      },
+    ],
+  } as unknown as DocumentResponse;
+
+  it('文書の項目を引き継ぎ、添付は zip の作成に使う項目に絞る。', () => {
+    expect(
+      toDocumentControlsProps({ ...document, revisionsEnabled: true }),
+    ).toStrictEqual({
+      documentId: DOCUMENT_ID,
+      title: '見出し',
+      rawMarkdown: '# 見出し',
+      attachments: [
+        {
+          fileName: 'a.png',
+          r2Key: 'permanent/uploads/a.png',
+          mimeType: 'image/png',
+        },
+      ],
+      expiresAt: '2026-12-31T00:00:00.000Z',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      visibility: 'unlisted',
+      ownerUserId: 'user-1',
+      ownerProvider: 'github',
+      folder: { id: 'folder-1', slug: 'notes', title: 'ノート' },
+      tags: ['memo'],
+      initialRevisionsEnabled: true,
+    });
+  });
+
+  it('履歴の保存の設定が無い文書は、無効として扱う。', () => {
+    expect(toDocumentControlsProps(document).initialRevisionsEnabled).toBe(
+      false,
+    );
   });
 });

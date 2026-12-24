@@ -4,6 +4,12 @@ import { loadRenderers } from 'astro:container';
 import { getContainerRenderer } from '@astrojs/react';
 import ViewerPage from '../index.astro';
 import { renderMarkdown } from '../../../../lib/markdown';
+import {
+  VIEWER_BODY_CLASS,
+  VIEWER_CARD_CLASS,
+  VIEWER_CONTAINER_CLASS,
+  VIEWER_FOOTER_CLASS,
+} from '../../../../lib/viewer/viewerLayout';
 import { jsonResponse } from '../../../../test-utils/fetch';
 
 // 描画の例外をテストで差し込むため、本物の描画を呼ぶ関数に差し替える。
@@ -313,5 +319,107 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
     expect(html).not.toContain('data-render-source');
     expect(html).not.toContain('秘密の本文。');
     expect(renderMarkdown).not.toHaveBeenCalled();
+  });
+});
+
+describe('文書の閲覧ページ (/p/:id) の画面の並び', () => {
+  it('題名、操作の island、本文、通報の順に並べ、本文と通報を枠の要素に入れる。', async () => {
+    const api = createApiBinding(() =>
+      jsonResponse(
+        {
+          ...publicDocument('本文。'),
+          revisionsEnabled: true,
+          folder: { id: 'folder-1', slug: 'notes', title: 'ノート' },
+          attachments: [
+            {
+              fileName: 'a.png',
+              r2Key: 'permanent/uploads/a.png',
+              mimeType: 'image/png',
+              fileSize: 10,
+            },
+          ],
+        },
+        200,
+      ),
+    );
+
+    const { html } = await renderViewerPage(api);
+
+    const positions = [
+      html.indexOf('<h1'),
+      html.indexOf('component-export="DocumentControls"'),
+      html.indexOf('id="document-body"'),
+      html.indexOf('<article'),
+      html.indexOf('component-export="ReportModal"'),
+    ];
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(html).toMatch(/<a\b[^>]*href="\/f\/notes"/);
+    for (const className of [
+      VIEWER_CONTAINER_CLASS,
+      VIEWER_CARD_CLASS,
+      VIEWER_BODY_CLASS,
+      VIEWER_FOOTER_CLASS,
+    ]) {
+      expect(html).toContain(`class="${className}"`);
+    }
+    expect(html).toMatch(/<div\b[^>]*id="document-body"[^>]*>\s*<article\b/);
+    // island の前には水和のスクリプトが入るため、`<footer>` の中にあることだけを確かめる。
+    const footer = /<footer\b[^>]*print:hidden[^>]*>([\s\S]*?)<\/footer>/g;
+    expect(
+      [...html.matchAll(footer)].some((match) =>
+        match[1].includes('component-export="ReportModal"'),
+      ),
+    ).toBe(true);
+    expect(extractProps(html, 'DocumentControls')).toMatchObject({
+      documentId: DOCUMENT_ID,
+      title: '確認用の文書',
+      rawMarkdown: '本文。',
+      initialRevisionsEnabled: true,
+    });
+    // zip の作成に使わない添付の項目は、HTML に書き出さない。
+    expect(extractProps(html, 'DocumentControls').attachments).toEqual([
+      {
+        fileName: 'a.png',
+        r2Key: 'permanent/uploads/a.png',
+        mimeType: 'image/png',
+      },
+    ]);
+  });
+});
+
+describe('文書の閲覧ページ (/p/:id) の本文の出力', () => {
+  // Astro は、フレームワークの部品の slot の除去のために、部品の出力全体を文字列置換する。
+  // 本文をその slot に入れると、属性の値に書かれた同じ文字列まで消えて、属性の区切りが崩れる。
+  const PAYLOAD =
+    '![<astro-static-slot ](/api/assets/missing.png)[x](#/onerror=alert(1)//)';
+
+  it('描画した本文の HTML を、加工せずに出力する。', async () => {
+    const api = createApiBinding(() =>
+      jsonResponse(publicDocument(PAYLOAD), 200),
+    );
+
+    const { html } = await renderViewerPage(api);
+
+    const rendered = await vi.mocked(renderMarkdown).mock.results.at(-1)!.value;
+    expect(rendered.html).toContain('<astro-static-slot ');
+    expect(html).toContain(rendered.html);
+  });
+
+  it('ブラウザで描画する場合も、題名の属性を加工せずに出力する。', async () => {
+    const title = '<astro-static-slot ">題';
+    const api = createApiBinding(() =>
+      jsonResponse(
+        { ...publicDocument('長い本文。'.repeat(2000)), title },
+        200,
+      ),
+    );
+
+    const { html } = await renderViewerPage(api);
+
+    expect(html).toContain(BROWSER_RENDER_MARKER);
+    expect(html).toContain(
+      'data-document-title="<astro-static-slot &quot;>題"',
+    );
   });
 });
