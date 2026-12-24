@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { DOCUMENT_TITLE_ID } from '../../lib/ui/elementIds';
 import { VIEWER_WIDTH_CLASS } from '../../lib/viewer/viewerLayout';
+import { OutlineMenu } from './OutlineMenu';
 
 /** ヘッダーを測れない場合に使う高さ (px)。文字サイズが既定の場合の、中身の 56px と下の線の 1px。 */
 const DEFAULT_HEADER_HEIGHT_PX = 57;
@@ -18,6 +19,7 @@ export interface PinnedTitleBarProps {
 
 /**
  * 読んでいる途中で何の文書かを確かめられるよう、題名を小さい文字で固定する。
+ * 幅の狭い画面では、右端に目次のボタンを置く。
  *
  * 題名の文字は見出しと重複するため、読み上げの対象にしない。
  * バーの要素は常に置き、`data-pinned-title` を持つ画面では、移動先の上の余白を CSS で広げる。
@@ -54,7 +56,7 @@ export function PinnedTitleBar({ title }: PinnedTitleBarProps) {
       className="fixed inset-x-0 top-[calc(3.5rem+1px)] z-30 h-10 border-b border-line bg-canvas print:hidden"
     >
       <div
-        className={`mx-auto flex h-full ${VIEWER_WIDTH_CLASS} items-center px-4 sm:px-6`}
+        className={`mx-auto flex h-full ${VIEWER_WIDTH_CLASS} items-center gap-2 px-4 sm:px-6`}
       >
         <p
           aria-hidden="true"
@@ -62,6 +64,10 @@ export function PinnedTitleBar({ title }: PinnedTitleBarProps) {
         >
           {title}
         </p>
+        {/* 出ている間だけ置き、隠れるときに一覧も閉じる。押せる高さは、疑似要素で 44px に広げる。 */}
+        {isPinned && (
+          <OutlineMenu buttonClassName="relative h-8 after:absolute after:inset-x-0 after:-top-1.25 after:-bottom-2.5" />
+        )}
       </div>
     </div>
   );

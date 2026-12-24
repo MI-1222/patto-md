@@ -30,7 +30,7 @@ export function OutlineList({ items, onSelect }: OutlineListProps) {
               onSelect?.();
               focusHeading(item.id);
             }}
-            className={`flex items-center rounded-sm py-1.5 pr-2 wrap-anywhere text-fg outline-focus hover:bg-surface hover:text-heading focus-visible:outline-2 focus-visible:-outline-offset-2 max-sm:min-h-11 pointer-coarse:min-h-11 ${DEPTH_CLASSES[item.level - baseLevel]}`}
+            className={`flex items-center rounded-sm py-1.5 pr-2 wrap-anywhere text-fg outline-focus hover:bg-surface-strong hover:text-heading focus-visible:outline-2 focus-visible:-outline-offset-2 max-sm:min-h-11 pointer-coarse:min-h-11 ${DEPTH_CLASSES[item.level - baseLevel]}`}
           >
             {item.text}
           </a>

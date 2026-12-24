@@ -39,7 +39,7 @@ export function DocumentOutline() {
             setIsOpen(!isOpen);
             saveOutlineOpen(!isOpen);
           }}
-          className="rounded-control px-2 py-1 text-xs font-semibold text-fg-muted outline-focus hover:bg-surface hover:text-heading focus-visible:outline-2 pointer-coarse:min-h-11"
+          className="rounded-control px-2 py-1 text-xs font-semibold text-fg-muted outline-focus hover:bg-surface-strong hover:text-heading focus-visible:outline-2 pointer-coarse:min-h-11"
         >
           {isOpen ? '目次を閉じる' : '目次を開く'}
         </button>

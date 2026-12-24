@@ -7,11 +7,12 @@
 | ファイル                  | 内容                                                                    |
 | :------------------------ | :---------------------------------------------------------------------- |
 | `DocumentViewer.tsx`      | ブラウザだけで閲覧画面を組み立てる island。取得、解除の画面、本文の描画 |
-| `DocumentHeading.tsx`     | 所属フォルダへの入口と題名                                              |
+| `DocumentHeading.tsx`     | 所属フォルダへの入口、目次のボタン、題名                                |
 | `PublishedNotice.tsx`     | 公開した直後の 1 回だけ出す案内。共有用と管理用の URL のコピー          |
 | `DocumentControls.tsx`    | 操作バーとタブをまとめた island と、文書の応答からの `props` の作成     |
 | `PinnedTitleBar.tsx`      | 題名が画面の外へ出た後に、ヘッダーの下へ題名を固定するバー              |
 | `DocumentOutline.tsx`     | 幅 1280px 以上で本文の右に出る目次                                      |
+| `OutlineMenu.tsx`         | 幅 1280px 未満の、目次を開くボタンと一覧                                |
 | `OutlineList.tsx`         | 目次の項目の一覧                                                        |
 | `useDocumentOutline.ts`   | 本文の変化に合わせた目次の取り直し                                      |
 | `SkipBodyLink.tsx`        | 本文を飛ばして後ろの欄へ移る、キーボード向けのリンク                    |
@@ -44,6 +45,7 @@ flowchart LR
   Folder["FolderUnlockCard"]:::own
   Report["ReportModal"]:::own
   Outline["DocumentOutline"]:::own
+  OutlineMenu["OutlineMenu"]:::own
   Published["PublishedNotice"]:::own
   Revisions["revisions/"]:::ext
   Actions["documentActions/"]:::ext
@@ -61,6 +63,8 @@ flowchart LR
   Index --> Published
   Index --> Outline
   Viewer --> Outline
+  Heading --> OutlineMenu
+  Pinned --> OutlineMenu
   Outline -. "本文の DOM を読む" .-> Layout
   Viewer --> Published
   ShellPage --> Viewer

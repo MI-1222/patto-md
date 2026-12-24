@@ -170,7 +170,7 @@ const articleClass = VIEWER_ARTICLE_CLASS;
         documentId={doc.id}
         isAnonymous={!doc.ownerUserId}
       />
-      <DocumentHeading title={doc.title} folder={doc.folder} />
+      <DocumentHeading client:load title={doc.title} folder={doc.folder} />
       <DocumentControls client:load {...toDocumentControlsProps(doc)} />
       <DocumentOutline client:load />
       {/* 本文は、React の部品の slot に入れない (理由は `lib/viewer/viewerLayout.ts`)。 */}

@@ -482,6 +482,32 @@ code[class*='language-'],
 }
 
 /*
+ * 閲覧ページの目次のボタンは描画の後に現れる。題名が下へずれないように、
+ * 見出しが 2 つ以上ある本文と、ブラウザで描画する大きい本文では、ボタンを置く行の高さを先に確保する。
+ * 本文の直下の見出しで判定するため、引用などの中の見出しを数えて目次が出る場合は確保しない。
+ */
+@media (width < 80rem) {
+  body:has(
+      article[data-render-placement='browser'],
+      article > :is(h1:not([data-title-heading]), h2, h3) ~ :is(h1, h2, h3)
+    )
+    [data-heading-row] {
+    min-height: 2rem;
+    margin-bottom: 0.5rem;
+  }
+}
+
+@media (width < 40rem), (width < 80rem) and (pointer: coarse) {
+  body:has(
+      article[data-render-placement='browser'],
+      article > :is(h1:not([data-title-heading]), h2, h3) ~ :is(h1, h2, h3)
+    )
+    [data-heading-row] {
+    min-height: 2.75rem;
+  }
+}
+
+/*
  * 閲覧ページは、題名を固定するバーがヘッダーの下に出る。移動先とキーボードのフォーカスが
  * ヘッダーとバー (合わせて 97px) の裏に隠れないよう、ページの側で上の余白を取る。
  * `scroll-padding` と `scroll-margin` は足し合わされるため、行の要素の余白は外す。
@@ -501,6 +527,11 @@ html:has([data-pinned-title])
  */
 html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) * {
   scroll-margin-top: -6.5rem;
+}
+
+/* バーの目次の一覧は内部でスクロールするため、負の余白を当てると項目が隠れたままになる。 */
+html:has([data-pinned-title]) [data-pinned-title] nav * {
+  scroll-margin-top: 0;
 }
 
 /*

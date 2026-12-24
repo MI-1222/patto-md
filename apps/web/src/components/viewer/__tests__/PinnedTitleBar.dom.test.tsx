@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PinnedTitleBar } from '../PinnedTitleBar';
+import { DOCUMENT_BODY_CONTAINER_ID } from '../../../lib/viewer/viewerLayout';
 import { DocumentHeading } from '../DocumentHeading';
 import { DOCUMENT_TITLE_ID } from '../../../lib/ui/elementIds';
 
@@ -90,6 +91,25 @@ describe('PinnedTitleBar', () => {
 
     act(() => notify({ isIntersecting: true, top: 80 }));
     expect(findBar().hidden).toBe(true);
+  });
+
+  it('目次のボタンは、固定している間だけバーに置く。', async () => {
+    const body = document.createElement('div');
+    body.id = DOCUMENT_BODY_CONTAINER_ID;
+    body.innerHTML = '<article><h2 id="a">一</h2><h2 id="b">二</h2></article>';
+    document.body.appendChild(body);
+    try {
+      await render();
+      expect(findBar().querySelector('button')).toBeNull();
+
+      await act(async () => notify({ isIntersecting: false, top: -40 }));
+      expect(findBar().querySelector('button')?.textContent).toBe('目次');
+
+      await act(async () => notify({ isIntersecting: true, top: 80 }));
+      expect(findBar().querySelector('button')).toBeNull();
+    } finally {
+      body.remove();
+    }
   });
 
   it('題名の一部がヘッダーの下に見えている間は、固定しない。', async () => {

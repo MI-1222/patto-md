@@ -370,6 +370,8 @@ describe('文書の閲覧ページ (/p/:id) の画面の並び', () => {
     const { html } = await renderViewerPage(api);
 
     const positions = [
+      // 見出しは、目次のボタンを持つ island にする。
+      html.indexOf('component-export="DocumentHeading"'),
       html.indexOf('<h1'),
       html.indexOf('component-export="DocumentControls"'),
       html.indexOf('component-export="DocumentOutline"'),

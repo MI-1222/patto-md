@@ -150,6 +150,10 @@ describe('全体のスタイル (`global.css`)', () => {
         'html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) *',
       ),
     ).toContain(`scroll-margin-top: -${rem}rem`);
+    // 内部でスクロールする目次の一覧には、負の余白を当てない。
+    expect(
+      declarationsOf('html:has([data-pinned-title]) [data-pinned-title] nav *'),
+    ).toContain('scroll-margin-top: 0');
   });
 
   it('保存のボタンを固定する画面は、上の余白を取り、固定した行の中では打ち消す。', () => {
