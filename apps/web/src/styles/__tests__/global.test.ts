@@ -152,6 +152,36 @@ describe('全体のスタイル (`global.css`)', () => {
     ).toContain(`scroll-margin-top: -${rem}rem`);
   });
 
+  it('保存のボタンを固定する画面は、上の余白を取り、固定した行の中では打ち消す。', () => {
+    const rules = collectRules(stripComments(globalCss));
+    /** 空白をそろえたセレクタで、規則の宣言を返す。 */
+    const declarationsOf = (selector: string) =>
+      rules.find(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )?.declarations;
+
+    expect(declarationsOf('html:has([data-edit-bar])')).toContain(
+      'scroll-padding-top: 10rem',
+    );
+    expect(
+      declarationsOf(
+        'html:has([data-edit-bar]) :is([data-site-header], [data-edit-actions]) *',
+      ),
+    ).toContain('scroll-margin-top: -10rem');
+    // 題名の欄まで打ち消すのは、行の全体を固定する 640px 以上だけにする。
+    expect(
+      collectAtRuleBodies(
+        stripComments(globalCss),
+        /@media \(min-width: 40rem\)/,
+      ).some((body) => body.includes('[data-edit-bar] *')),
+    ).toBe(true);
+    expect(
+      declarationsOf(
+        'html:has([data-edit-bar]) :is(.line-anchor, [data-line], [data-line-start], .code-line)',
+      ),
+    ).toContain('scroll-margin-top: 0');
+  });
+
   it('公開の操作を下端に固定する画面は、下の余白を取り、固定した欄の中では打ち消す。', () => {
     const rules = collectRules(stripComments(globalCss));
     /** 空白をそろえたセレクタで、規則の宣言を返す。 */

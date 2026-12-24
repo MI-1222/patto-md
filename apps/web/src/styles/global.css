@@ -504,6 +504,31 @@ html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) * {
 }
 
 /*
+ * 編集画面は、保存のボタンの行がヘッダーの下に固定される。移動先とキーボードのフォーカスが
+ * ヘッダーと行の裏に隠れないよう上の余白を取り、固定した要素の中では打ち消す。
+ * 640px 未満は題名の欄が固定されないため、ボタンの行の中だけを打ち消す。
+ */
+html:has([data-edit-bar]) {
+  scroll-padding-top: 10rem;
+}
+
+html:has([data-edit-bar]) :is([data-site-header], [data-edit-actions]) * {
+  scroll-margin-top: -10rem;
+}
+
+@media (min-width: 40rem) {
+  html:has([data-edit-bar]) [data-edit-bar] * {
+    scroll-margin-top: -10rem;
+  }
+}
+
+/* `scroll-padding` に足し合わされないよう、プレビューの行の要素の余白は外す。 */
+html:has([data-edit-bar])
+  :is(.line-anchor, [data-line], [data-line-start], .code-line) {
+  scroll-margin-top: 0;
+}
+
+/*
  * 公開の画面の狭い幅では、公開の操作を画面の下端に固定する。キーボードのフォーカスが
  * その裏に隠れないよう、ページの側で下の余白を取る。
  * 固定した欄の中の要素は、打ち消さないと、フォーカスしたときにページが動く。
