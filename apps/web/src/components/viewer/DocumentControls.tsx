@@ -1,12 +1,14 @@
 /**
  * 閲覧画面の操作の行とタブ。
  *
- * 操作の行とタブで状態を共有できるよう、1 つの island にまとめる。
+ * 操作の行とタブで履歴の保存の設定を共有するため、1 つの island にまとめる。
  *
  * @module
  */
 import type { DocumentResponse } from '@patto-md/shared';
 import { DocumentViewTabs } from '../revisions/DocumentViewTabs';
+import { useRevisionSetting } from '../revisions/useRevisionSetting';
+import { useDocumentEditAccess } from '../../lib/session/useDocumentEditAccess';
 import {
   DocumentActionBar,
   type DocumentActionBarProps,
@@ -14,7 +16,10 @@ import {
 import { DOCUMENT_BODY_CONTAINER_ID } from '../../lib/viewer/viewerLayout';
 
 /** `DocumentControls` の `props`。 */
-export interface DocumentControlsProps extends DocumentActionBarProps {
+export interface DocumentControlsProps extends Omit<
+  DocumentActionBarProps,
+  'revisionsEnabled' | 'onRequestRevisions'
+> {
   /** 描画の時点での、履歴の保存の設定。 */
   initialRevisionsEnabled: boolean;
 }
@@ -55,12 +60,19 @@ export function DocumentControls({
   initialRevisionsEnabled,
   ...actionBarProps
 }: DocumentControlsProps) {
+  const revisions = useRevisionSetting(initialRevisionsEnabled);
+  // 切り替えには `edit` の権限が要る。`modify` トークンも持つ所有者を含めるため、操作の行の判定とは別に確かめる。
+  const { canEdit } = useDocumentEditAccess(actionBarProps.documentId);
   return (
     <>
-      <DocumentActionBar {...actionBarProps} />
+      <DocumentActionBar
+        {...actionBarProps}
+        revisionsEnabled={revisions.enabled}
+        onRequestRevisions={canEdit ? revisions.onRequestChange : undefined}
+      />
       <DocumentViewTabs
+        {...revisions}
         documentId={actionBarProps.documentId}
-        initialRevisionsEnabled={initialRevisionsEnabled}
         bodyContainerId={DOCUMENT_BODY_CONTAINER_ID}
       />
     </>

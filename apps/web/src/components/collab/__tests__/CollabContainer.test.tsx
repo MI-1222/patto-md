@@ -280,7 +280,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     const list = container.querySelector('ul')!.textContent!;
     expect(list).toContain('履歴の保存が無効です');
     expect(list).toContain('過去の版は残らず');
-    expect(list).toContain('「変更履歴」');
+    expect(list).toContain('「履歴の保存を始める」');
   });
 
   it('履歴の保存の有無が分からない文書では、どちらの場合も示す。', async () => {

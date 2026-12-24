@@ -5,6 +5,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentResponse } from '@patto-md/shared';
 import { DocumentControls, toDocumentControlsProps } from '../DocumentControls';
 import { saveDocumentTokens } from '../../../lib/storage';
+import { updateRevisionSettings } from '../../../lib/api/revisions';
+import { fetchOwnedFolders } from '../../../lib/api/folderAdmin';
+import { openMenu } from '../../../test-utils/documentActionBar';
 
 vi.mock('../../../lib/api/folderAdmin', () => ({
   fetchOwnedFolders: vi.fn(async () => []),
@@ -61,7 +64,9 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     );
 
   /** 文書のページと同じく、操作の行とタブをまとめた部品を描画する。 */
-  async function renderControls(): Promise<void> {
+  async function renderControls(
+    folder?: DocumentResponse['folder'],
+  ): Promise<void> {
     await act(async () => {
       controlsRoot.render(
         <DocumentControls
@@ -72,6 +77,8 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
           expiresAt={null}
           createdAt="2026-12-01T00:00:00.000Z"
           initialRevisionsEnabled={false}
+          folder={folder}
+          tags={folder ? [] : undefined}
         />,
       );
     });
@@ -83,10 +90,10 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     }
   }
 
-  /** 変更履歴のタブが出ているか。履歴を保存していない文書では、編集の権限を持つ人にだけ出る。 */
-  const hasHistoryTab = (): boolean =>
-    Array.from(controlsContainer.querySelectorAll('[role="tab"]')).some((tab) =>
-      tab.textContent?.includes('変更履歴'),
+  /** 「⋯」の中の、履歴の保存を切り替える項目。編集の権限を持つ人にだけ出る。 */
+  const findRevisionItem = async (): Promise<HTMLElement | undefined> =>
+    (await openMenu(controlsContainer, 'その他の操作')).find((item) =>
+      item.textContent?.startsWith('履歴の保存'),
     );
 
   /** 操作の部品に、指定の権限のバッジが出ているか。 */
@@ -116,7 +123,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     vi.unstubAllGlobals();
   });
 
-  it('トークンを持たないログイン中の所有者でも、ログイン状態と所有者の照会を、それぞれ 1 回だけ送り、操作の行とタブの両方が所有者として動く。', async () => {
+  it('トークンを持たないログイン中の所有者でも、ログイン状態と所有者の照会を、それぞれ 1 回だけ送り、操作の行と履歴の切り替えの両方が所有者として動く。', async () => {
     stubApi({
       me: loggedInResponse(),
       ownership: new Response(JSON.stringify({ isOwner: true }), {
@@ -129,7 +136,82 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(1);
     expect(hasBadge('あなたが所有')).toBe(true);
-    expect(hasHistoryTab()).toBe(true);
+    expect(await findRevisionItem()).toBeDefined();
+  });
+
+  it('「⋯」から履歴の保存を始めると、タブが出て、項目が「やめる」に変わる。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: `pt_edt_${'x'.repeat(43)}` });
+    stubApi({ me: new Response(null, { status: 401 }) });
+    vi.mocked(updateRevisionSettings).mockResolvedValue({
+      enabled: true,
+      deletedCount: 0,
+    });
+    await renderControls();
+    expect(controlsContainer.querySelector('[role="tab"]')).toBeNull();
+
+    const item = await findRevisionItem();
+    expect(item?.textContent).toBe('履歴の保存を始める');
+    await act(async () => item?.click());
+    const findSubmit = () =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === '有効にする',
+      );
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(findSubmit()).toBeDefined();
+    });
+    await act(async () => findSubmit()?.click());
+
+    expect(controlsContainer.querySelectorAll('[role="tab"]')).toHaveLength(2);
+    expect((await findRevisionItem())?.textContent).toBe('履歴の保存をやめる');
+  });
+
+  it('modify トークンも持つ所有者には、履歴の保存の切り替えを出す。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, {
+      modifyToken: `pt_mod_${'x'.repeat(43)}`,
+    });
+    stubApi({
+      me: loggedInResponse(),
+      ownership: new Response(JSON.stringify({ isOwner: true }), {
+        status: 200,
+      }),
+    });
+
+    await renderControls();
+
+    expect((await findRevisionItem())?.textContent).toBe('履歴の保存を始める');
+  });
+
+  it('modify トークンだけの閲覧者には、履歴の保存の切り替えを出さない。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, {
+      modifyToken: `pt_mod_${'x'.repeat(43)}`,
+    });
+    stubApi({ me: new Response(null, { status: 401 }) });
+
+    await renderControls();
+
+    const items = await openMenu(controlsContainer, 'その他の操作');
+    expect(items.map((item) => item.textContent)).toEqual(['同時編集']);
+  });
+
+  it('所属先のフォルダの管理者には、履歴の保存の切り替えを出さない。', async () => {
+    vi.mocked(fetchOwnedFolders).mockResolvedValueOnce([
+      { id: 'folder-1' },
+    ] as Awaited<ReturnType<typeof fetchOwnedFolders>>);
+    stubApi({
+      me: loggedInResponse(),
+      ownership: new Response(JSON.stringify({ isOwner: false }), {
+        status: 200,
+      }),
+    });
+
+    await renderControls({ id: 'folder-1', slug: 'notes', title: 'ノート' });
+
+    const items = await openMenu(controlsContainer, 'その他の操作');
+    expect(items.map((item) => item.textContent)).toContain('削除');
+    expect(await findRevisionItem()).toBeUndefined();
   });
 
   it('未ログインの閲覧者では、ログイン状態を 1 回だけ送り、所有者の照会は送らない。', async () => {
@@ -140,10 +222,10 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
     expect(hasBadge('あなたが所有')).toBe(false);
-    expect(hasHistoryTab()).toBe(false);
+    expect(await findRevisionItem()).toBeUndefined();
   });
 
-  it('ログインしているが所有者でない閲覧者には、操作の行とタブのどちらにも権限を与えない。', async () => {
+  it('ログインしているが所有者でない閲覧者には、操作の行と履歴の切り替えのどちらにも権限を与えない。', async () => {
     stubApi({
       me: loggedInResponse(),
       ownership: new Response(JSON.stringify({ isOwner: false }), {
@@ -156,10 +238,10 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(1);
     expect(hasBadge('あなたが所有')).toBe(false);
-    expect(hasHistoryTab()).toBe(false);
+    expect(await findRevisionItem()).toBeUndefined();
   });
 
-  it('ログイン状態の取得に失敗したときは、1 回だけ送り、操作の行とタブのどちらにも権限を与えない。', async () => {
+  it('ログイン状態の取得に失敗したときは、1 回だけ送り、操作の行と履歴の切り替えのどちらにも権限を与えない。', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     stubApi({ me: new Response(null, { status: 500 }) });
 
@@ -168,7 +250,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
     expect(hasBadge('あなたが所有')).toBe(false);
-    expect(hasHistoryTab()).toBe(false);
+    expect(await findRevisionItem()).toBeUndefined();
   });
 
   it('編集トークンを持つ端末では、変更履歴のタブは通信せず、操作の部品だけがログイン状態を 1 回確かめる。', async () => {
@@ -180,7 +262,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
     expect(hasBadge('あなたが作成')).toBe(true);
-    expect(hasHistoryTab()).toBe(true);
+    expect(await findRevisionItem()).toBeDefined();
   });
 });
 

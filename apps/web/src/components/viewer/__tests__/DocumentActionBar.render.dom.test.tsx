@@ -616,6 +616,7 @@ describe('DocumentActionBar の描画', () => {
             expiresAt={null}
             createdAt="2026-12-01T00:00:00.000Z"
             tags={[]}
+            onRequestRevisions={() => {}}
           />,
         );
       });
@@ -635,6 +636,7 @@ describe('DocumentActionBar の描画', () => {
         '延長',
         '管理用URLをコピー',
         'アカウントに保存',
+        '履歴の保存を始める',
         '削除',
       ]);
     });
@@ -701,6 +703,56 @@ describe('DocumentActionBar の描画', () => {
         '# 見出し',
       );
       vi.restoreAllMocks();
+    });
+  });
+
+  describe('履歴の保存の切り替え', () => {
+    /** 切り替えの受け口を渡して描画する。渡すかどうかの権限の判定は、`DocumentControls` が持つ。 */
+    async function renderWithRevisions(
+      revisionsEnabled: boolean,
+      onRequestRevisions: (nextEnabled: boolean) => void,
+    ): Promise<void> {
+      await act(async () => {
+        root.render(
+          <DocumentActionBar
+            documentId={DOCUMENT_ID}
+            title="見出し"
+            rawMarkdown="# 見出し"
+            attachments={[]}
+            expiresAt={null}
+            createdAt="2026-12-01T00:00:00.000Z"
+            revisionsEnabled={revisionsEnabled}
+            onRequestRevisions={onRequestRevisions}
+          />,
+        );
+      });
+    }
+
+    it.each([
+      { revisionsEnabled: false, label: '履歴の保存を始める', next: true },
+      { revisionsEnabled: true, label: '履歴の保存をやめる', next: false },
+    ])(
+      '受け口を渡すと「$label」を出し、選ぶと変更後の設定を渡す。',
+      async ({ revisionsEnabled, label, next }) => {
+        saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+        const onRequestRevisions = vi.fn();
+        await renderWithRevisions(revisionsEnabled, onRequestRevisions);
+
+        await clickOperation(container, label);
+
+        expect(onRequestRevisions).toHaveBeenCalledExactlyOnceWith(next);
+      },
+    );
+
+    it('受け口を渡さなければ、切り替えの項目を出さない。', async () => {
+      saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+      await renderWithTokens({ editToken: EDIT_TOKEN });
+
+      const items = await openMenu(container, 'その他の操作');
+
+      expect(
+        items.filter((item) => item.textContent?.startsWith('履歴の保存')),
+      ).toEqual([]);
     });
   });
 

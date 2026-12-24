@@ -47,15 +47,16 @@ vi.mock('../DocumentActionBar', () => ({
     <div data-testid="action-bar">{JSON.stringify(props)}</div>
   ),
 }));
+vi.mock('../../../lib/session/useDocumentEditAccess', () => ({
+  useDocumentEditAccess: () => ({
+    isResolved: true,
+    canEdit: false,
+    editToken: null,
+  }),
+}));
 vi.mock('../../revisions/DocumentViewTabs', () => ({
-  DocumentViewTabs: (props: {
-    bodyContainerId: string;
-    initialRevisionsEnabled: boolean;
-  }) => (
-    <div
-      data-testid="tabs"
-      data-revisions={String(props.initialRevisionsEnabled)}
-    >
+  DocumentViewTabs: (props: { bodyContainerId: string; enabled: boolean }) => (
+    <div data-testid="tabs" data-revisions={String(props.enabled)}>
       {props.bodyContainerId}
     </div>
   ),

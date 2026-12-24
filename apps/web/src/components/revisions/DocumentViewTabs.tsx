@@ -9,13 +9,10 @@ import {
 import { createPortal } from 'react-dom';
 import { Tabs } from '../ui/Tabs';
 import { useDocumentEditAccess } from '../../lib/session/useDocumentEditAccess';
-import {
-  DifferenceIcon,
-  HistoryIcon,
-  HistoryOffIcon,
-} from '../svg/ActionIcons';
+import { DifferenceIcon } from '../svg/ActionIcons';
 import { refitDisplayMathForPrint } from '../../lib/math/renderer';
 import { subscribePrintEvents } from '../../lib/ui/printEvents';
+import type { RevisionSetting } from './useRevisionSetting';
 
 /**
  * 変更履歴のパネル。
@@ -35,11 +32,9 @@ const RevisionSettingsModal = lazy(() =>
 );
 
 /** 文書の本文と変更履歴を切り替えるタブの `props` 定義。 */
-export interface DocumentViewTabsProps {
+export interface DocumentViewTabsProps extends RevisionSetting {
   /** 文書の ID。 */
   documentId: string;
-  /** 描画の時点での、履歴の保存の設定。 */
-  initialRevisionsEnabled: boolean;
   /** 本文を包む要素の `id`。変更履歴のタブでは、この要素を隠す。 */
   bodyContainerId: string;
 }
@@ -53,36 +48,35 @@ const NOTICE_DISPLAY_MS = 4000;
 /**
  * 文書の「本文」と「変更履歴」のタブ。
  *
- * 履歴を保存している文書では、閲覧者にも「変更履歴」のタブを出す。保存していない文書は、
- * 閲覧者には何も出さず、編集の権限を持つ人にだけ、履歴を有効にする入口として出す。
+ * タブは、履歴を保存している文書にだけ出す。保存の切り替えは操作の行のメニューから求め、
+ * ここでは確認のモーダルと、結果の通知を出す。通知の領域は、タブが無い場合も置いておく。
  * 本文は描画済みの要素のまま (大きい文書はブラウザで描画した結果) にして、変更履歴のタブの間だけ、その要素を隠す。
  * 変更履歴のタブは、開いたときに初めて履歴を取得する。
  */
 export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
   documentId,
-  initialRevisionsEnabled,
+  enabled,
+  requestedEnabled,
+  onRequestChange,
+  onEnabledChange,
   bodyContainerId,
 }) => {
   const { canEdit, editToken } = useDocumentEditAccess(documentId);
-  const [enabled, setEnabled] = useState(initialRevisionsEnabled);
-  const [tab, setTab] = useState<ActiveTab>('body');
-  /** 設定の変更のモーダル。変更後の設定を持ち、閉じているときは `null`。 */
-  const [modalNextEnabled, setModalNextEnabled] = useState<boolean | null>(
-    null,
-  );
+  const [selectedTab, setTab] = useState<ActiveTab>('body');
   /** 設定を変えたときに、パネルを作り直して履歴を取得し直すための通し番号。 */
   const [panelKey, setPanelKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const isVisible = enabled || canEdit;
+  /** 表示中のタブ。タブが無い間は、本文にする。 */
+  const tab: ActiveTab = enabled ? selectedTab : 'body';
 
   useEffect(() => {
     const body = document.getElementById(bodyContainerId);
     if (!body) return;
-    const shouldHide = tab === 'history' && isVisible;
+    const shouldHide = tab === 'history';
     body.hidden = shouldHide;
     // タブが出ている間は、本文の要素を本文のタブのタブパネルとして結び付ける。
-    if (isVisible) {
+    if (enabled) {
       body.setAttribute('role', 'tabpanel');
       body.setAttribute('aria-labelledby', 'document-tab-body');
     }
@@ -105,7 +99,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
       body.removeAttribute('role');
       body.removeAttribute('aria-labelledby');
     };
-  }, [tab, isVisible, bodyContainerId]);
+  }, [tab, enabled, bodyContainerId]);
 
   useEffect(() => {
     if (notice === null) return;
@@ -115,21 +109,19 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
 
   const handleChanged = useCallback(
     (result: { enabled: boolean; deletedCount: number }) => {
-      setEnabled(result.enabled);
+      onEnabledChange(result.enabled);
+      // 保存をやめるとタブが消えるため、次に保存を始めたときは本文から表示する。
+      if (!result.enabled) setTab('body');
       setPanelKey((key) => key + 1);
-      setModalNextEnabled(null);
+      onRequestChange(null);
       setNotice(
         result.enabled
           ? '履歴の保存を有効にしました。'
           : `履歴の保存をやめ、${result.deletedCount} 件の履歴を削除しました。`,
       );
     },
-    [],
+    [onEnabledChange, onRequestChange],
   );
-
-  if (!isVisible) {
-    return null;
-  }
 
   const tabClass = (active: boolean) =>
     `inline-flex items-center gap-1.5 border-b-2 py-2.5 text-sm transition-colors max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-500 ${
@@ -140,7 +132,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
 
   return (
     <div className="print:hidden">
-      <div className="flex items-center justify-between gap-3">
+      {enabled && (
         <Tabs<ActiveTab>
           label="文書の表示"
           items={[
@@ -167,27 +159,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
           className="-mb-px flex gap-5"
           tabClassName={tabClass}
         />
-
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => setModalNextEnabled(!enabled)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-            title={
-              enabled
-                ? '履歴の保存を、やめる (履歴をすべて削除する)'
-                : '履歴の保存を、有効にする'
-            }
-          >
-            {enabled ? (
-              <HistoryIcon className="size-3.5 text-blue-400" />
-            ) : (
-              <HistoryOffIcon className="size-3.5 text-neutral-400" />
-            )}
-            <span>履歴の保存: {enabled ? '有効' : '無効'}</span>
-          </button>
-        )}
-      </div>
+      )}
 
       <div role="status" aria-live="polite">
         {notice !== null && (
@@ -218,14 +190,14 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
                 key={panelKey}
                 documentId={documentId}
                 canEdit={canEdit}
-                onRequestEnable={() => setModalNextEnabled(true)}
+                onRequestEnable={() => onRequestChange(true)}
               />
             </Suspense>
           </div>
         </div>
       )}
 
-      {modalNextEnabled !== null &&
+      {requestedEnabled !== null &&
         createPortal(
           <Suspense
             fallback={
@@ -236,9 +208,9 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
           >
             <RevisionSettingsModal
               documentId={documentId}
-              nextEnabled={modalNextEnabled}
+              nextEnabled={requestedEnabled}
               token={editToken}
-              onClose={() => setModalNextEnabled(null)}
+              onClose={() => onRequestChange(null)}
               onChanged={handleChanged}
             />
           </Suspense>,

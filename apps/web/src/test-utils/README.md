@@ -8,6 +8,7 @@ Web の複数のテストで使う補助を置くディレクトリです。製�
 | :--------------------- | :------------------------------------------------------------------ |
 | `fetch.ts`             | JSON の `Response` の組み立てと、`fetch` のモックへの差し替え       |
 | `documentActionBar.ts` | `DocumentActionBar` のテストの ID、トークン、表示中の文言、メニュー |
+| `documentViewTabs.tsx` | `DocumentViewTabs` のテストの、設定の状態を持つ親の代わり           |
 | `documentEdit.ts`      | `DocumentEditContainer` のテストの文書データと `fetch` のモック     |
 | `folderPage.ts`        | `FolderPageContainer` のテストのフォルダと一覧の応答                |
 | `fakeRoom.ts`          | 同時編集の接続テスト用の、疑似の部屋と `WebSocket`                  |

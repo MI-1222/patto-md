@@ -28,6 +28,8 @@ import {
   ChevronRightIcon,
   MarkdownCopyIcon,
   MoreHorizIcon,
+  HistoryIcon,
+  HistoryOffIcon,
   PhotoIcon,
   KeyIcon,
   LockIcon,
@@ -141,6 +143,10 @@ export interface DocumentActionBarProps {
   onRenew?: () => void;
   /** 削除ボタン押下時のコールバック(任意)。 */
   onDelete?: () => void;
+  /** 履歴を保存しているか。 */
+  revisionsEnabled?: boolean;
+  /** 履歴の保存の切り替えを求めるコールバック。`edit` の権限を持つ場合にだけ渡す。省くと、項目を出さない。 */
+  onRequestRevisions?: (nextEnabled: boolean) => void;
 }
 
 /**
@@ -150,7 +156,7 @@ export interface DocumentActionBarProps {
  * Markdown の保存とコピー、画像付きの zip、原文の表示、印刷 (PDF) をまとめる。
  * zip の保存は、同梱できる画像がある文書にだけ出す。
  * 保持しているトークン、ログイン中のユーザー、フォルダの管理権限に応じて、「編集」のボタンと「⋯」のメニューを加える。
- * 「⋯」には、整理、同時編集、有効期限の延長、管理用URLのコピー、アカウントへの保存、削除が入る。
+ * 「⋯」には、整理、同時編集、有効期限の延長、管理用URLのコピー、アカウントへの保存、履歴の保存の切り替え、削除が入る。
  *
  * 権限と、追加で出る操作の対応は次のとおりである。複数の権限を持つ場合は、操作を合わせて出す。
  * 所有者の照会は、トークンを持たない場合にだけ行う。
@@ -159,7 +165,7 @@ export interface DocumentActionBarProps {
  * ```mermaid
  * flowchart LR
  *   Edit["edit トークン"] --> Keys["アカウントに保存（未保存の場合）、<br>管理用URLをコピー"]
- *   Edit --> Full["編集、同時編集、延長、<br>削除、整理"]
+ *   Edit --> Full["編集、同時編集、延長、<br>履歴の保存の切り替え、<br>削除、整理"]
  *   Owner["トークンが無い<br>ログイン中の所有者"] --> Full
  *   Modify["modify トークン"] --> Write["編集、同時編集"]
  *   Admin["所属先のフォルダの管理者"] --> Manage["削除、整理"]
@@ -180,6 +186,8 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   onEdit,
   onRenew,
   onDelete,
+  revisionsEnabled = false,
+  onRequestRevisions,
 }) => {
   const {
     target: feedbackTarget,
@@ -558,6 +566,25 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                 icon: <UserCheckIcon className="size-4 text-fg-muted" />,
                 isDisabled: isClaiming,
                 onSelect: () => void handleClaim(),
+              },
+            ]
+          : []),
+        ...(onRequestRevisions
+          ? [
+              {
+                key: 'revisions',
+                label: revisionsEnabled
+                  ? '履歴の保存をやめる'
+                  : '履歴の保存を始める',
+                description: revisionsEnabled
+                  ? '履歴の保存をやめ、履歴をすべて削除'
+                  : '本文を更新する前の版を、履歴として保存',
+                icon: revisionsEnabled ? (
+                  <HistoryOffIcon className="size-4 text-fg-muted" />
+                ) : (
+                  <HistoryIcon className="size-4 text-fg-muted" />
+                ),
+                onSelect: () => onRequestRevisions(!revisionsEnabled),
               },
             ]
           : []),
