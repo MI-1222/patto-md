@@ -114,7 +114,7 @@ export interface PublishFormProps extends PublishFormOptions {
  * flowchart TD
  *   Login(["ログインが必要"]) -- 該当 --> M1["ログインを促す"]
  *   Login -- 該当しない --> Files(["ファイルの不足や誤り"])
- *   Files -- 該当 --> M2["次の順で最初の 1 つ<br>Markdown が無い<br>同意していない未解決の画像<br>ファイルのエラー"]
+ *   Files -- 該当 --> M2["次の順で最初の 1 つ<br>Markdown が無い<br>ファイルのエラー<br>同意していない未解決の画像"]
  *   Files -- 該当しない --> Settings(["公開の設定の不足"])
  *   Settings -- 該当 --> M3["次の順で最初の 1 つ<br>パスコードの長さ<br>必須のフォルダが未選択<br>投稿先が確認中か不正"]
  *   Settings -- 該当しない --> Turnstile(["ファイルが揃い、<br>ボット検証のトークンが無い"])
@@ -295,10 +295,10 @@ export function PublishForm({
                 ? '公開するには、ログインしてください。'
                 : markdownFile === null
                   ? 'Markdownファイルをドロップしてください。'
-                  : missingCount > 0 && !allowIncompletePublish
-                    ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、そのまま公開にチェックを入れてください。`
-                    : hasFileErrors
-                      ? 'ファイルエラーを解消してください。'
+                  : hasFileErrors
+                    ? 'ファイルエラーを解消してください。'
+                    : missingCount > 0 && !allowIncompletePublish
+                      ? `未解決の画像が ${missingCount} 件残っています。不足ファイルを追加するか、「不足画像をリンク切れのまま公開することを許可する」にチェックを入れてください。`
                       : !isPasscodeValid
                         ? `パスコードは${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字で入力してください。`
                         : isFolderRequiredToPublish
