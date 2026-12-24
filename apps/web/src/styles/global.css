@@ -18,6 +18,42 @@
   }
 }
 
+/*
+ * 画面の色と角丸を、役割の名前で定義する。部品は `bg-canvas` や `text-fg-muted` のように参照する。
+ * 使う場所は `apps/web/DESIGN.md` にまとめる。
+ * `static` は、クラスとして使われていない変数も出力させ、この後の規則やスクリプトから `var()` で参照できるようにする。
+ */
+@theme static {
+  /* 地と面。`surface-strong` はホバーと行内コード、`code` はコードブロックの地。 */
+  --color-canvas: var(--color-neutral-950);
+  --color-surface: var(--color-neutral-900);
+  --color-surface-strong: var(--color-neutral-800);
+  --color-code: #121215;
+
+  /* 罫線。`line` は区切り、`line-strong` は部品の線。 */
+  --color-line: var(--color-neutral-800);
+  --color-line-strong: var(--color-neutral-700);
+
+  /* 文字。`fg` は本文、`fg-muted` は説明とメタ情報、`fg-subtle` は入力の補足や日時。 */
+  --color-heading: var(--color-neutral-100);
+  --color-fg: var(--color-neutral-200);
+  --color-fg-muted: var(--color-neutral-400);
+  --color-fg-subtle: #8a8a8a;
+
+  /* 強調と状態。`accent` はリンク、`primary` は主要な操作の地。 */
+  --color-accent: var(--color-blue-400);
+  --color-primary: var(--color-blue-600);
+  --color-primary-hover: var(--color-blue-700);
+  --color-danger: var(--color-red-400);
+  --color-warning: var(--color-amber-400);
+  --color-success: var(--color-emerald-400);
+  --color-focus: var(--color-blue-400);
+
+  /* 角丸。`control` はボタンと入力欄、`surface` は面。 */
+  --radius-control: var(--radius-md);
+  --radius-surface: var(--radius-lg);
+}
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -99,7 +135,7 @@
   height: 1.25rem;
   opacity: 0;
   text-decoration: none !important;
-  color: #71717a;
+  color: var(--color-neutral-500);
   user-select: none;
   cursor: pointer;
   border-radius: 0.25rem;
@@ -160,8 +196,8 @@
 }
 
 pre[class*='language-'] {
-  background-color: #121215;
-  border: 1px solid #27272a;
+  background-color: var(--color-code);
+  border: 1px solid var(--color-line);
   border-radius: 0.5rem;
   padding: 1rem;
   overflow-x: auto;
@@ -174,7 +210,7 @@ pre[class*='language-'] {
  */
 code[class*='language-'],
 :where(.prose pre code.code-highlight:not([class*='language-'])) {
-  color: #e4e4e7;
+  color: var(--color-fg);
   font-size: 0.875rem;
   line-height: 1.5;
 }
@@ -233,12 +269,12 @@ code[class*='language-'],
 .token.prolog,
 .token.doctype,
 .token.cdata {
-  color: #71717a;
+  color: var(--color-neutral-500);
   font-style: italic;
 }
 
 .token.punctuation {
-  color: #a1a1aa;
+  color: var(--color-fg-muted);
 }
 
 .token.property,
@@ -312,7 +348,7 @@ code[class*='language-'],
   text-align: right;
   margin-right: 1.25rem;
   margin-left: -0.25rem;
-  color: #52525b;
+  color: var(--color-neutral-600);
   cursor: pointer;
   user-select: none;
   font-family: inherit;
@@ -453,12 +489,12 @@ h6.line-highlight {
 .mermaid-block,
 .mermaid-container {
   --pele-bg: transparent;
-  --pele-fg: #f4f4f5;
-  --pele-muted: #71717a;
-  --pele-line: #a1a1aa;
-  --pele-surface: #18181b;
-  --pele-surface-alt: #27272a;
-  --pele-border: #3f3f46;
+  --pele-fg: var(--color-heading);
+  --pele-muted: var(--color-neutral-500);
+  --pele-line: var(--color-fg-muted);
+  --pele-surface: var(--color-surface);
+  --pele-surface-alt: var(--color-surface-strong);
+  --pele-border: var(--color-line-strong);
   --pele-accent: #60a5fa;
   --pele-font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --pele-radius: 6px;
@@ -470,8 +506,8 @@ h6.line-highlight {
   margin-top: 1.5rem;
   margin-bottom: 1.5rem;
   border-radius: 0.75rem;
-  border: 1px solid #27272a;
-  background-color: rgba(9, 9, 11, 0.7);
+  border: 1px solid var(--color-line);
+  background-color: color-mix(in oklab, var(--color-canvas) 70%, transparent);
   backdrop-filter: blur(8px);
   overflow: hidden;
 }
@@ -500,7 +536,7 @@ h6.line-highlight {
   margin: 0;
   border: none;
   background: transparent;
-  color: #71717a;
+  color: var(--color-neutral-500);
   font-size: 0.75rem;
   line-height: 1.4;
   overflow: hidden;
@@ -569,10 +605,10 @@ h6.line-highlight {
 .math-display.math-source,
 .math-display.math-error {
   padding: 1rem;
-  border: 1px solid #27272a;
+  border: 1px solid var(--color-line);
   border-radius: 0.5rem;
-  background-color: #121215;
-  color: #a1a1aa;
+  background-color: var(--color-code);
+  color: var(--color-fg-muted);
   font-family:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
     'Courier New', monospace;

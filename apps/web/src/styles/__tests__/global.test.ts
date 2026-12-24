@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -298,6 +299,78 @@ describe('地と書体の指定 (`global.css`)', () => {
   );
 });
 
+describe('役割の変数 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  const themeBodies = collectAtRuleBodies(css, /@theme\s+static\s*\{/);
+
+  it.each([
+    '--color-canvas',
+    '--color-surface',
+    '--color-surface-strong',
+    '--color-code',
+    '--color-line',
+    '--color-line-strong',
+    '--color-heading',
+    '--color-fg',
+    '--color-fg-muted',
+    '--color-fg-subtle',
+    '--color-accent',
+    '--color-primary',
+    '--color-primary-hover',
+    '--color-danger',
+    '--color-warning',
+    '--color-success',
+    '--color-focus',
+    '--radius-control',
+    '--radius-surface',
+  ])('`%s` を、使うクラスが無くても出力する `@theme` に定義する。', (name) => {
+    expect(themeBodies).toHaveLength(1);
+    expect(themeBodies[0]).toMatch(new RegExp(`(?<![\\w-])${name}:\\s*[^;]+;`));
+  });
+
+  it.each([
+    ['--radius-control', 'var(--radius-md)'],
+    ['--radius-surface', 'var(--radius-lg)'],
+  ])('`%s` は、`%s` (部品は 6px、面は 8px) にする。', (name, value) => {
+    expect(themeBodies[0]).toContain(`${name}: ${value};`);
+  });
+
+  it('参照する色の変数は、すべて `@theme` か Tailwind の標準の色に定義がある。', () => {
+    const tailwindTheme = readFileSync(
+      createRequire(import.meta.url).resolve('tailwindcss/theme.css'),
+      'utf8',
+    );
+    const defined = new Set(
+      Array.from(
+        `${tailwindTheme}\n${themeBodies.join('\n')}`.matchAll(
+          /(--color-[\w-]+)\s*:/g,
+        ),
+        (match) => match[1],
+      ),
+    );
+    const referenced = Array.from(
+      css.matchAll(/var\(\s*(--color-[\w-]+)/g),
+      (match) => match[1],
+    );
+
+    expect(referenced.length).toBeGreaterThan(0);
+    expect(referenced.filter((name) => !defined.has(name))).toEqual([]);
+  });
+
+  it('画面用の規則は、無彩色を直書きせず、変数を参照する。', () => {
+    const screenCss = [
+      ...themeBodies,
+      ...collectAtRuleBodies(css, /@media\s+print/),
+    ].reduce((rest, body) => rest.replace(body, ''), css);
+
+    expect(screenCss).toContain('.line-anchor');
+    expect(screenCss).not.toContain('--color-zinc-');
+    expect(screenCss).not.toMatch(
+      /#(?:fafafa|f4f4f5|e4e4e7|d4d4d8|a1a1aa|71717a|52525b|3f3f46|27272a|18181b|09090b|121215)\b|rgba?\(\s*9\s*,\s*9\s*,\s*11\b/i,
+    );
+  });
+});
+
 describe('行内コードのスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 
@@ -369,7 +442,7 @@ describe('コードブロックのスタイル (`global.css`)', () => {
       ":where(.prose pre code.code-highlight:not([class*='language-']))",
     ]);
     expect(rule?.declarations).toEqual([
-      'color: #e4e4e7',
+      'color: var(--color-fg)',
       'font-size: 0.875rem',
       'line-height: 1.5',
     ]);

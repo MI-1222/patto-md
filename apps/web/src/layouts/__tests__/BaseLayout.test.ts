@@ -25,11 +25,7 @@ describe('共通レイアウト (`BaseLayout.astro`)', () => {
     const html = await renderLayout();
 
     expect(classesOf(html, 'html')).toEqual(
-      expect.arrayContaining([
-        'bg-neutral-950',
-        'text-neutral-100',
-        'font-sans',
-      ]),
+      expect.arrayContaining(['bg-canvas', 'text-heading', 'font-sans']),
     );
     const bodyClasses = classesOf(html, 'body');
     expect(bodyClasses).toContain('min-h-full');
