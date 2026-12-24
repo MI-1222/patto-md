@@ -19,7 +19,7 @@ const currentPath = Astro.url.pathname;
 const isDocumentsActive = isDocumentListPath(
   currentPath.replace(/\.html$/, ''),
 );
-/** 文書一覧が、自分の文書のみの絞り込み(`mine=1`)で開かれているか。 */
+/** 文書一覧が、自分の文書の一覧 (`mine=1`) として開かれているか。 */
 const isMineActive =
   isDocumentsActive && parseDocumentListUrl(Astro.url.search).mine;
 // `/mypage` などの存在しないページ (404) に印を付けないため、前方一致にしない。
@@ -91,8 +91,12 @@ const navLinkClass =
 </header>
 
 <script>
-  // 文書一覧は、自分の文書のみの切り替えで `pushState` するため、ヘッダーの現在のページの印を URL の変化に追従させる。
-  import { watchHeaderDocumentsNav } from '../../lib/documents/headerNav';
+  // 文書一覧は静的な HTML のため、現在のページの印を、開いた URL に合わせる。
+  import { syncHeaderDocumentsNav } from '../../lib/documents/headerNav';
 
-  watchHeaderDocumentsNav(document, window, () => window.location);
+  syncHeaderDocumentsNav(
+    document,
+    window.location.pathname,
+    window.location.search,
+  );
 </script>

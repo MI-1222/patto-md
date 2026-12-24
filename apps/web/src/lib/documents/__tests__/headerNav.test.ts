@@ -1,10 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  DOCUMENT_LIST_URL_CHANGED_EVENT,
-  syncHeaderDocumentsNav,
-  watchHeaderDocumentsNav,
-} from '../headerNav';
+import { syncHeaderDocumentsNav } from '../headerNav';
 
 describe('ヘッダーの現在のページの印 (`headerNav`)', () => {
   let root: HTMLDivElement;
@@ -69,35 +65,5 @@ describe('ヘッダーの現在のページの印 (`headerNav`)', () => {
     expect(() =>
       syncHeaderDocumentsNav(document.createElement('div'), '/documents', ''),
     ).not.toThrow();
-  });
-
-  it('登録の時点で、今の URL に合わせる (静的な HTML は、ビルド時のクエリを持たない)。', () => {
-    const stop = watchHeaderDocumentsNav(root, window, () => ({
-      pathname: '/documents',
-      search: '?mine=1',
-    }));
-
-    expect(isCurrent(mine())).toBe(true);
-    expect(isCurrent(all())).toBe(false);
-    stop();
-  });
-
-  it('戻る操作と、一覧の URL の書き換えのイベントで、今の URL に合わせ、解除できる。', () => {
-    let location = { pathname: '/documents', search: '?mine=1' };
-    const stop = watchHeaderDocumentsNav(root, window, () => location);
-
-    window.dispatchEvent(new Event(DOCUMENT_LIST_URL_CHANGED_EVENT));
-    expect(isCurrent(mine())).toBe(true);
-
-    location = { pathname: '/documents', search: '' };
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    expect(isCurrent(all())).toBe(true);
-    expect(isCurrent(mine())).toBe(false);
-
-    stop();
-    location = { pathname: '/documents', search: '?mine=1' };
-    window.dispatchEvent(new Event(DOCUMENT_LIST_URL_CHANGED_EVENT));
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    expect(isCurrent(mine())).toBe(false);
   });
 });

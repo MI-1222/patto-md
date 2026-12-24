@@ -252,7 +252,7 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
     });
   });
 
-  describe('式の絞り込みと、タブの切り替え', () => {
+  describe('式の絞り込みと、自分の文書の一覧', () => {
     it('式で絞り込んでいるときは、ボタンに 1 を添え、式のチップで外せる。', async () => {
       window.history.replaceState(null, '', '/documents?tag=rust%20%7C%20go');
       await renderList();
@@ -267,23 +267,6 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
       await renderList();
       const button = findButton('タグで絞り込む(2 件選択中)');
       expect(button?.textContent?.trim()).toBe('2');
-    });
-
-    it('自分の文書で取得した一覧は、絞り込みが変わっていれば、切り替えで全体を取り直す。', async () => {
-      window.history.replaceState(null, '', '/documents?mine=1');
-      await renderList(USER);
-      // 自分の文書を絞り込む。
-      await click(findButton('タグで絞り込む'));
-      const go = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('ul button[aria-pressed]'),
-      ).find((button) => button.textContent?.startsWith('go'));
-      await click(go);
-      await click(findButton('適用'));
-      // 全体へ戻すと、絞り込み付きで取り直す。
-      await click(findButton('自分の文書のみ'));
-      const last = documentUrls().at(-1);
-      expect(last?.searchParams.get('tag')).toBe('go');
-      expect(last?.searchParams.has('mine')).toBe(false);
     });
 
     it('未ログインの自分の文書で絞り込み中のときは、ログインの案内を出し続ける。', async () => {

@@ -70,6 +70,5 @@ flowchart LR
 
 ## 注意
 
-- `history.pushState` はイベントを送らないため、一覧の URL を書き換える側は `DOCUMENT_LIST_URL_CHANGED_EVENT` を `window` へ送ります。ヘッダーの現在のページの印はこのイベントで追従します
 - `tagCandidateCache.ts` はブラウザ専用です。ログイン中のユーザーやタグが変わったときは `clearTagCandidates` を呼びます
 - テストは `__tests__/` にあります

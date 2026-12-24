@@ -29,7 +29,7 @@ const USER: AuthUser = {
   avatarUrl: null,
 };
 
-describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => {
+describe('自分の文書の一覧 (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -62,12 +62,6 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
       .map(([input]) => new URL(String(input)))
       .filter((url) => url.pathname === '/api/documents');
 
-  /** 「自分の文書のみ」の切り替えのボタンを返す。 */
-  const findToggle = () =>
-    Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === '自分の文書のみ',
-    );
-
   const renderList = async () => {
     await act(async () => {
       root.render(
@@ -80,16 +74,70 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     });
   };
 
-  it('タブを出さず、「自分の文書のみ」の切り替えを出す。', async () => {
+  it('ページの中には、公開一覧と自分の文書の切り替えを置かない。', async () => {
     await renderList();
 
     expect(container.textContent).not.toContain('すべての公開ドキュメント');
     expect(container.textContent).not.toContain('自分の投稿');
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('false');
+    expect(container.textContent).not.toContain('自分の文書のみ');
     expect(container.querySelector('h1')?.textContent).toBe(
       '公開ドキュメント一覧',
     );
+    expect(document.title).toBe('公開ドキュメント一覧 - patto-md');
   });
+
+  it.each([
+    ['/documents', '?page=2'],
+    ['/documents?mine=1', '?mine=1&page=2'],
+  ])(
+    '%s で「次へ」を押すと、次のページを要求して URL に反映する。',
+    async (path, expectedSearch) => {
+      const firstPage: DocumentListResponse = {
+        items: [
+          {
+            id: 'AbCdEf123456',
+            title: '1 ページ目の文書',
+            description: null,
+            expiresAt: null,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            attachmentCount: 0,
+          },
+        ],
+        page: 1,
+        limit: 12,
+        hasNext: true,
+      };
+      fetchMock.mockImplementation(async (input: string | URL | Request) => {
+        const { pathname } = new URL(String(input));
+        const body =
+          pathname === '/api/auth/me'
+            ? { user: USER }
+            : pathname === '/api/folders'
+              ? EMPTY_LIST
+              : firstPage;
+        return new Response(JSON.stringify(body), { status: 200 });
+      });
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      window.history.replaceState(null, '', path);
+      await act(async () => {
+        root.render(
+          <DocumentListContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={USER}
+          />,
+        );
+      });
+
+      await act(async () => {
+        Array.from(container.querySelectorAll('button'))
+          .find((button) => button.textContent?.includes('次へ'))
+          ?.click();
+      });
+
+      expect(documentUrls().at(-1)?.searchParams.get('page')).toBe('2');
+      expect(window.location.search).toBe(expectedSearch);
+    },
+  );
 
   it('ログイン中に自分の文書が無い場合は、このブラウザに限った表現を使わない。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
@@ -166,13 +214,13 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     ).toBe('このページ内を絞り込み...');
   });
 
-  it('mine=1 の URL で開くと、自分の文書を取得し、切り替えを押した状態で見出しをマイ文書にする。', async () => {
+  it('mine=1 の URL で開くと、自分の文書を取得し、見出しとタブの題名をマイ文書にする。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList();
 
     expect(documentUrls().at(-1)?.searchParams.get('mine')).toBe('true');
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('h1')?.textContent).toBe('マイ文書');
+    expect(document.title).toBe('マイ文書 - patto-md');
   });
 
   it('初期データが無いとき、URL が mine=1 なら最初の描画から自分の文書の見出しと読み込み中の表示にし、マウント後に取得する。', async () => {
@@ -222,99 +270,13 @@ describe('自分の文書のみの絞り込み(`DocumentListContainer`)', () => 
     expect(html).not.toContain('現在公開されているドキュメントはありません。');
   });
 
-  it('mine=1 で開いたあとに切り替えを外すと、タグの絞り込みが無くても全体の一覧を取得する。', async () => {
-    window.history.replaceState(null, '', '/documents?mine=1');
-    await act(async () => {
-      root.render(
-        <DocumentListContainer
-          initialData={EMPTY_LIST}
-          apiBaseUrl="http://localhost:8787"
-          initialMine
-          initialUser={USER}
-        />,
-      );
-    });
-    expect(documentUrls().every((url) => url.searchParams.has('mine'))).toBe(
-      true,
-    );
-
-    await act(async () => {
-      findToggle()?.click();
-    });
-
-    const last = documentUrls().at(-1);
-    expect(last?.searchParams.has('mine')).toBe(false);
-    expect(window.location.search).toBe('');
-  });
-
-  it('切り替えに合わせて、ブラウザのタブの題名を変える。', async () => {
-    await renderList();
-    expect(document.title).toBe('公開ドキュメント一覧 - patto-md');
-
-    await act(async () => {
-      findToggle()?.click();
-    });
-    expect(document.title).toBe('マイ文書 - patto-md');
-  });
-
   it('旧形式の tab=mine の URL も自分の文書として開き、URL を mine=1 へ書き換える。', async () => {
     window.history.replaceState(null, '', '/documents?tab=mine&tag=rust');
     const historyLength = window.history.length;
     await renderList();
 
     expect(documentUrls().at(-1)?.searchParams.get('mine')).toBe('true');
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('true');
     expect(window.location.search).toBe('?tag=rust&mine=1');
     expect(window.history.length).toBe(historyLength);
-  });
-
-  it('切り替えを押すと URL の mine=1 を付け外しし、タグの絞り込みは残す。', async () => {
-    window.history.replaceState(null, '', '/documents?tag=rust');
-    await renderList();
-
-    await act(async () => {
-      findToggle()?.click();
-    });
-    expect(window.location.search).toBe('?tag=rust&mine=1');
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('true');
-
-    await act(async () => {
-      findToggle()?.click();
-    });
-    expect(window.location.search).toBe('?tag=rust');
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('切り替えて戻る先の一覧が、同じ絞り込みの 1 ページ目なら取り直さない。', async () => {
-    await renderList();
-    await act(async () => {
-      findToggle()?.click();
-    });
-    fetchMock.mockClear();
-
-    await act(async () => {
-      findToggle()?.click();
-    });
-
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('false');
-    expect(documentUrls()).toEqual([]);
-  });
-
-  it('戻る操作で URL が変わると、自分の文書のみの状態も追従する。', async () => {
-    await renderList();
-    await act(async () => {
-      findToggle()?.click();
-    });
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('true');
-
-    await act(async () => {
-      window.history.replaceState(null, '', '/documents');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    });
-
-    expect(findToggle()?.getAttribute('aria-pressed')).toBe('false');
-    expect(container.querySelector('h1')?.textContent).toBe(
-      '公開ドキュメント一覧',
-    );
   });
 });

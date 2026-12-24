@@ -19,7 +19,6 @@ import {
   createListDataState,
   listDataReducer,
   makeListKey,
-  needsReloadOnSwitch,
   NO_FOLDER_SCOPE,
   type DocumentTab,
   type FolderScope,
@@ -35,7 +34,6 @@ import {
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
 import { getMyDocumentIds } from '../../lib/storage/myDocuments';
-import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../lib/documents/headerNav';
 import { getPreferredScrollBehavior } from '../../lib/ui/scrollBehavior';
 
 /** 一覧の対象、ページ、絞り込み。URL と同期する。 */
@@ -92,8 +90,6 @@ function syncUrlState(
   } else {
     window.history.pushState(null, '', newUrl);
   }
-  // ヘッダーの現在のページの印を、書き換えた URL に合わせさせる。
-  window.dispatchEvent(new Event(DOCUMENT_LIST_URL_CHANGED_EVENT));
 }
 
 /**
@@ -377,22 +373,6 @@ export function useDocumentList({
     }
   };
 
-  /**
-   * 一覧の対象を切り替える。1 ページ目へ戻り、フォルダの絞り込みを外す (フォルダは自分の文書の中の絞り込み)。
-   * 切り替え先の結果が、いまの絞り込みの 1 ページ目であれば、取り直さない。
-   *
-   * 読み込み中は、取り直しの要否を古い結果で判断してしまうため、呼び出し側が操作を止める。
-   *
-   * @param tab - 切り替え先。
-   */
-  const changeTab = (tab: DocumentTab) => {
-    if (tab === view.tab) return;
-    navigate(
-      { ...view, tab, page: 1, scope: NO_FOLDER_SCOPE },
-      needsReloadOnSwitch(results[tab], tagFilterToQuery(view.tagFilter)),
-    );
-  };
-
   /** 指定のページへ移る。 */
   const changePage = (page: number) => {
     if (page === view.page || page < 1) return;
@@ -457,7 +437,6 @@ export function useDocumentList({
     errorMessage,
     /** このブラウザの記録にあり、アカウントに保存していない文書。ログインして自分の文書を取得すると入る。 */
     unclaimedDocs,
-    changeTab,
     changePage,
     applyTagFilter,
     applyScope,

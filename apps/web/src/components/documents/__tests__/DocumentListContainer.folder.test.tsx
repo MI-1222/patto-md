@@ -344,18 +344,6 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     expect(button('議事録を開く')).toBeDefined();
   });
 
-  it('自分の文書のみを外すと、フォルダの絞り込みも外して全体の一覧へ戻る。', async () => {
-    await renderList();
-    await click(folderButton('その他'));
-    await click(button('自分の文書のみ'));
-
-    expect(window.location.search).toBe('');
-    expect(container.textContent).not.toContain('フォルダ: その他');
-    expect(
-      container.querySelector('nav[aria-label="自分のフォルダ"]'),
-    ).toBeNull();
-  });
-
   it('戻る操作で、フォルダの絞り込みの状態が追従する。', async () => {
     await renderList();
     await click(folderButton('その他'));
