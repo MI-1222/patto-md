@@ -314,4 +314,40 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
     expect(button?.disabled).toBe(true);
     expect(container.textContent).toContain('使えないタグがあります');
   });
+
+  it.each([
+    ['空のファイル', new File([], 'doc.md'), 'Markdownファイルが空です。'],
+    [
+      '読み込めないファイル',
+      Object.defineProperty(new File(['x'], 'doc.md'), 'text', {
+        value: () => Promise.reject(new Error('読み込みに失敗')),
+      }),
+      'Markdownファイルの読み込みか解析に失敗しました。',
+    ],
+  ])('%sは、理由を示して公開を受け付けない。', async (_, file, message) => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Markdownまたは添付ファイルを選択"]',
+    );
+    Object.defineProperty(input!, 'files', {
+      configurable: true,
+      value: [file],
+    });
+    await act(async () => {
+      input!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain(message);
+    });
+    expect(container.textContent).toContain(
+      'ファイルエラーを解消してください。',
+    );
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent?.includes('Web公開する'),
+    );
+    expect(button?.disabled).toBe(true);
+  });
 });

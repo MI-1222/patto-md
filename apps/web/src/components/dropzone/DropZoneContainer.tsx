@@ -85,6 +85,8 @@ export function DropZoneContainer() {
     reconciliation,
     previewUrlMap,
     isResolving,
+    hasParseFailed,
+    hasEmptyContent,
     isReadyToPublish,
   } = useMarkdownReconcile(parsedFiles, candidateSelections);
 
@@ -264,6 +266,8 @@ export function DropZoneContainer() {
             nonImageNotations={parseResult?.nonImageNotations ?? []}
             hostedAssetUrls={parseResult?.hostedAssetUrls ?? []}
             isResolving={isResolving}
+            hasParseFailed={hasParseFailed}
+            hasEmptyContent={hasEmptyContent}
             isReadyToPublish={isReadyToPublish}
             isPublishing={isPublishing}
             progressMessage={progressMessage}

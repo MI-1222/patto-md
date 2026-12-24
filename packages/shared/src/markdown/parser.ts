@@ -19,7 +19,8 @@ import type {
  * Markdown の本文を MDAST へ解析し、ローカルの画像の参照とタイトルを抽出する。
  * 公開済みの画像の配信パスと、画像の記法として扱われない書き方も集める。
  * 解析は同期的に行う。呼び出し側の互換のため Promise を返す。
- * 解析中の例外は投げない。その場合は、画像の参照などが空で、タイトルが `fallbackTitle` (無ければ `null`) の結果を返す。
+ * 解析中の例外は投げない。その場合は、画像の参照などが空で、タイトルが `fallbackTitle` (無ければ `null`) の結果を、
+ * `isParseFailed` を真にして返す。
  *
  * 次の図は、解析の段と、画像の URL の分類を示す。
  * 参照形式の画像は、同じラベルの最初の定義の URL で分類し、定義の無いものは対象にしない。
@@ -97,6 +98,7 @@ export async function parseMarkdown(
       hostedAssetUrls: [],
       hostedAssetRefs: [],
       nonImageNotations: [],
+      isParseFailed: true,
     };
   }
 }

@@ -30,7 +30,11 @@ export interface UseMarkdownReconcileReturn {
    * 本文、添付、選択が変わってから、それらの照合の結果が出るまでの間は、前の結果を返しつつ真を返す。
    */
   isResolving: boolean;
-  /** すべての参照画像が過不足なく解決されたかどうかの真偽値。 */
+  /** 今の本文の読み込みか解析に失敗したかどうか。 */
+  hasParseFailed: boolean;
+  /** 今の本文が空かどうか。署名の API は、大きさが 0 の本文を受け付けない。 */
+  hasEmptyContent: boolean;
+  /** 本文が空でなく、すべての参照画像が過不足なく解決されたかどうかの真偽値。 */
   isReadyToPublish: boolean;
 }
 
@@ -128,6 +132,9 @@ export function useMarkdownReconcile(
         if (isCancelled) {
           return;
         }
+        if (parsed.isParseFailed) {
+          throw new Error('本文の解析に失敗。');
+        }
 
         // 仮想ファイルマップとの突合処理。
         const recon = reconcileAssets(parsed.imageRefs, assetFiles, {
@@ -215,8 +222,18 @@ export function useMarkdownReconcile(
       outcome.source.assetFiles !== assetFiles ||
       outcome.source.selections !== selections);
 
+  const hasParseFailed =
+    markdownFile !== null && !isResolving && outcome?.result === null;
+  // 読み込んだ本文で判定する。BOM だけのファイルは、読み込むと空になる。
+  // 添付の追加などで照合をやり直す間も、同じ本文の判定は保つ。
+  const hasEmptyContent =
+    markdownFile !== null &&
+    outcome?.source.markdownFile === markdownFile &&
+    result?.markdownContent === '';
+
   const isReadyToPublish =
     !isResolving &&
+    !hasEmptyContent &&
     markdownFile !== null &&
     reconciliation !== null &&
     !assessPublishFiles(parsedFiles, reconciliation).hasBlockingIssues &&
@@ -229,6 +246,8 @@ export function useMarkdownReconcile(
     previewUrlMap: result?.previewUrlMap ?? EMPTY_URL_MAP,
     previewMarkdown: result?.previewMarkdown ?? '',
     isResolving,
+    hasParseFailed,
+    hasEmptyContent,
     isReadyToPublish,
   };
 }
