@@ -60,3 +60,20 @@ describe('ヘッダーの項目名 (`Header.astro` の描画)', () => {
     expect(link?.[1].trim()).toBe('設定');
   });
 });
+
+describe('狭い画面のヘッダー (`Header.astro` の描画)', () => {
+  it('374px 以下ではロゴの文字を画面から隠し、リンクの読み上げ名として残す。', async () => {
+    const renderers = await loadRenderers([getContainerRenderer()]);
+    const container = await AstroContainer.create({ renderers });
+    const html = await container.renderToString(Header);
+    const link = /<a\b[^>]*href="\/"[^>]*>([\s\S]*?)<\/a>/.exec(html)?.[1];
+    const name = /<span\b[^>]*class="([^"]*)"[^>]*>\s*patto-md\s*<\/span>/.exec(
+      link ?? '',
+    );
+    expect(name).not.toBeNull();
+    // `hidden` は読み上げからも消えるため、`sr-only` で隠す。
+    expect(name?.[1].split(' ')).toContain('max-[375px]:sr-only');
+    expect(name?.[1].split(' ')).not.toContain('max-[375px]:hidden');
+    expect(name?.[0]).not.toContain('aria-hidden');
+  });
+});
