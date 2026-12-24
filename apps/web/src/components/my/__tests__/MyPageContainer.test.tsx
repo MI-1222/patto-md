@@ -200,11 +200,11 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     expect(authMeCallCount).toBe(0);
   });
 
-  /** 表示名とログアウトの欄の見出し。 */
+  /** 画面の欄の見出し (`h2`)。 */
   const headings = () =>
     Array.from(container.querySelectorAll('h2')).map((h2) => h2.textContent);
 
-  it('静的な画面でログイン済みなら、ログイン状態を 1 回だけ取得し、3 つの欄を出す。', async () => {
+  it('静的な画面でログイン済みなら、ログイン状態を 1 回だけ取得し、アカウント、トークン、表示名、ログアウトの順に出す。', async () => {
     window.history.replaceState(null, '', '/my?tab=tokens');
     const user: AuthUser = {
       provider: 'github',
@@ -225,16 +225,40 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
       root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
     });
 
-    expect(headings()).toEqual(
-      expect.arrayContaining(['表示名', 'ログアウト']),
-    );
-    expect(container.textContent).toContain('APIトークン設定 (PAT)');
-    expect(container.textContent).not.toContain('でログイン');
+    expect(headings()).toEqual([
+      'アカウント',
+      'APIトークン設定 (PAT)',
+      '表示名',
+      'ログアウト',
+    ]);
+    const account = container.querySelector('section');
+    expect(account?.textContent).toContain('Logged-in Dev');
+    expect(account?.textContent).toContain('GitHubでログイン中');
     expect(
       fetchMock.mock.calls.filter(([url]) =>
         String(url).includes('/api/auth/me'),
       ),
     ).toHaveLength(1);
+  });
+
+  it('Discord で入った場合は、アカウントの欄に Discord と示す。', async () => {
+    await act(async () => {
+      root.render(
+        <MyPageContainer
+          apiBaseUrl="http://localhost:8787"
+          initialUser={{
+            provider: 'discord',
+            providerUserId: '1',
+            username: 'discord-user',
+            avatarUrl: null,
+          }}
+        />,
+      );
+    });
+
+    expect(container.querySelector('section')?.textContent).toBe(
+      'アカウントdiscord-userDiscordでログイン中',
+    );
   });
 
   it('ログイン状態が分かるまでは、読み込み中の表示だけにする。', async () => {

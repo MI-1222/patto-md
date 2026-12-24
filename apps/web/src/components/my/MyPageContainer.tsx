@@ -3,6 +3,7 @@ import type { AuthUser } from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import { TokenLoginPrompt, UserTokensContainer } from '../tokens';
+import { AccountSection } from './AccountSection';
 import { LogoutSection } from './LogoutSection';
 import { ProfileSection } from './ProfileSection';
 import { buildLegacyMyRedirect } from '../../lib/documents/listUrl';
@@ -28,7 +29,8 @@ type AuthState =
 /**
  * 設定画面のコンポーネント。
  *
- * 同時編集で見せる表示名の編集と、外部連携用のAPIトークン(PAT)の発行・管理、ログアウトを提供する。
+ * ログイン中のアカウント、外部連携用のAPIトークン(PAT)の発行・管理、同時編集で見せる表示名の編集、ログアウトを
+ * この順に並べる。
  * 自分の文書の一覧は、文書一覧画面(`/documents?mine=1`)が担う。
  * 旧 `/my`(マイドキュメント)のリンクとブックマークは、ブラウザで文書一覧画面へ転送する
  * (トークン管理の `tab=tokens` は転送しない)。ブラウザだけで描画する前提である。
@@ -87,7 +89,7 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
               設定
             </h1>
             <p className="mt-1 text-xs text-neutral-400">
-              表示名と、外部連携用のAPIトークン(PAT)の設定。
+              外部連携用のAPIトークン(PAT)と、表示名の設定。
             </p>
           </div>
 
@@ -125,11 +127,12 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
       {auth.phase === 'ready' &&
         (auth.user ? (
           <>
-            <ProfileSection apiBaseUrl={apiBaseUrl} />
+            <AccountSection user={auth.user} />
             <UserTokensContainer
               apiBaseUrl={apiBaseUrl}
               initialUser={auth.user}
             />
+            <ProfileSection apiBaseUrl={apiBaseUrl} />
             <LogoutSection apiBaseUrl={apiBaseUrl} initialUser={auth.user} />
           </>
         ) : (

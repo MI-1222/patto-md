@@ -1,12 +1,13 @@
 # components/my
 
-設定 (`/my`) の画面です。同時編集で使う表示名の編集、外部連携用のパーソナルアクセストークン (PAT) の管理、ログアウトをまとめます。
+設定 (`/my`) の画面です。ログイン中のアカウント、外部連携用のパーソナルアクセストークン (PAT) の管理、同時編集で使う表示名の編集、ログアウトをこの順に並べます。
 
 ## ファイル
 
 | ファイル              | 内容                                                    |
 | :-------------------- | :------------------------------------------------------ |
 | `MyPageContainer.tsx` | 画面の構成、ログイン状態の確認、旧 `/my` のリンクの転送 |
+| `AccountSection.tsx`  | ログイン中のアカウント名と、ログインに使ったサービス    |
 | `ProfileSection.tsx`  | 表示名の編集と保存                                      |
 | `LogoutSection.tsx`   | この端末のログアウト                                    |
 | `index.ts`            | `MyPageContainer` の再エクスポート                      |
@@ -20,6 +21,7 @@ flowchart LR
   Page["pages/my/index.astro"]:::ext
   Index["index.ts"]:::own
   Container["MyPageContainer"]:::own
+  Account["AccountSection"]:::own
   Profile["ProfileSection"]:::own
   Logout["LogoutSection"]:::own
   Tokens["tokens/"]:::ext
@@ -27,6 +29,7 @@ flowchart LR
 
   Page --> Index
   Index --> Container
+  Container --> Account
   Container --> Profile
   Container --> Logout
   Container --> Tokens
@@ -40,6 +43,8 @@ flowchart LR
 
 ## 担当する範囲
 
+- ログイン状態の確認と、失敗したときの再試行
+- ログイン中のアカウントの表示
 - 表示名の取得、検査、保存、消去
 - ログアウトの操作
 

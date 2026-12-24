@@ -22,19 +22,19 @@ Web のソースコードです。`pages/` が URL ごとの画面、`components
 
 ### pages/ の画面と URL
 
-| URL                              | ファイル                                   | 配信                  | 画面                                                                                                       |
-| :------------------------------- | :----------------------------------------- | :-------------------- | :--------------------------------------------------------------------------------------------------------- |
-| `/`                              | `index.astro`                              | 静的                  | 公開の画面 (ドラッグ&ドロップ)                                                                             |
-| `/documents`                     | `documents/index.astro`                    | 静的                  | 公開の文書と自分の文書 (`?mine=1`) の一覧                                                                  |
-| `/my?tab=tokens`                 | `my/index.astro`                           | 静的                  | 設定 (表示名、API トークン、ログアウト)。`tab=tokens` が無い URL は、ブラウザで `/documents?mine=1` へ転送 |
-| `/migrate`                       | `migrate.astro`                            | 静的                  | ブラウザに保存した情報を、正規のオリジンへ移す画面                                                         |
-| `/p/:id`                         | `p/[id]/index.astro`                       | SSR または静的な HTML | 文書の閲覧                                                                                                 |
-| `/p/:id/edit`                    | `p/[id]/edit.astro`                        | SSR                   | 文書の編集                                                                                                 |
-| `/p/:id/collab`                  | `p/[id]/collab.astro`                      | SSR                   | 同時編集                                                                                                   |
-| `/f/:slug`                       | `f/[slug].astro`                           | SSR または静的な HTML | フォルダのページ。別名の URL は正規の slug へ 301 で転送                                                   |
-| `/api/assets/*`                  | `api/assets/[...path].ts`                  | SSR                   | 添付の配信を API へ中継 (認証情報は転送しない)                                                             |
-| `/viewer-shell`、`/folder-shell` | `viewer-shell.astro`、`folder-shell.astro` | 静的                  | Worker がメタタグを差し込んで返す HTML                                                                     |
-| 404、500                         | `404.astro`、`500.astro`                   | 静的                  | エラーの画面                                                                                               |
+| URL                              | ファイル                                   | 配信                  | 画面                                                                                                                   |
+| :------------------------------- | :----------------------------------------- | :-------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| `/`                              | `index.astro`                              | 静的                  | 公開の画面 (ドラッグ&ドロップ)                                                                                         |
+| `/documents`                     | `documents/index.astro`                    | 静的                  | 公開の文書と自分の文書 (`?mine=1`) の一覧                                                                              |
+| `/my?tab=tokens`                 | `my/index.astro`                           | 静的                  | 設定 (アカウント、API トークン、表示名、ログアウト)。`tab=tokens` が無い URL は、ブラウザで `/documents?mine=1` へ転送 |
+| `/migrate`                       | `migrate.astro`                            | 静的                  | ブラウザに保存した情報を、正規のオリジンへ移す画面                                                                     |
+| `/p/:id`                         | `p/[id]/index.astro`                       | SSR または静的な HTML | 文書の閲覧                                                                                                             |
+| `/p/:id/edit`                    | `p/[id]/edit.astro`                        | SSR                   | 文書の編集                                                                                                             |
+| `/p/:id/collab`                  | `p/[id]/collab.astro`                      | SSR                   | 同時編集                                                                                                               |
+| `/f/:slug`                       | `f/[slug].astro`                           | SSR または静的な HTML | フォルダのページ。別名の URL は正規の slug へ 301 で転送                                                               |
+| `/api/assets/*`                  | `api/assets/[...path].ts`                  | SSR                   | 添付の配信を API へ中継 (認証情報は転送しない)                                                                         |
+| `/viewer-shell`、`/folder-shell` | `viewer-shell.astro`、`folder-shell.astro` | 静的                  | Worker がメタタグを差し込んで返す HTML                                                                                 |
+| 404、500                         | `404.astro`、`500.astro`                   | 静的                  | エラーの画面                                                                                                           |
 
 環境変数 `VIEWER_SHELL` が `1` の場合の GET の要求では、`/p/:id` と `/f/:slug` を、Worker が静的な HTML にメタタグを差し込んで返します。この経路で扱えない場合は、SSR のページが応答します。
 

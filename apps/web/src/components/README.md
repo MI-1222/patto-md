@@ -15,7 +15,7 @@ Web アプリの画面を組み立てるコンポーネントと、画面の状�
 | [`editor/`](editor/README.md)                   | 文書の編集画面                                         |
 | [`folders/`](folders/README.md)                 | フォルダのページ                                       |
 | [`mermaid/`](mermaid/README.md)                 | Mermaid の図を描画する React コンポーネント            |
-| [`my/`](my/README.md)                           | 設定 (表示名、API トークン、ログアウト)                |
+| [`my/`](my/README.md)                           | 設定 (アカウント、API トークン、表示名、ログアウト)    |
 | [`revisions/`](revisions/README.md)             | 変更履歴の一覧、差分、保存の設定                       |
 | [`svg/`](svg/README.md)                         | アイコンとロゴ                                         |
 | [`tags/`](tags/README.md)                       | タグの絞り込み、入力候補、削除の確認                   |
