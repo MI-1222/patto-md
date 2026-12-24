@@ -30,6 +30,7 @@ import { resolveDocumentOgp } from '../../../lib/ogp';
 import {
   DocumentControls,
   DocumentHeading,
+  DocumentOutline,
   FolderUnlockCard,
   PasscodeUnlockCard,
   PublishedNotice,
@@ -171,6 +172,7 @@ const articleClass = VIEWER_ARTICLE_CLASS;
       />
       <DocumentHeading title={doc.title} folder={doc.folder} />
       <DocumentControls client:load {...toDocumentControlsProps(doc)} />
+      <DocumentOutline client:load />
       {/* 本文は、React の部品の slot に入れない (理由は `lib/viewer/viewerLayout.ts`)。 */}
       <div id={DOCUMENT_BODY_CONTAINER_ID} class:list={VIEWER_BODY_CLASS}>
         {renderInBrowser ? (

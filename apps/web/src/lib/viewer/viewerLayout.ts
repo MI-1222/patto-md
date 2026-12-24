@@ -17,8 +17,9 @@ export const VIEWER_WIDTH_CLASS = 'max-w-[43rem]';
 /**
  * 画面全体の幅と余白。題名、操作、本文、通報の左右の余白は、この要素だけが持つ。
  * 読み物の幅の制限は画面向けのため、印刷では 896px まで使う。
+ * 幅の広い画面の横の目次を、この要素を基準に右へ置くため、`relative` にする。
  */
-export const VIEWER_CONTAINER_CLASS = `mx-auto ${VIEWER_WIDTH_CLASS} px-4 py-6 sm:px-6 sm:py-8 print:max-w-4xl print:p-0`;
+export const VIEWER_CONTAINER_CLASS = `relative mx-auto ${VIEWER_WIDTH_CLASS} px-4 py-6 sm:px-6 sm:py-8 print:max-w-4xl print:p-0`;
 
 /** 本文を包む要素。上の線で、題名と操作の領域から区切る。 */
 export const VIEWER_BODY_CLASS =

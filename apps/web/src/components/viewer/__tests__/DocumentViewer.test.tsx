@@ -62,6 +62,10 @@ vi.mock('../../revisions/DocumentViewTabs', () => ({
     </div>
   ),
 }));
+vi.mock('../DocumentOutline', () => ({
+  DocumentOutline: () => <div data-testid="outline" />,
+}));
+
 vi.mock('../ReportModal', () => ({
   ReportModal: (props: { documentId: string }) => (
     <div data-testid="report">{props.documentId}</div>
@@ -389,6 +393,10 @@ describe('文書の閲覧画面', () => {
     expect(body?.className).toBe(VIEWER_BODY_CLASS);
     expect(body?.parentElement?.className).toBe(VIEWER_CONTAINER_CLASS);
     expect(body?.nextElementSibling?.className).toBe(VIEWER_FOOTER_CLASS);
+    // 目次は、本文の前に置く。
+    expect(body?.previousElementSibling?.getAttribute('data-testid')).toBe(
+      'outline',
+    );
     // 「本文の後へ」のリンクの移動先。
     const skip = container.querySelector('a[href="#PattoMd-after-body"]');
     expect(skip).not.toBeNull();

@@ -372,6 +372,7 @@ describe('文書の閲覧ページ (/p/:id) の画面の並び', () => {
     const positions = [
       html.indexOf('<h1'),
       html.indexOf('component-export="DocumentControls"'),
+      html.indexOf('component-export="DocumentOutline"'),
       html.indexOf('id="document-body"'),
       html.indexOf('<article'),
       html.indexOf('component-export="ReportModal"'),

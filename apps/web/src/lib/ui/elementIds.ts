@@ -35,6 +35,9 @@ export const DOCUMENT_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}document-title`;
 /** 閲覧ページの「アカウントに保存」のモーダルの見出しの ID。`aria-labelledby` から参照する。 */
 export const LOGIN_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}login-modal-title`;
 
+/** 閲覧ページの横の目次の `<nav>` の ID。開閉のボタンが `aria-controls` で参照する。 */
+export const OUTLINE_SIDE_NAV_ID = `${APP_ELEMENT_ID_PREFIX}outline-side`;
+
 /** 通報モーダルの見出しの ID。`aria-labelledby` から参照する。 */
 export const REPORT_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}report-modal-title`;
 

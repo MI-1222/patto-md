@@ -43,6 +43,7 @@ import {
 import { DocumentControls, toDocumentControlsProps } from './DocumentControls';
 import { DocumentHeading } from './DocumentHeading';
 import { FolderUnlockCard } from './FolderUnlockCard';
+import { DocumentOutline } from './DocumentOutline';
 import { PasscodeUnlockCard } from './PasscodeUnlockCard';
 import { PublishedNotice } from './PublishedNotice';
 import { ReportModal } from './ReportModal';
@@ -161,6 +162,7 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
       <PublishedNotice documentId={doc.id} isAnonymous={!doc.ownerUserId} />
       <DocumentHeading title={doc.title} folder={doc.folder} />
       <DocumentControls {...toDocumentControlsProps(doc)} />
+      <DocumentOutline />
       <div id={DOCUMENT_BODY_CONTAINER_ID} className={VIEWER_BODY_CLASS}>
         <article
           ref={articleRef}

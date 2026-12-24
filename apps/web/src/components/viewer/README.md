@@ -1,6 +1,6 @@
 # components/viewer
 
-文書の閲覧ページ (`/p/:id`) の部品です。見出し、操作バー、パスコードの解除、通報と、静的な HTML の中で閲覧画面を組み立てる `DocumentViewer` を持ちます。
+文書の閲覧ページ (`/p/:id`) の部品です。見出し、目次、操作バー、パスコードの解除、通報と、静的な HTML の中で閲覧画面を組み立てる `DocumentViewer` を持ちます。
 
 ## ファイル
 
@@ -11,6 +11,9 @@
 | `PublishedNotice.tsx`     | 公開した直後の 1 回だけ出す案内。共有用と管理用の URL のコピー          |
 | `DocumentControls.tsx`    | 操作バーとタブをまとめた island と、文書の応答からの `props` の作成     |
 | `PinnedTitleBar.tsx`      | 題名が画面の外へ出た後に、ヘッダーの下へ題名を固定するバー              |
+| `DocumentOutline.tsx`     | 幅 1280px 以上で本文の右に出る目次                                      |
+| `OutlineList.tsx`         | 目次の項目の一覧                                                        |
+| `useDocumentOutline.ts`   | 本文の変化に合わせた目次の取り直し                                      |
 | `SkipBodyLink.tsx`        | 本文を飛ばして後ろの欄へ移る、キーボード向けのリンク                    |
 | `DocumentActionBar.tsx`   | URL のコピー、「ダウンロード」、権限に応じた「編集」と「⋯」の操作       |
 | `PasscodeUnlockCard.tsx`  | 保護された文書のパスコードの解除                                        |
@@ -40,6 +43,7 @@ flowchart LR
   Unlock["PasscodeUnlockCard"]:::own
   Folder["FolderUnlockCard"]:::own
   Report["ReportModal"]:::own
+  Outline["DocumentOutline"]:::own
   Published["PublishedNotice"]:::own
   Revisions["revisions/"]:::ext
   Actions["documentActions/"]:::ext
@@ -55,6 +59,9 @@ flowchart LR
   Index --> Folder
   Index --> Report
   Index --> Published
+  Index --> Outline
+  Viewer --> Outline
+  Outline -. "本文の DOM を読む" .-> Layout
   Viewer --> Published
   ShellPage --> Viewer
   Viewer --> Layout
