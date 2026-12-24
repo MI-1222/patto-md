@@ -60,36 +60,20 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       },
     ];
 
-    it('トークンが0件の場合に空状態案内と新規発行ボタンを表示する。', async () => {
-      const onCreateClick = vi.fn();
-      const onDeleteToken = vi.fn();
-
+    it('トークンが0件の場合は空状態の案内だけを出し、発行のボタンは持たない。', async () => {
       await act(async () => {
         root.render(
-          <TokenList
-            tokens={[]}
-            onDeleteToken={onDeleteToken}
-            onCreateClick={onCreateClick}
-            isDeletingId={null}
-          />,
+          <TokenList tokens={[]} onDeleteToken={vi.fn()} isDeletingId={null} />,
         );
       });
 
       expect(container.textContent).toContain(
         'パーソナルアクセストークンは未発行です。',
       );
-      const button = container.querySelector('button');
-      expect(button).not.toBeNull();
-      expect(button?.textContent).toContain('新規トークンを発行');
-
-      await act(async () => {
-        button?.click();
-      });
-      expect(onCreateClick).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('button')).toBeNull();
     });
 
     it('発行済みトークンの一覧情報(名前、マスク、スコープ、期限)が正しく描画される。', async () => {
-      const onCreateClick = vi.fn();
       const onDeleteToken = vi.fn();
 
       await act(async () => {
@@ -97,7 +81,6 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
           <TokenList
             tokens={mockTokens}
             onDeleteToken={onDeleteToken}
-            onCreateClick={onCreateClick}
             isDeletingId={null}
           />,
         );
@@ -141,7 +124,6 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
           <TokenList
             tokens={expiringTokens}
             onDeleteToken={vi.fn()}
-            onCreateClick={vi.fn()}
             isDeletingId={null}
           />,
         );
@@ -157,7 +139,6 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
           <TokenList
             tokens={mockTokens}
             onDeleteToken={vi.fn()}
-            onCreateClick={vi.fn()}
             isDeletingId={null}
           />,
         );
@@ -180,7 +161,6 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
           <TokenList
             tokens={mockTokens}
             onDeleteToken={vi.fn()}
-            onCreateClick={vi.fn()}
             isDeletingId={null}
           />,
         );
@@ -207,7 +187,6 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
     });
 
     it('失効ボタンをクリックすると行内にインライン確認UIが展開され、失効できる。', async () => {
-      const onCreateClick = vi.fn();
       const onDeleteToken = vi.fn().mockResolvedValue(undefined);
 
       await act(async () => {
@@ -215,7 +194,6 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
           <TokenList
             tokens={mockTokens}
             onDeleteToken={onDeleteToken}
-            onCreateClick={onCreateClick}
             isDeletingId={null}
           />,
         );
@@ -858,6 +836,35 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       );
       expect(container.textContent).not.toContain('再ログイン');
       expect(container.textContent).toContain('再試行');
+    });
+
+    it('トークンが無いときも、発行のボタンは 1 つだけ出す。', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ tokens: [] }),
+        } as unknown as Response),
+      );
+
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+
+      expect(container.textContent).toContain(
+        'パーソナルアクセストークンは未発行です。',
+      );
+      expect(
+        Array.from(container.querySelectorAll('button')).filter((button) =>
+          button.textContent?.includes('新規トークンを発行'),
+        ),
+      ).toHaveLength(1);
     });
 
     it('発行すると平文の表示へ切り替わり、背景を不活性にしたまま、閉じると発行のボタンへフォーカスを戻す。', async () => {

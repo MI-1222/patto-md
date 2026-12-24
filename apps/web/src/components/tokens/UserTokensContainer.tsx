@@ -243,7 +243,6 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
         <TokenList
           tokens={tokens}
           onDeleteToken={handleDeleteToken}
-          onCreateClick={() => setIsCreateOpen(true)}
           isDeletingId={isDeletingId}
         />
       ) : null}

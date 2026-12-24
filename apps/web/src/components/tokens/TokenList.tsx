@@ -9,8 +9,6 @@ export interface TokenListProps {
   tokens: UserApiTokenItem[];
   /** トークン失効処理ハンドラー。 */
   onDeleteToken: (tokenId: string) => Promise<void>;
-  /** 新規発行モーダル表示ハンドラー。 */
-  onCreateClick: () => void;
   /** 現在失効処理中のトークンID(未処理時は `null`)。 */
   isDeletingId: string | null;
 }
@@ -99,11 +97,11 @@ function getScopeBadge(scope: TokenScope): {
  * 発行済みパーソナルアクセストークン一覧を表示するコンポーネント。
  *
  * デスクトップテーブルとモバイルカードの両方に対応し、行内での失効確認を提供する。
+ * 発行のボタンは持たない。空のときも、呼び出し側の見出しのボタンから発行する。
  */
 export const TokenList: React.FC<TokenListProps> = ({
   tokens,
   onDeleteToken,
-  onCreateClick,
   isDeletingId,
 }) => {
   const [confirmingTokenId, setConfirmingTokenId] = useState<string | null>(
@@ -122,13 +120,6 @@ export const TokenList: React.FC<TokenListProps> = ({
         <p className="mt-1 max-w-md text-xs text-neutral-400">
           CLIツールや外部スクリプト、AIエージェントからTurnstileボット認証なしでドキュメントを公開・更新するためのトークンを発行できます。
         </p>
-        <button
-          type="button"
-          onClick={onCreateClick}
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none"
-        >
-          ＋ 新規トークンを発行
-        </button>
       </div>
     );
   }
