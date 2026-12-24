@@ -187,6 +187,15 @@ code[class*='language-'] {
   line-height: 1.5;
 }
 
+/*
+ * `prose` は行内コードの前後にバッククォートを足すため、消す。行内コードは背景色で区別する。
+ * `prose` の規則に勝つよう、レイヤーの外に置く。
+ */
+.prose code::before,
+.prose code::after {
+  content: none;
+}
+
 .token.comment,
 .token.prolog,
 .token.doctype,
@@ -635,11 +644,6 @@ h6.line-highlight {
     background: transparent;
     padding: 0;
     color: #24292f;
-  }
-
-  pre code::before,
-  pre code::after {
-    content: none;
   }
 
   .line-number {

@@ -270,6 +270,29 @@ describe('全体のスタイル (`global.css`)', () => {
   });
 });
 
+describe('行内コードのスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  it('`prose` が行内コードの前後に足すバッククォートを消す。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose code::before'),
+    );
+
+    expect(rule?.selectors).toContain('.prose code::after');
+    expect(rule?.declarations).toContain('content: none');
+  });
+
+  it('`prose` の規則に勝つよう、バッククォートを消す規則をレイヤーの外に置く。', () => {
+    const index = css.indexOf('.prose code::before');
+    expect(index).toBeGreaterThanOrEqual(0);
+    const before = css.slice(0, index);
+    const depth =
+      (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+
+    expect(depth).toBe(0);
+  });
+});
+
 describe('数式のスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 
