@@ -188,7 +188,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
             投稿受付中
           </li>
         )}
-        <li className="text-neutral-500">{describeFolderCounts(selected)}</li>
+        <li className="text-fg-subtle">{describeFolderCounts(selected)}</li>
       </ul>
     </header>
   );

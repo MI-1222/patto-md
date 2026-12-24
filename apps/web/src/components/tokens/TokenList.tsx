@@ -160,7 +160,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                       <div className="font-semibold text-neutral-100">
                         {token.name}
                       </div>
-                      <div className="text-[11px] text-neutral-500">
+                      <div className="text-[11px] text-fg-subtle">
                         作成: {formatRelativeTime(token.createdAt)}
                       </div>
                     </td>
@@ -367,7 +367,7 @@ export const TokenList: React.FC<TokenListProps> = ({
         })}
       </div>
 
-      <p className="text-[11px] text-neutral-500">
+      <p className="text-[11px] text-fg-subtle">
         ※
         最終利用日時はデータベース書き込み負荷軽減のため、最大5分程度の更新遅延があります。
       </p>

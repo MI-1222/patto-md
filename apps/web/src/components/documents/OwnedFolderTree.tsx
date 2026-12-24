@@ -55,7 +55,7 @@ export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
       </button>
 
       {status === 'loading' && (
-        <p className="px-2 py-1.5 text-neutral-500">読み込み中...</p>
+        <p className="px-2 py-1.5 text-fg-subtle">読み込み中...</p>
       )}
 
       {status === 'error' && (
@@ -72,9 +72,7 @@ export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
       )}
 
       {status === 'loaded' && rows.length === 0 && (
-        <p className="px-2 py-1.5 text-neutral-500">
-          フォルダはまだありません。
-        </p>
+        <p className="px-2 py-1.5 text-fg-subtle">フォルダはまだありません。</p>
       )}
 
       {rows.length > 0 && (
@@ -117,7 +115,7 @@ export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
                   <FolderIcon className="size-3.5 shrink-0 text-neutral-500" />
                   <span className="min-w-0 flex-1 truncate">{row.title}</span>
                   <span
-                    className="shrink-0 font-mono text-[11px] text-neutral-500"
+                    className="shrink-0 font-mono text-[11px] text-fg-subtle"
                     title="このフォルダの、公開中で期限内の文書の数です。ほかの投稿者の文書を含み、期限が切れた自分の文書は数えないため、一覧の件数と合わない場合があります。"
                   >
                     {row.documentCount}

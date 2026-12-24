@@ -171,7 +171,7 @@ function AssetRow({
           <p className="truncate font-mono text-neutral-200">
             {asset.relativePath}
           </p>
-          <div className="flex items-center gap-2 text-[11px] text-neutral-500">
+          <div className="flex items-center gap-2 text-[11px] text-fg-subtle">
             <span>{formatFileSize(asset.file.size)}</span>
             {isResolved && (
               <span className="inline-flex items-center gap-1 text-emerald-400">
@@ -204,7 +204,7 @@ function AssetRow({
               </span>
             )}
             {isUnused && (
-              <span className="text-neutral-500">(本文未参照・除外)</span>
+              <span className="text-fg-subtle">(本文未参照・除外)</span>
             )}
           </div>
         </div>

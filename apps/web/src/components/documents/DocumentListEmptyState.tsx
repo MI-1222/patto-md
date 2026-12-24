@@ -110,13 +110,13 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
           絞り込みを解除
         </button>
       ) : isFolderActive ? (
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-fg-subtle">
           {includesDescendants
             ? 'このフォルダと、子孫のフォルダのどちらにも文書がありません。'
             : '子フォルダの文書は、「子孫のフォルダも含める」で表示できます。'}
         </p>
       ) : (
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-fg-subtle">
           {isMine
             ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
             : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
@@ -124,7 +124,7 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
       )}
       {isMine && !isFolderActive && !isExpiryActive && (
         <>
-          <p className="mt-1 text-xs text-neutral-500">
+          <p className="mt-1 text-xs text-fg-subtle">
             {isSignedIn
               ? 'アカウントに保存した文書が表示されます。'
               : '※ 投稿履歴はこのブラウザのローカルストレージに保存されます。端末やブラウザを変更すると表示されません。'}
@@ -179,7 +179,7 @@ export function NoSearchMatch({ query, onClear }: NoSearchMatchProps) {
       <p className="text-sm font-medium text-neutral-300">
         このページには、一致する文書がありません。
       </p>
-      <p className="mt-1 text-xs text-neutral-500">
+      <p className="mt-1 text-xs text-fg-subtle">
         「{query}」の絞り込みは、表示中のページだけが対象です。
       </p>
       <button

@@ -538,7 +538,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             readOnly={isEditingLocked}
             maxLength={MAX_TITLE_LENGTH}
             placeholder="ドキュメントのタイトルを入力..."
-            className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-xl font-bold text-neutral-100 placeholder-neutral-500 focus:border-blue-500 focus:outline-none"
+            className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-xl font-bold text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
           />
         </div>
 
@@ -724,7 +724,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             >
               Markdown本文
             </label>
-            <span className="text-xs text-neutral-500">
+            <span className="text-xs text-fg-subtle">
               {markdownContent.length} 文字
             </span>
           </div>
@@ -736,7 +736,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             onChange={(e) => setMarkdownContent(e.target.value)}
             readOnly={isEditingLocked}
             rows={18}
-            className="w-full resize-y rounded-xl border border-neutral-800 bg-neutral-950 p-4 font-mono text-sm leading-relaxed text-neutral-200 placeholder-neutral-600 focus:border-blue-500 focus:outline-none"
+            className="w-full resize-y rounded-xl border border-neutral-800 bg-neutral-950 p-4 font-mono text-sm leading-relaxed text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
             placeholder="Markdownを入力..."
           />
 
@@ -760,7 +760,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             <p className="mt-2 text-xs font-medium text-neutral-300">
               追加する画像をドラッグ＆ドロップ、またはクリックして選択
             </p>
-            <p className="mt-1 text-xs text-neutral-500">
+            <p className="mt-1 text-xs text-fg-subtle">
               PNG, JPEG, WebP, GIF, SVG (合計最大30MB)
             </p>
           </div>

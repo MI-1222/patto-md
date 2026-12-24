@@ -108,7 +108,7 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
         </button>
 
         {selectedCount === 0 ? (
-          <span className="text-neutral-500">
+          <span className="text-fg-subtle">
             文書のアイコンを押すと、まとめて操作できます。
           </span>
         ) : (
@@ -157,7 +157,7 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
       </div>
 
       {selectedCount > 0 && !canManage && (
-        <p className="text-[11px] text-neutral-500">{manageDisabledReason}</p>
+        <p className="text-[11px] text-fg-subtle">{manageDisabledReason}</p>
       )}
 
       {notice !== null && (

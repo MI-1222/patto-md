@@ -8,7 +8,7 @@
 
 /** フォルダの作成と設定の入力欄。 */
 export const FOLDER_FORM_INPUT_CLASS =
-  'mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none';
+  'mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none';
 
 /** フォームの確定のボタン。 */
 export const FOLDER_FORM_PRIMARY_BUTTON_CLASS =

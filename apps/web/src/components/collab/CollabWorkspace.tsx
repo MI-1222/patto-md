@@ -327,17 +327,17 @@ export function CollabWorkspace({
           }`}
         >
           <section>
-            <h2 className="mb-2 text-xs font-semibold tracking-wider text-neutral-500">
+            <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
               参加者 ({peers.length})
             </h2>
             <PeerList peers={peers} />
           </section>
           {!viewOnlyDevice && (
             <section>
-              <h2 className="mb-2 text-xs font-semibold tracking-wider text-neutral-500">
+              <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
                 画像
               </h2>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-fg-subtle">
                 本文へ、画像の貼り付けやドロップで挿入できます。アップロードが済んでから、参照が入ります。
               </p>
               {imageUpload.pending > 0 && (
@@ -381,10 +381,10 @@ export function CollabWorkspace({
             </section>
           )}
           <section>
-            <h2 className="mb-2 text-xs font-semibold tracking-wider text-neutral-500">
+            <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
               この文書
             </h2>
-            <ul className="list-disc space-y-1 pl-4 text-xs text-neutral-500">
+            <ul className="list-disc space-y-1 pl-4 text-xs text-fg-subtle">
               <li>内容は、編集の後に自動で保存されます</li>
               <li>{revisionNotes.headline}</li>
               <li>CLI や MCP からの更新は、この間は断られます</li>
@@ -406,7 +406,7 @@ export function CollabWorkspace({
             {session ? (
               <Suspense
                 fallback={
-                  <p role="status" className="p-4 text-sm text-neutral-500">
+                  <p role="status" className="p-4 text-sm text-fg-subtle">
                     エディタを読み込んでいます。
                   </p>
                 }
@@ -429,7 +429,7 @@ export function CollabWorkspace({
             >
               {previewVisible ? 'プレビューを隠す' : 'プレビューを表示'}
             </button>
-            <span className="text-xs text-neutral-500">
+            <span className="text-xs text-fg-subtle">
               他の人のカーソルには、名前が出ます。
             </span>
           </div>

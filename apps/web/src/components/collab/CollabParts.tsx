@@ -117,7 +117,7 @@ export function PeerList({ peers }: { peers: CollabPeer[] }) {
             {peer.name}
           </span>
           {peer.isSelf && (
-            <span className="flex-none text-xs text-neutral-500">あなた</span>
+            <span className="flex-none text-xs text-fg-subtle">あなた</span>
           )}
         </li>
       ))}

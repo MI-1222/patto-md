@@ -29,7 +29,7 @@ export const DocumentList: FC<DocumentListProps> = ({ children }) => (
   <div className={`border-t border-neutral-800 ${LIST_GRID_CLASS}`}>
     <div
       aria-hidden="true"
-      className="hidden border-b border-neutral-800 px-3 text-left text-xs text-neutral-500 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4"
+      className="hidden border-b border-neutral-800 px-3 text-left text-xs text-fg-subtle md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4"
     >
       <span className={HEADER_CELL_CLASS}>タイトル</span>
       <span className={`hidden lg:block ${HEADER_CELL_CLASS}`}>タグ</span>

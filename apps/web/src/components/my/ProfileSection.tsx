@@ -177,7 +177,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               autoComplete="nickname"
               aria-describedby={`${hintId}${trimmedError ? ` ${errorId}` : ''}`}
               aria-invalid={trimmedError !== null}
-              className="min-h-11 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/40 focus:outline-none disabled:opacity-60"
+              className="min-h-11 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-2 focus:ring-blue-500/40 focus:outline-none disabled:opacity-60"
             />
             {trimmedError && (
               <p

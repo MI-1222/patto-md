@@ -137,7 +137,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
         <span
           ref={reportedStatusRef}
           tabIndex={-1}
-          className="inline-flex items-center gap-1.5 text-xs text-neutral-500 focus:outline-none"
+          className="inline-flex items-center gap-1.5 text-xs text-fg-subtle focus:outline-none"
         >
           <CheckIcon className="size-3.5 text-neutral-400" />
           通報を受け付けました
@@ -147,10 +147,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
           ref={openButtonRef}
           type="button"
           onClick={handleOpen}
-          className="group inline-flex items-center gap-1.5 text-xs text-neutral-500 transition-colors hover:text-neutral-300"
+          className="group inline-flex items-center gap-1.5 text-xs text-fg-subtle transition-colors hover:text-neutral-300"
           title="このドキュメントの規約違反を通報する"
         >
-          <FlagIcon className="size-3.5 text-neutral-500 transition-colors group-hover:text-neutral-300" />
+          <FlagIcon className="size-3.5 text-fg-subtle transition-colors group-hover:text-neutral-300" />
           規約違反を通報
         </button>
       )}
@@ -245,9 +245,9 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                     maxLength={MAX_ABUSE_REPORT_DETAILS_LENGTH}
                     rows={3}
                     placeholder="具体的な該当箇所や補足情報があれば入力してください。"
-                    className="mt-1.5 w-full rounded-lg border border-neutral-800 bg-neutral-950 p-2.5 text-xs text-neutral-200 placeholder-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-neutral-800 bg-neutral-950 p-2.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
                   />
-                  <div className="mt-1 text-right text-[10px] text-neutral-500">
+                  <div className="mt-1 text-right text-[10px] text-fg-subtle">
                     {details.length} / {MAX_ABUSE_REPORT_DETAILS_LENGTH}
                   </div>
                 </div>

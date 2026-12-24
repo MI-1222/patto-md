@@ -48,8 +48,8 @@ const highlightStyle = HighlightStyle.define([
   { tag: tags.url, color: '#60a5fa' },
   { tag: tags.monospace, color: '#d4d4d4' },
   { tag: tags.quote, color: 'var(--color-fg-muted)' },
-  { tag: tags.processingInstruction, color: '#737373' },
-  { tag: tags.contentSeparator, color: '#737373' },
+  { tag: tags.processingInstruction, color: 'var(--color-fg-subtle)' },
+  { tag: tags.contentSeparator, color: 'var(--color-fg-subtle)' },
 ]);
 
 /** エディタの見た目。 */

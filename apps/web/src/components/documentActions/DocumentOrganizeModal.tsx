@@ -146,7 +146,7 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
           />
 
           {plan.request === null && destination.isValid && (
-            <p className="text-xs text-neutral-500">変更はありません。</p>
+            <p className="text-xs text-fg-subtle">変更はありません。</p>
           )}
           {submitError !== null && (
             <p role="alert" className="text-sm text-red-400">

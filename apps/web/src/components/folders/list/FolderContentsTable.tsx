@@ -84,7 +84,7 @@ export const FolderContentsTable: FC<FolderContentsTableProps> = ({
       <table className="w-full table-fixed border-collapse text-sm">
         <caption className="sr-only">フォルダの中身</caption>
         <thead>
-          <tr className="border-b border-neutral-800 text-left text-xs text-neutral-500">
+          <tr className="border-b border-neutral-800 text-left text-xs text-fg-subtle">
             <th scope="col" className="py-2 pr-3 font-medium">
               タイトル
             </th>
@@ -116,10 +116,10 @@ export const FolderContentsTable: FC<FolderContentsTableProps> = ({
                   <span className="truncate">{folder.title}</span>
                 </button>
               </td>
-              <td className="hidden py-2 pr-3 text-neutral-600 sm:table-cell">
+              <td className="hidden py-2 pr-3 text-fg-subtle sm:table-cell">
                 -
               </td>
-              <td className="py-2 text-neutral-600">-</td>
+              <td className="py-2 text-fg-subtle">-</td>
             </tr>
           ))}
           {documents.map((document) => {
@@ -151,7 +151,7 @@ export const FolderContentsTable: FC<FolderContentsTableProps> = ({
                       </span>
                     ))}
                     {hiddenCount > 0 && (
-                      <span className="px-1 py-0.5 text-xs text-neutral-500">
+                      <span className="px-1 py-0.5 text-xs text-fg-subtle">
                         ほか {hiddenCount} 件
                       </span>
                     )}
@@ -187,7 +187,7 @@ export const FolderContentsTable: FC<FolderContentsTableProps> = ({
           </div>
         )}
         {isEmpty && (
-          <p className="text-neutral-500">
+          <p className="text-fg-subtle">
             {isFiltered
               ? '絞り込みの条件に一致する文書はありません。'
               : 'このフォルダは空です。'}

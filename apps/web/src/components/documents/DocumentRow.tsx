@@ -282,7 +282,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
                 <a
                   href={buildFolderPath(doc.folder.slug)}
                   title={`フォルダ「${doc.folder.title}」のページを開く`}
-                  className="relative z-10 ml-auto inline-flex max-w-48 shrink-0 items-center gap-1 rounded text-neutral-500 transition-opacity hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within:opacity-100 lg:[@media(hover:hover)]:group-hover:opacity-100"
+                  className="relative z-10 ml-auto inline-flex max-w-48 shrink-0 items-center gap-1 rounded text-fg-subtle transition-opacity hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within:opacity-100 lg:[@media(hover:hover)]:group-hover:opacity-100"
                 >
                   <FolderIcon className="size-3 shrink-0" />
                   <span className="truncate">{doc.folder.title}</span>
@@ -312,7 +312,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
             </span>
           ))}
           {hiddenTagCount > 0 && (
-            <span className="px-1 py-0.5 text-[11px] text-neutral-500">
+            <span className="px-1 py-0.5 text-[11px] text-fg-subtle">
               ほか {hiddenTagCount} 件
             </span>
           )}

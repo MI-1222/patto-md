@@ -278,7 +278,7 @@ export const FolderTree: FC<FolderTreeProps> = ({
           <div
             key={row.key}
             style={{ paddingLeft: paddingLeft + 20 }}
-            className="py-1 pr-2 text-neutral-500"
+            className="py-1 pr-2 text-fg-subtle"
           >
             {row.note === 'loading' && (
               <span role="status">読み込み中です。</span>

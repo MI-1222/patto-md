@@ -91,7 +91,7 @@ export function DropZone({
         </p>
       </div>
 
-      <div className="pointer-events-none mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-neutral-500">
+      <div className="pointer-events-none mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-fg-subtle">
         <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
           .md / .markdown
         </span>

@@ -34,7 +34,7 @@ export interface PublishDestinationFieldsProps {
 
 /** 入力欄の共通のスタイル。 */
 const INPUT_CLASS =
-  'rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+  'rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
  * 公開の画面の、投稿先 (フォルダとタグ) の入力欄。
@@ -135,7 +135,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           </button>
         )}
         {isSignedIn && ownedStatus === 'loading' && (
-          <span className="text-xs text-neutral-500">読み込み中...</span>
+          <span className="text-xs text-fg-subtle">読み込み中...</span>
         )}
         {isSignedIn && ownedStatus === 'error' && (
           <span className="text-xs text-amber-400/90">
@@ -143,7 +143,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           </span>
         )}
         {isSignedIn === false && (
-          <span className="text-xs text-neutral-500">
+          <span className="text-xs text-fg-subtle">
             ログインすると、自分のフォルダを選べます
           </span>
         )}
@@ -181,7 +181,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
         </button>
         <p
           id="destination-reference-help"
-          className="basis-full text-xs text-neutral-500"
+          className="basis-full text-xs text-fg-subtle"
         >
           投稿を受け付けているフォルダを、URLまたは名前 (slug) で指定できます。
         </p>
@@ -249,7 +249,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
         <p
           id="destination-tags-help"
           role={tagResult.error ? 'alert' : undefined}
-          className={`text-xs ${tagResult.error ? 'text-red-400' : 'text-neutral-500'}`}
+          className={`text-xs ${tagResult.error ? 'text-red-400' : 'text-fg-subtle'}`}
         >
           {tagResult.error ??
             tagsHelp ??

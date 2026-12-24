@@ -59,7 +59,7 @@ export function UnclaimedBanner({
                 </a>
               ))}
               {documents.length > PREVIEW_COUNT && (
-                <span className="self-center text-[11px] text-neutral-500">
+                <span className="self-center text-[11px] text-fg-subtle">
                   他 {documents.length - PREVIEW_COUNT} 件
                 </span>
               )}

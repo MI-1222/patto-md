@@ -116,7 +116,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
       )}
 
       {state.status === 'loading' && (
-        <p role="status" className="text-xs text-neutral-500">
+        <p role="status" className="text-xs text-fg-subtle">
           タグの一覧を読み込んでいます。
         </p>
       )}
@@ -164,12 +164,12 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
               />
             </div>
             {isTruncated && (
-              <p className="mt-1 text-[11px] text-neutral-500">
+              <p className="mt-1 text-[11px] text-fg-subtle">
                 件数の多い {MAX_TAG_COUNT_LIMIT}{' '}
                 種類まで表示しています。検索は、表示中のタグの中だけを探します。
               </p>
             )}
-            <p className="mt-1 text-[11px] text-neutral-500">
+            <p className="mt-1 text-[11px] text-fg-subtle">
               一覧と種類数には、公開中で期限内の文書のタグだけを数えます。パスコードで保護された文書や、期限を過ぎた文書にだけあるタグは載りませんが、上限の判定には数えます。
             </p>
           </div>
@@ -221,11 +221,11 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
             }}
             placeholder="タグを探す"
             aria-label="タグを探す"
-            className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
           />
 
           {visible.length === 0 ? (
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-fg-subtle">
               {items.length === 0
                 ? 'このフォルダと子孫の文書に、タグはありません。'
                 : '一致するタグがありません。'}
@@ -239,7 +239,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
                 >
                   <span className="truncate text-neutral-200">{item.tag}</span>
                   <span className="flex shrink-0 items-center gap-3">
-                    <span className="text-neutral-500">{item.count}</span>
+                    <span className="text-fg-subtle">{item.count}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -249,7 +249,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
                       }}
                       disabled={isRemoving}
                       aria-label={`タグ「${item.tag}」を削除`}
-                      className="text-[11px] text-neutral-500 hover:text-red-400 disabled:opacity-40"
+                      className="text-[11px] text-fg-subtle hover:text-red-400 disabled:opacity-40"
                     >
                       削除
                     </button>

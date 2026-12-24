@@ -74,7 +74,7 @@ export function LoginRequiredDialog({ onClose }: LoginRequiredDialogProps) {
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
-            className="text-xs text-neutral-500 hover:text-neutral-300"
+            className="text-xs text-fg-subtle hover:text-neutral-300"
           >
             キャンセル
           </button>

@@ -224,7 +224,7 @@ export function DropZoneContainer() {
             {destination.selectedFolder && (
               <p className="text-emerald-300">
                 投稿先のフォルダ: {destination.selectedFolder.label}
-                <span className="text-neutral-500">
+                <span className="text-fg-subtle">
                   {' '}
                   (ファイルを選ぶと変更できます)
                 </span>

@@ -135,7 +135,7 @@
   height: 1.25rem;
   opacity: 0;
   text-decoration: none !important;
-  color: var(--color-neutral-500);
+  color: var(--color-fg-subtle);
   user-select: none;
   cursor: pointer;
   border-radius: 0.25rem;
@@ -269,7 +269,7 @@ code[class*='language-'],
 .token.prolog,
 .token.doctype,
 .token.cdata {
-  color: var(--color-neutral-500);
+  color: var(--color-fg-subtle);
   font-style: italic;
 }
 
@@ -348,7 +348,7 @@ code[class*='language-'],
   text-align: right;
   margin-right: 1.25rem;
   margin-left: -0.25rem;
-  color: var(--color-neutral-600);
+  color: var(--color-fg-subtle);
   cursor: pointer;
   user-select: none;
   font-family: inherit;
@@ -490,7 +490,7 @@ h6.line-highlight {
 .mermaid-container {
   --pele-bg: transparent;
   --pele-fg: var(--color-heading);
-  --pele-muted: var(--color-neutral-500);
+  --pele-muted: var(--color-fg-subtle);
   --pele-line: var(--color-fg-muted);
   --pele-surface: var(--color-surface);
   --pele-surface-alt: var(--color-surface-strong);
@@ -536,12 +536,11 @@ h6.line-highlight {
   margin: 0;
   border: none;
   background: transparent;
-  color: var(--color-neutral-500);
+  color: var(--color-fg-subtle);
   font-size: 0.75rem;
   line-height: 1.4;
   overflow: hidden;
   max-height: 7.5rem;
-  opacity: 0.6;
 }
 
 /*
@@ -656,7 +655,7 @@ h6.line-highlight {
     --color-danger: #b91c1c;
   }
 
-  /* 図の変数のうち、画面用の指定で役割の変数を参照していない色などは、ここで参照に替える。 */
+  /* 図の変数のうち、印刷で画面用と違う指定にするものを替える。 */
   :root,
   .pele,
   .mermaid-block,
@@ -825,7 +824,6 @@ h6.line-highlight {
   .mermaid-block:not([data-mermaid-rendered='true']) pre.mermaid {
     max-height: none;
     overflow: visible;
-    opacity: 1;
     color: var(--color-fg-muted);
   }
 

@@ -80,7 +80,7 @@ const LAZY_ROW_CLASS =
 /** 行の本文の共通のクラス。折り返して、行番号の列を崩さない。 */
 const CODE_CLASS = 'min-w-0 pr-3 break-words whitespace-pre-wrap';
 /** 行番号の共通のクラス。 */
-const LINE_NUMBER_CLASS = 'px-1.5 text-right text-neutral-500 select-none';
+const LINE_NUMBER_CLASS = 'px-1.5 text-right text-fg-subtle select-none';
 
 /**
  * 折りたたまれた行を、展開するボタン。

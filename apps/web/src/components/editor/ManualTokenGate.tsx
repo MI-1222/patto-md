@@ -179,7 +179,7 @@ export function ManualTokenGate({
               .filter(Boolean)
               .join(' ') || undefined
           }
-          className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder-neutral-500 focus:border-blue-500 focus:outline-none"
+          className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
         />
         {errorMessage && (
           <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-rose-400">
