@@ -356,6 +356,7 @@ const FolderWorkspace: FC<{
         ancestors={detail.ancestors}
         path={path}
         onSelectFolder={selectFolder}
+        ownedListHref={isOwner ? '/documents?mine=1' : undefined}
         manageActions={
           isOwner
             ? {

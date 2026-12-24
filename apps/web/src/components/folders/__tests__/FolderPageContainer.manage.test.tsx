@@ -86,6 +86,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
       await render({ initialDetail: ownedDetail() });
       expect(manageLabels()).toEqual(['子フォルダを作成', '移動']);
+      expect(
+        container.querySelector('a[href="/documents?mine=1"]')?.textContent,
+      ).toBe('自分のフォルダの一覧へ戻る');
     });
 
     it('所有者ではないユーザーと、未ログインのときは、ボタンを出さない。', async () => {
@@ -98,6 +101,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         `${API}/api/auth/me`,
       );
       expect(manageLabels()).toEqual([]);
+      expect(container.querySelector('a[href="/documents?mine=1"]')).toBeNull();
 
       act(() => root.unmount());
       root = createRoot(container);
