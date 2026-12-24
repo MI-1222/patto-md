@@ -56,6 +56,7 @@ import { useBatchClaim } from './useBatchClaim';
 import { useBulkDownload } from './useBulkDownload';
 import { useDocumentSelection } from './useDocumentSelection';
 import { useDocumentList } from './useDocumentList';
+import { SignedOutNotice } from './SignedOutNotice';
 import { UnclaimedBanner } from './UnclaimedBanner';
 import { DocumentListPagination } from './DocumentListPagination';
 import {
@@ -568,6 +569,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               onClaimAll={handleBatchClaim}
             />
           )}
+
+          {activeTab === 'mine' &&
+            !currentUser &&
+            !isDataStale &&
+            items.length > 0 && <SignedOutNotice />}
 
           {isLoading ? (
             <DocumentListSkeleton />

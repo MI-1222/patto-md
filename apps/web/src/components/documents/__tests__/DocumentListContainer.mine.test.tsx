@@ -279,4 +279,131 @@ describe('自分の文書の一覧 (`DocumentListContainer`)', () => {
     expect(window.location.search).toBe('?tag=rust&mine=1');
     expect(window.history.length).toBe(historyLength);
   });
+
+  /** このブラウザの記録にある文書 1 件の一覧。 */
+  const LOCAL_LIST: DocumentListResponse = {
+    ...EMPTY_LIST,
+    items: [
+      {
+        id: 'AbCdEf123456',
+        title: 'このブラウザの文書',
+        description: null,
+        expiresAt: null,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        attachmentCount: 0,
+      },
+    ],
+  };
+
+  /** 案内の本文。 */
+  const SIGNED_OUT_NOTICE = '端末やブラウザを変更すると表示されません。';
+
+  /** 文書 1 件を返す API で、指定のパスの一覧を、本番と同じく初期ユーザーなしで開く。 */
+  const renderWithLocalDocument = async (
+    path: string,
+    user: AuthUser | null,
+    list: DocumentListResponse = LOCAL_LIST,
+  ) => {
+    addMyDocumentId('AbCdEf123456');
+    fetchMock.mockImplementation(async (input: string | URL | Request) => {
+      const { pathname } = new URL(String(input));
+      const body =
+        pathname === '/api/auth/me'
+          ? { user }
+          : pathname === '/api/folders'
+            ? EMPTY_LIST
+            : list;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    window.history.replaceState(null, '', path);
+    await act(async () => {
+      root.render(<DocumentListContainer apiBaseUrl="http://localhost:8787" />);
+    });
+  };
+
+  it.each(['/documents?mine=1', '/documents?mine=1&page=2'])(
+    '未ログインの %s に文書があるときも、端末の注意を出し、ログインの後はこの URL へ戻る。',
+    async (path) => {
+      await renderWithLocalDocument(path, null);
+
+      expect(container.textContent).toContain('このブラウザの文書');
+      expect(container.textContent).toContain(SIGNED_OUT_NOTICE);
+      const links = Array.from(container.querySelectorAll('a')).filter((a) =>
+        a.textContent?.endsWith('でログイン'),
+      );
+      expect(links.map((a) => a.textContent)).toEqual([
+        'GitHubでログイン',
+        'Discordでログイン',
+      ]);
+      for (const link of links) {
+        expect(new URL(link.href).searchParams.get('return_to')).toBe(path);
+      }
+    },
+  );
+
+  it.each([
+    ['ログイン中の自分の文書', '/documents?mine=1', USER],
+    ['未ログインの公開一覧', '/documents', null],
+  ])('%s には、端末の注意を出さない。', async (_label, path, user) => {
+    await renderWithLocalDocument(path, user);
+
+    expect(container.textContent).toContain('このブラウザの文書');
+    expect(container.textContent).not.toContain(SIGNED_OUT_NOTICE);
+  });
+
+  it('ページを移る読み込みの間も、端末の注意を出し続ける。', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    await renderWithLocalDocument('/documents?mine=1', null, {
+      ...LOCAL_LIST,
+      hasNext: true,
+    });
+    // 解決しない取得を残すと、後続のテストが同じ要求を使い回すため、最後に解決する。
+    const releases: Array<() => void> = [];
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          releases.push(() =>
+            resolve(
+              new Response(JSON.stringify({ user: null }), { status: 200 }),
+            ),
+          );
+        }),
+    );
+
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent?.includes('次へ'))
+        ?.click();
+    });
+
+    expect(container.textContent).not.toContain('このブラウザの文書');
+    expect(container.textContent).toContain(SIGNED_OUT_NOTICE);
+
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify(EMPTY_LIST), { status: 200 }),
+    );
+    await act(async () => {
+      releases.forEach((release) => release());
+    });
+  });
+
+  it('絞り込んだ一覧の取得に失敗して一覧を出せないときは、端末の注意を出さない。', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await renderWithLocalDocument('/documents?mine=1', null);
+    fetchMock.mockImplementation(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname === '/api/auth/me'
+        ? new Response(JSON.stringify({ user: null }), { status: 200 })
+        : new Response(JSON.stringify({ error: '取得に失敗' }), {
+            status: 400,
+          }),
+    );
+
+    await act(async () => {
+      window.history.replaceState(null, '', '/documents?mine=1&tag=rust');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+    expect(container.textContent).toContain('取得に失敗');
+    expect(container.textContent).not.toContain(SIGNED_OUT_NOTICE);
+  });
 });

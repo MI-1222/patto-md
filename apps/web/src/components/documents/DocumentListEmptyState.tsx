@@ -4,9 +4,8 @@
  * @module
  */
 
-import { getApiBaseUrl } from '../../lib/api/client';
-import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 import type { DocumentListExpiry } from '../../lib/documents/listUrl';
+import { SignInButtons } from './SignInButtons';
 
 /** 空の一覧の枠のクラス。 */
 const EMPTY_BOX_CLASS =
@@ -82,12 +81,6 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
     onToggleExpiry,
   } = props;
   const isExpiryActive = activeExpiry !== '';
-  /** ログインの後に戻るパス。 */
-  const returnTo =
-    typeof window !== 'undefined'
-      ? window.location.pathname + window.location.search
-      : '';
-
   return (
     <div className={EMPTY_BOX_CLASS}>
       <p className="text-sm font-medium text-neutral-300">
@@ -130,19 +123,8 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
               : '※ 投稿履歴はこのブラウザのローカルストレージに保存されます。端末やブラウザを変更すると表示されません。'}
           </p>
           {!isSignedIn && (
-            <div className="mt-4 flex items-center gap-3">
-              <a
-                href={buildOAuthLoginUrl(getApiBaseUrl(), 'github', returnTo)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800/80 px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
-              >
-                <span>GitHubでログイン</span>
-              </a>
-              <a
-                href={buildOAuthLoginUrl(getApiBaseUrl(), 'discord', returnTo)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
-              >
-                <span>Discordでログイン</span>
-              </a>
+            <div className="mt-4">
+              <SignInButtons isCentered />
             </div>
           )}
         </>

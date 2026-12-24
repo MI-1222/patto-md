@@ -14,6 +14,8 @@
 | `FolderScopeBar.tsx`         | フォルダで絞り込んでいるときの表示と解除                         |
 | `OwnedFolderTree.tsx`        | 自分のフォルダのツリー                                           |
 | `UnclaimedBanner.tsx`        | このブラウザの記録にあり、アカウントに未保存と判定した文書の案内 |
+| `SignedOutNotice.tsx`        | 未ログインの自分の文書に添える、端末の注意とログインの案内       |
+| `SignInButtons.tsx`          | 案内に置く GitHub と Discord のログインのボタン                  |
 | `useDocumentList.ts`         | 一覧の取得と、対象・ページ・絞り込みの URL との同期              |
 | `useDocumentSelection.ts`    | 一括の操作のための選択                                           |
 | `useRowDocumentActions.ts`   | 行の URL コピー、Markdown のコピーとダウンロード                 |
