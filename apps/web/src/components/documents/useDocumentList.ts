@@ -92,7 +92,7 @@ function syncUrlState(
   } else {
     window.history.pushState(null, '', newUrl);
   }
-  // ヘッダーの強調を、書き換えた URL に合わせさせる。
+  // ヘッダーの現在のページの印を、書き換えた URL に合わせさせる。
   window.dispatchEvent(new Event(DOCUMENT_LIST_URL_CHANGED_EVENT));
 }
 

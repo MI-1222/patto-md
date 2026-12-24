@@ -8,7 +8,7 @@
 | :--------------------- | :---------------------------------------------------------------- |
 | `listUrl.ts`           | 一覧の状態と URL のクエリの相互変換、旧 `/my` の転送先            |
 | `listState.ts`         | 一覧の表示の対象と、取得した結果の状態                            |
-| `headerNav.ts`         | 一覧の URL に合わせた、ヘッダーの項目の強調                       |
+| `headerNav.ts`         | 一覧の URL に合わせた、ヘッダーの現在のページの印                 |
 | `tagFilter.ts`         | タグの絞り込み (チップと式) の状態、URL との変換、式の検査        |
 | `tagFilterDraft.ts`    | 適用する前の、絞り込みの入力の状態                                |
 | `tagCandidateCache.ts` | タグの候補と件数の、範囲ごとのキャッシュ                          |
@@ -70,6 +70,6 @@ flowchart LR
 
 ## 注意
 
-- `history.pushState` はイベントを送らないため、一覧の URL を書き換える側は `DOCUMENT_LIST_URL_CHANGED_EVENT` を `window` へ送ります。ヘッダーの強調はこのイベントで追従します
+- `history.pushState` はイベントを送らないため、一覧の URL を書き換える側は `DOCUMENT_LIST_URL_CHANGED_EVENT` を `window` へ送ります。ヘッダーの現在のページの印はこのイベントで追従します
 - `tagCandidateCache.ts` はブラウザ専用です。ログイン中のユーザーやタグが変わったときは `clearTagCandidates` を呼びます
 - テストは `__tests__/` にあります

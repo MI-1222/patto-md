@@ -75,7 +75,6 @@ describe('弱い文字の色', () => {
     // アイコンの色は、地との比が 3:1 を超えればよいため、ファイルごとの数を許可する。
     // ここに足してよいのは、アイコンの色だけである。
     const iconUses: Record<string, number> = {
-      'components/common/Header.astro': 1,
       'components/documents/DocumentListContainer.tsx': 1,
       'components/documents/DocumentRow.tsx': 2,
       'components/documents/FolderScopeBar.tsx': 1,

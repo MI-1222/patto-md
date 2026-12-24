@@ -305,7 +305,7 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     expect(documentUrls().at(-1)?.searchParams.get('page')).toBe('1');
   });
 
-  it('絞り込みの URL を書き換えたら、ヘッダーの強調を合わせさせるイベントを送る。', async () => {
+  it('絞り込みの URL を書き換えたら、ヘッダーの現在のページの印を合わせさせるイベントを送る。', async () => {
     // 送信の時点で、URL が書き換わった後であることを確かめるため、そのときの検索文字列を控える。
     const searches: string[] = [];
     const listener = () => searches.push(window.location.search);
