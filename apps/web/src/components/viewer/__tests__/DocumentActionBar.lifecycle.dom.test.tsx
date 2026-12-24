@@ -115,11 +115,11 @@ describe('DocumentActionBar 期限切れの後の猶予の表示', () => {
       );
     });
 
-    const badge = Array.from(container.querySelectorAll('span')).find(
+    const expiry = Array.from(container.querySelectorAll('span')).find(
       (span) => span.textContent === '-',
-    )?.parentElement;
-    expect(badge?.classList.contains('text-neutral-300')).toBe(true);
-    expect(badge?.classList.contains('text-amber-300')).toBe(false);
+    );
+    expect(expiry).toBeDefined();
+    expect(expiry?.className).toBe('');
   });
 
   it('期限の前の文書には、猶予の表示を出さない。', async () => {

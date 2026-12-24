@@ -11,6 +11,7 @@ import {
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { DocumentActionBar } from '../DocumentActionBar';
+import { formatDate } from '../../../lib/format/dateTime';
 import { getApiBaseUrl } from '../../../lib/api/client';
 import { saveDocumentTokens } from '../../../lib/storage';
 import { APP_ELEMENT_ID_PREFIX } from '../../../lib/ui/elementIds';
@@ -105,21 +106,165 @@ describe('DocumentActionBar の描画', () => {
   });
 
   it.each([
-    { label: '作成者', tokens: { editToken: EDIT_TOKEN } },
-    { label: '共同編集', tokens: { modifyToken: MODIFY_TOKEN } },
+    { label: 'あなたが作成', tokens: { editToken: EDIT_TOKEN } },
+    { label: '編集権限あり', tokens: { modifyToken: MODIFY_TOKEN } },
   ])(
-    '「$label」の権限のバッジは、何も動かさない遷移の指定を持たない。',
+    '権限の表示「$label」は、枠を持たず、何も動かさない遷移の指定を持たない。',
     async ({ label, tokens }) => {
       await renderWithTokens(tokens);
 
-      const badgeLabel = Array.from(container.querySelectorAll('span')).find(
-        (span) => span.textContent === label,
-      );
-      expect(badgeLabel).toBeDefined();
-
-      expect(getTransitionClasses(badgeLabel?.parentElement)).toEqual([]);
+      const roleLabel = findSpan(label);
+      expect(roleLabel).toBeDefined();
+      for (const element of [roleLabel, roleLabel?.parentElement]) {
+        expect(element?.className).not.toMatch(/\bborder\b/);
+        expect(getTransitionClasses(element)).toEqual([]);
+      }
     },
   );
+
+  /**
+   * 文言がそのまま入っている `span` を返す。
+   *
+   * @param text - `span` の文言。
+   * @returns 見つからなければ `undefined`。
+   */
+  function findSpan(text: string): HTMLSpanElement | undefined {
+    return Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent === text,
+    );
+  }
+
+  it.each([
+    { visibility: 'public' as const, label: '全体公開' },
+    { visibility: 'unlisted' as const, label: '限定公開' },
+    { visibility: 'protected' as const, label: 'パスコード保護' },
+  ])(
+    '公開範囲「$visibility」の文書には、「$label」を表示。',
+    async ({ visibility, label }) => {
+      await renderWithExpiry(null, visibility);
+
+      expect(findSpan(label)).toBeDefined();
+    },
+  );
+
+  it.each([
+    { label: '無期限', hours: null, expected: null },
+    { label: '残り 24 時間以上', hours: 49, expected: null },
+    { label: '残り 24 時間未満', hours: 11.5, expected: 'text-warning' },
+    { label: '期限切れ', hours: -1, expected: 'text-danger' },
+  ])(
+    '$label の期限は、注意が要る状態だけ枠を付けて表示。',
+    async ({ hours, expected }) => {
+      const expiresAt =
+        hours === null
+          ? null
+          : new Date(Date.now() + hours * 3600000).toISOString();
+      await renderWithExpiry(expiresAt);
+
+      const expiry = Array.from(container.querySelectorAll('span')).find(
+        (span) => /^(無期限|残り .+|期限切れ)$/.test(span.textContent ?? ''),
+      );
+      expect(expiry).toBeDefined();
+      if (expected === null) {
+        expect(expiry?.className).toBe('');
+      } else {
+        expect(expiry?.classList.contains(expected)).toBe(true);
+        expect(expiry?.classList.contains('border')).toBe(true);
+      }
+    },
+  );
+
+  it('公開日、期限、公開範囲、権限、アカウントの所有の順に並べる。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          title="見出し"
+          rawMarkdown="# 見出し"
+          attachments={[]}
+          expiresAt={null}
+          createdAt="2026-12-01T03:00:00.000Z"
+          visibility="unlisted"
+          folder={null}
+          ownerUserId="gh-owner-1"
+          ownerProvider="github"
+        />,
+      );
+    });
+
+    const meta = findSpan('無期限')?.parentElement;
+    expect(
+      Array.from(meta?.children ?? [], (child) => child.textContent),
+    ).toEqual([
+      `${formatDate('2026-12-01T03:00:00.000Z')} 公開`,
+      '無期限',
+      '限定公開',
+      'あなたが作成',
+      'アカウント所有',
+    ]);
+  });
+
+  it('公開のフォルダに属する文書には、文書の公開範囲を表示。', async () => {
+    await renderWithExpiry(null, 'public', 'public-folder');
+
+    expect(findSpan('全体公開')).toBeDefined();
+  });
+
+  it('権限の無い閲覧者には、権限を表示しない。', async () => {
+    await renderWithExpiry(null, 'public');
+
+    for (const label of ['あなたが作成', 'あなたが所有', '編集権限あり']) {
+      expect(findSpan(label)).toBeUndefined();
+    }
+  });
+
+  it.each([
+    { visibility: 'public' as const, label: '全体公開', shown: false },
+    { visibility: 'unlisted' as const, label: '限定公開', shown: false },
+    { visibility: 'protected' as const, label: 'パスコード保護', shown: true },
+  ])(
+    '公開されていないフォルダの文書の公開範囲「$visibility」は、実際の範囲を誤らない場合だけ表示。',
+    async ({ visibility, label, shown }) => {
+      await renderWithExpiry(null, visibility, 'hidden-folder');
+
+      expect(findSpan(label) !== undefined).toBe(shown);
+    },
+  );
+
+  /**
+   * 権限の無い閲覧者として、指定の期限と公開範囲で描画する。
+   *
+   * @param expiresAt - 有効期限。無期限は `null`。
+   * @param visibility - 公開範囲。
+   * @param place - 所属先。`public-folder` は公開のフォルダ、`hidden-folder` は API が `folder` を省く非公開のフォルダ。
+   */
+  async function renderWithExpiry(
+    expiresAt: string | null,
+    visibility?: 'public' | 'unlisted' | 'protected',
+    place: 'none' | 'public-folder' | 'hidden-folder' = 'none',
+  ): Promise<void> {
+    await act(async () => {
+      root.render(
+        <DocumentActionBar
+          documentId={DOCUMENT_ID}
+          title="見出し"
+          rawMarkdown="# 見出し"
+          attachments={[]}
+          expiresAt={expiresAt}
+          createdAt="2026-12-01T00:00:00.000Z"
+          visibility={visibility}
+          folder={
+            place === 'public-folder'
+              ? { id: 'folder-1', slug: 'notes', title: 'ノート' }
+              : place === 'none'
+                ? null
+                : undefined
+          }
+        />,
+      );
+    });
+  }
 
   /**
    * 文言を含むボタンを探し、それを直接並べている要素を返す。

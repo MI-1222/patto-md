@@ -24,7 +24,8 @@ import {
   PersonIcon,
   TrashIcon,
   RenewIcon,
-  ShieldCheckIcon,
+  EyeSlashIcon,
+  GlobeIcon,
   KeyIcon,
   LockIcon,
   UserCheckIcon,
@@ -51,6 +52,7 @@ import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import {
   formatGraceNote,
   formatRemainingTime,
+  isExpiringSoon,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { formatDate } from '../../lib/format/dateTime';
@@ -87,6 +89,16 @@ const MODAL_LOADING_FALLBACK = (
     操作の画面を読み込んでいます。
   </p>
 );
+
+/** 公開範囲ごとの表示名とアイコン。 */
+const VISIBILITY_DISPLAY: Record<
+  DocumentVisibility,
+  { label: string; Icon: typeof GlobeIcon }
+> = {
+  public: { label: '全体公開', Icon: GlobeIcon },
+  unlisted: { label: '限定公開', Icon: EyeSlashIcon },
+  protected: { label: 'パスコード保護', Icon: LockIcon },
+};
 
 /** ドキュメント閲覧アクションバーの `Props` 定義。 */
 export interface DocumentActionBarProps {
@@ -441,6 +453,18 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   /** 日本語ロケールで整形した公開日文字列。 */
   const formattedCreatedDate = formatDate(createdAt);
 
+  const isExpired = remainingText === '期限切れ';
+  /** 期限の表示に枠を付けるか。注意が要る状態 (期限切れと、残り 24 時間未満) だけに付ける。 */
+  const needsAttention = isExpired || isExpiringSoon(expiresAt);
+  /**
+   * 公開範囲の表示。`folder` が省かれた文書は、限定公開かパスコード保護のフォルダに属し、
+   * 文書の設定だけでは実際の公開範囲が分からないため、パスコード保護の文書を除いて出さない。
+   */
+  const visibilityDisplay =
+    visibility && (folder !== undefined || visibility === 'protected')
+      ? VISIBILITY_DISPLAY[visibility]
+      : undefined;
+
   const isOwner = tokenRole === 'edit';
   const isEditor = tokenRole === 'modify';
   const hasManagementPermission = isOwner || isEditor || isSessionOwner;
@@ -459,72 +483,46 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
   return (
     <div className="relative z-10 flex flex-col print:hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-        <div className="flex flex-wrap items-center gap-2.5 text-xs text-neutral-400">
-          <span>公開日: {formattedCreatedDate}</span>
-          <span className="text-neutral-700">•</span>
-          <div
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
-              expiresAt === null || remainingText === '-'
-                ? 'bg-neutral-800 text-neutral-300'
-                : remainingText === '期限切れ'
-                  ? 'bg-red-500/10 text-red-400'
-                  : 'bg-amber-500/10 text-amber-300'
-            }`}
-          >
-            <ClockIcon className="size-3" />
-            <span>{remainingText}</span>
-          </div>
-          {graceNote && (
+      <div className="flex flex-col items-start gap-3 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
+          <span>{formattedCreatedDate} 公開</span>
+          {needsAttention ? (
             <span
-              className="text-xs text-red-300/90"
-              title={describeGracePeriod()}
+              className={`inline-flex items-center gap-1 rounded-sm border px-1.5 ${
+                isExpired
+                  ? 'border-danger/40 text-danger'
+                  : 'border-warning/40 text-warning'
+              }`}
             >
+              <ClockIcon className="size-3" />
+              {remainingText}
+            </span>
+          ) : (
+            <span>{remainingText}</span>
+          )}
+          {graceNote && (
+            <span className="text-danger" title={describeGracePeriod()}>
               {graceNote}
             </span>
           )}
-
-          {visibility === 'protected' && (
-            <div
-              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300"
-              title="パスコードで保護されたドキュメント"
-            >
-              <LockIcon className="size-3 text-amber-400" />
-              <span>保護中</span>
-            </div>
+          {visibilityDisplay && (
+            <span className="inline-flex items-center gap-1">
+              <visibilityDisplay.Icon className="size-3.5" />
+              {visibilityDisplay.label}
+            </span>
           )}
-
           {isMounted && hasManagementPermission && (
-            <div
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                isOwner || isSessionOwner
-                  ? 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
-                  : 'border border-cyan-500/20 bg-cyan-500/10 text-cyan-300'
-              }`}
-            >
-              {isOwner || isSessionOwner ? (
-                <>
-                  <ShieldCheckIcon className="size-3 text-emerald-400" />
-                  {/* 管理用のトークンを持たない所有者は、トークンの保持者である作成者とは区別する。 */}
-                  <span>{isOwner ? '作成者' : '所有者'}</span>
-                </>
-              ) : (
-                <>
-                  <KeyIcon className="size-3 text-cyan-400" />
-                  <span>共同編集</span>
-                </>
-              )}
-            </div>
+            // 管理用のトークンを持たない所有者は、トークンの保持者である作成者とは区別する。
+            <span>
+              {isOwner
+                ? 'あなたが作成'
+                : isSessionOwner
+                  ? 'あなたが所有'
+                  : '編集権限あり'}
+            </span>
           )}
-
           {isMounted && isOwner && claimedOwner && (
-            <div
-              className="inline-flex items-center gap-1 rounded-full border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300"
-              title="アカウント連携済みドキュメント"
-            >
-              <UserCheckIcon className="size-3 text-purple-400" />
-              <span>アカウント所有</span>
-            </div>
+            <span title="アカウントに保存済みの文書">アカウント所有</span>
           )}
         </div>
 

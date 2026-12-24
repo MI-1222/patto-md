@@ -128,7 +128,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(1);
-    expect(hasBadge('所有者')).toBe(true);
+    expect(hasBadge('あなたが所有')).toBe(true);
     expect(hasHistoryTab()).toBe(true);
   });
 
@@ -139,7 +139,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
-    expect(hasBadge('所有者')).toBe(false);
+    expect(hasBadge('あなたが所有')).toBe(false);
     expect(hasHistoryTab()).toBe(false);
   });
 
@@ -155,7 +155,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(1);
-    expect(hasBadge('所有者')).toBe(false);
+    expect(hasBadge('あなたが所有')).toBe(false);
     expect(hasHistoryTab()).toBe(false);
   });
 
@@ -167,7 +167,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
-    expect(hasBadge('所有者')).toBe(false);
+    expect(hasBadge('あなたが所有')).toBe(false);
     expect(hasHistoryTab()).toBe(false);
   });
 
@@ -179,7 +179,7 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
 
     expect(countRequests('/api/auth/me')).toBe(1);
     expect(countRequests('/ownership')).toBe(0);
-    expect(hasBadge('作成者')).toBe(true);
+    expect(hasBadge('あなたが作成')).toBe(true);
     expect(hasHistoryTab()).toBe(true);
   });
 });

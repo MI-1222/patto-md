@@ -130,15 +130,15 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     vi.unstubAllGlobals();
   });
 
-  it('ログイン中で、API が所有者と答えた場合は、「作成者」のバッジと「編集」のボタンを出す。', async () => {
+  it('ログイン中で、API が所有者と答えた場合は、「あなたが所有」と「編集」のボタンを出す。', async () => {
     stubApi({ user: LOGGED_IN_USER, isOwner: true });
 
     await renderBar();
 
     expect(buttonLabels()).toContain('編集');
     // 管理用のトークンを持たないため、作成者 (トークンの保持者) とは区別する。
-    expect(container.textContent).toContain('所有者');
-    expect(container.textContent).not.toContain('作成者');
+    expect(container.textContent).toContain('あなたが所有');
+    expect(container.textContent).not.toContain('あなたが作成');
     expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(true);
   });
 
@@ -177,7 +177,7 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     await renderBar();
 
     expect(buttonLabels()).not.toContain('編集');
-    expect(container.textContent).not.toContain('所有者');
+    expect(container.textContent).not.toContain('あなたが所有');
   });
 
   it('未ログインの場合は、所有者を照会しない。', async () => {
@@ -196,7 +196,7 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     await renderBar();
 
     expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(false);
-    expect(container.textContent).toContain('共同編集');
+    expect(container.textContent).toContain('編集権限あり');
   });
 
   it('ログイン状態の取得や所有者の照会が失敗しても、編集のボタンを出さず、画面は壊れない。', async () => {
