@@ -49,6 +49,8 @@ import {
   folderViewTabId,
 } from './list/FolderViewTabs';
 import { FolderTree } from './tree/FolderTree';
+import { FolderIcon } from '../svg/ActionIcons';
+import { NarrowDisclosure } from '../ui/NarrowDisclosure';
 import {
   useFolderDocuments,
   type FolderDocumentsLoader,
@@ -187,11 +189,13 @@ const FolderWorkspace: FC<{
   // 閉じる、再読み込みなどでページを離れるときも、保存していない設定の変更を確認させる。
   useBeforeUnloadGuard(() => settingsDirtyRef.current);
 
-  const selectFolder = (folderId: string) => {
+  /** フォルダを選ぶ。保存していない変更の確認を取り消したときは、選ばずに偽を返す。 */
+  const selectFolder = (folderId: string): boolean => {
     // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
-    if (folderId !== selectedId && !confirmDiscardSettings()) return;
+    if (folderId !== selectedId && !confirmDiscardSettings()) return false;
     setSelectedId(folderId);
     expand(folderId);
+    return true;
   };
 
   /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
@@ -366,17 +370,29 @@ const FolderWorkspace: FC<{
             : undefined
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className="grid gap-6 min-[900px]:grid-cols-[14rem_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
-          <FolderTree
-            rows={tree.rows}
-            selectedFolderId={entry.folder.id}
-            onToggleFolder={tree.toggle}
-            onSelectFolder={selectFolder}
-            onOpenDocument={(document) => openDocument(document.id)}
-            onLoadMore={tree.loadMore}
-            onRetry={tree.retry}
-          />
+          {/* 開閉のボタンと中身の間隔は、部品の中で決めるため、枠を 1 つ挟む。 */}
+          <div>
+            <NarrowDisclosure
+              icon={<FolderIcon className="size-3.5 shrink-0 text-fg-muted" />}
+              label={`フォルダ: ${entry.folder.title}`}
+            >
+              {(close) => (
+                <FolderTree
+                  rows={tree.rows}
+                  selectedFolderId={entry.folder.id}
+                  onToggleFolder={tree.toggle}
+                  onSelectFolder={(folderId) => {
+                    if (selectFolder(folderId)) close();
+                  }}
+                  onOpenDocument={(document) => openDocument(document.id)}
+                  onLoadMore={tree.loadMore}
+                  onRetry={tree.retry}
+                />
+              )}
+            </NarrowDisclosure>
+          </div>
           <FolderSubmissionNotice
             acceptSubmissions={entry.folder.acceptSubmissions}
             postHref={buildPublishHref(entry.folder.slug)}

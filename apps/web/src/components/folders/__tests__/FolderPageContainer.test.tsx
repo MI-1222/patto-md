@@ -111,6 +111,48 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     ).toContain('/フォルダ r');
   });
 
+  it('狭い画面向けの開閉は閉じた状態で出し、ツリーでフォルダを選ぶと閉じて、選んだ名前を出す。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      jsonResponse(documents(['d1']));
+    routes['/api/folders/a'] = () => jsonResponse(detailOf('a', []));
+    routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+      jsonResponse(documents(['d2']));
+    await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+    const opener = container.querySelector<HTMLButtonElement>(
+      'button[aria-controls]',
+    )!;
+    const panel = document.getElementById(
+      opener.getAttribute('aria-controls')!,
+    )!;
+    expect(panel.querySelector('[role="tree"]')).not.toBeNull();
+    expect(panel.classList.contains('hidden')).toBe(true);
+    expect(opener.textContent).toBe('フォルダ: フォルダ r');
+
+    await act(async () => opener.click());
+    expect(panel.classList.contains('hidden')).toBe(false);
+
+    // Enter で選ぶ。既定の動作を止めないと、移った先の開閉のボタンが押されて開き直す。
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[role="tree"] [data-tree-key="f:a"]')
+        ?.dispatchEvent(enter);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(enter.defaultPrevented).toBe(true);
+    expect(panel.classList.contains('hidden')).toBe(true);
+    expect(opener.textContent).toBe('フォルダ: 子 a');
+    expect(document.activeElement).toBe(opener);
+  });
+
   describe('「このフォルダへ投稿」のリンク', () => {
     /** 投稿のリンクの href を返す。無ければ `null`。 */
     const postHref = () =>

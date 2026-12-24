@@ -80,9 +80,12 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
     });
   };
 
+  /** 開閉する枠。 */
+  const panel = () =>
+    document.getElementById(opener().getAttribute('aria-controls')!)!;
+
   /** ツリーが、狭い画面で隠れているか。 */
-  const isHiddenWhenNarrow = () =>
-    container.querySelector('nav')!.classList.contains('hidden');
+  const isHiddenWhenNarrow = () => panel().classList.contains('hidden');
 
   it('フォルダが無いときは、その旨と「すべての自分の文書」を出す。', async () => {
     await render();
@@ -185,17 +188,18 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
 
   it('狭い画面では閉じた状態で出し、ボタンで開閉する。広い画面では常に表示する。', async () => {
     await render({ rows: [row()] });
-    const panel = container.querySelector('nav')!;
 
     expect(opener().getAttribute('aria-expanded')).toBe('false');
-    expect(opener().getAttribute('aria-controls')).toBe(panel.id);
+    expect(panel().querySelector('nav')).not.toBeNull();
     expect(opener().classList.contains('min-[900px]:hidden')).toBe(true);
-    expect(panel.classList.contains('min-[900px]:block')).toBe(true);
+    expect(panel().classList.contains('min-[900px]:block')).toBe(true);
     expect(isHiddenWhenNarrow()).toBe(true);
 
     await click(opener());
     expect(opener().getAttribute('aria-expanded')).toBe('true');
     expect(isHiddenWhenNarrow()).toBe(false);
+    expect(panel().classList.contains('max-h-72')).toBe(true);
+    expect(panel().classList.contains('overflow-y-auto')).toBe(true);
 
     await click(opener());
     expect(isHiddenWhenNarrow()).toBe(true);

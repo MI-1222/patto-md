@@ -682,6 +682,25 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         ).toBe('書き換え中');
       });
 
+      it.each([
+        [false, 'true'],
+        [true, 'false'],
+      ])(
+        '狭い画面向けにツリーを開いて別のフォルダを選ぶと、確認の答えが %s のとき、開閉は aria-expanded=%s になる。',
+        async (answer, expanded) => {
+          await openDirtySettingsWithChild();
+          stubConfirm(answer);
+          const opener = container.querySelector<HTMLButtonElement>(
+            'button[aria-controls]:not([role])',
+          )!;
+          await act(async () => opener.click());
+
+          await selectChildInTree();
+
+          expect(opener.getAttribute('aria-expanded')).toBe(expanded);
+        },
+      );
+
       it('確認で破棄を選ぶと、別のフォルダへ移る。', async () => {
         await openDirtySettingsWithChild();
         const confirm = stubConfirm(true);

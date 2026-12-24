@@ -4,14 +4,15 @@
 
 ## ファイル
 
-| ファイル           | 内容                                                                                   |
-| :----------------- | :------------------------------------------------------------------------------------- |
-| `ModalShell.tsx`   | モーダルの外枠。フォーカスの管理、背景の不活性化、Esc キーや背景のクリックで閉じる操作 |
-| `Tabs.tsx`         | タブの並びとキーボード操作                                                             |
-| `PasscodeForm.tsx` | パスコードの入力欄と送信ボタン                                                         |
-| `Button.tsx`       | 主要、副、危険、文字だけの 4 種のボタン                                                |
-| `TextInput.tsx`    | 1 行の入力欄                                                                           |
-| `classes.ts`       | 共有する Tailwind CSS のクラス名 (ボタン、入力欄、フォルダのフォーム)                  |
+| ファイル               | 内容                                                                                   |
+| :--------------------- | :------------------------------------------------------------------------------------- |
+| `ModalShell.tsx`       | モーダルの外枠。フォーカスの管理、背景の不活性化、Esc キーや背景のクリックで閉じる操作 |
+| `Tabs.tsx`             | タブの並びとキーボード操作                                                             |
+| `PasscodeForm.tsx`     | パスコードの入力欄と送信ボタン                                                         |
+| `Button.tsx`           | 主要、副、危険、文字だけの 4 種のボタン                                                |
+| `TextInput.tsx`        | 1 行の入力欄                                                                           |
+| `NarrowDisclosure.tsx` | 900px 未満だけで開閉する表示領域                                                       |
+| `classes.ts`           | 共有する Tailwind CSS のクラス名 (ボタン、入力欄、フォルダのフォーム)                  |
 
 ## 関係図
 
@@ -23,6 +24,8 @@ flowchart LR
   Tabbed["タブを持つ画面<br>（revisions/、tags/ など）"]:::ext
   Locked["解除の画面<br>（viewer/、folders/）"]:::ext
   Forms["folders/manage/"]:::ext
+  Trees["フォルダのツリーを持つ画面<br>（documents/、folders/）"]:::ext
+  Narrow["NarrowDisclosure"]:::own
   Shell["ModalShell"]:::own
   Tabs["Tabs"]:::own
   Passcode["PasscodeForm"]:::own
@@ -36,6 +39,8 @@ flowchart LR
   Tabbed --> Tabs
   Locked --> Passcode
   Forms --> Classes
+  Trees --> Narrow
+  Narrow --> Svg
   Button --> Classes
   Input --> Classes
   Shell --> Lib
