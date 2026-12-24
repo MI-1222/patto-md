@@ -417,16 +417,17 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       <div
         className={
           showFolderTree
-            ? 'grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]'
+            ? 'grid gap-6 min-[900px]:grid-cols-[14rem_minmax(0,1fr)]'
             : undefined
         }
       >
         {showFolderTree && (
-          <aside className="max-h-72 overflow-y-auto lg:max-h-none">
+          <aside className="min-w-0">
             <OwnedFolderTree
               rows={ownedFolderRows}
               status={ownedFoldersStatus}
               selectedSlug={folderScope.folder}
+              selectedTitle={selectedFolderTitle}
               onSelect={(slug) =>
                 handleFolderScopeChange({
                   folder: slug,
