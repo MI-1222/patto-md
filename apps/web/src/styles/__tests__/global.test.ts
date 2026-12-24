@@ -270,6 +270,34 @@ describe('全体のスタイル (`global.css`)', () => {
   });
 });
 
+describe('地と書体の指定 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  // 印刷用の上書きを除いた、画面用の CSS。`@import` などの文は、直後のセレクタに混ざるため除く。
+  const screenCss = collectAtRuleBodies(css, /@media\s+print/)
+    .reduce((rest, body) => rest.replace(body, ''), css)
+    .replace(/@(?:import|plugin)[^;{]*;/g, '');
+  const rootRules = collectRules(screenCss).filter((rule) =>
+    rule.selectors.some((selector) =>
+      /(?:^|[\s(])(?:html|body|:root)(?![\w-])/.test(selector),
+    ),
+  );
+
+  it('画面用の CSS に、根の要素の規則がある。', () => {
+    // 抽出が空のまま、次の検査が成功するのを防ぐ。
+    expect(rootRules.length).toBeGreaterThan(0);
+  });
+
+  it.each(['background-color', 'background', 'color', 'font-family', 'font'])(
+    '画面用の規則は、`html`、`body`、`:root` の %s を指定しない。',
+    (property) => {
+      // 地と書体はレイアウトのクラスで指定する。ここでも指定すると、片方が描画に使われない。
+      expect(
+        rootRules.filter((rule) => declaresProperty(rule, property)),
+      ).toEqual([]);
+    },
+  );
+});
+
 describe('行内コードのスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 
