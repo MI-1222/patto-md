@@ -163,51 +163,24 @@ function renderAstNode(
   switch (node.type) {
     case 'root':
       return (
-        <div key={key} className="space-y-4">
+        <div key={key} data-preview-root="" className="space-y-4">
           {node.children.map((child, i) => renderAstNode(child, i, context))}
         </div>
       );
 
     case 'heading': {
-      const depth = node.depth;
-      const content = node.children.map((c, i) => renderAstNode(c, i, context));
-      if (depth === 1) {
-        return (
-          <h1
-            key={key}
-            className="border-b border-neutral-800 pb-2 text-2xl font-bold tracking-tight text-neutral-100"
-          >
-            {content}
-          </h1>
-        );
-      }
-      if (depth === 2) {
-        return (
-          <h2
-            key={key}
-            className="border-b border-neutral-800/60 pb-1.5 text-xl font-semibold text-neutral-100"
-          >
-            {content}
-          </h2>
-        );
-      }
-      if (depth === 3) {
-        return (
-          <h3 key={key} className="text-lg font-medium text-neutral-200">
-            {content}
-          </h3>
-        );
-      }
+      // 見出しの見た目は、閲覧ページと共有する組版 (`global.css`) で決める。
+      const Tag = `h${node.depth}` as const;
       return (
-        <h4 key={key} className="text-base font-medium text-neutral-300">
-          {content}
-        </h4>
+        <Tag key={key}>
+          {node.children.map((c, i) => renderAstNode(c, i, context))}
+        </Tag>
       );
     }
 
     case 'paragraph':
       return (
-        <p key={key} className="leading-relaxed text-neutral-300">
+        <p key={key} className="leading-relaxed">
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </p>
       );
@@ -217,14 +190,14 @@ function renderAstNode(
 
     case 'strong':
       return (
-        <strong key={key} className="font-semibold text-neutral-100">
+        <strong key={key} className="font-semibold">
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </strong>
       );
 
     case 'emphasis':
       return (
-        <em key={key} className="text-neutral-200 italic">
+        <em key={key} className="italic">
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </em>
       );
@@ -302,10 +275,7 @@ function renderAstNode(
       const Tag = node.ordered ? 'ol' : 'ul';
       const listStyle = node.ordered ? 'list-decimal' : 'list-disc';
       return (
-        <Tag
-          key={key}
-          className={`space-y-1 pl-6 ${listStyle} text-neutral-300`}
-        >
+        <Tag key={key} className={`pl-6 ${listStyle}`}>
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </Tag>
       );
@@ -320,10 +290,7 @@ function renderAstNode(
 
     case 'blockquote':
       return (
-        <blockquote
-          key={key}
-          className="border-l-4 border-neutral-700 pl-4 text-neutral-400"
-        >
+        <blockquote key={key}>
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </blockquote>
       );
@@ -362,10 +329,7 @@ function renderAstNode(
 
     case 'tableCell':
       return (
-        <td
-          key={key}
-          className="border border-neutral-800 p-2.5 text-neutral-300"
-        >
+        <td key={key} className="border border-neutral-800 p-2.5">
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </td>
       );
@@ -428,7 +392,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
         </div>
       )}
 
-      <article className="prose max-w-none text-sm text-neutral-200 prose-invert">
+      <article className="markdown-typography prose max-w-none text-sm text-neutral-200 prose-invert prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100">
         {renderAstNode(ast, 0, context)}
       </article>
     </div>

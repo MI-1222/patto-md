@@ -506,7 +506,7 @@ describe('引用のスタイル (`global.css`)', () => {
   });
 });
 
-describe('閲覧ページの見出しの階層 (`global.css`)', () => {
+describe('本文の見出しの階層 (`global.css`)', () => {
   const css = stripComments(globalCss);
   const wideCss = collectAtRuleBodies(css, /@media \(min-width: 40rem\)/).join(
     '\n',
@@ -532,7 +532,8 @@ describe('閲覧ページの見出しの階層 (`global.css`)', () => {
       const sizes = ['h1', 'h2', 'h3'].map(
         (name) =>
           parseFloat(
-            valueOf(source(), `.viewer-article ${name}`, 'font-size') ?? '',
+            valueOf(source(), `.markdown-typography ${name}`, 'font-size') ??
+              '',
           ) * 16,
       );
 
@@ -544,47 +545,68 @@ describe('閲覧ページの見出しの階層 (`global.css`)', () => {
 
   it('行を指した h3 の左の線は、行のハイライトの `!important` に勝って隠れる。', () => {
     expect(
-      valueOf(css, '.viewer-article h3.line-highlight', 'border-left-color'),
+      valueOf(
+        css,
+        '.markdown-typography h3.line-highlight',
+        'border-left-color',
+      ),
     ).toBe('transparent !important');
   });
 
   it('h4 から h6 は、小さい補助の色の文字にする。', () => {
-    const selector = '.viewer-article :is(h4, h5, h6)';
+    const selector = '.markdown-typography :is(h4, h5, h6)';
     expect(valueOf(css, selector, 'font-size')).toBe('0.875rem');
     expect(valueOf(css, selector, 'color')).toBe('var(--color-fg-muted)');
   });
 
   it('箇条書きの項目の中の段落と入れ子の箇条書きの余白を、0.5em にする。', () => {
-    const selector = '.viewer-article li > :is(p, ul, ol)';
+    const selector = '.markdown-typography li > :is(p, ul, ol)';
     expect(valueOf(css, selector, 'margin-top')).toBe('0.5em');
     expect(valueOf(css, selector, 'margin-bottom')).toBe('0.5em');
   });
 
   it('引用は、左の線と補助の文字色で区別する。', () => {
-    const selector = '.viewer-article blockquote';
+    const selector = '.markdown-typography blockquote';
     expect(valueOf(css, selector, 'border-left')).toBe(
       '3px solid var(--color-line-strong)',
     );
     expect(valueOf(css, selector, 'color')).toBe('var(--color-fg-muted)');
   });
 
+  it('本文の先頭の要素の上の余白は、公開前のプレビューの包みの中でも空けない。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes(
+        '.markdown-typography > [data-preview-root] > :first-child',
+      ),
+    );
+
+    expect(rule?.declarations).toContain('margin-top: 0');
+    expect(rule?.selectors.join(', ').replace(/\s+/g, ' ')).toContain(
+      '.markdown-typography > :is(:first-child, h1[data-title-heading] + *)',
+    );
+  });
+
   it('h1 と h2 は下線の太さ、h3 は左の線で区別する。', () => {
     expect(
       valueOf(
         css,
-        '.viewer-article :is(h1, h2):not(.sr-only)',
+        '.markdown-typography :is(h1, h2):not(.sr-only)',
         'border-bottom',
       ),
     ).toBe('1px solid var(--color-line-strong)');
     expect(
-      valueOf(css, '.viewer-article h1:not(.sr-only)', 'border-bottom-width'),
+      valueOf(
+        css,
+        '.markdown-typography h1:not(.sr-only)',
+        'border-bottom-width',
+      ),
     ).toBe('2px');
-    expect(valueOf(css, '.viewer-article h3', 'border-left')).toBe(
+    expect(valueOf(css, '.markdown-typography h3', 'border-left')).toBe(
       '3px solid var(--color-line-strong)',
     );
     // 行番号のアンカーは、線の幅だけ外へずらす。
     expect(
-      valueOf(css, '.viewer-article h3 > .line-anchor', 'margin-left'),
+      valueOf(css, '.markdown-typography h3 > .line-anchor', 'margin-left'),
     ).toBe('-3px');
   });
 });
