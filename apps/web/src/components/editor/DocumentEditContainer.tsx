@@ -555,7 +555,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             type="button"
             onClick={handleSave}
             disabled={isEditingLocked || isAwaitingVerification}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-50"
           >
             {isSubmitting ? (
               <>

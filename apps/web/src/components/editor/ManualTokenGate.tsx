@@ -190,7 +190,7 @@ export function ManualTokenGate({
           type="button"
           onClick={() => void handleApply()}
           disabled={isVerifying}
-          className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
+          className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-hover disabled:opacity-50"
         >
           {isVerifying ? 'トークンを照合中...' : 'トークンを適用して編集を開始'}
         </button>

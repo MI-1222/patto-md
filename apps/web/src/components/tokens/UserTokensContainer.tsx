@@ -224,7 +224,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
           type="button"
           onClick={() => setIsCreateOpen(true)}
           disabled={isLoading || isSessionExpired || !currentUser}
-          className="inline-flex items-center justify-center self-start rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
+          className="inline-flex items-center justify-center self-start rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
         >
           ＋ 新規トークンを発行
         </button>

@@ -12,7 +12,7 @@ export const FOLDER_FORM_INPUT_CLASS =
 
 /** フォームの確定のボタン。 */
 export const FOLDER_FORM_PRIMARY_BUTTON_CLASS =
-  'rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50';
+  'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50';
 
 /** フォームの取り消しのボタン。 */
 export const FOLDER_FORM_SECONDARY_BUTTON_CLASS =

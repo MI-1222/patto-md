@@ -146,7 +146,7 @@ export const UpdateConflictPanel: FC<UpdateConflictPanelProps> = ({
         <button
           type="button"
           onClick={onApplyMerged}
-          className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-500"
+          className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover"
         >
           統合した本文を編集欄へ取り込む
         </button>

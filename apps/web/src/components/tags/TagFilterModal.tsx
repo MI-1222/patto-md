@@ -521,7 +521,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
             <button
               type="submit"
               disabled={!canApply}
-              className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               適用
             </button>

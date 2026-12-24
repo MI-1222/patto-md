@@ -337,7 +337,7 @@ export function CollabContainer({
           type="button"
           disabled={!identity.ready}
           onClick={handleStart}
-          className="min-h-9 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
           {viewOnlyDevice ? '閲覧のみで参加する' : '同時編集を始める'}
         </button>

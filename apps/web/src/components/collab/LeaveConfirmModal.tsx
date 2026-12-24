@@ -89,7 +89,7 @@ export function LeaveConfirmModal({
             type="button"
             onClick={busy ? undefined : onConfirm}
             aria-disabled={busy}
-            className="min-h-9 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            className="min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {busy
               ? '保存しています'

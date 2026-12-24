@@ -89,7 +89,7 @@ export const PasscodeSubmitButton: FC<PasscodeSubmitButtonProps> = ({
   <button
     type="submit"
     disabled={passcode.trim().length === 0 || isVerifying}
-    className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-blue-500 enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-fg-subtle"
+    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-primary-hover enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-fg-subtle"
   >
     {isVerifying ? (
       <>

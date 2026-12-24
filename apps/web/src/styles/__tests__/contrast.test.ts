@@ -110,3 +110,20 @@ describe('弱い文字の色', () => {
     expect(found.map((path) => relative(sourceRoot, path))).toEqual([]);
   });
 });
+
+describe('主要ボタンのホバーの色', () => {
+  it('`--color-primary-hover` は、`blue-700` にする。', () => {
+    expect(resolveColor('--color-primary-hover')).toBe(
+      resolveColor('--color-blue-700'),
+    );
+  });
+
+  it('ホバーの地に、白い文字との比が 4.5:1 に届かない `blue-500` を使わない。', () => {
+    // 不透明度を付けた薄い地 (`blue-500/20` など) は、白い文字を載せないため対象にしない。
+    const found = sourceFiles.filter((path) =>
+      /hover:bg-blue-500(?![\d/])/.test(readFileSync(path, 'utf8')),
+    );
+
+    expect(found.map((path) => relative(sourceRoot, path))).toEqual([]);
+  });
+});

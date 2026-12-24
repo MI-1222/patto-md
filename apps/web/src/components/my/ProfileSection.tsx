@@ -193,7 +193,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             <button
               type="submit"
               disabled={!canSave}
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
             >
               {isSaving ? '保存中...' : '保存'}
             </button>
