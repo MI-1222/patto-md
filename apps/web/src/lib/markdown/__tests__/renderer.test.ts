@@ -537,3 +537,50 @@ describe('数式の原文の前後の空白 (trimMath)', () => {
     expect(trimMath('a\\ ')).toBe('a\\ ');
   });
 });
+
+describe('脚注の出力 (renderMarkdown)', () => {
+  const markdown = [
+    '脚注の付いた文[^a]。同じ脚注の 2 回目[^a]。別の脚注[^b]。',
+    '',
+    '[^a]: 1 つ目の脚注。',
+    '[^b]: 2 つ目の脚注。',
+  ].join('\n');
+
+  /** 出力した HTML から、脚注の戻りリンクの読み上げ名と中身を取り出す。 */
+  async function renderBackReferences() {
+    const { html } = await renderMarkdown(markdown);
+    return [
+      ...html.matchAll(/<a [^>]*data-footnote-backref[^>]*>(.*?)<\/a>/g),
+    ].map(([tag, content]) => ({
+      label: /aria-label="([^"]*)"/.exec(tag)?.[1],
+      content,
+    }));
+  }
+
+  it('脚注の見出しを日本語にする。', async () => {
+    const { html } = await renderMarkdown(markdown);
+
+    expect(html).toMatch(/<h2[^>]*class="sr-only"[^>]*>脚注<\/h2>/);
+    expect(html).not.toContain('Footnotes');
+  });
+
+  it('戻りリンクの読み上げを日本語にし、2 回目の参照には番号を付ける。', async () => {
+    const links = await renderBackReferences();
+
+    expect(links.map((link) => link.label)).toEqual([
+      '本文の参照 1 へ戻る',
+      '本文の参照 1-2 へ戻る',
+      '本文の参照 2 へ戻る',
+    ]);
+  });
+
+  it('戻りリンクの記号は、絵文字の形にしない指定を付ける。', async () => {
+    const links = await renderBackReferences();
+
+    expect(links.map((link) => link.content)).toEqual([
+      '\u21A9\uFE0E',
+      '\u21A9\uFE0E<sup>2</sup>',
+      '\u21A9\uFE0E',
+    ]);
+  });
+});
