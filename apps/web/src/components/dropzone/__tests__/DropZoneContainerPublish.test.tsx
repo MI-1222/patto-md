@@ -350,4 +350,27 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
     );
     expect(button?.disabled).toBe(true);
   });
+
+  it('説明文は、ファイルを選ぶ前だけ出し、選んだ後は内容の幅を広げる。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    const description = '数秒でパーマリンクを発行し、';
+    const frame = container.firstElementChild!;
+    expect(container.textContent).toContain(description);
+    expect(frame.classList).toContain('max-w-160');
+
+    await selectMarkdown();
+
+    expect(container.textContent).not.toContain(description);
+    expect(frame.classList).toContain('max-w-5xl');
+
+    const reset = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('選び直す'),
+    );
+    await act(async () => reset!.click());
+
+    expect(container.textContent).toContain(description);
+    expect(frame.classList).toContain('max-w-160');
+  });
 });

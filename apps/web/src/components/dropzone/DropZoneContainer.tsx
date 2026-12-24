@@ -213,11 +213,19 @@ export function DropZoneContainer() {
   }, []);
 
   return (
-    <div className="w-full">
+    // 内容の幅は、選ぶ前は狭くし、選んだ後は一覧とヘッダーにそろえる。
+    <div
+      className={`mx-auto w-full px-4 sm:px-6 ${isReady ? 'max-w-5xl' : 'max-w-160'}`}
+    >
       <AuthErrorNotice />
       {isLoginRequired && <LoginRequiredNotice />}
       {editProtectedFolders !== null && (
         <EditRestrictionNotice slugs={editProtectedFolders} />
+      )}
+      {!isReady && (
+        <p className="mb-4 text-sm leading-relaxed text-fg-muted">
+          ローカルのMarkdownファイルと添付画像をドラッグ&ドロップするだけ。数秒でパーマリンクを発行し、DiscordやWebへ手軽に展開できます。
+        </p>
       )}
       {!isReady &&
         (destination.selectedFolder || destination.referenceError) && (
