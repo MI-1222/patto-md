@@ -5,6 +5,7 @@ import { useFileDrop } from './files/useFileDrop';
 import { useMarkdownReconcile } from './files/useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
 import { useSiteConfig } from './useSiteConfig';
+import { AuthErrorNotice } from './notices/AuthErrorNotice';
 import { LoginRequiredNotice } from './notices/LoginRequiredNotice';
 import { EditRestrictionNotice } from './notices/EditRestrictionNotice';
 import { AnonymousUploadWarning } from './notices/AnonymousUploadWarning';
@@ -211,6 +212,7 @@ export function DropZoneContainer() {
 
   return (
     <div className="w-full">
+      <AuthErrorNotice />
       {isLoginRequired && <LoginRequiredNotice />}
       {editProtectedFolders !== null && (
         <EditRestrictionNotice slugs={editProtectedFolders} />
