@@ -65,7 +65,10 @@ export function FileListNotices({
     <>
       {/* 制約違反エラー警告表示 */}
       {hasFileErrors && (
-        <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300"
+        >
           <p className="font-semibold">一部のファイルに問題があります。</p>
           <ul className="mt-1 list-inside list-disc space-y-0.5 text-red-400/90">
             {hasParseFailed && (

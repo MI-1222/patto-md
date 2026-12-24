@@ -163,6 +163,106 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
+  it('パスコードの欄と表示の切り替えは、名前があり、キーボードで操作できる。', async () => {
+    await renderList();
+    const select =
+      container.querySelector<HTMLSelectElement>('#visibility-select')!;
+    await act(async () => {
+      select.value = 'protected';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="パスコード"]',
+    )!;
+    const toggle = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="パスコードを表示"]',
+    )!;
+    expect(input.type).toBe('password');
+    expect(toggle.getAttribute('tabindex')).toBeNull();
+
+    await act(async () => toggle.click());
+
+    expect(input.type).toBe('text');
+    expect(toggle.getAttribute('aria-label')).toBe('パスコードを隠す');
+  });
+
+  it('公開できない理由と進捗は、変化を読み上げ、割合は読み上げない。', async () => {
+    await renderList();
+    const live = container.querySelector('[aria-live="polite"]')!;
+    expect(live.textContent).toContain(
+      'Markdownファイルをドロップしてください。',
+    );
+
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={emptyFiles}
+          reconciliation={null}
+          previewUrlMap={new Map()}
+          ast={null}
+          title={null}
+          isResolving={false}
+          isReadyToPublish={false}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+          isPublishing
+          progressMessage="送信中..."
+          progressPercent={40}
+        />,
+      );
+    });
+
+    expect(live.textContent).toContain('送信中...');
+    expect(live.querySelector('[aria-hidden="true"]')?.textContent).toBe('40%');
+  });
+
+  it('ファイルの問題は、すぐに読み上げる形で出す。', async () => {
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={emptyFiles}
+          reconciliation={null}
+          previewUrlMap={new Map()}
+          ast={null}
+          title={null}
+          isResolving={false}
+          isReadyToPublish={false}
+          hasEmptyContent
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+        />,
+      );
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Markdownファイルが空です。',
+    );
+  });
+
+  it('公開の失敗は、すぐに読み上げる形で出す。', async () => {
+    await act(async () => {
+      root.render(
+        <SelectedFileList
+          parsedFiles={emptyFiles}
+          reconciliation={null}
+          previewUrlMap={new Map()}
+          ast={null}
+          title={null}
+          isResolving={false}
+          isReadyToPublish={false}
+          onOpenMissingModal={() => {}}
+          onReset={() => {}}
+          publishErrorMessage="保存に失敗しました。"
+        />,
+      );
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      '保存に失敗しました。',
+    );
+  });
 });
 
 describe('公開前のプレビューと添付の一覧 (照合の結果での表示)', () => {

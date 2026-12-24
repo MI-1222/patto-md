@@ -93,6 +93,37 @@ export async function fetchSiteConfig(
 }
 
 /**
+ * 確定の結果を受け取れない場合の文言。
+ * 文書が登録された後のこともあるため、やり直すと二重に公開されうることを示す。
+ * 匿名の公開は一覧に出ない場合があるため、確認の方法はログイン中の分だけを示す。
+ */
+const COMMIT_RESULT_UNKNOWN_MESSAGE =
+  '公開の結果を受け取れませんでした。公開が完了している可能性があり、もう一度公開すると同じ文書が 2 件になることがあります。ログイン中の公開は、マイ文書で確認できます。';
+
+/**
+ * 成功の応答の本文を JSON として読む。
+ * 接続が途中で切れた場合などの例外の文言は英語のため、画面には出さず、記録にだけ残す。
+ *
+ * @param response - 成功の応答。
+ * @param label - 記録に使う API の呼び名。
+ * @param failureMessage - 読み取れない場合の、画面に出す文言。
+ * @returns 読み取った本文。
+ * @throws {ApiError} 本文を読み取れない場合 (ステータスは応答のもの)。
+ */
+async function readSuccessJson<T>(
+  response: Response,
+  label: string,
+  failureMessage: string,
+): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    console.warn(`${label}の応答の読み取りに失敗。`, error);
+    throw new ApiError(failureMessage, response.status);
+  }
+}
+
+/**
  * アップロード署名発行API (`POST /api/upload/sign`) を呼び出す。
  *
  * @param files - 署名を要求するファイル一覧。
@@ -104,6 +135,7 @@ export async function fetchSiteConfig(
  * @param ogpImage - OGP 画像の署名の要求。添付とは別に署名される。
  * @returns 署名発行レスポンス。
  * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
+ *   成功の応答を読み取れない場合も投げる。
  */
 export async function requestUploadSign(
   files: UploadSignFileItem[],
@@ -140,8 +172,12 @@ export async function requestUploadSign(
       credentials: 'include',
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`署名APIへの接続に失敗しました: ${detail}`, 0);
+    // 通信の例外の文言は英語のため、画面には出さず、記録にだけ残す。
+    console.warn('署名APIへの接続に失敗。', error);
+    throw new ApiError(
+      '署名APIへの接続に失敗しました。通信の状態を確認して、もう一度お試しください。',
+      0,
+    );
   }
 
   if (!response.ok) {
@@ -161,7 +197,11 @@ export async function requestUploadSign(
     throw new ApiError(errorMessage, response.status, details);
   }
 
-  return (await response.json()) as UploadSignResponse;
+  return readSuccessJson<UploadSignResponse>(
+    response,
+    '署名API',
+    '署名APIの応答を読み取れませんでした。もう一度お試しください。',
+  );
 }
 
 /**
@@ -190,8 +230,12 @@ export async function uploadToR2(
       body: fileOrBlob,
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`ストレージへの転送に失敗しました: ${detail}`, 0);
+    // 通信の例外の文言は英語のため、画面には出さず、記録にだけ残す。
+    console.warn('ストレージへの転送に失敗。', error);
+    throw new ApiError(
+      'ストレージへの転送に失敗しました。通信の状態を確認して、もう一度お試しください。',
+      0,
+    );
   }
 
   if (!response.ok) {
@@ -209,6 +253,7 @@ export async function uploadToR2(
  * @param baseUrl - 接続先APIベースURL。未指定時は `getApiBaseUrl()` を使用する。
  * @returns 確定コミットレスポンス。
  * @throws {ApiError} 接続に失敗した場合 (ステータスは 0) と、API が失敗の応答を返した場合。
+ *   成功の応答を読み取れない場合も投げる。
  */
 export async function commitDocument(
   payload: DocumentCommitRequest,
@@ -230,8 +275,9 @@ export async function commitDocument(
       credentials: 'include',
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`コミットAPIへの接続に失敗しました: ${detail}`, 0);
+    // 通信の例外の文言は英語のため、画面には出さず、記録にだけ残す。
+    console.warn('コミットAPIへの接続に失敗。', error);
+    throw new ApiError(COMMIT_RESULT_UNKNOWN_MESSAGE, 0);
   }
 
   if (!response.ok) {
@@ -251,7 +297,11 @@ export async function commitDocument(
     throw new ApiError(errorMessage, response.status, details);
   }
 
-  return (await response.json()) as DocumentCommitResponse;
+  return readSuccessJson<DocumentCommitResponse>(
+    response,
+    'コミットAPI',
+    COMMIT_RESULT_UNKNOWN_MESSAGE,
+  );
 }
 
 /**

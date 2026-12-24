@@ -259,8 +259,11 @@ export function PublishForm({
       )}
 
       {publishErrorMessage && (
-        <div className="rounded-xl border border-red-500/30 bg-red-950/20 p-3.5 text-xs text-red-300">
-          <p className="font-semibold">公開処理に失敗しました。</p>
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/30 bg-red-950/20 p-3.5 text-xs text-red-300"
+        >
+          <p className="font-semibold">公開の処理でエラーが発生しました。</p>
           <p className="mt-1 text-red-400">{publishErrorMessage}</p>
         </div>
       )}
@@ -273,12 +276,13 @@ export function PublishForm({
 
       {/* 公開アクションエリア */}
       <div className="flex flex-col gap-4 border-t border-neutral-800 pt-5">
-        <div className="min-w-0">
+        {/* 公開できない理由と進捗の変化を読み上げる。 */}
+        <div className="min-w-0" aria-live="polite">
           {isPublishing ? (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs text-neutral-300">
                 <span className="font-medium">{progressMessage}</span>
-                <span className="font-mono text-neutral-400">
+                <span aria-hidden="true" className="font-mono text-neutral-400">
                   {progressPercent}%
                 </span>
               </div>
@@ -353,6 +357,7 @@ export function PublishForm({
                 <LockIcon className="size-3.5" />
               </span>
               <input
+                aria-label="パスコード"
                 type={showPasscode ? 'text' : 'password'}
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
@@ -364,8 +369,10 @@ export function PublishForm({
               <button
                 type="button"
                 onClick={() => setShowPasscode(!showPasscode)}
-                className="absolute right-2 text-neutral-400 hover:text-neutral-200"
-                tabIndex={-1}
+                aria-label={
+                  showPasscode ? 'パスコードを隠す' : 'パスコードを表示'
+                }
+                className="absolute right-1 rounded-sm p-1 text-neutral-400 hover:text-neutral-200"
               >
                 {showPasscode ? (
                   <EyeSlashIcon className="size-3.5" />
