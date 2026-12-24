@@ -506,6 +506,89 @@ describe('引用のスタイル (`global.css`)', () => {
   });
 });
 
+describe('閲覧ページの見出しの階層 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  const wideCss = collectAtRuleBodies(css, /@media \(min-width: 40rem\)/).join(
+    '\n',
+  );
+
+  /** 指定したセレクタの規則にある、宣言の値を返す。 */
+  const valueOf = (source: string, selector: string, property: string) =>
+    collectRules(source)
+      .filter(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )
+      .flatMap((rule) => rule.declarations)
+      .map((declaration) => declaration.split(':'))
+      .find(([name]) => name.trim() === property)?.[1]
+      .trim();
+
+  it.each([
+    ['640px 未満', () => css, 22],
+    ['640px 以上', () => wideCss, 28],
+  ])(
+    '%sの画面では、本文の見出しを題名より小さくし、段ごとに小さくする。',
+    (_width, source, titleSize) => {
+      const sizes = ['h1', 'h2', 'h3'].map(
+        (name) =>
+          parseFloat(
+            valueOf(source(), `.viewer-article ${name}`, 'font-size') ?? '',
+          ) * 16,
+      );
+
+      expect(sizes[0]).toBeLessThan(titleSize);
+      expect(sizes[0]).toBeGreaterThan(sizes[1]);
+      expect(sizes[1]).toBeGreaterThan(sizes[2]);
+    },
+  );
+
+  it('行を指した h3 の左の線は、行のハイライトの `!important` に勝って隠れる。', () => {
+    expect(
+      valueOf(css, '.viewer-article h3.line-highlight', 'border-left-color'),
+    ).toBe('transparent !important');
+  });
+
+  it('h4 から h6 は、小さい補助の色の文字にする。', () => {
+    const selector = '.viewer-article :is(h4, h5, h6)';
+    expect(valueOf(css, selector, 'font-size')).toBe('0.875rem');
+    expect(valueOf(css, selector, 'color')).toBe('var(--color-fg-muted)');
+  });
+
+  it('箇条書きの項目の中の段落と入れ子の箇条書きの余白を、0.5em にする。', () => {
+    const selector = '.viewer-article li > :is(p, ul, ol)';
+    expect(valueOf(css, selector, 'margin-top')).toBe('0.5em');
+    expect(valueOf(css, selector, 'margin-bottom')).toBe('0.5em');
+  });
+
+  it('引用は、左の線と補助の文字色で区別する。', () => {
+    const selector = '.viewer-article blockquote';
+    expect(valueOf(css, selector, 'border-left')).toBe(
+      '3px solid var(--color-line-strong)',
+    );
+    expect(valueOf(css, selector, 'color')).toBe('var(--color-fg-muted)');
+  });
+
+  it('h1 と h2 は下線の太さ、h3 は左の線で区別する。', () => {
+    expect(
+      valueOf(
+        css,
+        '.viewer-article :is(h1, h2):not(.sr-only)',
+        'border-bottom',
+      ),
+    ).toBe('1px solid var(--color-line-strong)');
+    expect(
+      valueOf(css, '.viewer-article h1:not(.sr-only)', 'border-bottom-width'),
+    ).toBe('2px');
+    expect(valueOf(css, '.viewer-article h3', 'border-left')).toBe(
+      '3px solid var(--color-line-strong)',
+    );
+    // 行番号のアンカーは、線の幅だけ外へずらす。
+    expect(
+      valueOf(css, '.viewer-article h3 > .line-anchor', 'margin-left'),
+    ).toBe('-3px');
+  });
+});
+
 describe('コードブロックのスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 
