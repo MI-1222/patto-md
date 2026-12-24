@@ -347,6 +347,28 @@ code[class*='language-'],
   scroll-margin-top: 5rem;
 }
 
+/*
+ * 閲覧ページは、題名を固定するバーがヘッダーの下に出る。移動先とキーボードのフォーカスが
+ * ヘッダーとバー (合わせて 97px) の裏に隠れないよう、ページの側で上の余白を取る。
+ * `scroll-padding` と `scroll-margin` は足し合わされるため、行の要素の余白は外す。
+ */
+html:has([data-pinned-title]) {
+  scroll-padding-top: 6.5rem;
+}
+
+html:has([data-pinned-title])
+  :is(.line-anchor, [data-line], [data-line-start], .code-line) {
+  scroll-margin-top: 0;
+}
+
+/*
+ * ヘッダーとバーの中の要素は、上の余白の範囲にあるのが正しい。打ち消さないと、フォーカスしたときに
+ * ブラウザが余白の下へ出そうとして、ページが先頭まで戻る。
+ */
+html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) * {
+  scroll-margin-top: -6.5rem;
+}
+
 .code-line {
   display: block;
   padding-left: 0.5rem;

@@ -62,6 +62,14 @@ describe('ヘッダーの項目名 (`Header.astro` の描画)', () => {
 });
 
 describe('狭い画面のヘッダー (`Header.astro` の描画)', () => {
+  it('高さの計測とフォーカスの余白の打ち消しに使う属性を持つ。', async () => {
+    const renderers = await loadRenderers([getContainerRenderer()]);
+    const container = await AstroContainer.create({ renderers });
+    const html = await container.renderToString(Header);
+
+    expect(/<header\b[^>]*\bdata-site-header\b/.test(html)).toBe(true);
+  });
+
   it('374px 以下ではロゴの文字を画面から隠し、リンクの読み上げ名として残す。', async () => {
     const renderers = await loadRenderers([getContainerRenderer()]);
     const container = await AstroContainer.create({ renderers });

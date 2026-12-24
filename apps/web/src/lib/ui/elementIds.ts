@@ -26,6 +26,9 @@ export const MERMAID_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}mermaid-modal-tit
 /** Mermaid の拡大モーダルの閉じるボタンの ID。 */
 export const MERMAID_MODAL_CLOSE_BUTTON_ID = `${APP_ELEMENT_ID_PREFIX}mermaid-modal-close-btn`;
 
+/** 閲覧ページの題名の見出しの ID。画面の外へ出たかを、題名を固定するバーが監視する。 */
+export const DOCUMENT_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}document-title`;
+
 /** 閲覧ページの「アカウントに保存」のモーダルの見出しの ID。`aria-labelledby` から参照する。 */
 export const LOGIN_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}login-modal-title`;
 

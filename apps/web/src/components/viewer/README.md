@@ -9,6 +9,7 @@
 | `DocumentViewer.tsx`      | ブラウザだけで閲覧画面を組み立てる island。取得、解除の画面、本文の描画 |
 | `DocumentHeading.tsx`     | 所属フォルダへの入口と題名                                              |
 | `DocumentControls.tsx`    | 操作バーとタブをまとめた island と、文書の応答からの `props` の作成     |
+| `PinnedTitleBar.tsx`      | 題名が画面の外へ出た後に、ヘッダーの下へ題名を固定するバー              |
 | `DocumentActionBar.tsx`   | URL のコピー、「ダウンロード」、権限に応じた「編集」と「⋯」の操作       |
 | `PasscodeUnlockCard.tsx`  | 保護された文書のパスコードの解除                                        |
 | `FolderUnlockCard.tsx`    | 保護されたフォルダにある文書の、フォルダのパスコードの解除              |
@@ -31,6 +32,7 @@ flowchart LR
   Layout["lib/viewer/viewerLayout"]:::ext
   Heading["DocumentHeading"]:::own
   Controls["DocumentControls"]:::own
+  Pinned["PinnedTitleBar"]:::own
   Bar["DocumentActionBar"]:::own
   Unlock["PasscodeUnlockCard"]:::own
   Folder["FolderUnlockCard"]:::own
@@ -56,6 +58,7 @@ flowchart LR
   Viewer --> Folder
   Viewer --> Report
   Controls --> Bar
+  Controls --> Pinned
   Controls --> Revisions
   Controls --> Layout
   Bar --> Folders

@@ -6,6 +6,7 @@
 import type { DocumentResponse } from '@patto-md/shared';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { FolderIcon } from '../svg/ActionIcons';
+import { DOCUMENT_TITLE_ID } from '../../lib/ui/elementIds';
 
 /** `DocumentHeading` の `props`。 */
 export interface DocumentHeadingProps {
@@ -32,7 +33,10 @@ export function DocumentHeading({ title, folder }: DocumentHeadingProps) {
           <span className="truncate">{folder.title}</span>
         </a>
       )}
-      <h1 className="text-[22px] leading-snug font-bold tracking-tight wrap-anywhere text-heading sm:text-[28px]">
+      <h1
+        id={DOCUMENT_TITLE_ID}
+        className="text-[22px] leading-snug font-bold tracking-tight wrap-anywhere text-heading sm:text-[28px]"
+      >
         {title}
       </h1>
     </header>

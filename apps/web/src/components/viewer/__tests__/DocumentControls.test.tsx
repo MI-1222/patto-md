@@ -168,6 +168,16 @@ describe('文書ページの操作の行とタブの権限の確認', () => {
     expect((await findRevisionItem())?.textContent).toBe('履歴の保存をやめる');
   });
 
+  it('題名を固定するバーを、題名を渡して置く。', async () => {
+    stubApi({ me: new Response(null, { status: 401 }) });
+
+    await renderControls();
+
+    expect(
+      controlsContainer.querySelector('[data-pinned-title] p')?.textContent,
+    ).toBe('見出し');
+  });
+
   it('modify トークンも持つ所有者には、履歴の保存の切り替えを出す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, {
       modifyToken: `pt_mod_${'x'.repeat(43)}`,

@@ -118,6 +118,40 @@ function collectAtRuleBodies(css: string, prelude: RegExp): string[] {
 }
 
 describe('全体のスタイル (`global.css`)', () => {
+  it('題名を固定するバーがある画面は、移動先の上の余白をヘッダーとバーの合計より大きくする。', () => {
+    const rules = collectRules(stripComments(globalCss));
+    const padding = rules.find(
+      (rule) =>
+        rule.selectors.includes('html:has([data-pinned-title])') &&
+        declaresProperty(rule, 'scroll-padding-top'),
+    );
+    const rem = Number(
+      /scroll-padding-top:\s*([\d.]+)rem/.exec(
+        padding?.declarations.join(';') ?? '',
+      )?.[1],
+    );
+    // ヘッダー 57px とバー 40px の合計より大きくする。
+    expect(rem * 16).toBeGreaterThan(97);
+    /** 空白をそろえたセレクタで、バーがある画面の規則の宣言を返す。 */
+    const declarationsOf = (selector: string) =>
+      rules.find(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )?.declarations;
+
+    // `scroll-padding` に足し合わされないよう、行の要素の余白は外す。
+    expect(
+      declarationsOf(
+        'html:has([data-pinned-title]) :is(.line-anchor, [data-line], [data-line-start], .code-line)',
+      ),
+    ).toContain('scroll-margin-top: 0');
+    // ヘッダーとバーの中の要素は、余白を打ち消して、フォーカスでページが動かないようにする。
+    expect(
+      declarationsOf(
+        'html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) *',
+      ),
+    ).toContain(`scroll-margin-top: -${rem}rem`);
+  });
+
   describe('タッチ操作の端末での入力欄の文字サイズ', () => {
     const css = stripComments(globalCss);
     const bodies = collectAtRuleBodies(css, /@media\s*\(pointer:\s*coarse\)/);

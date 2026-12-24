@@ -155,6 +155,32 @@ describe('行番号ディープリンク制御 (`lineNumbers`)', () => {
       );
     });
 
+    it.each([
+      { scrollPaddingTop: '', expected: 420 },
+      { scrollPaddingTop: '50px', expected: 420 },
+      { scrollPaddingTop: '104px', expected: 396 },
+    ])(
+      'ページの `scroll-padding-top` が「$scrollPaddingTop」のとき、$expected px の位置へ移る。',
+      ({ scrollPaddingTop, expected }) => {
+        vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+          scrollPaddingTop,
+        } as CSSStyleDeclaration);
+        const scrollSpy = vi
+          .spyOn(window, 'scrollTo')
+          .mockImplementation(() => {});
+        const target = document.createElement('p');
+        vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+          top: 500,
+        } as DOMRect);
+
+        scrollToLineElement(target);
+
+        expect(scrollSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ top: expected }),
+        );
+      },
+    );
+
     it('隠れた要素の中にある対象へは、スクロールしない。', () => {
       const scrollSpy = vi
         .spyOn(window, 'scrollTo')

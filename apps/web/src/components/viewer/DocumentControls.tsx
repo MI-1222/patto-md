@@ -1,5 +1,5 @@
 /**
- * 閲覧画面の操作の行とタブ。
+ * 閲覧画面の操作の行、タブ、題名を固定するバー。
  *
  * 操作の行とタブで履歴の保存の設定を共有するため、1 つの island にまとめる。
  *
@@ -13,6 +13,7 @@ import {
   DocumentActionBar,
   type DocumentActionBarProps,
 } from './DocumentActionBar';
+import { PinnedTitleBar } from './PinnedTitleBar';
 import { DOCUMENT_BODY_CONTAINER_ID } from '../../lib/viewer/viewerLayout';
 
 /** `DocumentControls` の `props`。 */
@@ -75,6 +76,7 @@ export function DocumentControls({
         documentId={actionBarProps.documentId}
         bodyContainerId={DOCUMENT_BODY_CONTAINER_ID}
       />
+      <PinnedTitleBar title={actionBarProps.title} />
     </>
   );
 }
