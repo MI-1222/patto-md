@@ -60,3 +60,11 @@ export function buttonClass(
     .filter(Boolean)
     .join(' ');
 }
+
+/**
+ * 共通の 1 行の入力欄のクラス。
+ *
+ * 640px 未満とタッチ端末では、押せる範囲を 44px 以上にする。
+ */
+export const TEXT_INPUT_CLASS =
+  'w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-fg outline-focus placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 aria-invalid:border-danger max-sm:min-h-11 pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:bg-surface-strong disabled:text-fg-subtle';
