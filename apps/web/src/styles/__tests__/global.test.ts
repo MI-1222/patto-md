@@ -170,6 +170,37 @@ describe('全体のスタイル (`global.css`)', () => {
     ).toHaveLength(1);
   });
 
+  it('画像だけの段落は、900px 以上の画面で、本文の幅を下限にして画像の幅まで広げる。', () => {
+    const rule = collectAtRuleBodies(
+      stripComments(globalCss),
+      /@media screen and \(min-width: 56\.25rem\)/,
+    )
+      .flatMap((body) => collectRules(body))
+      .find((candidate) =>
+        candidate.selectors.includes('.viewer-article > p[data-image-block]'),
+      );
+
+    expect(rule?.declarations).toEqual(
+      expect.arrayContaining([
+        'left: 50%',
+        'width: max-content',
+        'min-width: 100%',
+        'max-width: 52rem',
+        'transform: translateX(-50%)',
+      ]),
+    );
+    // 画像の余白の相殺と、本文の先頭の要素の余白を変えない。
+    expect(rule?.declarations.join(';')).not.toMatch(/margin|display/);
+    // 段落の中の画像とリンクには、指定を足さない。余白の相殺と、押せる範囲が変わるためである。
+    expect(
+      collectRules(stripComments(globalCss)).filter((candidate) =>
+        candidate.selectors.some((selector) =>
+          /\[data-image-block\]\S*\s+\S/.test(selector),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
   it('変更履歴の差分は、広い画面で 896px まで広げ、画面の左右には余白を残す。', () => {
     const rule = collectAtRuleBodies(
       stripComments(globalCss),

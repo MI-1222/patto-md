@@ -20,6 +20,7 @@ import { rehypeAddLineNumbers } from './rehypeLineNumbers';
 import { rehypeProtectMermaid, rehypeRestoreMermaid } from './rehypeMermaid';
 import { rehypeMarkTitleHeading } from './rehypeTitleHeading';
 import { sanitizeSchema } from './sanitizeSchema';
+import { rehypeMarkImageBlocks } from './rehypeImageBlock';
 
 // 既存の参照先 (`./renderer`) からも使えるよう、再エクスポートする。
 export { sanitizeSchema };
@@ -178,6 +179,8 @@ const markdownProcessor = unified()
     rehypeSanitize,
     sanitizeSchema as unknown as Parameters<typeof rehypeSanitize>[0],
   )
+  // 利用者の入力に依存しない目印のため、サニタイズの後に付ける。
+  .use(rehypeMarkImageBlocks)
   .use(rehypeStringify)
   .freeze();
 

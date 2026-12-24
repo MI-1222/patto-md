@@ -13,6 +13,7 @@ Markdown をサニタイズ済みの HTML にする処理と、公開や更新�
 | `rehypeLineNumbers.ts`     | 行番号の属性と行リンクのアンカーの付与                                    |
 | `rehypeMermaid.ts`         | Mermaid のコードをコードハイライトの対象から退避して戻す処理              |
 | `rehypeTitleHeading.ts`    | 文書のタイトルと重なる先頭の見出しへの印付け                              |
+| `rehypeImageBlock.ts`      | 画像 1 枚だけの段落への印付け                                             |
 | `hastUtils.ts`             | `rehype` プラグイン共通の補助関数                                         |
 | `description.ts`           | OGP と文書の概要に使う要約テキストの抽出                                  |
 | `reconcile.ts`             | 本文の画像参照と添付ファイルの突き合わせ                                  |

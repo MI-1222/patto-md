@@ -141,6 +141,20 @@ article > h1[data-title-heading] + * {
     > :is(pre:not([data-render-source]), .table-container, .mermaid-block) {
     margin-inline: -6rem;
   }
+
+  /*
+   * 画像だけの段落は、画像の幅に合わせて 832px まで広げ、中央に置く。
+   * 幅の下限は本文の幅のため、本文より小さい画像と、行番号のリンクの位置は変わらない。
+   * 画像と段落の余白の相殺を保つため、段落の中の配置の仕方は変えない。
+   */
+  .viewer-article > p[data-image-block] {
+    position: relative;
+    left: 50%;
+    width: max-content;
+    min-width: 100%;
+    max-width: 52rem;
+    transform: translateX(-50%);
+  }
 }
 
 /*
