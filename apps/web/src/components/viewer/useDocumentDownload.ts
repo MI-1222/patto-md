@@ -42,7 +42,7 @@ export function useDocumentDownload({
 }: UseDocumentDownloadOptions) {
   /** 実行中のダウンロード。実行中は、どちらのダウンロードも受け付けない。 */
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
-  /** 本文が、同梱できる添付の画像を参照しているか。判定が済むまでは `false` とし、zip のボタンを出さない。 */
+  /** 本文が、同梱できる添付の画像を参照しているか。判定が済むまでは `false` とし、zip の項目を出さない。 */
   const [hasArchivableImages, setHasArchivableImages] = useState(false);
 
   /** 添付があり、本文に同梱できる画像がある場合に真。 */
@@ -62,7 +62,7 @@ export function useDocumentDownload({
         }
       })
       .catch((error) => {
-        // 判定できない場合は、zip のボタンを出さず、Markdown のダウンロードだけにする。
+        // 判定できない場合は、zip の項目を出さず、Markdown のダウンロードだけにする。
         console.warn('画像を同梱できるかの判定に失敗。', error);
         if (!isCancelled) {
           setHasArchivableImages(false);
@@ -77,7 +77,7 @@ export function useDocumentDownload({
    * 画像を同梱した zip を保存し、結果を通知する。
    *
    * 一部の画像を取得できなかった場合は、取得できた画像だけを同梱し、取得できなかった件数を通知する。
-   * 失敗の通知は、ボタンの「保存完了」の表示を伴わないよう、対象のボタンを指定しない。
+   * 失敗を含む通知の対象は `action` にする。
    */
   const downloadArchive = useCallback(async () => {
     if (downloading) return;

@@ -9,7 +9,7 @@
 | `DocumentViewer.tsx`      | ブラウザだけで閲覧画面を組み立てる island。取得、解除の画面、本文の描画 |
 | `DocumentHeading.tsx`     | 所属フォルダへの入口と題名                                              |
 | `DocumentControls.tsx`    | 操作バーとタブをまとめた island と、文書の応答からの `props` の作成     |
-| `DocumentActionBar.tsx`   | コピー、保存、印刷と、権限に応じた編集、整理、延長、削除などの操作      |
+| `DocumentActionBar.tsx`   | URL のコピー、「ダウンロード」、権限に応じた「編集」と「⋯」の操作       |
 | `PasscodeUnlockCard.tsx`  | 保護された文書のパスコードの解除                                        |
 | `FolderUnlockCard.tsx`    | 保護されたフォルダにある文書の、フォルダのパスコードの解除              |
 | `LoginRequiredDialog.tsx` | アカウントへの保存にログインが必要なことを伝えるダイアログ              |

@@ -28,6 +28,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'text';
  * `enabled:` は `<a>` に当たらないため使わない。
  * 640px 未満とタッチ端末では、押せる範囲を 44px 以上にする。
  * 文字は折り返さず、縮めない。ラベルは短くし、ボタンを横に並べる親の要素は `flex-wrap` にする。
+ * 狭い画面で文言を隠して 1 行に収める場合は除く。
  */
 const BUTTON_BASE_CLASS =
   'inline-flex shrink-0 items-center justify-center gap-2 rounded-control border py-2 text-sm font-semibold whitespace-nowrap outline-focus transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:cursor-not-allowed disabled:text-fg-subtle';
@@ -50,7 +51,8 @@ const BUTTON_VARIANT_CLASS: Record<ButtonVariant, string> = {
  * 文字は折り返さず縮めないため、ラベルは短くし、横に並べる親の要素は `flex-wrap` にする。
  *
  * @param variant - ボタンの種類。
- * @param className - 配置のために足すクラス。色や余白の上書きには使わない。
+ * @param className - 配置のために足すクラス。色の上書きには使わない。
+ *   余白は、狭い画面で文言を隠してアイコンだけにする場合にだけ変える。
  *   `hidden` は `inline-flex` に負けるため、隠す場合は `max-sm:hidden` のように条件を付ける。
  * @returns クラス名。
  */
