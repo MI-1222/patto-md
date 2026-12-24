@@ -40,7 +40,7 @@ Web のソースコードです。`pages/` が URL ごとの画面、`components
 
 ### styles/
 
-`global.css` の 1 ファイルです。Tailwind CSS v4 と typography プラグインの読み込み、基本の配色、行番号リンクとハイライト、表、Mermaid の図、数式、印刷の表示を定義し、`layouts/BaseLayout.astro` が読み込みます。
+`global.css` の 1 ファイルです。Tailwind CSS v4 と typography プラグインの読み込み、ダーク配色の指定、行番号リンクとハイライト、表、Mermaid の図、数式、印刷の表示を定義し、`layouts/BaseLayout.astro` が読み込みます。ページの地の色、文字色、書体は、`layouts/BaseLayout.astro` の `<html>` のクラスで指定します。
 
 ## 関係図
 

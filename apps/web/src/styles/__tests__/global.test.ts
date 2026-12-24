@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -270,6 +271,108 @@ describe('全体のスタイル (`global.css`)', () => {
   });
 });
 
+describe('地と書体の指定 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  // 印刷用の上書きを除いた、画面用の CSS。`@import` などの文は、直後のセレクタに混ざるため除く。
+  const screenCss = collectAtRuleBodies(css, /@media\s+print/)
+    .reduce((rest, body) => rest.replace(body, ''), css)
+    .replace(/@(?:import|plugin)[^;{]*;/g, '');
+  const rootRules = collectRules(screenCss).filter((rule) =>
+    rule.selectors.some((selector) =>
+      /(?:^|[\s(])(?:html|body|:root)(?![\w-])/.test(selector),
+    ),
+  );
+
+  it('画面用の CSS に、根の要素の規則がある。', () => {
+    // 抽出が空のまま、次の検査が成功するのを防ぐ。
+    expect(rootRules.length).toBeGreaterThan(0);
+  });
+
+  it.each(['background-color', 'background', 'color', 'font-family', 'font'])(
+    '画面用の規則は、`html`、`body`、`:root` の %s を指定しない。',
+    (property) => {
+      // 地と書体はレイアウトのクラスで指定する。ここでも指定すると、片方が描画に使われない。
+      expect(
+        rootRules.filter((rule) => declaresProperty(rule, property)),
+      ).toEqual([]);
+    },
+  );
+});
+
+describe('役割の変数 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  const themeBodies = collectAtRuleBodies(css, /@theme\s+static\s*\{/);
+
+  it.each([
+    '--color-canvas',
+    '--color-surface',
+    '--color-surface-strong',
+    '--color-code',
+    '--color-line',
+    '--color-line-strong',
+    '--color-heading',
+    '--color-fg',
+    '--color-fg-muted',
+    '--color-fg-subtle',
+    '--color-accent',
+    '--color-primary',
+    '--color-primary-hover',
+    '--color-danger',
+    '--color-danger-solid',
+    '--color-danger-solid-hover',
+    '--color-warning',
+    '--color-success',
+    '--color-focus',
+    '--radius-control',
+    '--radius-surface',
+  ])('`%s` を、使うクラスが無くても出力する `@theme` に定義する。', (name) => {
+    expect(themeBodies).toHaveLength(1);
+    expect(themeBodies[0]).toMatch(new RegExp(`(?<![\\w-])${name}:\\s*[^;]+;`));
+  });
+
+  it.each([
+    ['--radius-control', 'var(--radius-md)'],
+    ['--radius-surface', 'var(--radius-lg)'],
+  ])('`%s` は、`%s` (部品は 6px、面は 8px) にする。', (name, value) => {
+    expect(themeBodies[0]).toContain(`${name}: ${value};`);
+  });
+
+  it('参照する色の変数は、すべて `@theme` か Tailwind の標準の色に定義がある。', () => {
+    const tailwindTheme = readFileSync(
+      createRequire(import.meta.url).resolve('tailwindcss/theme.css'),
+      'utf8',
+    );
+    const defined = new Set(
+      Array.from(
+        `${tailwindTheme}\n${themeBodies.join('\n')}`.matchAll(
+          /(--color-[\w-]+)\s*:/g,
+        ),
+        (match) => match[1],
+      ),
+    );
+    const referenced = Array.from(
+      css.matchAll(/var\(\s*(--color-[\w-]+)/g),
+      (match) => match[1],
+    );
+
+    expect(referenced.length).toBeGreaterThan(0);
+    expect(referenced.filter((name) => !defined.has(name))).toEqual([]);
+  });
+
+  it('画面用の規則は、無彩色を直書きせず、変数を参照する。', () => {
+    const screenCss = [
+      ...themeBodies,
+      ...collectAtRuleBodies(css, /@media\s+print/),
+    ].reduce((rest, body) => rest.replace(body, ''), css);
+
+    expect(screenCss).toContain('.line-anchor');
+    expect(screenCss).not.toContain('--color-zinc-');
+    expect(screenCss).not.toMatch(
+      /#(?:fafafa|f4f4f5|e4e4e7|d4d4d8|a1a1aa|71717a|52525b|3f3f46|27272a|18181b|09090b|121215)\b|rgba?\(\s*9\s*,\s*9\s*,\s*11\b/i,
+    );
+  });
+});
+
 describe('行内コードのスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 
@@ -341,7 +444,7 @@ describe('コードブロックのスタイル (`global.css`)', () => {
       ":where(.prose pre code.code-highlight:not([class*='language-']))",
     ]);
     expect(rule?.declarations).toEqual([
-      'color: #e4e4e7',
+      'color: var(--color-fg)',
       'font-size: 0.875rem',
       'line-height: 1.5',
     ]);
@@ -499,22 +602,170 @@ describe('印刷のスタイル (`global.css`)', () => {
     expect(printBodies).toHaveLength(1);
   });
 
-  it('Mermaid の図の配色変数を、明るい配色の値で上書きする。', () => {
-    const body = printBodies[0];
-    for (const name of [
-      '--pele-fg',
-      '--pele-line',
-      '--pele-surface',
-      '--pele-border',
-    ]) {
-      expect(body).toContain(`${name}:`);
-    }
-    expect(body).toMatch(/--pele-fg:\s*#1[0-9a-f]{5}/i);
+  /** 指定した規則の一覧から、指定の接頭辞を持つ独自プロパティの値を集める。後の指定が勝つ。 */
+  const customProperties = (
+    rules: CssRule[],
+    prefix: string,
+  ): Map<string, string> =>
+    new Map(
+      rules
+        .flatMap((rule) => rule.declarations)
+        .filter((declaration) => declaration.startsWith(prefix))
+        .map((declaration) => {
+          const colon = declaration.indexOf(':');
+          return [
+            declaration.slice(0, colon).trim(),
+            declaration.slice(colon + 1).trim(),
+          ] as const;
+        }),
+    );
+
+  /** 印刷用の `:root` で上書きした、役割の色の変数。 */
+  const printColors = customProperties(
+    collectRules(printBodies[0] ?? '').filter(
+      (rule) => rule.selectors.join() === ':root',
+    ),
+    '--color-',
+  );
+
+  /** `#rgb` か `#rrggbb` の色の相対輝度を返す。 */
+  const luminance = (hex: string): number => {
+    const digits =
+      hex.length === 4
+        ? Array.from(hex.slice(1), (digit) => digit + digit)
+        : (hex.slice(1).match(/../g) ?? []);
+    const [red, green, blue] = digits.map((pair) => {
+      const channel = parseInt(pair, 16) / 255;
+      return channel <= 0.04045
+        ? channel / 12.92
+        : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+
+  /** 2 つの色のコントラスト比を返す。 */
+  const contrast = (first: string, second: string): number => {
+    const [dark, light] = [luminance(first), luminance(second)].sort(
+      (a, b) => a - b,
+    );
+    return (light + 0.05) / (dark + 0.05);
+  };
+
+  it.each([
+    '--color-heading',
+    '--color-fg',
+    '--color-fg-muted',
+    '--color-fg-subtle',
+    '--color-accent',
+    '--color-danger',
+  ])('文字の `%s` を、白い地で読める色に上書きする。', (name) => {
+    const canvas = printColors.get('--color-canvas') ?? '';
+    expect(canvas).toBe('#fff');
+    expect(
+      contrast(printColors.get(name) ?? '', canvas),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('本文の配色変数 (`--tw-prose-*`) を、暗い背景向けの値から明るい値へ替える。', () => {
-    expect(printBodies[0]).toMatch(/--tw-prose-body:\s*#2/);
-    expect(printBodies[0]).toMatch(/--tw-prose-pre-bg:\s*#f/i);
+  it.each([
+    '--color-surface',
+    '--color-surface-strong',
+    '--color-code',
+    '--color-line',
+    '--color-line-strong',
+  ])('地と線の `%s` を、明るい色に上書きする。', (name) => {
+    expect(luminance(printColors.get(name) ?? '#000')).toBeGreaterThan(0.3);
+  });
+
+  it('図の配色変数は、印刷で上書きした役割の変数を参照する。', () => {
+    // 画面用の指定に、印刷用の指定を重ねた結果を調べる。
+    const screenCss = css.replace(printBodies[0], '');
+    const isPele = (rule: CssRule): boolean =>
+      rule.selectors.includes('.mermaid-container');
+    const merged = new Map([
+      ...customProperties(collectRules(screenCss).filter(isPele), '--pele-'),
+      ...customProperties(
+        collectRules(printBodies[0]).filter(isPele),
+        '--pele-',
+      ),
+    ]);
+    const colors = Array.from(merged).filter(
+      ([name]) => !['--pele-bg', '--pele-font', '--pele-radius'].includes(name),
+    );
+
+    expect(colors.map(([name]) => name).sort()).toEqual([
+      '--pele-accent',
+      '--pele-border',
+      '--pele-error',
+      '--pele-fg',
+      '--pele-line',
+      '--pele-muted',
+      '--pele-surface',
+      '--pele-surface-alt',
+    ]);
+    expect(
+      colors.filter(([, value]) => {
+        const name = /^var\((--color-[\w-]+)\)$/.exec(value)?.[1] ?? '';
+        return !printColors.has(name);
+      }),
+    ).toEqual([]);
+  });
+
+  it('本文の配色変数 (`--tw-prose-*`) は、コードの文字を除き、役割の変数を参照する。', () => {
+    const prose = customProperties(
+      collectRules(printBodies[0]).filter((rule) =>
+        rule.selectors.includes('article.prose'),
+      ),
+      '--tw-prose-',
+    );
+
+    // 役割を取り違えると、白地に白の文字のように読めなくなるため、対応をすべて確かめる。
+    expect(Object.fromEntries(prose)).toEqual({
+      '--tw-prose-body': 'var(--color-fg)',
+      '--tw-prose-headings': 'var(--color-heading)',
+      '--tw-prose-lead': 'var(--color-fg)',
+      '--tw-prose-links': 'var(--color-accent)',
+      '--tw-prose-bold': 'var(--color-heading)',
+      '--tw-prose-counters': 'var(--color-fg-muted)',
+      '--tw-prose-bullets': 'var(--color-fg-subtle)',
+      '--tw-prose-hr': 'var(--color-line)',
+      '--tw-prose-quotes': 'var(--color-fg)',
+      '--tw-prose-quote-borders': 'var(--color-line)',
+      '--tw-prose-captions': 'var(--color-fg-muted)',
+      '--tw-prose-kbd': 'var(--color-fg)',
+      '--tw-prose-code': 'var(--color-fg)',
+      '--tw-prose-pre-code': '#24292f',
+      '--tw-prose-pre-bg': 'var(--color-code)',
+      '--tw-prose-th-borders': 'var(--color-line-strong)',
+      '--tw-prose-td-borders': 'var(--color-line)',
+    });
+  });
+
+  it('ページの地と文字は、地と本文の役割にする。', () => {
+    const declarations = collectRules(printBodies[0])
+      .filter((rule) => rule.selectors.join() === 'html,body')
+      .flatMap((rule) => rule.declarations);
+
+    expect(declarations).toEqual([
+      'background: var(--color-canvas) !important',
+      'color: var(--color-fg) !important',
+    ]);
+  });
+
+  it('無彩色は、役割の変数の上書きだけに直書きする。', () => {
+    const rules = collectRules(printBodies[0]).filter(
+      (rule) => rule.selectors.join() !== ':root',
+    );
+
+    expect(rules.length).toBeGreaterThan(0);
+    expect(
+      rules
+        .flatMap((rule) => rule.declarations)
+        .filter((declaration) =>
+          /#(?:fafafa|f4f4f5|e4e4e7|d4d4d8|a1a1aa|71717a|52525b|3f3f46|27272a|18181b|09090b|f6f8fa|fff)\b/i.test(
+            declaration,
+          ),
+        ),
+    ).toEqual([]);
   });
 
   it('コード、表、数式、図は、ページの途中で切らない。', () => {
@@ -564,7 +815,7 @@ describe('印刷のスタイル (`global.css`)', () => {
   it('Mermaid の配色変数は、画面と同じ要素 (`:root` と図の入れ物) を対象にして上書きする。', () => {
     const rule = collectRules(printBodies[0]).find((candidate) =>
       candidate.declarations.some((declaration) =>
-        declaration.startsWith('--pele-fg:'),
+        declaration.startsWith('--pele-muted:'),
       ),
     );
 

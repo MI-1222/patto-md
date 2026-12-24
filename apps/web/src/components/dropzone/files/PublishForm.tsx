@@ -359,7 +359,7 @@ export function PublishForm({
                 placeholder={`パスコード (${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字)`}
                 disabled={isPublishing}
                 maxLength={MAX_PASSCODE_LENGTH}
-                className="w-44 rounded-lg border border-neutral-700 bg-neutral-900 px-8 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-44 rounded-lg border border-neutral-700 bg-neutral-900 px-8 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               />
               <button
                 type="button"
@@ -406,7 +406,7 @@ export function PublishForm({
             {canSelectNeverExpiration === false && (
               <span
                 id="expiration-login-hint"
-                className="text-xs text-neutral-500"
+                className="text-xs text-fg-subtle"
               >
                 無期限はログインすると選べます
               </span>
@@ -419,8 +419,8 @@ export function PublishForm({
             onClick={handlePublish}
             className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-md transition-[color,background-color,box-shadow,scale] ${
               canPublish && !isResolving && !isPublishing
-                ? 'cursor-pointer bg-blue-600 text-white hover:bg-blue-500 hover:shadow-blue-500/20 active:scale-98'
-                : 'cursor-not-allowed bg-neutral-800 text-neutral-500'
+                ? 'cursor-pointer bg-primary text-white hover:bg-primary-hover hover:shadow-blue-500/20 active:scale-98'
+                : 'cursor-not-allowed bg-neutral-800 text-fg-subtle'
             }`}
           >
             {isPublishing ? (

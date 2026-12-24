@@ -408,7 +408,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
         <a
           href="/"
-          className="inline-flex items-center justify-center self-start rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none"
+          className="inline-flex items-center justify-center self-start rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none"
         >
           ＋ 新規ドキュメントを公開
         </a>
@@ -487,7 +487,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   placeholder="このページ内を絞り込み..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
                 />
               </div>
               {canFilterByTag && (

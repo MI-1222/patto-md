@@ -125,7 +125,7 @@ export const TokenList: React.FC<TokenListProps> = ({
         <button
           type="button"
           onClick={onCreateClick}
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 focus:ring-2 focus:ring-blue-400 focus:outline-none"
+          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none"
         >
           ＋ 新規トークンを発行
         </button>
@@ -160,7 +160,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                       <div className="font-semibold text-neutral-100">
                         {token.name}
                       </div>
-                      <div className="text-[11px] text-neutral-500">
+                      <div className="text-[11px] text-fg-subtle">
                         作成: {formatRelativeTime(token.createdAt)}
                       </div>
                     </td>
@@ -309,7 +309,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                 })}
               </div>
 
-              <div className="flex items-center justify-between border-t border-neutral-800/60 pt-2 text-[11px] text-neutral-400">
+              <div className="flex items-center justify-between border-t border-neutral-800/60 pt-2 text-xs text-neutral-400">
                 <div>
                   有効期限:{' '}
                   <span
@@ -336,7 +336,7 @@ export const TokenList: React.FC<TokenListProps> = ({
 
               {isConfirming && (
                 <div className="space-y-2 rounded-lg border border-red-500/30 bg-red-950/20 p-3">
-                  <p className="text-[11px] text-red-300">
+                  <p className="text-xs text-red-300">
                     このトークンを失効させますか? この操作は取り消せません。
                   </p>
                   <div className="flex justify-end gap-2">
@@ -344,7 +344,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                       type="button"
                       onClick={() => setConfirmingTokenId(null)}
                       disabled={isDeleting}
-                      className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300"
+                      className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-300"
                     >
                       キャンセル
                     </button>
@@ -355,7 +355,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                         setConfirmingTokenId(null);
                       }}
                       disabled={isDeleting}
-                      className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-500"
+                      className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-500"
                     >
                       {isDeleting ? '失効中...' : '失効する'}
                     </button>
@@ -367,7 +367,7 @@ export const TokenList: React.FC<TokenListProps> = ({
         })}
       </div>
 
-      <p className="text-[11px] text-neutral-500">
+      <p className="text-[11px] text-fg-subtle">
         ※
         最終利用日時はデータベース書き込み負荷軽減のため、最大5分程度の更新遅延があります。
       </p>

@@ -146,7 +146,7 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
           />
 
           {plan.request === null && destination.isValid && (
-            <p className="text-xs text-neutral-500">変更はありません。</p>
+            <p className="text-xs text-fg-subtle">変更はありません。</p>
           )}
           {submitError !== null && (
             <p role="alert" className="text-sm text-red-400">
@@ -166,7 +166,7 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isSubmitting ? '保存しています...' : '保存'}
             </button>

@@ -130,7 +130,7 @@ export const AliasManager: FC<AliasManagerProps> = ({
           placeholder="追加する別名"
           disabled={isBusy}
           aria-invalid={error ? true : undefined}
-          className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+          className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
         />
         <button
           type="button"
@@ -146,7 +146,7 @@ export const AliasManager: FC<AliasManagerProps> = ({
         </button>
       </div>
       {aliases.length >= MAX_FOLDER_ALIASES && (
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-fg-subtle">
           別名は {MAX_FOLDER_ALIASES}{' '}
           件までです。追加するには、別名を削除してください。
         </p>

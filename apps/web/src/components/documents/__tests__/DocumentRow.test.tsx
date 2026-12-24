@@ -14,6 +14,7 @@ import type { DocumentListItem } from '@patto-md/shared';
 import { strFromU8, unzipSync } from 'fflate';
 import { DocumentRow } from '../DocumentRow';
 import { DocumentList } from '../DocumentList';
+import { findFontSizeClass } from '../../../test-utils/fontSize';
 import {
   fetchDocument,
   getApiBaseUrl,
@@ -698,6 +699,17 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
       /^(残り|期限切れ)/.test(span.textContent ?? ''),
     );
   }
+
+  it('期限と猶予の表示の文字は、12px 以上にする。', async () => {
+    await renderWithExpiry(-1.5);
+    const note = Array.from(container.querySelectorAll('span')).find((span) =>
+      span.textContent?.startsWith('猶予期間中'),
+    );
+
+    for (const element of [findExpiryBadge(), note]) {
+      expect(element && findFontSizeClass(element)).toBe('text-xs');
+    }
+  });
 
   it('期限まで 24 時間未満の文書の期限の表示を、強調する。', async () => {
     await renderWithExpiry(0.5);

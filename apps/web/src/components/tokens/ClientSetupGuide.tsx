@@ -167,7 +167,7 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
             <p className="text-[11px] leading-relaxed text-neutral-400">
               インストールの後、以下のコマンドを実行し、表示されるプロンプトへ発行したトークンを貼り付けてください。接続を確認できた場合に、ローカル設定ファイルへトークンが保存されます。
             </p>
-            <p className="text-[11px] leading-relaxed text-neutral-500">
+            <p className="text-[11px] leading-relaxed text-fg-subtle">
               トークンはコマンドの引数に含めないため、シェルの履歴やプロセス一覧に残りません。
             </p>
             <div className="relative rounded-lg border border-neutral-800 bg-neutral-900/90 p-3 font-mono text-[11px] text-neutral-200 select-all">

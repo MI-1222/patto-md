@@ -312,7 +312,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
                 >
                   {loaded.parent.title}
                 </a>
-                <span className="ml-2 text-xs text-neutral-500">
+                <span className="ml-2 text-xs text-fg-subtle">
                   実効の公開範囲:{' '}
                   {FOLDER_VISIBILITY_LABELS[loaded.parent.effectiveVisibility]}
                 </span>
@@ -335,7 +335,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           )}
         </div>
         {onMove && (
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-fg-subtle">
             移してもURLは変わりません。階層上の位置と、実効の公開範囲が変わる場合があります。保存していない変更は、移した後に破棄されます。
           </p>
         )}
@@ -405,7 +405,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             URL
           </label>
           <div className="mt-1.5 flex items-center gap-2">
-            <span className="text-sm text-neutral-500">/f/</span>
+            <span className="text-sm text-fg-subtle">/f/</span>
             <input
               id="folder-settings-slug"
               type="text"
@@ -424,7 +424,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               ランダム生成
             </button>
           </div>
-          <p className="mt-1 text-xs text-neutral-500">
+          <p className="mt-1 text-xs text-fg-subtle">
             URLを変えても、今のURLは別名として残ります。
           </p>
           <FolderFieldError message={shownErrors.slug} />
@@ -464,7 +464,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               />
               <span>
                 {FOLDER_VISIBILITY_LABELS[value]}
-                <span className="block text-xs text-neutral-500">
+                <span className="block text-xs text-fg-subtle">
                   {FOLDER_VISIBILITY_HINTS[value]}
                 </span>
               </span>
@@ -529,7 +529,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           />
           <span>
             他のユーザーからの投稿を受け付ける
-            <span className="block text-xs text-neutral-500">
+            <span className="block text-xs text-fg-subtle">
               投稿された文書は、フォルダ管理者およびAIによって整理・統合される場合があります。
             </span>
           </span>
@@ -563,7 +563,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             aria-invalid={shownErrors.tagLimit ? true : undefined}
             className={FOLDER_FORM_INPUT_CLASS}
           />
-          <p className="mt-1 text-xs text-neutral-500">
+          <p className="mt-1 text-xs text-fg-subtle">
             このフォルダと子孫の文書で使えるタグの種類の上限です。0 から{' '}
             {MAX_TAGS_PER_FOLDER} の間で指定します。
           </p>

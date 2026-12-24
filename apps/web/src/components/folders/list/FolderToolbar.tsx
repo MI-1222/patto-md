@@ -96,7 +96,7 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
             maxLength={MAX_DOCUMENT_TITLE_QUERY_LENGTH}
             aria-label="題名で検索"
             placeholder="題名で検索"
-            className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500/60 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500/60 focus:outline-none"
           />
           <button
             type="submit"

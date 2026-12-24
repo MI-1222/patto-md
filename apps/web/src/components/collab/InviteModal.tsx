@@ -103,7 +103,7 @@ export function InviteModal({ documentId, onClose }: InviteModalProps) {
             <button
               type="button"
               onClick={handleCopy}
-              className="min-h-9 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-500"
+              className="min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover"
             >
               リンクをコピー
             </button>

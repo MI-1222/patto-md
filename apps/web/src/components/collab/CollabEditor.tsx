@@ -36,25 +36,28 @@ export interface CollabEditorProps {
 /** 変換の確定から、他の参加者のカーソルの通知の保留を解除するまでの待ち時間 (ミリ秒)。 */
 const COMPOSITION_RELEASE_DELAY_MS = 100;
 
-/** 見出しや強調などの色。暗い背景で読めるよう、既存の編集画面の配色に合わせた。 */
+/**
+ * 見出しや強調などの色。暗い背景で読めるよう、既存の編集画面の配色に合わせた。
+ * 役割のある色は、`global.css` の `@theme` の変数を参照する。
+ */
 const highlightStyle = HighlightStyle.define([
-  { tag: tags.heading, color: '#f5f5f5', fontWeight: '700' },
+  { tag: tags.heading, color: 'var(--color-heading)', fontWeight: '700' },
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.link, color: '#60a5fa' },
   { tag: tags.url, color: '#60a5fa' },
   { tag: tags.monospace, color: '#d4d4d4' },
-  { tag: tags.quote, color: '#a3a3a3' },
-  { tag: tags.processingInstruction, color: '#737373' },
-  { tag: tags.contentSeparator, color: '#737373' },
+  { tag: tags.quote, color: 'var(--color-fg-muted)' },
+  { tag: tags.processingInstruction, color: 'var(--color-fg-subtle)' },
+  { tag: tags.contentSeparator, color: 'var(--color-fg-subtle)' },
 ]);
 
 /** エディタの見た目。 */
 const editorTheme = EditorView.theme(
   {
     '&': {
-      color: '#e5e5e5',
-      backgroundColor: '#0a0a0a',
+      color: 'var(--color-fg)',
+      backgroundColor: 'var(--color-canvas)',
       fontSize: '14px',
       height: '100%',
     },
@@ -65,8 +68,8 @@ const editorTheme = EditorView.theme(
       lineHeight: '1.7',
       overflow: 'auto',
     },
-    '.cm-content': { padding: '16px', caretColor: '#e5e5e5' },
-    '.cm-cursor': { borderLeftColor: '#e5e5e5' },
+    '.cm-content': { padding: '16px', caretColor: 'var(--color-fg)' },
+    '.cm-cursor': { borderLeftColor: 'var(--color-fg)' },
     '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground':
       { backgroundColor: '#1d4ed855' },
   },

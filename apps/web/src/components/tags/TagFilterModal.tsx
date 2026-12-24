@@ -310,7 +310,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                   onKeyDown={handleSearchKeyDown}
                   placeholder="タグを探す..."
                   aria-label="タグを探す"
-                  className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
                 />
                 <div className="flex shrink-0 overflow-hidden rounded-lg border border-neutral-800 text-xs">
                   {(
@@ -337,7 +337,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
               </div>
 
               {candidates.status === 'loading' && (
-                <p role="status" className="text-xs text-neutral-500">
+                <p role="status" className="text-xs text-fg-subtle">
                   タグを読み込み中です。
                 </p>
               )}
@@ -359,7 +359,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
               {candidates.status === 'ready' && (
                 <>
                   {candidates.data.basis === 'recent' && (
-                    <p className="text-[11px] text-neutral-500">
+                    <p className="text-[11px] text-fg-subtle">
                       件数は、最近の公開文書 {PUBLIC_TAG_COUNT_RECENT_DOCUMENTS}{' '}
                       件で数えています。
                     </p>
@@ -376,7 +376,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     />
                   )}
                   {visibleCandidates.length === 0 ? (
-                    <p className="text-xs text-neutral-500">
+                    <p className="text-xs text-fg-subtle">
                       {candidates.data.items.length === 0
                         ? '選べるタグがありません。'
                         : '一致するタグがありません。'}
@@ -406,7 +406,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                               }`}
                             >
                               <span className="truncate">{item.tag}</span>
-                              <span className="shrink-0 text-neutral-500">
+                              <span className="shrink-0 text-fg-subtle">
                                 {item.count}
                               </span>
                             </button>
@@ -419,7 +419,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                                 }}
                                 disabled={isRemoving}
                                 aria-label={`タグ「${item.tag}」を削除`}
-                                className="shrink-0 px-2.5 text-[11px] text-neutral-500 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40"
+                                className="shrink-0 px-2.5 text-[11px] text-fg-subtle hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40"
                               >
                                 削除
                               </button>
@@ -430,7 +430,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     </ul>
                   )}
                   {candidates.data.items.length >= MAX_TAG_COUNT_LIMIT && (
-                    <p className="text-[11px] text-neutral-500">
+                    <p className="text-[11px] text-fg-subtle">
                       件数の多い {MAX_TAG_COUNT_LIMIT}{' '}
                       件を表示しています。ほかのタグは、式で絞り込むと使えます。
                     </p>
@@ -470,7 +470,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                 spellCheck={false}
                 autoComplete="off"
                 aria-invalid={!expressionCheck.ok && !expressionCheck.empty}
-                className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
               />
               {expressionCheck.ok ? (
                 <p className="text-xs text-emerald-400">
@@ -480,7 +480,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     : ' OR、括弧、除外を含むため、式のまま使います。'}
                 </p>
               ) : expressionCheck.empty ? (
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-fg-subtle">
                   空白で区切ったタグはAND、「|」はOR、先頭の「-」は除外、「(
                   )」でまとめます。
                 </p>
@@ -521,7 +521,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
             <button
               type="submit"
               disabled={!canApply}
-              className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               適用
             </button>

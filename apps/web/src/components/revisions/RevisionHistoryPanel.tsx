@@ -264,7 +264,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
     return (
       <p
         role="status"
-        className="px-6 py-10 text-center text-sm text-neutral-500"
+        className="px-6 py-10 text-center text-sm text-fg-subtle"
       >
         履歴を読み込み中…
       </p>
@@ -423,7 +423,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
       ) : diff === null ? (
         <p
           role="status"
-          className="px-6 py-10 text-center text-sm text-neutral-500"
+          className="px-6 py-10 text-center text-sm text-fg-subtle"
         >
           {isComputing ? '差分を計算中…' : '版の本文を取得中…'}
         </p>
@@ -454,7 +454,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
           />
         </div>
       )}
-      <p className="px-4 py-3 text-[11px] text-neutral-500 sm:px-6">
+      <p className="px-4 py-3 text-[11px] text-fg-subtle sm:px-6">
         本文中の画像は、更新した時点のURLのまま表示します。差分は文字列だけを比べます。
       </p>
     </div>
@@ -474,13 +474,13 @@ const RevisionRow: FC<{
       aria-pressed={isSelected}
       className={`flex w-full items-center gap-3 border-b border-neutral-800/70 px-4 py-2 text-left text-xs last:border-b-0 hover:bg-neutral-800/60 sm:px-6 ${isSelected ? 'bg-blue-500/10' : ''}`}
     >
-      <span className="min-w-9 font-mono text-neutral-500">
+      <span className="min-w-9 font-mono text-fg-subtle">
         版 {item.revisionNumber}
       </span>
       <span className="min-w-0 flex-1 truncate text-neutral-200">
         {item.title}
       </span>
-      <span className="hidden text-neutral-500 sm:inline">
+      <span className="hidden text-fg-subtle sm:inline">
         {formatShortDateTime(item.createdAt)} に置き換え
       </span>
       <span

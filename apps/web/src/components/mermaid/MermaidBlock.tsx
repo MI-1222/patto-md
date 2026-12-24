@@ -161,7 +161,7 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : (
-        <div className="flex min-h-18 items-center justify-center p-5 text-xs text-neutral-500">
+        <div className="flex min-h-18 items-center justify-center p-5 text-xs text-fg-subtle">
           ダイアグラムを描画中...
         </div>
       )}

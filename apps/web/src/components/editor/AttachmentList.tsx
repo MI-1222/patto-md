@@ -59,7 +59,7 @@ export function AttachmentList({
               <span className="truncate font-mono text-neutral-200">
                 {item.fileName}
               </span>
-              <span className="shrink-0 text-neutral-500">
+              <span className="shrink-0 text-fg-subtle">
                 ({(item.fileSize / 1024).toFixed(1)} KB)
               </span>
             </div>
@@ -76,7 +76,7 @@ export function AttachmentList({
                 type="button"
                 onClick={item.onRemove}
                 disabled={disabled}
-                className="p-1 text-neutral-500 transition-colors hover:text-rose-400 disabled:opacity-50"
+                className="p-1 text-fg-subtle transition-colors hover:text-rose-400 disabled:opacity-50"
                 aria-label="削除"
               >
                 <TrashIcon className="size-4" />

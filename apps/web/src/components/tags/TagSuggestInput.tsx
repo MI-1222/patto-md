@@ -41,7 +41,7 @@ export interface TagSuggestInputProps {
 
 /** 入力欄のスタイル。 */
 const INPUT_CLASS =
-  'w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+  'w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
  * 入力中のタグに合う候補を、入力欄の下に提案するテキスト入力。

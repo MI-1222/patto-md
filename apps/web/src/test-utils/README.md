@@ -12,6 +12,7 @@ Web の複数のテストで使う補助を置くディレクトリです。製�
 | `folderPage.ts`        | `FolderPageContainer` のテストのフォルダと一覧の応答                |
 | `fakeRoom.ts`          | 同時編集の接続テスト用の、疑似の部屋と `WebSocket`                  |
 | `imageFixtures.ts`     | 最小構成の画像のバイト列と、再エンコードできる環境の模擬            |
+| `fontSize.ts`          | 要素に効く文字サイズのクラスの取り出し                              |
 
 ## 関係図
 
@@ -26,6 +27,7 @@ flowchart LR
   folder["folderPage.ts"]
   room["fakeRoom.ts"]
   image["imageFixtures.ts"]
+  font["fontSize.ts"]
   collab["lib/collab"]
   shared["packages/shared"]
 
@@ -35,6 +37,7 @@ flowchart LR
   tests --> folder
   tests --> room
   tests --> image
+  tests --> font
   edit --> shared
   folder --> shared
   room --> shared
@@ -42,7 +45,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class fetch,bar,edit,folder,room,image own
+  class fetch,bar,edit,folder,room,image,font own
   class tests,collab,shared ext
 ```
 

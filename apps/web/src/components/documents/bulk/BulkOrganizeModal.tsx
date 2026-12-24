@@ -180,7 +180,7 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
           className={`text-xs ${
             removeResult.error || conflictingTags.length > 0
               ? 'text-red-400'
-              : 'text-neutral-500'
+              : 'text-fg-subtle'
           }`}
         >
           {removeResult.error ??
@@ -191,7 +191,7 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
       </div>
 
       {!hasChange && (
-        <p className="text-xs text-neutral-500">変更はありません。</p>
+        <p className="text-xs text-fg-subtle">変更はありません。</p>
       )}
       <BulkRunStatus
         progress={bulk.progress}

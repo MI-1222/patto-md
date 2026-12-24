@@ -231,7 +231,7 @@ function renderAstNode(
 
     case 'delete':
       return (
-        <del key={key} className="text-neutral-500 line-through">
+        <del key={key} className="text-fg-subtle line-through">
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </del>
       );
@@ -411,7 +411,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
 
   if (!ast || ast.children.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-neutral-800 p-8 text-center text-xs text-neutral-500">
+      <div className="rounded-xl border border-dashed border-neutral-800 p-8 text-center text-xs text-fg-subtle">
         プレビュー対象のコンテンツがありません。
       </div>
     );

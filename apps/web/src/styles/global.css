@@ -18,19 +18,47 @@
   }
 }
 
+/*
+ * 画面の色と角丸を、役割の名前で定義する。部品は `bg-canvas` や `text-fg-muted` のように参照する。
+ * 使う場所は `apps/web/DESIGN.md` にまとめる。
+ * `static` は、クラスとして使われていない変数も出力させ、この後の規則やスクリプトから `var()` で参照できるようにする。
+ */
+@theme static {
+  /* 地と面。`surface-strong` はホバーと行内コード、`code` はコードブロックの地。 */
+  --color-canvas: var(--color-neutral-950);
+  --color-surface: var(--color-neutral-900);
+  --color-surface-strong: var(--color-neutral-800);
+  --color-code: #121215;
+
+  /* 罫線。`line` は区切り、`line-strong` は部品の線。 */
+  --color-line: var(--color-neutral-800);
+  --color-line-strong: var(--color-neutral-700);
+
+  /* 文字。`fg` は本文、`fg-muted` は説明とメタ情報、`fg-subtle` は入力の補足や日時。 */
+  --color-heading: var(--color-neutral-100);
+  --color-fg: var(--color-neutral-200);
+  --color-fg-muted: var(--color-neutral-400);
+  --color-fg-subtle: #8a8a8a;
+
+  /* 強調と状態。`accent` はリンク、`primary` は主要な操作の地、`danger-solid` は戻せない操作のボタンの地。 */
+  --color-accent: var(--color-blue-400);
+  --color-primary: var(--color-blue-600);
+  --color-primary-hover: var(--color-blue-700);
+  --color-danger: var(--color-red-400);
+  --color-danger-solid: var(--color-red-600);
+  --color-danger-solid-hover: var(--color-red-700);
+  --color-warning: var(--color-amber-400);
+  --color-success: var(--color-emerald-400);
+  --color-focus: var(--color-blue-400);
+
+  /* 角丸。`control` はボタンと入力欄、`surface` は面。 */
+  --radius-control: var(--radius-md);
+  --radius-surface: var(--radius-lg);
+}
+
 @layer base {
   :root {
     color-scheme: dark;
-  }
-
-  html,
-  body {
-    min-height: 100%;
-    background-color: #09090b;
-    color: #f4f4f5;
-    font-family:
-      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
-      sans-serif;
   }
 
   code,
@@ -109,7 +137,7 @@
   height: 1.25rem;
   opacity: 0;
   text-decoration: none !important;
-  color: #71717a;
+  color: var(--color-fg-subtle);
   user-select: none;
   cursor: pointer;
   border-radius: 0.25rem;
@@ -170,8 +198,8 @@
 }
 
 pre[class*='language-'] {
-  background-color: #121215;
-  border: 1px solid #27272a;
+  background-color: var(--color-code);
+  border: 1px solid var(--color-line);
   border-radius: 0.5rem;
   padding: 1rem;
   overflow-x: auto;
@@ -184,7 +212,7 @@ pre[class*='language-'] {
  */
 code[class*='language-'],
 :where(.prose pre code.code-highlight:not([class*='language-'])) {
-  color: #e4e4e7;
+  color: var(--color-fg);
   font-size: 0.875rem;
   line-height: 1.5;
 }
@@ -243,12 +271,12 @@ code[class*='language-'],
 .token.prolog,
 .token.doctype,
 .token.cdata {
-  color: #71717a;
+  color: var(--color-fg-subtle);
   font-style: italic;
 }
 
 .token.punctuation {
-  color: #a1a1aa;
+  color: var(--color-fg-muted);
 }
 
 .token.property,
@@ -322,7 +350,7 @@ code[class*='language-'],
   text-align: right;
   margin-right: 1.25rem;
   margin-left: -0.25rem;
-  color: #52525b;
+  color: var(--color-fg-subtle);
   cursor: pointer;
   user-select: none;
   font-family: inherit;
@@ -463,12 +491,12 @@ h6.line-highlight {
 .mermaid-block,
 .mermaid-container {
   --pele-bg: transparent;
-  --pele-fg: #f4f4f5;
-  --pele-muted: #71717a;
-  --pele-line: #a1a1aa;
-  --pele-surface: #18181b;
-  --pele-surface-alt: #27272a;
-  --pele-border: #3f3f46;
+  --pele-fg: var(--color-heading);
+  --pele-muted: var(--color-fg-subtle);
+  --pele-line: var(--color-fg-muted);
+  --pele-surface: var(--color-surface);
+  --pele-surface-alt: var(--color-surface-strong);
+  --pele-border: var(--color-line-strong);
   --pele-accent: #60a5fa;
   --pele-font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --pele-radius: 6px;
@@ -480,8 +508,8 @@ h6.line-highlight {
   margin-top: 1.5rem;
   margin-bottom: 1.5rem;
   border-radius: 0.75rem;
-  border: 1px solid #27272a;
-  background-color: rgba(9, 9, 11, 0.7);
+  border: 1px solid var(--color-line);
+  background-color: color-mix(in oklab, var(--color-canvas) 70%, transparent);
   backdrop-filter: blur(8px);
   overflow: hidden;
 }
@@ -510,12 +538,11 @@ h6.line-highlight {
   margin: 0;
   border: none;
   background: transparent;
-  color: #71717a;
+  color: var(--color-fg-subtle);
   font-size: 0.75rem;
   line-height: 1.4;
   overflow: hidden;
   max-height: 7.5rem;
-  opacity: 0.6;
 }
 
 /*
@@ -579,10 +606,10 @@ h6.line-highlight {
 .math-display.math-source,
 .math-display.math-error {
   padding: 1rem;
-  border: 1px solid #27272a;
+  border: 1px solid var(--color-line);
   border-radius: 0.5rem;
-  background-color: #121215;
-  color: #a1a1aa;
+  background-color: var(--color-code);
+  color: var(--color-fg-muted);
   font-family:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono',
     'Courier New', monospace;
@@ -613,53 +640,64 @@ h6.line-highlight {
 }
 
 @media print {
+  /* 役割の変数を明るい配色の値に替える。本文と図の配色は、ここで替えた値を参照する。 */
+  :root {
+    color-scheme: light;
+    --color-canvas: #fff;
+    --color-surface: #f4f4f5;
+    --color-surface-strong: #e4e4e7;
+    --color-code: #f6f8fa;
+    --color-line: #d4d4d8;
+    --color-line-strong: #a1a1aa;
+    --color-heading: #09090b;
+    --color-fg: #27272a;
+    --color-fg-muted: #52525b;
+    --color-fg-subtle: #71717a;
+    --color-accent: #1d4ed8;
+    --color-danger: #b91c1c;
+  }
+
+  /* 図の変数のうち、印刷で画面用と違う指定にするものを替える。 */
   :root,
   .pele,
   .mermaid-block,
   .mermaid-container {
-    color-scheme: light;
-    --pele-bg: transparent;
-    --pele-fg: #18181b;
-    --pele-muted: #52525b;
-    --pele-line: #52525b;
-    --pele-surface: #f4f4f5;
-    --pele-surface-alt: #e4e4e7;
-    --pele-border: #a1a1aa;
-    --pele-accent: #1d4ed8;
-    --pele-error: #b91c1c;
+    --pele-muted: var(--color-fg-muted);
+    --pele-accent: var(--color-accent);
+    --pele-error: var(--color-danger);
   }
 
   html,
   body {
-    background: #fff !important;
-    color: #18181b !important;
+    background: var(--color-canvas) !important;
+    color: var(--color-fg) !important;
   }
 
   /* 本文の色。`prose-invert` が参照する変数を、明るい配色の値に替える。 */
   article.prose {
-    --tw-prose-body: #27272a;
-    --tw-prose-headings: #09090b;
-    --tw-prose-lead: #3f3f46;
-    --tw-prose-links: #1d4ed8;
-    --tw-prose-bold: #09090b;
-    --tw-prose-counters: #52525b;
-    --tw-prose-bullets: #71717a;
-    --tw-prose-hr: #d4d4d8;
-    --tw-prose-quotes: #18181b;
-    --tw-prose-quote-borders: #d4d4d8;
-    --tw-prose-captions: #52525b;
-    --tw-prose-kbd: #18181b;
-    --tw-prose-code: #18181b;
+    --tw-prose-body: var(--color-fg);
+    --tw-prose-headings: var(--color-heading);
+    --tw-prose-lead: var(--color-fg);
+    --tw-prose-links: var(--color-accent);
+    --tw-prose-bold: var(--color-heading);
+    --tw-prose-counters: var(--color-fg-muted);
+    --tw-prose-bullets: var(--color-fg-subtle);
+    --tw-prose-hr: var(--color-line);
+    --tw-prose-quotes: var(--color-fg);
+    --tw-prose-quote-borders: var(--color-line);
+    --tw-prose-captions: var(--color-fg-muted);
+    --tw-prose-kbd: var(--color-fg);
+    --tw-prose-code: var(--color-fg);
     --tw-prose-pre-code: #24292f;
-    --tw-prose-pre-bg: #f6f8fa;
-    --tw-prose-th-borders: #a1a1aa;
-    --tw-prose-td-borders: #d4d4d8;
-    color: #27272a;
+    --tw-prose-pre-bg: var(--color-code);
+    --tw-prose-th-borders: var(--color-line-strong);
+    --tw-prose-td-borders: var(--color-line);
+    color: var(--color-fg);
     padding-left: 0;
   }
 
   article.prose :is(h1, h2, h3, h4, h5, h6, th) {
-    color: #09090b;
+    color: var(--color-heading);
   }
 
   /* 改ページの抑制には、旧形式の `page-break-*` を併記する。`break-*` の `avoid` を解釈しない可能性があるブラウザ (Safari) に備えるためで、実機での効果は確かめていない。 */
@@ -670,17 +708,17 @@ h6.line-highlight {
 
   /* 文書の題名 (ヘッダーの見出し)。 */
   header h1 {
-    color: #09090b;
+    color: var(--color-heading);
   }
 
   article.prose a {
-    color: #1d4ed8;
+    color: var(--color-accent);
     text-decoration: underline;
   }
 
   article.prose :not(pre) > code {
-    background-color: #f4f4f5;
-    color: #18181b;
+    background-color: var(--color-surface);
+    color: var(--color-fg);
   }
 
   /* 行のアンカーとコードの行のホバーなど、操作のための表示は印刷しない。 */
@@ -691,7 +729,7 @@ h6.line-highlight {
   /* コードブロック。長い行は折り返し、ページをまたいで切れないようにする。 */
   pre[class*='language-'],
   article.prose pre {
-    background-color: #f6f8fa;
+    background-color: var(--color-code);
     border-color: #d0d7de;
     color: #24292f;
     overflow: visible;
@@ -774,7 +812,7 @@ h6.line-highlight {
   /* 図、表、数式、画像は、ページの途中で切らず、幅を超えるものは縮める。高さの上限は、A4 の横向き (余白を除いて約 182mm) に収まる値にする。 */
   .mermaid-block {
     background-color: transparent;
-    border-color: #d4d4d8;
+    border-color: var(--color-line);
     backdrop-filter: none;
     break-inside: avoid;
     page-break-inside: avoid;
@@ -788,8 +826,7 @@ h6.line-highlight {
   .mermaid-block:not([data-mermaid-rendered='true']) pre.mermaid {
     max-height: none;
     overflow: visible;
-    opacity: 1;
-    color: #52525b;
+    color: var(--color-fg-muted);
   }
 
   .mermaid-block .mermaid-rendered svg {
@@ -840,7 +877,7 @@ h6.line-highlight {
 
   .math-display.math-source,
   .math-display.math-error {
-    background-color: #f6f8fa;
+    background-color: var(--color-code);
     border-color: #d0d7de;
     color: #24292f;
   }

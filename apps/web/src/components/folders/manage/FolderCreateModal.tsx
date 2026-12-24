@@ -213,7 +213,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               ))}
             </select>
             {folders === null && loadError === null && (
-              <p role="status" className="mt-1 text-xs text-neutral-500">
+              <p role="status" className="mt-1 text-xs text-fg-subtle">
                 フォルダの一覧を読み込んでいます。
               </p>
             )}
@@ -276,7 +276,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               URL
             </label>
             <div className="mt-1.5 flex items-center gap-2">
-              <span className="text-sm text-neutral-500">/f/</span>
+              <span className="text-sm text-fg-subtle">/f/</span>
               <input
                 id="folder-create-slug"
                 type="text"
@@ -301,7 +301,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 ランダム生成
               </button>
             </div>
-            <p className="mt-1 text-xs text-neutral-500">
+            <p className="mt-1 text-xs text-fg-subtle">
               空欄のままなら、ランダムなURLになります。
             </p>
             {errors.slug && (
@@ -331,7 +331,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                   />
                   <span>
                     {FOLDER_VISIBILITY_LABELS[value]}
-                    <span className="block text-xs text-neutral-500">
+                    <span className="block text-xs text-fg-subtle">
                       {FOLDER_VISIBILITY_HINTS[value]}
                     </span>
                   </span>

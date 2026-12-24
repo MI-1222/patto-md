@@ -206,7 +206,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
             fallback={
               <p
                 role="status"
-                className="px-6 py-10 text-center text-sm text-neutral-500"
+                className="px-6 py-10 text-center text-sm text-fg-subtle"
               >
                 履歴を読み込み中…
               </p>

@@ -53,7 +53,7 @@ export const PasscodeField: FC<PasscodeFieldProps> = ({
           disabled={disabled}
           autoFocus
           autoComplete={autoComplete}
-          className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 pr-10 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 pr-10 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
         <button
           type="button"
@@ -89,7 +89,7 @@ export const PasscodeSubmitButton: FC<PasscodeSubmitButtonProps> = ({
   <button
     type="submit"
     disabled={passcode.trim().length === 0 || isVerifying}
-    className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-blue-500 enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
+    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-primary-hover enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-fg-subtle"
   >
     {isVerifying ? (
       <>

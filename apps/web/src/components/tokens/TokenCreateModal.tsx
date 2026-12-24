@@ -164,9 +164,9 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
               onChange={(e) => setName(e.target.value)}
               maxLength={MAX_PAT_NAME_LENGTH}
               disabled={isSubmitting}
-              className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-100 placeholder:text-neutral-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
             />
-            <div className="mt-1 flex justify-between text-[11px] text-neutral-500">
+            <div className="mt-1 flex justify-between text-[11px] text-fg-subtle">
               <span>用途やクライアントが分かる名前を推奨します。</span>
               <span>
                 {trimmedName.length} / {MAX_PAT_NAME_LENGTH}
@@ -183,7 +183,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
             <label className="block text-xs font-semibold text-neutral-300">
               付与する認可スコープ <span className="text-red-400">*</span>
             </label>
-            <p className="mt-0.5 text-[11px] text-neutral-500">
+            <p className="mt-0.5 text-[11px] text-fg-subtle">
               セキュリティ向上のため、必要な最小限の権限を選択してください。
             </p>
 
@@ -270,7 +270,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isSubmitting ? '発行中...' : 'トークンを発行する'}
             </button>

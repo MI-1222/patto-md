@@ -155,6 +155,50 @@ describe('同時編集の本文のエディタ(`CollabEditor`)', () => {
     }
   });
 
+  it('地と文字の色は、テーマの役割の変数を参照する。', async () => {
+    await mount(true);
+    // CodeMirror は、テーマの規則を `<style>` か `adoptedStyleSheets` で文書へ入れる。
+    const css = [
+      ...Array.from(document.querySelectorAll('style'), (element) =>
+        String(element.textContent),
+      ),
+      ...(document.adoptedStyleSheets ?? []).flatMap((sheet) =>
+        Array.from(sheet.cssRules, (rule) => rule.cssText),
+      ),
+    ].join('\n');
+
+    /** 指定のセレクタで終わる規則の宣言を、まとめて返す。 */
+    const declarationsOf = (selector: string): string =>
+      Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+        .filter((match) => match[1].trim().endsWith(selector))
+        .map((match) => match[2])
+        .join(' ');
+
+    // エディタの地と文字は、テーマの先頭のクラス 1 つだけの規則に入る。
+    const rootClass = Array.from(getView().dom.classList).find(
+      (name) =>
+        name !== 'cm-editor' &&
+        declarationsOf(`.${name}`).includes('font-size: 14px'),
+    );
+    expect(declarationsOf(`.${rootClass}`)).toContain(
+      'background-color: var(--color-canvas)',
+    );
+    expect(declarationsOf(`.${rootClass}`)).toMatch(
+      /(?:^|[ ;])color: var\(--color-fg\)/,
+    );
+    expect(declarationsOf('.cm-content')).toContain(
+      'caret-color: var(--color-fg)',
+    );
+    expect(declarationsOf('.cm-cursor')).toContain(
+      'border-left-color: var(--color-fg)',
+    );
+    for (const name of ['fg-muted', 'heading']) {
+      expect(css).toContain(`color: var(--color-${name})`);
+    }
+    // `#f5f5f5` は CodeMirror の明るいテーマの規則にも現れるため、見出しは変数の参照だけを確かめる。
+    expect(css).not.toMatch(/#(?:e5e5e5|a3a3a3|0a0a0a)\b/i);
+  });
+
   it('画面を外すと、エディタを破棄する。', async () => {
     await mount(true);
     expect(container.querySelector('.cm-editor')).not.toBeNull();

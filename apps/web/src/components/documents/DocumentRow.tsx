@@ -282,7 +282,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
                 <a
                   href={buildFolderPath(doc.folder.slug)}
                   title={`フォルダ「${doc.folder.title}」のページを開く`}
-                  className="relative z-10 ml-auto inline-flex max-w-48 shrink-0 items-center gap-1 rounded text-neutral-500 transition-opacity hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within:opacity-100 lg:[@media(hover:hover)]:group-hover:opacity-100"
+                  className="relative z-10 ml-auto inline-flex max-w-48 shrink-0 items-center gap-1 rounded text-fg-subtle transition-opacity hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within:opacity-100 lg:[@media(hover:hover)]:group-hover:opacity-100"
                 >
                   <FolderIcon className="size-3 shrink-0" />
                   <span className="truncate">{doc.folder.title}</span>
@@ -312,7 +312,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
             </span>
           ))}
           {hiddenTagCount > 0 && (
-            <span className="px-1 py-0.5 text-[11px] text-neutral-500">
+            <span className="px-1 py-0.5 text-[11px] text-fg-subtle">
               ほか {hiddenTagCount} 件
             </span>
           )}
@@ -321,7 +321,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         {/* 期限 */}
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 md:flex-col md:items-start">
           <span
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] whitespace-nowrap ${
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs whitespace-nowrap ${
               isNearExpiry
                 ? 'border-amber-500/20 bg-amber-500/10 text-amber-300'
                 : 'border-neutral-700/60 bg-neutral-800/80 text-neutral-300'
@@ -332,7 +332,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
           </span>
           {graceNote && (
             <span
-              className="text-[11px] text-red-300/90"
+              className="text-xs text-red-300/90"
               title={describeGracePeriod()}
             >
               {graceNote}

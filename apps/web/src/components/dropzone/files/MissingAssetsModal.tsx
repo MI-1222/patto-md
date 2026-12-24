@@ -227,7 +227,7 @@ export function MissingAssetsModal({
                   </div>
 
                   {asset.reason === 'ambiguous_basename' && (
-                    <span className="shrink-0 rounded bg-red-950/60 px-2 py-0.5 text-[10px] text-red-300">
+                    <span className="shrink-0 rounded bg-red-950/60 px-2 py-0.5 text-xs text-red-300">
                       同名衝突
                     </span>
                   )}
@@ -237,7 +237,7 @@ export function MissingAssetsModal({
                   asset.candidatePaths &&
                   asset.candidatePaths.length > 0 && (
                     <div className="mt-2 border-t border-amber-500/10 pt-2">
-                      <p className="text-[11px] text-neutral-400">
+                      <p className="text-xs text-neutral-400">
                         同じ名前のファイルが複数あります。使うファイルを選んでください。
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
