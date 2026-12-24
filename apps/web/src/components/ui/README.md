@@ -46,6 +46,7 @@ flowchart LR
   Shell --> Lib
   Tabs --> Lib
   Passcode --> Svg
+  Passcode --> Button
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48

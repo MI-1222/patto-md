@@ -58,10 +58,17 @@ describe('パスコードの入力欄 (`PasscodeField`)', () => {
     expect(input().hasAttribute('autocomplete')).toBe(false);
   });
 
-  it('指定すると、切り替えボタンを Tab キーの移動先から外し、`autocomplete` を付ける。', async () => {
-    await render({ skipToggleInTabOrder: true, autoComplete: 'off' });
+  it('指定すると、`autocomplete` を付ける。', async () => {
+    await render({ autoComplete: 'off' });
 
-    expect(toggle().getAttribute('tabindex')).toBe('-1');
     expect(input().getAttribute('autocomplete')).toBe('off');
+  });
+
+  it('切り替えボタンは、狭い画面とタッチ端末で 44px 四方にする。', async () => {
+    await render();
+
+    expect([...toggle().classList]).toEqual(
+      expect.arrayContaining(['max-sm:size-11', 'pointer-coarse:size-11']),
+    );
   });
 });

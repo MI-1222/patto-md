@@ -33,4 +33,15 @@ describe('404 のページ', () => {
     expect(html).not.toContain('有効期限');
     expect(html).toContain('トップページへ戻る');
   });
+
+  it('トップページへのリンクを、主要ボタンの見た目にする。', async () => {
+    const html = await renderNotFoundPage();
+
+    const link = /<a href="\/" class="([^"]*)"[^>]*>\s*トップページへ戻る/.exec(
+      html,
+    );
+    expect(link?.[1]?.split(' ')).toEqual(
+      expect.arrayContaining(['bg-primary', 'rounded-control']),
+    );
+  });
 });

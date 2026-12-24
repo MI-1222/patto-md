@@ -65,9 +65,9 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
             <LockIcon className="size-6" />
           </div>
 
-          <h2 className="mt-4 text-lg font-bold wrap-anywhere text-neutral-100 sm:text-xl">
+          <h1 className="mt-4 text-lg font-bold wrap-anywhere text-neutral-100 sm:text-xl">
             {title}
-          </h2>
+          </h1>
 
           <p className="mt-2 text-xs leading-relaxed text-neutral-400">
             このドキュメントはパスコードで保護されています。閲覧するにはパスコードを入力してください。
@@ -80,11 +80,13 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
             value={passcode}
             onChange={setPasscode}
             disabled={isVerifying}
-            skipToggleInTabOrder
           />
 
           {errorMessage && (
-            <div className="rounded-xl border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
+            <div
+              role="alert"
+              className="rounded-control border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300"
+            >
               {errorMessage}
             </div>
           )}

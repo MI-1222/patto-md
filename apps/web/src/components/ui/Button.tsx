@@ -24,7 +24,7 @@ export type ButtonProps = ComponentProps<'button'> & {
  * 共通の見た目のボタン。
  *
  * `type` の既定は `button` で、フォームの送信に使う場合は `submit` を指定する。
- * `className` は幅や外側の余白などの配置だけに使う。
+ * `className` は幅や外側の余白などの配置と、押下の縮小のような動きの指定だけに使う。
  * 文字は折り返さず縮めないため、ラベルは短くし、横に並べる親の要素は `flex-wrap` にする。
  */
 export function Button({

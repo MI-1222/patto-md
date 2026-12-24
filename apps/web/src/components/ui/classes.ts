@@ -51,7 +51,7 @@ const BUTTON_VARIANT_CLASS: Record<ButtonVariant, string> = {
  * 文字は折り返さず縮めないため、ラベルは短くし、横に並べる親の要素は `flex-wrap` にする。
  *
  * @param variant - ボタンの種類。
- * @param className - 配置のために足すクラス。色の上書きには使わない。
+ * @param className - 配置と、押下の縮小のような動きのために足すクラス。色の上書きには使わない。
  *   余白は、狭い画面で文言を隠してアイコンだけにする場合にだけ変える。
  *   `hidden` は `inline-flex` に負けるため、隠す場合は `max-sm:hidden` のように条件を付ける。
  * @returns クラス名。
