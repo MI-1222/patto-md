@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SelectedFileList } from '../SelectedFileList';
+import { findFontSizeClass } from '../../../../test-utils/fontSize';
 import type { ParsedFiles, VirtualFile } from '../../../../lib/publish/types';
 import { parseMarkdown, reconcileAssets } from '../../../../lib/markdown';
 
@@ -484,6 +485,7 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
         {
           ...createVirtualFile('notes/memo.pdf', 'pdf', 'application/pdf'),
           isTypeUnsupported: true,
+          isSizeExceeded: true,
         },
       ],
     ]);
@@ -522,6 +524,14 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
       (span) => span.textContent === '非対応形式',
     );
     expect(badge?.className).toContain('bg-neutral-800');
+    // 公開できない理由の表示は、12px 以上にする。
+    const badges = Array.from(container.querySelectorAll('span')).filter(
+      (span) => /^(非対応形式|サイズ超過)$/.test(span.textContent ?? ''),
+    );
+    expect(badges).toHaveLength(2);
+    for (const element of badges) {
+      expect(findFontSizeClass(element)).toBe('text-xs');
+    }
   });
 
   it('照合が古い間も、照合のやり直しで解消しない本文のサイズ超過は、ファイルの問題として示す。', async () => {
@@ -557,6 +567,10 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
       );
     });
 
+    const exceeded = Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent === 'サイズ超過',
+    );
+    expect(exceeded && findFontSizeClass(exceeded)).toBe('text-xs');
     expect(container.textContent).toContain(
       'Markdownファイルのサイズが上限(10MB)を超過しています。',
     );

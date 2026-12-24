@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { TokenList } from '../TokenList';
+import { findFontSizeClass } from '../../../test-utils/fontSize';
 import { TokenCreateModal } from '../TokenCreateModal';
 import { TokenRevealModal } from '../TokenRevealModal';
 import { CLI_INSTALL_COMMAND, ClientSetupGuide } from '../ClientSetupGuide';
@@ -148,6 +149,61 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
 
       expect(container.textContent).toContain('残り3時間');
       expect(container.textContent).toContain('残り25分');
+    });
+
+    it('有効期限の表示の文字は、表とカードのどちらでも 12px 以上にする。', async () => {
+      await act(async () => {
+        root.render(
+          <TokenList
+            tokens={mockTokens}
+            onDeleteToken={vi.fn()}
+            onCreateClick={vi.fn()}
+            isDeletingId={null}
+          />,
+        );
+      });
+
+      const labels = Array.from(container.querySelectorAll('span, td')).filter(
+        (element) =>
+          element.childElementCount === 0 &&
+          element.textContent?.trim() === '期限切れ',
+      );
+      expect(labels).toHaveLength(2);
+      for (const element of labels) {
+        expect(findFontSizeClass(element)).toBe('text-xs');
+      }
+    });
+
+    it('失効の確認の文と操作の文字は、表とカードのどちらでも 12px 以上にする。', async () => {
+      await act(async () => {
+        root.render(
+          <TokenList
+            tokens={mockTokens}
+            onDeleteToken={vi.fn()}
+            onCreateClick={vi.fn()}
+            isDeletingId={null}
+          />,
+        );
+      });
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('button[title="トークンを失効"]')
+          ?.click();
+      });
+
+      // 確認の表示の開閉は、表とカードで共有している。
+      const targets = Array.from(
+        container.querySelectorAll('p, button'),
+      ).filter((element) =>
+        /失効させますか|^(キャンセル|失効する)$/.test(
+          element.textContent?.trim() ?? '',
+        ),
+      );
+      // 表とカードのそれぞれに、確認の文と 2 つの操作がある。
+      expect(targets).toHaveLength(6);
+      for (const element of targets) {
+        expect(findFontSizeClass(element)).toBe('text-xs');
+      }
     });
 
     it('失効ボタンをクリックすると行内にインライン確認UIが展開され、失効できる。', async () => {

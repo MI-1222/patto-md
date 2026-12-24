@@ -239,7 +239,7 @@ function AssetRow({
         )}
         {asset.isSizeExceeded && (
           <span
-            className={`rounded px-1.5 py-0.5 text-[10px] ${
+            className={`rounded px-1.5 py-0.5 text-xs ${
               isUnused
                 ? 'bg-neutral-800 text-neutral-400'
                 : 'bg-red-900/60 text-red-300'
@@ -250,7 +250,7 @@ function AssetRow({
         )}
         {asset.isTypeUnsupported && (
           <span
-            className={`rounded px-1.5 py-0.5 text-[10px] ${
+            className={`rounded px-1.5 py-0.5 text-xs ${
               isUnused
                 ? 'bg-neutral-800 text-neutral-400'
                 : 'bg-amber-900/60 text-amber-300'

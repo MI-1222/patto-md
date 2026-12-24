@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MissingAssetsModal } from '../MissingAssetsModal';
+import { findFontSizeClass } from '../../../../test-utils/fontSize';
 import type { MissingAsset } from '../../../../lib/markdown';
 
 // React 19 の act 環境フラグを有効化。
@@ -136,6 +137,18 @@ describe('MissingAssetsModal 不足画像のモーダル', () => {
       container.querySelector('[role="dialog"]'),
     );
     expect(candidateButtons[1].getAttribute('title')).toBe('b/x.png');
+
+    // 公開できない理由の表示は、12px 以上にする。
+    const reasons = Array.from(container.querySelectorAll('span, p')).filter(
+      (element) =>
+        /^(同名衝突|同じ名前のファイルが複数あります。)/.test(
+          element.textContent ?? '',
+        ),
+    );
+    expect(reasons).toHaveLength(2);
+    for (const element of reasons) {
+      expect(findFontSizeClass(element)).toBe('text-xs');
+    }
   });
 
   it('ファイルの選択は、公開できる画像の形式だけを受け付ける。', async () => {

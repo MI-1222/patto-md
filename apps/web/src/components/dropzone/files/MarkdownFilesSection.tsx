@@ -54,7 +54,7 @@ export function MarkdownFilesSection({
             </div>
           </div>
           {markdownFile.isSizeExceeded && (
-            <span className="shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-[11px] font-medium text-red-300">
+            <span className="shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-xs font-medium text-red-300">
               サイズ超過
             </span>
           )}
