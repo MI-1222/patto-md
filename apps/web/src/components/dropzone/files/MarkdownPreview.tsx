@@ -322,7 +322,7 @@ function renderAstNode(
       return (
         <blockquote
           key={key}
-          className="border-l-4 border-neutral-700 pl-4 text-neutral-400 italic"
+          className="border-l-4 border-neutral-700 pl-4 text-neutral-400"
         >
           {node.children.map((c, i) => renderAstNode(c, i, context))}
         </blockquote>

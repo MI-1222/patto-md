@@ -293,6 +293,27 @@ describe('行内コードのスタイル (`global.css`)', () => {
   });
 });
 
+describe('引用のスタイル (`global.css`)', () => {
+  const css = stripComments(globalCss);
+
+  it('引用を斜体にしない。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose blockquote'),
+    );
+
+    expect(rule?.declarations).toContain('font-style: normal');
+  });
+
+  it('`prose` が引用の前後に足す引用符を消す。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes('.prose blockquote p::before'),
+    );
+
+    expect(rule?.selectors).toContain('.prose blockquote p::after');
+    expect(rule?.declarations).toContain('content: none');
+  });
+});
+
 describe('コードブロックのスタイル (`global.css`)', () => {
   const css = stripComments(globalCss);
 

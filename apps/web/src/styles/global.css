@@ -199,6 +199,19 @@ code[class*='language-'],
 }
 
 /*
+ * `prose` は引用を斜体にし、前後に引用符を足すため、打ち消す。引用は左の線で区別する。
+ * `prose` の規則に勝つよう、レイヤーの外に置く。
+ */
+.prose blockquote {
+  font-style: normal;
+}
+
+.prose blockquote p::before,
+.prose blockquote p::after {
+  content: none;
+}
+
+/*
  * 本文のクラスの `prose-code:*` は行内コード向けの指定だが、`pre` の中の `code` にも当たる。
  * 背景と余白が残ると、コードブロックの上下に灰色の棒が出るため打ち消す。
  */
