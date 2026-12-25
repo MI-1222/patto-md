@@ -15,7 +15,7 @@ REST API の要求と応答、MCP のツールの入力の zod スキーマと�
 | `tag.ts`                  | タグ、タグの一覧、絞り込みの式                                                     |
 | `tag-count.ts`            | タグの件数の一覧 (`GET /api/tags` と MCP)                                          |
 | `mcp.ts`                  | MCP のツールの入力                                                                 |
-| `mcp-oauth.ts`            | MCP の OAuth クライアントの発行、一覧、削除                                        |
+| `mcp-oauth.ts`            | MCP の OAuth クライアントの発行、一覧、削除と、同意の API                          |
 | `auth.ts`                 | ログイン中の利用者の確認とログアウトの応答                                         |
 | `pat.ts`                  | パーソナルアクセストークンの発行、一覧、失効                                       |
 | `profile.ts`              | 表示名の正規化と更新                                                               |
@@ -26,7 +26,7 @@ REST API の要求と応答、MCP のツールの入力の zod スキーマと�
 
 ## 関係図
 
-矢印は import の向きの主なものです。ほかのスキーマを読み込まないファイル (`auth.ts`、`pat.ts` など) は省略しています。各要素は、このディレクトリを青の太い枠、ほかの場所を灰色の点線の枠で表します。
+矢印は import の向きの主なものです。ほかのスキーマを読み込まず、読み込まれることも無いファイル (`auth.ts` など) は省略しています。各要素は、このディレクトリを青の太い枠、ほかの場所を灰色の点線の枠で表します。
 
 ```mermaid
 flowchart LR
@@ -43,6 +43,8 @@ flowchart LR
 
   Mcp --> ListFilter
   McpOAuth["mcp-oauth.ts"]
+  Pat["pat.ts"]
+  McpOAuth --> Pat
   McpOAuth --> Base
   Mcp --> Folder
   Mcp --> Document
@@ -61,7 +63,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Mcp,McpOAuth,TagCount,ListFilter,Folder,Document,Upload,Tag,Fields,Query own
+  class Mcp,McpOAuth,Pat,TagCount,ListFilter,Folder,Document,Upload,Tag,Fields,Query own
   class Base ext
 ```
 

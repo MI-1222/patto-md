@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_MCP_OAUTH_CLIENT_NAME_LENGTH } from '../../constants/mcp-oauth.ts';
+import {
+  MAX_MCP_OAUTH_AUTHORIZATION_QUERY_LENGTH,
+  MAX_MCP_OAUTH_CLIENT_NAME_LENGTH,
+} from '../../constants/mcp-oauth.ts';
 import {
   createMcpOAuthClientRequestSchema,
   createMcpOAuthClientResponseSchema,
+  mcpOAuthAuthorizationInfoSchema,
   mcpOAuthClientListResponseSchema,
+  mcpOAuthDecisionRequestSchema,
+  mcpOAuthDecisionResponseSchema,
 } from '../mcp-oauth.ts';
 
 const REDIRECT_URI =
@@ -97,5 +103,123 @@ describe('MCP の OAuth クライアントの応答', () => {
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe('mcpOAuthAuthorizationInfoSchema', () => {
+  const consent = {
+    status: 'consent',
+    clientName: 'Gemini',
+    redirectHost: 'oauth-redirect.googleusercontent.com',
+    scopes: ['documents:read', 'documents:delete'],
+  };
+  const rejected = {
+    status: 'rejected',
+    message: '権限の指定に誤りがあります。',
+    redirectUrl: `${REDIRECT_URI}?error=invalid_scope`,
+  };
+
+  it.each([
+    ['同意を求める内容', consent],
+    ['要求の誤り', rejected],
+  ])('応答の受け付けに成功。 (%s)', (_label, response) => {
+    expect(mcpOAuthAuthorizationInfoSchema.parse(response)).toEqual(response);
+  });
+
+  it.each([
+    ['知らない状態', { ...consent, status: 'unknown' }],
+    ['知らない権限', { ...consent, scopes: ['documents:admin'] }],
+    ['戻り先の URL が無い誤り', { status: 'rejected', message: 'x' }],
+  ])('不正な応答の拒否に成功。 (%s)', (_label, response) => {
+    expect(mcpOAuthAuthorizationInfoSchema.safeParse(response).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('mcpOAuthDecisionRequestSchema', () => {
+  const request = {
+    query: 'response_type=code&client_id=pmd_oci_abc',
+    decision: 'allow',
+    scopes: ['documents:read'],
+  };
+
+  it('重複した権限をまとめることに成功。', () => {
+    const parsed = mcpOAuthDecisionRequestSchema.parse({
+      ...request,
+      scopes: ['documents:read', 'documents:write', 'documents:read'],
+    });
+
+    expect(parsed.scopes).toEqual(['documents:read', 'documents:write']);
+  });
+
+  it('拒否の、権限なしの受け付けに成功。', () => {
+    const result = mcpOAuthDecisionRequestSchema.safeParse({
+      ...request,
+      decision: 'deny',
+      scopes: [],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('長い state を持つクエリの受け付けに成功。', () => {
+    // Gemini の state は 1,000 文字を超える。定数を下げても気付けるように、長さを直接指定する。
+    const query = `response_type=code&state=${'a'.repeat(2000)}`;
+
+    expect(
+      mcpOAuthDecisionRequestSchema.safeParse({ ...request, query }).success,
+    ).toBe(true);
+  });
+
+  it('クエリの長さの上限の受け付けと、超過の拒否に成功。', () => {
+    const atLimit = 'a'.repeat(MAX_MCP_OAUTH_AUTHORIZATION_QUERY_LENGTH);
+
+    expect(
+      mcpOAuthDecisionRequestSchema.safeParse({ ...request, query: atLimit })
+        .success,
+    ).toBe(true);
+    expect(
+      mcpOAuthDecisionRequestSchema.safeParse({
+        ...request,
+        query: `${atLimit}a`,
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    ['クエリが空', { ...request, query: '' }],
+    ['知らない選択', { ...request, decision: 'later' }],
+    ['知らない権限', { ...request, scopes: ['documents:admin'] }],
+    ['権限の指定が無い', { query: request.query, decision: 'allow' }],
+  ])('不正な要求の拒否に成功。 (%s)', (_label, input) => {
+    expect(mcpOAuthDecisionRequestSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('mcpOAuthDecisionResponseSchema', () => {
+  it('戻り先の URL の受け付けに成功。', () => {
+    const response = { redirectUrl: `${REDIRECT_URI}?code=abc` };
+
+    expect(mcpOAuthDecisionResponseSchema.parse(response)).toEqual(response);
+  });
+
+  it.each([
+    ['相対パス', '/relative'],
+    ['スクリプト', 'javascript:alert(1)'],
+    ['暗号化なし', 'http://oauth-redirect.googleusercontent.com/r/abc'],
+    ['区切りが無い', 'https:oauth-redirect.googleusercontent.com/r/abc'],
+    ['区切りが 1 つ', 'https:/oauth-redirect.googleusercontent.com/r/abc'],
+  ])('https でない戻り先の拒否に成功。 (%s)', (_label, redirectUrl) => {
+    expect(
+      mcpOAuthDecisionResponseSchema.safeParse({ redirectUrl }).success,
+    ).toBe(false);
+    expect(
+      mcpOAuthAuthorizationInfoSchema.safeParse({
+        status: 'rejected',
+        message: 'x',
+        redirectUrl,
+      }).success,
+    ).toBe(false);
   });
 });

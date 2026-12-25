@@ -51,3 +51,9 @@ export const MCP_OAUTH_REDIRECT_HOSTS = [
 
 /** 登録を許可するリダイレクト URI のパスの先頭。 */
 export const MCP_OAUTH_REDIRECT_PATH_PREFIXES = ['/r/', '/a/'] as const;
+
+/** 認可の要求のクエリ文字列の最大文字数。`state` は 1,000 文字を超えることがあるため、余裕を持たせる。 */
+export const MAX_MCP_OAUTH_AUTHORIZATION_QUERY_LENGTH = 8192;
+
+/** 同意の API が、クライアントの発行者と違うアカウントを拒否するときの、エラーの詳細の値。 */
+export const MCP_OAUTH_OTHER_ACCOUNT_REASON = 'mcp_oauth_other_account';
