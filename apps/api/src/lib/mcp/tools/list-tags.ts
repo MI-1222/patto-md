@@ -33,6 +33,7 @@ export function registerListTagsTool(
       description:
         '自分が管理する文書に付いているタグと、そのタグを持つ文書の件数を、件数の多い順に取得します。タグを付ける前に、既存のタグを確かめて、表記の揺れ(大文字小文字、全角半角、言い換え)を増やさないために使います。folder を省くと自分の文書、folder に自分が所有するフォルダを指定するとそのフォルダの全文書(他の利用者の投稿を含む)のタグを返します。q でタグの先頭の文字列(前方一致)、limit で返す件数を指定できます。有効期限を過ぎて猶予期間内の文書も数えます。',
       inputSchema: mcpListTagsSchema.shape,
+      annotations: { readOnlyHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:read');

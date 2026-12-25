@@ -65,6 +65,7 @@ export function registerPublishDocumentTool(
     {
       description: `Markdown文書および添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。folderId でフォルダへ所属させ、tags でタグを付けられます。${PUBLISH_GUIDANCE}`,
       inputSchema: mcpPublishDocumentBaseSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: false },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:write');

@@ -29,6 +29,7 @@ export function registerListFoldersTool(
       description:
         '自分が所有するフォルダの一覧を取得します。公開範囲、投稿の受け付け、公開中の文書数を含みます。publish_document と update_document の folderId には、ここで確かめたフォルダの ID を指定します。',
       inputSchema: mcpListFoldersSchema.shape,
+      annotations: { readOnlyHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:read');

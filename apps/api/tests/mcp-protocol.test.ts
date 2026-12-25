@@ -203,6 +203,40 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.match(instructions, /期限の延長は、MCP にはありません/);
   });
 
+  test('`tools/list` の全ツールのアノテーションの返却に成功。', async () => {
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+
+    const json = (await res.json()) as {
+      result: { tools: Array<{ name: string; annotations?: object }> };
+    };
+    const readOnly = { readOnlyHint: true };
+    const destructive = { readOnlyHint: false, destructiveHint: true };
+    assert.deepStrictEqual(
+      Object.fromEntries(
+        json.result.tools.map((tool) => [tool.name, tool.annotations]),
+      ),
+      {
+        publish_document: { readOnlyHint: false, destructiveHint: false },
+        update_document: destructive,
+        get_document: readOnly,
+        list_documents: readOnly,
+        list_folders: readOnly,
+        list_tags: readOnly,
+        manage_folder: destructive,
+        delete_document: destructive,
+        remove_folder_tag: destructive,
+        whoami: readOnly,
+      },
+    );
+  });
+
   test('`tools/list` の説明に、運用規律が含まれること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',

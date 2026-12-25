@@ -804,6 +804,7 @@ export function registerUpdateDocumentTool(
     {
       description: `既存の文書の Markdown 本文やタイトル、メタデータを更新します。folderId でフォルダを移し、tags でタグを置き換えられます。自分が所有する文書のみ更新可能です。${UPDATE_GUIDANCE}`,
       inputSchema: mcpUpdateDocumentBaseSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:write');

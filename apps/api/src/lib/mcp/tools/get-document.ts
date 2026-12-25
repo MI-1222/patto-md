@@ -42,6 +42,7 @@ export function registerGetDocumentTool(
       description:
         '指定された文書の Markdown 本文原本およびメタデータ、添付ファイル一覧を取得します。',
       inputSchema: mcpGetDocumentSchema.shape,
+      annotations: { readOnlyHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:read');

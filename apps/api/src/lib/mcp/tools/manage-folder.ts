@@ -49,6 +49,7 @@ export function registerManageFolderTool(
     {
       description: `フォルダを作成するか、自分が所有するフォルダの名前と説明を変更します。${MANAGE_FOLDER_GUIDANCE}`,
       inputSchema: mcpManageFolderBaseSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:write');

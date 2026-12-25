@@ -26,6 +26,7 @@ export function registerWhoamiTool(
       description:
         '認証に使っているトークンの所有者の情報と、権限の一覧を取得します。',
       inputSchema: {},
+      annotations: { readOnlyHint: true },
     },
     async () => {
       const parsedUser = parseUserId(patUser.userId);

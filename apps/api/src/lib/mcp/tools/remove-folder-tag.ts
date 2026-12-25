@@ -36,6 +36,7 @@ export function registerRemoveFolderTagTool(
     {
       description: REMOVE_FOLDER_TAG_GUIDANCE,
       inputSchema: mcpRemoveFolderTagSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:write');
