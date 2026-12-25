@@ -15,6 +15,16 @@ export interface CopyFieldProps {
 }
 
 /**
+ * 欄の値を全選択し、先頭側を表示する。値の接頭辞で種類を見分けられるようにするためである。
+ *
+ * @param input - 対象の入力欄。
+ */
+function selectFromStart(input: HTMLInputElement): void {
+  input.select();
+  input.scrollLeft = 0;
+}
+
+/**
  * 値を読み取り専用の欄に出し、ボタンでコピーできるようにする。
  *
  * クリップボードへ書けない場合は欄の値を選択し、手動でのコピーを案内する。
@@ -33,7 +43,7 @@ export const CopyField: React.FC<CopyFieldProps> = ({ label, value, id }) => {
       setHasFailed(false);
     } catch {
       clear();
-      inputRef.current?.select();
+      if (inputRef.current) selectFromStart(inputRef.current);
       setHasFailed(true);
     }
   };
@@ -52,7 +62,7 @@ export const CopyField: React.FC<CopyFieldProps> = ({ label, value, id }) => {
           autoComplete="off"
           spellCheck={false}
           value={value}
-          onFocus={(event) => event.target.select()}
+          onFocus={(event) => selectFromStart(event.target)}
           className="min-w-0 flex-1 font-mono"
         />
         <Button variant="secondary" onClick={handleCopy}>

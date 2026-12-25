@@ -420,6 +420,22 @@ describe('McpClientsContainer', () => {
     expect(button('クライアントIDを発行').disabled).toBe(true);
   });
 
+  it('欄のフォーカスでの、全選択と先頭側の表示に成功。', async () => {
+    await render();
+    const field = input('MCPサーバーのURL');
+    field.scrollLeft = 100;
+
+    await act(async () => {
+      field.focus();
+    });
+
+    expect(field.scrollLeft).toBe(0);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([
+      0,
+      field.value.length,
+    ]);
+  });
+
   it('URL のコピーと、失敗した場合の案内に成功。', async () => {
     const writeText = vi.fn().mockResolvedValueOnce(undefined);
     Object.defineProperty(navigator, 'clipboard', {
