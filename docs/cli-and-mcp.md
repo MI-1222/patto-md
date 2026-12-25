@@ -109,6 +109,7 @@ patto-md publish ./notes/design.md -p secret123
 | APIのURL | `--api-url`, 環境変数`PATTO_API_URL`, 設定ファイル                                                      |
 | WebのURL | `--frontend-url`, 環境変数`PATTO_FRONTEND_URL`, 設定ファイル, APIのURLからの推定                        |
 
+- 上のPATの探し方は`publish`と`whoami`のものである。`login`は`--token`か対話の入力だけを読む
 - `--token`の形式が正しくないときはエラーで終了する。環境変数の形式が正しくないときは、その値を使わずに設定ファイルを見る
 - APIのURLに既定値は無い。どこにも指定が無いときは、通信せずにエラーで終了する。PATを意図しない宛先に送らないためである
 
@@ -208,7 +209,7 @@ Gemini の「カスタムアプリ」として patto-md を追加し、OAuth で
 - `delete_document`と`remove_folder_tag`は、`confirm: true`を指定したときだけ実行する
 - `update_document`に`expectedUpdatedAt`(取得したときの更新日時)を指定すると、取得の後にほかの更新があった場合は更新を拒否する。指定しなければ上書きする
 - 既定値は、有効期限が`7days`、公開範囲が`unlisted`である
-- 一覧は総件数を返さず、次のページがあるかどうかを示す(1ページ最大50件)
+- `list_documents`と`list_folders`は総件数を返さず、次のページがあるかどうかを示す(1ページ最大50件)。`list_tags`はページ送りが無く、一度に最大100件を返す
 - `folderId`で投稿できるのは、自分のフォルダと、投稿を受け付けているほかの人のフォルダである。ほかの人のパスコード保護のフォルダには、MCPからは投稿できない
 - MCPから公開した文書にはOGP用の画像を作らない。`update_document`でタイトルか説明を変えたり、パスコード保護に切り替えたりすると、Webで公開したときに作った画像は外れる
 - 次の操作はMCPからはできない。Webで行う
