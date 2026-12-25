@@ -110,16 +110,22 @@ export interface AuthenticatedDocument {
 /** 認証トークンにより認可されたロール(`edit` または `modify`)。 */
 export type CapabilityTokenRole = CapabilityTokenType;
 
-/** PAT認可ミドルウェアによって解決されたトークン情報。 */
+/**
+ * 認可ミドルウェアがトークンから解決した利用者の情報。
+ *
+ * PAT のほか、MCP では OAuth のアクセストークンもこの形にする。REST の API は PAT だけを解決する。
+ */
 export interface PatAuthContext {
-  /** トークンレコードの一意識別子(UUID)。 */
+  /** トークンレコードの一意識別子(UUID)。アクセストークンの場合は許可の ID。 */
   tokenId: string;
   /** 不変ユーザー識別子(`${provider}:${providerUserId}`)。 */
   userId: string;
-  /** トークンの識別表示名。 */
+  /** トークンの識別表示名。アクセストークンの場合はクライアントの名前。 */
   name: string;
   /** 付与された認可スコープ配列。 */
   scopes: TokenScope[];
+  /** MCP の OAuth のアクセストークンで解決した場合の `client_id`。PAT の場合は無い。 */
+  oauthClientId?: string;
 }
 
 /** Hono アプリケーションで使用する環境定義型。 */

@@ -1,6 +1,6 @@
 # lib/auth
 
-要求の利用者を、セッションの Cookie か PAT (パーソナルアクセストークン) から解決します。パスコードの照合、閲覧トークン、所有者の判定もここに置きます。
+要求の利用者を、セッションの Cookie、PAT (パーソナルアクセストークン)、MCP の OAuth のアクセストークンから解決します。パスコードの照合、閲覧トークン、所有者の判定もここに置きます。
 
 ## ファイル
 
@@ -8,6 +8,7 @@
 | :--------------------- | :--------------------------------------------------------------------------- |
 | `bearer.ts`            | `Authorization` ヘッダーからの Bearer トークンの取り出し                     |
 | `mcp-oauth.ts`         | MCP の OAuth 認可のエンドポイントのパス、`resource` の照合、秘密の値の生成   |
+| `mcp-oauth-grant.ts`   | MCP の OAuth のアクセストークンから、許可の行を読んで利用者と権限を解決      |
 | `mcp-oauth-request.ts` | MCP の OAuth の認可の要求の検査と、接続元への戻り先の組み立て                |
 | `mcp-oauth-token.ts`   | MCP の OAuth のアクセストークンの発行と検証、PKCE の照合                     |
 | `ownership.ts`         | 文書やフォルダの行の所有者が、指定の利用者かの判定                           |
@@ -34,6 +35,7 @@ flowchart LR
   McpOAuth["mcp-oauth.ts"]:::own
   McpOAuthRequest["mcp-oauth-request.ts"]:::own
   McpOAuthToken["mcp-oauth-token.ts"]:::own
+  McpOAuthGrant["mcp-oauth-grant.ts"]:::own
 
   Callers --> RequestUser
   Callers --> ViewToken
@@ -42,6 +44,8 @@ flowchart LR
   Callers --> McpOAuth
   Callers --> McpOAuthRequest
   Callers --> McpOAuthToken
+  Callers --> McpOAuthGrant
+  McpOAuthGrant --> McpOAuthToken
   McpOAuthRequest --> McpOAuth
   RequestUser --> Bearer
   RequestUser --> Pat
@@ -54,7 +58,7 @@ flowchart LR
 
 ## 担当する範囲
 
-- セッションと PAT からの利用者の解決
+- セッション、PAT、MCP の OAuth のアクセストークンからの利用者の解決
 - パスコードのハッシュと、閲覧トークンの発行と検証
 - 署名に使う秘密鍵 (`JWT_SECRET`) の解決
 
