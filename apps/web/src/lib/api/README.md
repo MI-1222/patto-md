@@ -16,6 +16,7 @@
 | `folderAdmin.ts`           | フォルダの作成、更新、移動、削除、別名、タグの削除                                 |
 | `revisions.ts`             | リビジョン履歴の一覧、本文、保存の設定                                             |
 | `mcpOAuthClients.ts`       | MCP の OAuth クライアントの一覧、発行、削除                                        |
+| `mcpOAuthConsent.ts`       | MCP の OAuth の同意の画面の内容の取得と、許可と拒否の送信                          |
 | `userProfile.ts`           | 同時編集で見せる表示名の取得と保存                                                 |
 | `sharedSessionRequests.ts` | ログインと所有者の照会のうち、進行中の同じ要求の共有                               |
 | `documentPage.ts`          | 取得に失敗したページが返すステータス (404 か 500) の決定                           |
@@ -38,7 +39,7 @@ flowchart LR
   revisions["revisions.ts"]
   folderAdmin["folderAdmin.ts"]
   userProfile["userProfile.ts"]
-  mcpOAuth["mcpOAuthClients.ts"]
+  mcpOAuth["mcpOAuthClients.ts<br>mcpOAuthConsent.ts"]
   sharedReq["sharedSessionRequests.ts"]
   documentPage["documentPage.ts"]
   documentRequest["documentRequest.ts"]

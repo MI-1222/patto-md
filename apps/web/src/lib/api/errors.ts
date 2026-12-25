@@ -7,6 +7,7 @@
 
 import {
   DOCUMENT_MODIFIED_REASON,
+  MCP_OAUTH_OTHER_ACCOUNT_REASON,
   TOKEN_REJECTED_REASON,
   type DocumentFolderSummary,
   type DocumentResponse,
@@ -85,6 +86,24 @@ export function isTokenRejectedError(error: unknown): error is ApiError {
     typeof details === 'object' &&
     details !== null &&
     (details as { reason?: unknown }).reason === TOKEN_REJECTED_REASON
+  );
+}
+
+/**
+ * OAuth の同意が、クライアントの発行者と違うアカウントでのログインを理由に断られたエラーか判定する。
+ *
+ * API が示す `details.reason` で判定する。許可されていないオリジンなど、ほかの 403 は該当しない。
+ *
+ * @param error - 捕捉したエラー。
+ * @returns 発行者と違うアカウントによる断りなら `true`。
+ */
+export function isOtherAccountError(error: unknown): error is ApiError {
+  if (!(error instanceof ApiError) || error.status !== 403) return false;
+  const details = error.details;
+  return (
+    typeof details === 'object' &&
+    details !== null &&
+    (details as { reason?: unknown }).reason === MCP_OAUTH_OTHER_ACCOUNT_REASON
   );
 }
 
