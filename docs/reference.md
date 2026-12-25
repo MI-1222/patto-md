@@ -14,7 +14,7 @@
 | 1回の署名の発行で扱うファイル         | 本文1件と画像50件                               |
 | 添付できる画像の形式                  | PNG, JPEG, GIF, WebP, SVG                       |
 | 本文の形式                            | `text/markdown`, `text/plain`                   |
-| 題名                                  | 1〜100文字                                      |
+| タイトル                              | 1〜100文字                                      |
 | 説明                                  | 500文字                                         |
 | ファイル名                            | 255文字                                         |
 | パスコード                            | 8〜32文字                                       |
@@ -48,24 +48,24 @@
 | 無期限   | `never`  | 削除しない                             |
 
 - 期限が切れてから7日間は猶予期間である
-- 期限が切れた文書は、猶予期間中も更新できない。`PUT /api/documents/:id`は`403`を返し、MCPの`update_document`はエラーを返す。期限を延ばすときは、再公開(`POST /api/documents/:id/renew`)を使う
+- 期限が切れた文書は、猶予期間中も更新できない。`PUT /api/documents/:id`は`403`を返し、MCPの`update_document`はエラーを返す。期限を延ばすときは、延長(`POST /api/documents/:id/renew`)を使う
 - 期限が3日以内の文書は「期限が近い」(`approaching`)として絞り込める
 - ファイルの実体の削除は、R2のライフサイクルルールで行う。ルールはバケットの設定として入れるもので、運用する環境による
 
 ### フォルダとタグ
 
-| 項目                                | 上限                                                  |
-| :---------------------------------- | :---------------------------------------------------- |
-| フォルダの数                        | 1人100個                                              |
-| フォルダの階層                      | 10段                                                  |
-| フォルダの名前                      | 1〜100文字                                            |
-| フォルダのslug                      | 3〜40文字(小文字の英数字とハイフン。予約語は使えない) |
-| フォルダの別名                      | 5個                                                   |
-| 1文書のタグ                         | 30件                                                  |
-| タグの長さ                          | 32文字                                                |
-| 1つのフォルダとその子孫のタグの種類 | 200(フォルダの管理者が下げられる)                     |
-| タグの絞り込みの式                  | 500文字, タグ20個, 括弧の入れ子5段                    |
-| 題名の検索(`q`)                     | 100文字                                               |
+| 項目                                    | 上限                                                  |
+| :-------------------------------------- | :---------------------------------------------------- |
+| フォルダの数                            | 1人100個                                              |
+| フォルダの階層                          | 10段                                                  |
+| フォルダの名前                          | 1〜100文字                                            |
+| フォルダのslug                          | 3〜40文字(小文字の英数字とハイフン。予約語は使えない) |
+| フォルダの別名                          | 5個                                                   |
+| 1文書のタグ                             | 30件                                                  |
+| タグの長さ                              | 32文字                                                |
+| 1つのフォルダとその下の階層のタグの種類 | 200(フォルダの管理者が下げられる)                     |
+| タグの絞り込みの式                      | 500文字, タグ20個, 括弧の入れ子5段                    |
+| タイトルの検索(`q`)                     | 100文字                                               |
 
 公開一覧のタグの件数は新しい公開文書500件の中で数える。
 
@@ -140,7 +140,7 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 | 文書のトークン           | `Authorization: Bearer pt_edt_...`(または`pt_mod_...`)                                                     | 文書の管理。公開時に発行される               |
 | フォルダの管理用トークン | `Authorization: Bearer pt_edt_...`                                                                         | フォルダの管理。フォルダの作成時に発行される |
 | 閲覧の許可               | Cookie(文書は`patto_doc_auth_<ID>`、フォルダは`patto_doc_auth_folder_<ID>`)、または`Authorization: Bearer` | パスコードの照合で得る。24時間有効           |
-| PAT                      | `Authorization: Bearer pmd_pat_...`                                                                        | CLIとMCP。スコープで操作を制限する           |
+| PAT                      | `Authorization: Bearer pmd_pat_...`                                                                        | CLIとMCP。権限で操作を制限する               |
 | Turnstile                | `x-turnstile-token`(または`cf-turnstile-response`)ヘッダー                                                 | PATを使わない署名の発行と、通報              |
 
 「フォルダの管理者」は、フォルダの所有者(セッション, PAT)と、フォルダの管理用トークンの持ち主を指す。
@@ -160,29 +160,29 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 
 ### 文書
 
-| メソッド | パス                                 | 認証                                       | 内容                                                                                           |
-| :------- | :----------------------------------- | :----------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| `POST`   | `/api/upload/sign`                   | PATかTurnstile                             | R2へのアップロード用の署名付きURLを発行する                                                    |
-| `POST`   | `/api/documents`                     | なし(PAT, セッション があれば所有者になる) | 文書を登録する。2種類の文書のトークンを返す                                                    |
-| `GET`    | `/api/documents`                     | なし(`mine`はセッションかPAT)              | 一覧。`page`, `limit`, `ids`, `mine`, `tag`, `folder`, `descendants`, `q`, `expiry`            |
-| `GET`    | `/api/documents/:id`                 | パスコード保護の文書は閲覧の許可など       | 文書の情報と本文                                                                               |
-| `PUT`    | `/api/documents/:id`                 | 更新トークン以上                           | 本文, 題名, 説明, 添付, OGP用の画像 を更新する。公開範囲とパスコードの変更は特権トークンが要る |
-| `PATCH`  | `/api/documents/:id/organize`        | 特権トークン, フォルダの管理者             | 所属するフォルダとタグを変える                                                                 |
-| `DELETE` | `/api/documents/:id`                 | 特権トークン, フォルダの管理者             | 文書を削除する                                                                                 |
-| `POST`   | `/api/documents/:id/renew`           | 特権トークン                               | 有効期限を選び直して公開し直す(延長, 期限切れの文書の再公開)                                   |
-| `GET`    | `/api/documents/:id/revisions`       | 文書の閲覧と同じ                           | 履歴の一覧                                                                                     |
-| `GET`    | `/api/documents/:id/revisions/:rev`  | 文書の閲覧と同じ                           | 履歴の版の本文                                                                                 |
-| `PATCH`  | `/api/documents/:id/revisions`       | 特権トークン                               | 履歴の保存の設定。保存をやめると履歴を削除する                                                 |
-| `POST`   | `/api/documents/:id/verify-passcode` | なし                                       | パスコードを照合し、閲覧の許可を返す                                                           |
-| `POST`   | `/api/documents/:id/claim`           | セッションと特権トークン                   | 文書を自分のアカウントの所有にする                                                             |
-| `GET`    | `/api/documents/:id/ownership`       | セッション                                 | 自分が所有者かどうか                                                                           |
-| `POST`   | `/api/documents/:id/report`          | Turnstile                                  | 通報                                                                                           |
-| `GET`    | `/api/assets/:key`                   | なし(下記の場合を除く)                     | 添付とOGP用の画像の配信                                                                        |
-| `GET`    | `/api/tags`                          | なし(`mine`はセッションかPAT)              | タグと件数の一覧                                                                               |
+| メソッド | パス                                 | 認証                                       | 内容                                                                                                 |
+| :------- | :----------------------------------- | :----------------------------------------- | :--------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/upload/sign`                   | PATかTurnstile                             | R2へのアップロード用の署名付きURLを発行する                                                          |
+| `POST`   | `/api/documents`                     | なし(PAT, セッション があれば所有者になる) | 文書を登録する。2種類の文書のトークンを返す                                                          |
+| `GET`    | `/api/documents`                     | なし(`mine`はセッションかPAT)              | 一覧。`page`, `limit`, `ids`, `mine`, `tag`, `folder`, `descendants`, `q`, `expiry`                  |
+| `GET`    | `/api/documents/:id`                 | パスコード保護の文書は閲覧の許可など       | 文書の情報と本文                                                                                     |
+| `PUT`    | `/api/documents/:id`                 | 本文更新用トークン以上                     | 本文, タイトル, 説明, 添付, OGP用の画像 を更新する。公開範囲とパスコードの変更は編集用トークンが要る |
+| `PATCH`  | `/api/documents/:id/organize`        | 編集用トークン, フォルダの管理者           | 所属するフォルダとタグを変える                                                                       |
+| `DELETE` | `/api/documents/:id`                 | 編集用トークン, フォルダの管理者           | 文書を削除する                                                                                       |
+| `POST`   | `/api/documents/:id/renew`           | 編集用トークン                             | 有効期限を選び直して延長する(ファイルが残っていれば、期限切れの文書も閲覧できる状態に戻る)           |
+| `GET`    | `/api/documents/:id/revisions`       | 文書の閲覧と同じ                           | 履歴の一覧                                                                                           |
+| `GET`    | `/api/documents/:id/revisions/:rev`  | 文書の閲覧と同じ                           | 履歴の版の本文                                                                                       |
+| `PATCH`  | `/api/documents/:id/revisions`       | 編集用トークン                             | 履歴の保存の設定。保存をやめると履歴を削除する                                                       |
+| `POST`   | `/api/documents/:id/verify-passcode` | なし                                       | パスコードを照合し、閲覧の許可を返す                                                                 |
+| `POST`   | `/api/documents/:id/claim`           | セッションと編集用トークン                 | 文書を自分のアカウントの所有にする                                                                   |
+| `GET`    | `/api/documents/:id/ownership`       | セッション                                 | 自分が所有者かどうか                                                                                 |
+| `POST`   | `/api/documents/:id/report`          | Turnstile                                  | 通報                                                                                                 |
+| `GET`    | `/api/assets/:key`                   | なし(下記の場合を除く)                     | 添付とOGP用の画像の配信                                                                              |
+| `GET`    | `/api/tags`                          | なし(`mine`はセッションかPAT)              | タグと件数の一覧                                                                                     |
 
 - 環境変数`ALLOW_ANONYMOUS_UPLOAD`が`false`のサイトでは、`POST /api/upload/sign`と`POST /api/documents`は、PATかセッションで利用者を特定できない要求を`403`で拒否する。ただし署名は、公開中で有効期限内の文書のIDと、その文書のトークンを付けた要求を、更新として許可する。`GET /api/config`の`allowAnonymousUpload`で、この設定を確かめられる
-- 環境変数`EDIT_PROTECTED_FOLDERS`を指定したサイトでは、保護フォルダ(子孫を含む)の外の文書に対する、更新(`PUT`), 整理, 削除, 再公開, 履歴の設定, 同時編集は`403`で拒否する。`POST /api/documents`は、フォルダを指定しない登録と、保護フォルダの外への登録を`403`で拒否する。整理による保護フォルダの外への移動も拒否する。`GET /api/config`の`editProtectedFolders`(slugの配列。制限しない場合は`null`)で、この設定を確かめられる
-- 表の「特権トークン」の操作は、ログインした所有者(セッション)と、文書の所有者のPATでも行える。PATは、更新, 整理, 延長, 履歴の設定 に`documents:write`、削除に`documents:delete`が要る
+- 環境変数`EDIT_PROTECTED_FOLDERS`を指定したサイトでは、保護フォルダ(下の階層を含む)の外の文書に対する、更新(`PUT`), 整理, 削除, 延長, 履歴の設定, 同時編集は`403`で拒否する。`POST /api/documents`は、フォルダを指定しない登録と、保護フォルダの外への登録を`403`で拒否する。整理による保護フォルダの外への移動も拒否する。`GET /api/config`の`editProtectedFolders`(slugの配列。制限しない場合は`null`)で、この設定を確かめられる
+- 表の「編集用トークン」の操作は、ログインした所有者(セッション)と、文書の所有者のPATでも行える。PATは、更新, 整理, 延長, 履歴の設定 に`documents:write`、削除に`documents:delete`が要る
 - `GET /api/assets/:key`は、パスコード保護のフォルダの文書の添付を、閲覧の許可, フォルダの管理者, 文書の所有者 にだけ配信する。猶予期間中の文書の添付は、所有者とフォルダの管理者にだけ配信する。パスコード保護の文書のOGP用の画像は配信しない
 - 一覧の`mine`には、PATなら`documents:read`が要る。パスコード保護のフォルダを`folder`に指定するには、閲覧の許可か、フォルダの管理者であることが要る
 
@@ -196,7 +196,7 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 | `GET`            | `/api/folders/:slug/resolve`          | なし                                   | 別名を正規のフォルダに解決する                                                             |
 | `POST`           | `/api/folders/:slug/verify-passcode`  | なし                                   | パスコードを照合する                                                                       |
 | `PUT`, `DELETE`  | `/api/folders/:slug`                  | フォルダの管理者                       | 更新, 削除。中に文書か子のフォルダがあると削除は`409`。PATは削除に`documents:delete`が要る |
-| `POST`           | `/api/folders/:slug/move`             | 所有者(セッションかPAT)                | 子孫ごと別の親へ移す                                                                       |
+| `POST`           | `/api/folders/:slug/move`             | 所有者(セッションかPAT)                | 下の階層ごと別の親へ移す                                                                   |
 | `POST`           | `/api/folders/:slug/tags/remove`      | フォルダの管理者                       | 中の文書からタグを外す                                                                     |
 | `POST`, `DELETE` | `/api/folders/:slug/aliases[/:alias]` | フォルダの管理者                       | 別名の追加, 削除                                                                           |
 
@@ -204,17 +204,17 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 
 ### 認証とPAT
 
-| メソッド      | パス                           | 認証                                      | 内容                                                                      |
-| :------------ | :----------------------------- | :---------------------------------------- | :------------------------------------------------------------------------ |
-| `GET`         | `/api/auth/:provider`          | なし                                      | ログインを始める(`github`, `discord`)                                     |
-| `GET`         | `/api/auth/:provider/callback` | なし                                      | ログインのコールバック                                                    |
-| `GET`         | `/api/auth/me`                 | なし(セッションかPATがあれば利用者を返す) | ログインしている利用者。PATならスコープも返す。未ログインでは`user: null` |
-| `POST`        | `/api/auth/logout`             | なし                                      | ログアウトする                                                            |
-| `GET`, `POST` | `/api/user/tokens`             | セッション                                | PATの一覧, 発行。発行はWebのオリジンからの要求に限る                      |
-| `DELETE`      | `/api/user/tokens/:id`         | セッション                                | PATの失効                                                                 |
-| `POST`        | `/api/mcp`, `/mcp`             | PAT                                       | Remote MCP([CLIと Remote MCP](cli-and-mcp.md))                            |
-| `GET`         | `/api/health`, `/health`       | なし                                      | 稼働の確認                                                                |
-| `GET`         | `/api/config`                  | なし                                      | サイト設定(`allowAnonymousUpload`, `editProtectedFolders`)                |
+| メソッド      | パス                           | 認証                                      | 内容                                                                            |
+| :------------ | :----------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------ |
+| `GET`         | `/api/auth/:provider`          | なし                                      | ログインを始める(`github`, `discord`)                                           |
+| `GET`         | `/api/auth/:provider/callback` | なし                                      | ログインのコールバック                                                          |
+| `GET`         | `/api/auth/me`                 | なし(セッションかPATがあれば利用者を返す) | ログインしている利用者。PATなら権限(`scopes`)も返す。未ログインでは`user: null` |
+| `POST`        | `/api/auth/logout`             | なし                                      | ログアウトする                                                                  |
+| `GET`, `POST` | `/api/user/tokens`             | セッション                                | PATの一覧, 発行。発行はWebのオリジンからの要求に限る                            |
+| `DELETE`      | `/api/user/tokens/:id`         | セッション                                | PATの失効                                                                       |
+| `POST`        | `/api/mcp`, `/mcp`             | PAT                                       | Remote MCP([CLIと Remote MCP](cli-and-mcp.md))                                  |
+| `GET`         | `/api/health`, `/health`       | なし                                      | 稼働の確認                                                                      |
+| `GET`         | `/api/config`                  | なし                                      | サイト設定(`allowAnonymousUpload`, `editProtectedFolders`)                      |
 
 ### 一覧のページ送り
 
