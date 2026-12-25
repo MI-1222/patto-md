@@ -36,12 +36,15 @@ CREATE INDEX IF NOT EXISTS idx_oauth_codes_client
     ON oauth_authorization_codes(client_id, expires_at);
 
 -- 利用者の許可。1 件の許可につき 1 行で、許可した権限とリフレッシュトークンを持つ。
+-- `authorization_code_hash` は交換に使った認可コードのハッシュで、コードの再利用を検知したときに許可を取り消すために使う。
+-- コードの行は期限切れで消すため、外部キーは張らない。
 CREATE TABLE IF NOT EXISTS oauth_grants (
     id TEXT NOT NULL PRIMARY KEY,
     client_id TEXT NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL,
     scopes TEXT NOT NULL,
     refresh_token_hash TEXT NOT NULL,
+    authorization_code_hash TEXT NOT NULL,
     expires_at DATETIME NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -49,6 +52,10 @@ CREATE TABLE IF NOT EXISTS oauth_grants (
 -- リフレッシュトークンの照合用の UNIQUE インデックス。
 CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_grants_refresh_token
     ON oauth_grants(refresh_token_hash);
+
+-- 認可コードからの許可の特定用。UNIQUE で、1 つのコードからの許可を 1 件にする。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_grants_authorization_code
+    ON oauth_grants(authorization_code_hash);
 
 -- クライアントの削除の連動と、クライアント単位の期限切れの削除用。
 CREATE INDEX IF NOT EXISTS idx_oauth_grants_client

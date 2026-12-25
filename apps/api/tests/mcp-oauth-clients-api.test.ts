@@ -388,10 +388,16 @@ describe('OAuth クライアントの削除', () => {
       client.sqlite
         .prepare(
           `INSERT INTO oauth_grants
-            (id, client_id, user_id, scopes, refresh_token_hash, expires_at)
-           VALUES (?, ?, ?, '[]', ?, '2030-01-01T00:00:00.000Z')`,
+            (id, client_id, user_id, scopes, refresh_token_hash, authorization_code_hash, expires_at)
+           VALUES (?, ?, ?, '[]', ?, ?, '2030-01-01T00:00:00.000Z')`,
         )
-        .run(`grant-${index}`, clientId, client.userId, `refresh-${index}`);
+        .run(
+          `grant-${index}`,
+          clientId,
+          client.userId,
+          `refresh-${index}`,
+          `code-${index}`,
+        );
     }
 
     const res = await client.send('DELETE', { path: `/${client.userId}-0` });
