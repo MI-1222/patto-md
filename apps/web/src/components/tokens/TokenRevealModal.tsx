@@ -143,9 +143,9 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
         </div>
 
         <div className="mt-4 rounded-lg border border-neutral-800 bg-neutral-950/60 p-3 text-xs text-neutral-400">
-          <div className="flex justify-between">
-            <span>付与した権限:</span>
-            <span className="font-mono text-neutral-200">
+          <div className="flex justify-between gap-3">
+            <span className="shrink-0">付与した権限:</span>
+            <span className="text-right font-mono text-neutral-200">
               {token.scopes.join(', ')}
             </span>
           </div>
