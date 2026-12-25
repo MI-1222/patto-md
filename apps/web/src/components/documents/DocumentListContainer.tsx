@@ -38,6 +38,7 @@ import {
 import { BulkRenewModal } from './bulk/BulkRenewModal';
 import { DocumentList, DocumentListSkeleton } from './DocumentList';
 import { DocumentRow } from './DocumentRow';
+import { useActionFeedback } from '../viewer/useActionFeedback';
 import {
   DocumentDeleteModal,
   type DeleteTargetDocument,
@@ -361,6 +362,14 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       kind: 'bulkDelete',
       documents: selectedDocs.map((doc) => ({ id: doc.id, title: doc.title })),
     });
+  /** 行のコピーとダウンロードの完了の文言。一覧に 1 つだけの状態の領域で読み上げる。 */
+  const { message: rowActionMessage, notify: notifyRowAction } =
+    useActionFeedback();
+  const announceRowAction = useCallback(
+    (message: string) => notifyRowAction('action', message),
+    [notifyRowAction],
+  );
+
   /**
    * 文書を削除した後に、一覧を開き直す。
    *
@@ -398,6 +407,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
   return (
     <div className="space-y-6">
+      <p role="status" data-testid="row-action-status" className="sr-only">
+        {rowActionMessage}
+      </p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
@@ -642,6 +654,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                             setActiveModal({ kind: 'delete', document: doc })
                         : undefined
                     }
+                    onComplete={announceRowAction}
                   />
                 ))}
               </DocumentList>

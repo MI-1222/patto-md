@@ -52,6 +52,11 @@ export interface DocumentRowProps {
    * 渡した場合だけ、削除の項目をメニューに出す。
    */
   onDelete?: () => void;
+  /**
+   * コピーかダウンロードが完了したときに、読み上げる文言を渡して呼ぶ。
+   * 失敗は、行の中の案内で知らせる。
+   */
+  onComplete?: (message: string) => void;
 }
 
 /** 重ねたアイコンの層に共通のクラス。同じグリッドのセルに置き、不透明度・拡大縮小・ぼかしを補間する。 */
@@ -116,6 +121,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   onOrganize,
   onRenew,
   onDelete,
+  onComplete,
 }) => {
   const documentUrl = `/p/${doc.id}`;
   /** ダウンロードのボタンの説明。添付がある文書は、本文が参照する画像を zip に同梱することを示す。 */
@@ -130,7 +136,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     copyUrl,
     copyMarkdown,
     downloadMarkdown,
-  } = useRowDocumentActions(doc, documentUrl);
+  } = useRowDocumentActions(doc, documentUrl, onComplete);
 
   /** コピーかダウンロードが完了したばかりか。「⋯」のボタンのアイコンをチェックにして示す。 */
   const isActionDone = completedAction !== null;

@@ -400,6 +400,117 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
     },
   );
 
+  it.each([
+    ['URLをコピー', 'URLをコピーしました。'],
+    ['Markdownをコピー', 'Markdownをコピーしました。'],
+    ['Markdownをダウンロード', 'Markdownをダウンロードしました。'],
+  ])(
+    '「%s」が完了すると、完了の文言を呼び出し側へ知らせる。',
+    async (label, message) => {
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      await vi.waitFor(() => expect(onComplete).toHaveBeenCalledWith(message));
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      'URLをコピー',
+      'URLのコピーに失敗しました。ブラウザのクリップボードの権限をご確認ください。',
+    ],
+    [
+      'Markdownをコピー',
+      'Markdownのコピーに失敗しました。ブラウザのクリップボードの権限をご確認いただくか、ダウンロードをご利用ください。',
+    ],
+  ])(
+    '「%s」でクリップボードへ書き込めないと、行に失敗を出し、完了は知らせない。',
+    async (label, message) => {
+      writeText.mockRejectedValueOnce(new Error('denied'));
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        message,
+      );
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      'Markdownをコピー',
+      'Markdownのコピーに失敗しました。時間をおいて、もう一度お試しください。',
+    ],
+    [
+      'Markdownをダウンロード',
+      'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
+    ],
+  ])(
+    '「%s」で本文を取得できないと、時間をおく案内を出し、完了は知らせない。',
+    async (label, message) => {
+      vi.mocked(fetchDocument).mockRejectedValueOnce(new Error('offline'));
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      await vi.waitFor(() =>
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+          message,
+        ),
+      );
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['Markdownをコピー', 'Markdownをダウンロード'])(
+    '保護文書の本文が伏せられた場合、「%s」は完了を知らせない。',
+    async (label) => {
+      rejectAsMasked();
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      await vi.waitFor(() =>
+        expect(container.querySelector('[role="alert"]')).not.toBeNull(),
+      );
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('コピーの失敗の案内は、次の操作が成功すると消える。', async () => {
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    await renderAndClick('URLをコピー');
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+
+    await selectItem('URLをコピー');
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('保存したトークンと、セッションの Cookie を付けて、本文を取得する。', async () => {
     saveDocumentTokens(VALID_ID_DOCUMENT.id, {
       editToken: `pt_edt_${'a'.repeat(43)}`,

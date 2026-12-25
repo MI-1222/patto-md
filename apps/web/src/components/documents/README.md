@@ -42,6 +42,7 @@ flowchart LR
   Container --> Bulk["bulk"]
   Container --> Actions["documentActions"]
   Container --> Parts["tags・folders"]
+  Container --> Feedback["viewer の useActionFeedback"]
   View --> RowHook["useRowDocumentActions"]
   View --> Actions
   Hooks --> Lib["lib の api・documents・storage"]
@@ -52,7 +53,7 @@ flowchart LR
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
   class Container,View,Side,Hooks,RowHook own
   class Bulk sub
-  class Page,Actions,Parts,Lib ext
+  class Page,Actions,Parts,Lib,Feedback ext
 ```
 
 ## 担当する範囲
