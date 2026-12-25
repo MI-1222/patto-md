@@ -7,6 +7,7 @@
 import {
   ANONYMOUS_UPLOAD_DISABLED_MESSAGE,
   documentCommitRequestSchema,
+  MCP_OAUTH_ACCESS_TOKEN_PREFIX,
   RATE_LIMIT_DOCUMENT_COMMIT_LIMIT,
   RATE_LIMIT_DOCUMENT_COMMIT_WINDOW_SECONDS,
   type DocumentCommitResponse,
@@ -98,6 +99,7 @@ import {
  * 公開用のドキュメント Slug およびパーマリンクを発行する。
  * 添付ファイル ID が重複する場合と、他の文書が参照する R2 キーを指定した場合は 409 を返す。
  * 所有者は、PAT があれば PAT の利用者、無ければセッションの利用者とし、どちらも無ければ匿名とする。
+ * MCP の OAuth のアクセストークンは受け付けず、401 で拒否する。
  * 無期限 (`never`) の登録は所有者を特定できる要求に限り、匿名なら R2 を確認せずに 403 を返す。
  * 環境変数 `ALLOW_ANONYMOUS_UPLOAD` が `false` の場合は、有効期限によらず、匿名の登録を R2 を確認せずに 403 で拒否する。
  * 設定の値が不正な場合は 500 を返す。
@@ -173,6 +175,9 @@ createRouter.post(
         ownerUserId = parsed.providerUserId;
         ownerProvider = parsed.provider;
       }
+    } else if (bearer?.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX)) {
+      // MCP でだけ使うトークン。匿名の登録として通すと、利用者の文書にならないまま公開される。
+      return c.json(errorBody('無効な認証トークン形式です。'), 401);
     } else {
       const sessionUser = await resolveSessionUser(c);
       if (sessionUser) {
