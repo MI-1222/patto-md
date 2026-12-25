@@ -14,6 +14,7 @@
 | `expiration.ts` | 有効期限のプリセット、猶予の日数、R2 のキーの接頭辞とライフサイクルの日数                         |
 | `folder.ts`     | フォルダの slug の形式と予約語、別名、件数、階層の深さの上限                                      |
 | `mcp.ts`        | MCP の本文の大きさ、画像の件数、一覧の件数の上限                                                  |
+| `mcp-oauth.ts`  | MCP の OAuth 認可の接頭辞、有効期限、クライアントの上限、許可するリダイレクト先                   |
 | `mime.ts`       | アップロードを許可する MIME タイプ                                                                |
 | `profile.ts`    | 表示名の最大文字数                                                                                |
 | `rate-limit.ts` | API ごとのレート制限の回数とウィンドウ (`_LIMIT` と `_WINDOW_SECONDS` の対)                       |
