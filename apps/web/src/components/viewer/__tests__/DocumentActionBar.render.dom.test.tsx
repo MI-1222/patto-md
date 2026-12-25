@@ -356,7 +356,7 @@ describe('DocumentActionBar の描画', () => {
      */
     function findUrlButton(): HTMLButtonElement | null {
       return container.querySelector<HTMLButtonElement>(
-        'button[title="共有リンクURLをコピー(ハッシュなし)"]',
+        'button[title="URLをコピー (見出しや行の指定なし)"]',
       );
     }
 
@@ -674,6 +674,29 @@ describe('DocumentActionBar の描画', () => {
       expect(writeText).toHaveBeenCalledExactlyOnceWith('# 見出し');
     });
 
+    it('「URLをコピー」は、クエリとハッシュを除いた URL を書き込む。', async () => {
+      const writeText = stubClipboard();
+      const originalUrl = window.location.href;
+      window.history.replaceState(null, '', '?q=1#L3');
+      try {
+        await renderWithTokens({ editToken: EDIT_TOKEN });
+
+        await act(async () => {
+          container
+            .querySelector<HTMLButtonElement>(
+              'button[title="URLをコピー (見出しや行の指定なし)"]',
+            )!
+            .click();
+        });
+
+        expect(writeText).toHaveBeenCalledExactlyOnceWith(
+          `${window.location.origin}${window.location.pathname}`,
+        );
+      } finally {
+        window.history.replaceState(null, '', originalUrl);
+      }
+    });
+
     it('「管理用URLをコピー」は、編集用トークンを付けた URL を書き込む。', async () => {
       const writeText = stubClipboard();
       await renderWithTokens({ editToken: EDIT_TOKEN });
@@ -768,7 +791,7 @@ describe('DocumentActionBar の描画', () => {
       });
       await renderWithTokens({});
       const button = container.querySelector<HTMLButtonElement>(
-        'button[title="共有リンクURLをコピー(ハッシュなし)"]',
+        'button[title="URLをコピー (見出しや行の指定なし)"]',
       );
       const idleIcon = button?.querySelector('svg')?.innerHTML;
 

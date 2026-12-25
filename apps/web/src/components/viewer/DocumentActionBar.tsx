@@ -648,7 +648,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             type="button"
             onClick={handleCopyUrl}
             className={buttonClass('primary')}
-            title="共有リンクURLをコピー(ハッシュなし)"
+            title="URLをコピー (見出しや行の指定なし)"
           >
             {feedbackTarget === 'url' ? (
               <CheckIcon className="size-4" />
