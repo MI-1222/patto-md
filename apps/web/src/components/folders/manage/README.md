@@ -10,7 +10,7 @@
 | `FolderCreateModal.tsx`   | フォルダを作るモーダル。親の選択肢を自分のフォルダの一覧から作る |
 | `FolderMoveModal.tsx`     | 別の親の下へ移すモーダル。公開範囲が緩む場合などは確認を求める   |
 | `AliasManager.tsx`        | 別名の一覧と、追加と削除 (その場で反映)                          |
-| `FolderTagManager.tsx`    | フォルダと子孫の文書で使うタグの使用状況と削除                   |
+| `FolderTagManager.tsx`    | フォルダと下の階層の文書で使うタグの使用状況と削除               |
 | `DeleteFolderSection.tsx` | フォルダの削除の節と確認                                         |
 | `FolderFieldError.tsx`    | 項目や操作のエラーの表示                                         |
 | `useFolderOwnership.ts`   | ログイン中のユーザーがフォルダの所有者かを調べる hook            |

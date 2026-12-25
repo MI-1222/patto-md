@@ -80,5 +80,5 @@ flowchart LR
 ## 注意
 
 - 画面の入口は 2 つあります。`f/[slug].astro` は取得した結果を `initialDetail` で渡し、`folder-shell.astro` は `FolderPageShell` をブラウザだけで描画します。後者の静的な HTML は、Worker の環境変数 `VIEWER_SHELL` が `1` のときに使われます
-- 題名の検索語は URL に載せません
+- タイトルの検索語は URL に載せません
 - テストは `__tests__/` にあります

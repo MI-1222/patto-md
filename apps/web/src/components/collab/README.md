@@ -4,20 +4,20 @@
 
 ## ファイル
 
-| ファイル                   | 内容                                                       |
-| :------------------------- | :--------------------------------------------------------- |
-| `CollabContainer.tsx`      | 画面の入口。権限の確認、表示名の決定、始める前の確認       |
-| `CollabWorkspace.tsx`      | 画面本体。題名、本文、プレビュー、参加者、保存と退出の操作 |
-| `CollabEditor.tsx`         | CodeMirror 6 と `y-codemirror.next` による本文のエディタ   |
-| `CollabPreview.tsx`        | 本文のプレビュー                                           |
-| `CollabParts.tsx`          | 状態のチップ、参加者の表示、バナーなどの小さな部品         |
-| `CollabTabBar.tsx`         | 狭い画面で編集、プレビュー、参加者を切り替えるタブ         |
-| `InviteModal.tsx`          | 本文更新用のトークンを付けた招待リンクの表示               |
-| `LeaveConfirmModal.tsx`    | 退出する (または終える) 前の確認                           |
-| `useCollabImageUpload.ts`  | 貼り付けやドロップした画像のアップロードと、本文への挿入   |
-| `useDebouncedTitleSync.ts` | 題名の入力をまとめて部屋へ送る処理                         |
-| `useLeaveFlow.ts`          | 退出の確認と、退出前の保存の待ち                           |
-| `index.ts`                 | `CollabContainer` の再エクスポート                         |
+| ファイル                   | 内容                                                           |
+| :------------------------- | :------------------------------------------------------------- |
+| `CollabContainer.tsx`      | 画面の入口。権限の確認、表示名の決定、始める前の確認           |
+| `CollabWorkspace.tsx`      | 画面本体。タイトル、本文、プレビュー、参加者、保存と退出の操作 |
+| `CollabEditor.tsx`         | CodeMirror 6 と `y-codemirror.next` による本文のエディタ       |
+| `CollabPreview.tsx`        | 本文のプレビュー                                               |
+| `CollabParts.tsx`          | 状態のチップ、参加者の表示、バナーなどの小さな部品             |
+| `CollabTabBar.tsx`         | 狭い画面で編集、プレビュー、参加者を切り替えるタブ             |
+| `InviteModal.tsx`          | 本文更新用のトークンを付けた招待リンクの表示                   |
+| `LeaveConfirmModal.tsx`    | 退出する (または終える) 前の確認                               |
+| `useCollabImageUpload.ts`  | 貼り付けやドロップした画像のアップロードと、本文への挿入       |
+| `useDebouncedTitleSync.ts` | タイトルの入力をまとめて部屋へ送る処理                         |
+| `useLeaveFlow.ts`          | 退出の確認と、退出前の保存の待ち                               |
+| `index.ts`                 | `CollabContainer` の再エクスポート                             |
 
 ## 関係図
 

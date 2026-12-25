@@ -12,7 +12,7 @@
 | `lineNumbers.ts`            | 行と見出しのリンクのコピー、ハイライト、スクロール |
 | `lineHash.ts`               | `#L15`、`#L15-L30` の形式の解析と組み立て          |
 | `lineLinkToast.ts`          | リンクのコピーを知らせるトースト                   |
-| `printDocument.ts`          | 文書の題名を保存の既定のファイル名にした印刷       |
+| `printDocument.ts`          | 文書のタイトルを保存の既定のファイル名にした印刷   |
 | `articleClass.ts`           | 本文に付ける Tailwind CSS のクラス                 |
 | `outline.ts`                | 描画済みの見出しからの目次の作成                   |
 | `documentUrls.ts`           | コピー用の、共有用と管理用の URL                   |

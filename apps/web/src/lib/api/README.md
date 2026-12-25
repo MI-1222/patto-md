@@ -12,7 +12,7 @@
 | `errors.ts`                | `ApiError` などのエラー型と、エラーの種類の判定                                    |
 | `request.ts`               | Cookie 付きで JSON の要求を送り、失敗を `ApiError` にする共通処理                  |
 | `documentRequest.ts`       | `/api/documents/:id` 以下への要求の送信                                            |
-| `documentAdmin.ts`         | 文書の整理、再公開、削除                                                           |
+| `documentAdmin.ts`         | 文書の整理、延長、削除                                                             |
 | `folderAdmin.ts`           | フォルダの作成、更新、移動、削除、別名、タグの削除                                 |
 | `revisions.ts`             | リビジョン履歴の一覧、本文、保存の設定                                             |
 | `userProfile.ts`           | 同時編集で見せる表示名の取得と保存                                                 |

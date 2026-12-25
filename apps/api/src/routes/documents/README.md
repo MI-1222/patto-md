@@ -12,7 +12,7 @@
 | `detail.ts`            | 本文とメタデータの取得 (`GET /:id`)                                |
 | `update.ts`            | 更新 (`PUT /:id`)                                                  |
 | `delete.ts`            | 論理削除 (`DELETE /:id`)                                           |
-| `renew.ts`             | 有効期限を付け直す再公開 (`POST /:id/renew`)                       |
+| `renew.ts`             | 延長 (有効期限の付け直し。`POST /:id/renew`)                       |
 | `organize.ts`          | フォルダの移動とタグの付け替え (`PATCH /:id/organize`)             |
 | `revisions.ts`         | 版の履歴の閲覧 (`GET /:id/revisions`、`GET /:id/revisions/:rev`)   |
 | `revision-settings.ts` | 履歴の保存の有効と無効 (`PATCH /:id/revisions`)                    |
