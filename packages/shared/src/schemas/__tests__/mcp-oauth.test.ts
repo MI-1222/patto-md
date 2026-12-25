@@ -51,6 +51,17 @@ describe('createMcpOAuthClientRequestSchema', () => {
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path[0])).toEqual([field]);
   });
+
+  it('リダイレクト URI の誤りの文言の取得に成功。', () => {
+    const result = createMcpOAuthClientRequestSchema.safeParse({
+      name: 'Gemini',
+      redirectUri: 'https://example.com/r/abc',
+    });
+
+    expect(result.error?.issues[0]?.message).toBe(
+      'リダイレクトURIは、接続先の追加画面でコピーした値を入力してください。',
+    );
+  });
 });
 
 describe('MCP の OAuth クライアントの応答', () => {

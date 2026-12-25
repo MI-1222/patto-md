@@ -29,7 +29,7 @@ export const createMcpOAuthClientRequestSchema = z.object({
     .trim()
     .refine(
       isAllowedMcpOAuthRedirectUri,
-      'リダイレクト URI は、接続先の追加画面でコピーした値を入力してください。',
+      'リダイレクトURIは、接続先の追加画面でコピーした値を入力してください。',
     ),
 });
 
