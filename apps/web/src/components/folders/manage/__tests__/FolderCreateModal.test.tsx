@@ -289,7 +289,7 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
       'フォルダ一覧の取得に失敗しました。',
     );
     expect(button('作成').disabled).toBe(true);
-    await act(async () => button('もう一度読み込む').click());
+    await act(async () => button('再試行').click());
     expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(2);
     expect(button('作成').disabled).toBe(false);
   });
@@ -329,7 +329,10 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
       backdrop.click();
     });
     expect(props.onClose).not.toHaveBeenCalled();
-    expect(button('✕').disabled).toBe(true);
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!
+        .disabled,
+    ).toBe(true);
   });
 
   it('一覧を取得できなくても、最上位になら作れる。', async () => {

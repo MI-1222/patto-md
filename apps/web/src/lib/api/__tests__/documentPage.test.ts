@@ -5,20 +5,20 @@ import { resolveDocumentFetchErrorStatus } from '../documentPage';
 describe('文書のページの取得の失敗の扱い(src/lib/api/documentPage.ts)', () => {
   describe('resolveDocumentFetchErrorStatus', () => {
     it('API が 500 を返した場合は、404 ではなく 500 を返す。', () => {
-      const error = new ApiError('ドキュメント本文が見つかりません。', 500);
+      const error = new ApiError('文書の本文が見つかりません。', 500);
 
       expect(resolveDocumentFetchErrorStatus(error)).toBe(500);
     });
 
     it('API が 404 を返した場合は、404 を返す。', () => {
-      const error = new ApiError('ドキュメントが見つかりません。', 404);
+      const error = new ApiError('文書が見つかりません。', 404);
 
       expect(resolveDocumentFetchErrorStatus(error)).toBe(404);
     });
 
     it('API への接続に失敗した場合 (status が 0) は、500 を返す。', () => {
       const error = new ApiError(
-        'ドキュメント取得APIへの接続に失敗しました: fetch failed',
+        '文書取得APIへの接続に失敗しました: fetch failed',
         0,
       );
 
@@ -28,10 +28,7 @@ describe('文書のページの取得の失敗の扱い(src/lib/api/documentPage
     it.each([400, 401, 403, 410, 429, 502, 503])(
       'API が 404 以外の %i を返した場合は、500 を返す。',
       (status) => {
-        const error = new ApiError(
-          'ドキュメントの取得に失敗しました。',
-          status,
-        );
+        const error = new ApiError('文書の取得に失敗しました。', status);
 
         expect(resolveDocumentFetchErrorStatus(error)).toBe(500);
       },

@@ -387,7 +387,7 @@ export async function executeUpdatePipeline(
     stage: 'committing',
     current: totalUploads,
     total: totalUploads,
-    message: 'ドキュメントを更新中...',
+    message: '文書を更新中...',
     percent: 85,
   });
 
@@ -439,7 +439,7 @@ export async function executeUpdatePipeline(
     stage: 'committing',
     current: totalUploads,
     total: totalUploads,
-    message: 'ドキュメントの更新に成功。',
+    message: '文書の更新に成功。',
     percent: 100,
   });
 

@@ -5,6 +5,7 @@ import { useTransientValue } from '../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
 import { ModalShell } from '../ui/ModalShell';
 import { ClientSetupGuide } from './ClientSetupGuide';
+import { WarningSvg } from '../svg';
 
 /** ワンタイム平文トークン表示モーダルの `props` 定義。 */
 export interface TokenRevealModalProps {
@@ -54,7 +55,6 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
     <ModalShell
       labelledBy="reveal-token-title"
       initialFocusSelectors={['#revealed-token-input']}
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/80 p-4 backdrop-blur-sm focus:outline-none"
     >
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-neutral-700 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center gap-3 border-b border-neutral-800 pb-4">
@@ -77,9 +77,14 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+        <div className="mt-4 rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-xs text-amber-200">
           <div className="flex items-start gap-2.5">
-            <span className="text-base leading-none">⚠️</span>
+            <WarningSvg
+              fill="currentColor"
+              stroke="none"
+              className="size-4 shrink-0 text-amber-400"
+            />
+            <span className="sr-only">注意:</span>
             <div className="space-y-1">
               <strong className="font-semibold text-amber-100">
                 このトークンは二度と表示されません。
@@ -138,9 +143,9 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
         </div>
 
         <div className="mt-4 rounded-lg border border-neutral-800 bg-neutral-950/60 p-3 text-xs text-neutral-400">
-          <div className="flex justify-between">
-            <span>付与スコープ:</span>
-            <span className="font-mono text-neutral-200">
+          <div className="flex justify-between gap-3">
+            <span className="shrink-0">付与した権限:</span>
+            <span className="text-right font-mono text-neutral-200">
               {token.scopes.join(', ')}
             </span>
           </div>

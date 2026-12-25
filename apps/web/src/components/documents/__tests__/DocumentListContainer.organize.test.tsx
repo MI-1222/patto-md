@@ -220,14 +220,20 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
         requests.push({ url: String(url), init });
-        return new Response(
-          JSON.stringify({
-            id: 'mine12345678',
-            folderId: null,
-            tags: ['設計', '運用'],
-            updatedAt: '2026-12-02T00:00:00.000Z',
-          }),
-          { status: 200 },
+        return Response.json(
+          init?.method === 'PATCH'
+            ? {
+                id: 'mine12345678',
+                folderId: null,
+                tags: ['設計', '運用'],
+                updatedAt: '2026-12-02T00:00:00.000Z',
+              }
+            : {
+                items: [item('mine12345678', { tags: ['設計', '運用'] })],
+                page: 1,
+                limit: 12,
+                hasNext: false,
+              },
         );
       }),
     );
@@ -255,7 +261,13 @@ describe('文書の一覧からの整理 (`DocumentListContainer`)', () => {
     expect((patch?.init?.headers as Record<string, string>).Authorization).toBe(
       `Bearer ${EDIT_TOKEN}`,
     );
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    expect(
+      requests.filter((request) => request.url.includes('limit=12')),
+    ).toHaveLength(1);
+    expect(
+      container.querySelector('[data-testid="completion-notice"]')?.textContent,
+    ).toContain('「文書 mine12345678」を整理しました。');
     vi.unstubAllGlobals();
   });
 

@@ -165,11 +165,11 @@ describe('同時編集の状態の表示(`presentation`)', () => {
         ['quota', '容量'],
         ['too-large', '上限'],
         ['failed', '再試行'],
-        ['invalid', '題名'],
+        ['invalid', 'タイトル'],
       ] as const;
       for (const [reason, word] of cases) {
         const target = snapshot({
-          status: { type: 'error', reason, message: '題名が長すぎます。' },
+          status: { type: 'error', reason, message: 'タイトルが長すぎます。' },
         });
         const chip = describeSave(target, DIRTY, format);
         expect(chip?.tone).toBe('err');

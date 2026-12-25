@@ -123,7 +123,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
       {state.status === 'error' && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300"
+          className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
         >
           <span>
             {state.error instanceof Error && state.error.message
@@ -178,7 +178,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
             <div
               role="alertdialog"
               aria-label="タグの削除の確認"
-              className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200"
+              className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-200"
             >
               <p>
                 タグ「{pendingRemoval}」を、フォルダ「{title}
@@ -227,7 +227,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
           {visible.length === 0 ? (
             <p className="text-xs text-fg-subtle">
               {items.length === 0
-                ? 'このフォルダと子孫の文書に、タグはありません。'
+                ? 'このフォルダと下の階層の文書に、タグはありません。'
                 : '一致するタグがありません。'}
             </p>
           ) : (

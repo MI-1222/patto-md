@@ -125,7 +125,7 @@ createRouter.post(
     const parseResult = await parseJsonBody(
       c,
       documentCommitRequestSchema,
-      'ドキュメント情報の検証に失敗しました。',
+      '文書情報の検証に失敗しました。',
     );
     if (!parseResult.ok) {
       return parseResult.response;
@@ -163,9 +163,7 @@ createRouter.post(
 
       if (!patUser.scopes.includes('documents:write')) {
         return c.json(
-          errorBody(
-            '操作に必要な権限(スコープ: documents:write)がありません。',
-          ),
+          errorBody('操作に必要な権限(documents:write)がありません。'),
           403,
         );
       }
@@ -350,10 +348,7 @@ createRouter.post(
       }
 
       if (error instanceof SlugCollisionError) {
-        return c.json(
-          errorBody('ドキュメント識別子の採番に失敗しました。'),
-          500,
-        );
+        return c.json(errorBody('文書識別子の採番に失敗しました。'), 500);
       }
 
       console.error('D1データベース書き込みエラー:', error);

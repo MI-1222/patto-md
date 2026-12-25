@@ -165,7 +165,7 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
     await render({ status: 'error' });
     expect(container.textContent).toContain('フォルダを読み込めませんでした。');
     await act(async () => {
-      button('もう一度読み込む')?.click();
+      button('再試行')?.click();
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
   });

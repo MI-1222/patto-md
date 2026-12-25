@@ -103,7 +103,7 @@ describe('PAT認可ミドルウェア (`createPatAuthMiddleware` / `requirePatSc
     const body = (await res.json()) as { error: { message: string } };
     assert.strictEqual(
       body.error.message,
-      '操作に必要な権限(スコープ: documents:write)がありません。',
+      '操作に必要な権限(documents:write)がありません。',
     );
   });
 

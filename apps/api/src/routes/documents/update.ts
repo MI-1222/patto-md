@@ -145,7 +145,7 @@ updateRouter.put(
     // 日時が不正な文書は、閲覧側と同じく猶予も過ぎたものとして扱う。
     const expiryState = resolveExpiryState(authDoc.expires_at, new Date());
     if (expiryState !== 'permanent' && expiryState !== 'active') {
-      return c.json(errorBody('このドキュメントは有効期限切れです。'), 403);
+      return c.json(errorBody('この文書は有効期限切れです。'), 403);
     }
 
     // 同時編集中は、本文のキーを変える更新を断る。部屋が基準にした本文を、部屋の外から書き換えさせない。
@@ -453,7 +453,7 @@ updateRouter.put(
           }>();
 
         if (!current || current.status === 'deleted') {
-          return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+          return c.json(errorBody('文書が見つかりません。'), 404);
         }
         if (current.status === 'suspended') {
           return c.json(

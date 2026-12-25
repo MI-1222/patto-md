@@ -18,7 +18,7 @@
 | `profile.ts`    | 表示名の最大文字数                                                                                |
 | `rate-limit.ts` | API ごとのレート制限の回数とウィンドウ (`_LIMIT` と `_WINDOW_SECONDS` の対)                       |
 | `tag.ts`        | タグの長さと件数、絞り込みの式の制約                                                              |
-| `tokens.ts`     | 編集・更新トークンと PAT の接頭辞と形式、スコープ、有効期限                                       |
+| `tokens.ts`     | 編集用・本文更新用のトークンと PAT の接頭辞と形式、スコープ、有効期限                             |
 | `turnstile.ts`  | Turnstile のヘッダー名、試験用のキー、検証の URL                                                  |
 | `upload.ts`     | ファイルと添付の大きさと件数、署名付き URL の有効期限と条件付き書き込みのヘッダー、OGP 画像の制約 |
 

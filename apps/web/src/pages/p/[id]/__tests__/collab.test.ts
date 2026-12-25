@@ -71,7 +71,7 @@ describe('同時編集のページ (/p/:id/collab)', () => {
       jsonResponse(
         {
           error: {
-            message: 'このドキュメントはパスコードで保護されています。',
+            message: 'この文書はパスコードで保護されています。',
           },
           document: {
             ...PUBLIC_DOCUMENT,

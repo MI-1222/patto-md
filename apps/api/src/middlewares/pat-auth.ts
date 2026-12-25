@@ -71,10 +71,7 @@ export function createPatAuthMiddleware(
     }
 
     if (scope && !patUser.scopes.includes(scope)) {
-      return c.json(
-        errorBody(`操作に必要な権限(スコープ: ${scope})がありません。`),
-        403,
-      );
+      return c.json(errorBody(`操作に必要な権限(${scope})がありません。`), 403);
     }
 
     return next();
@@ -130,9 +127,7 @@ export function createOptionalPatOrTurnstileMiddleware(
 
       if (!patUser.scopes.includes(requiredScope)) {
         return c.json(
-          errorBody(
-            `操作に必要な権限(スコープ: ${requiredScope})がありません。`,
-          ),
+          errorBody(`操作に必要な権限(${requiredScope})がありません。`),
           403,
         );
       }

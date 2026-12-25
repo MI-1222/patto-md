@@ -4,25 +4,25 @@ Web アプリの画面を組み立てるコンポーネントと、画面の状�
 
 ## ディレクトリ
 
-| ディレクトリ                                    | 内容                                                   |
-| :---------------------------------------------- | :----------------------------------------------------- |
-| [`collab/`](collab/README.md)                   | 同時編集の画面                                         |
-| [`common/`](common/README.md)                   | 全ページ共通のヘッダーとフッター                       |
-| [`destination/`](destination/README.md)         | 投稿先 (フォルダとタグ) の入力欄と状態                 |
-| [`documentActions/`](documentActions/README.md) | 文書の整理、再公開、削除のモーダルと、行の操作メニュー |
-| [`documents/`](documents/README.md)             | 文書一覧の画面と、一括の操作                           |
-| [`dropzone/`](dropzone/README.md)               | ファイルを受け付けて公開する画面                       |
-| [`editor/`](editor/README.md)                   | 文書の編集画面                                         |
-| [`folders/`](folders/README.md)                 | フォルダのページ                                       |
-| [`mermaid/`](mermaid/README.md)                 | Mermaid の図を描画する React コンポーネント            |
-| [`my/`](my/README.md)                           | 設定 (アカウント、API トークン、表示名、ログアウト)    |
-| [`revisions/`](revisions/README.md)             | 変更履歴の一覧、差分、保存の設定                       |
-| [`svg/`](svg/README.md)                         | アイコンとロゴ                                         |
-| [`tags/`](tags/README.md)                       | タグの絞り込み、入力候補、削除の確認                   |
-| [`tokens/`](tokens/README.md)                   | API トークンの発行と管理、クライアントの設定手順       |
-| [`turnstile/`](turnstile/README.md)             | Cloudflare Turnstile のウィジェットとトークンの管理    |
-| [`ui/`](ui/README.md)                           | モーダル、タブ、パスコード入力などの共通部品           |
-| [`viewer/`](viewer/README.md)                   | 閲覧ページの操作バー、保護の解除、通報                 |
+| ディレクトリ                                    | 内容                                                 |
+| :---------------------------------------------- | :--------------------------------------------------- |
+| [`collab/`](collab/README.md)                   | 同時編集の画面                                       |
+| [`common/`](common/README.md)                   | 全ページ共通のヘッダーとフッター                     |
+| [`destination/`](destination/README.md)         | 投稿先 (フォルダとタグ) の入力欄と状態               |
+| [`documentActions/`](documentActions/README.md) | 文書の整理、延長、削除のモーダルと、行の操作メニュー |
+| [`documents/`](documents/README.md)             | 文書一覧の画面と、一括の操作                         |
+| [`dropzone/`](dropzone/README.md)               | ファイルを受け付けて公開する画面                     |
+| [`editor/`](editor/README.md)                   | 文書の編集画面                                       |
+| [`folders/`](folders/README.md)                 | フォルダのページ                                     |
+| [`mermaid/`](mermaid/README.md)                 | Mermaid の図を描画する React コンポーネント          |
+| [`my/`](my/README.md)                           | 設定 (アカウント、API トークン、表示名、ログアウト)  |
+| [`revisions/`](revisions/README.md)             | 変更履歴の一覧、差分、保存の設定                     |
+| [`svg/`](svg/README.md)                         | アイコンとロゴ                                       |
+| [`tags/`](tags/README.md)                       | タグの絞り込み、入力候補、削除の確認                 |
+| [`tokens/`](tokens/README.md)                   | API トークンの発行と管理、クライアントの設定手順     |
+| [`turnstile/`](turnstile/README.md)             | Cloudflare Turnstile のウィジェットとトークンの管理  |
+| [`ui/`](ui/README.md)                           | モーダル、タブ、パスコード入力などの共通部品         |
+| [`viewer/`](viewer/README.md)                   | 閲覧ページの操作バー、保護の解除、通報               |
 
 ## 関係図
 

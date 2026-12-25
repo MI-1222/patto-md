@@ -157,7 +157,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
           className="inline-flex size-7 shrink-0 items-center justify-center rounded text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
         >
           {copyState === 'copied' ? (
-            <CheckIcon className="size-4 text-green-400" />
+            <CheckIcon className="size-4 text-emerald-400" />
           ) : (
             <CopyIcon className="size-4" />
           )}
@@ -195,7 +195,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
           {FOLDER_VISIBILITY_LABELS[selected.effectiveVisibility]}
         </li>
         {selected.acceptSubmissions && (
-          <li className="rounded border border-emerald-700 px-2 py-0.5 text-emerald-300">
+          <li className="rounded border border-success/40 px-2 py-0.5 text-emerald-300">
             投稿受付中
           </li>
         )}

@@ -38,6 +38,7 @@ import {
 import { BulkRenewModal } from './bulk/BulkRenewModal';
 import { DocumentList, DocumentListSkeleton } from './DocumentList';
 import { DocumentRow } from './DocumentRow';
+import { useActionFeedback } from '../viewer/useActionFeedback';
 import {
   DocumentDeleteModal,
   type DeleteTargetDocument,
@@ -63,6 +64,7 @@ import {
   DocumentListEmptyState,
   NoSearchMatch,
 } from './DocumentListEmptyState';
+import { CloseSvg } from '../svg';
 
 /** 一括の操作のモーダルの種類と、対象の文書。 */
 type BulkAction =
@@ -121,7 +123,7 @@ const EXPIRY_OPTIONS: ReadonlyArray<{
   {
     value: 'grace',
     label: '猶予中',
-    hint: `有効期限を過ぎて ${EXPIRATION_GRACE_PERIOD_DAYS} 日以内の文書。再公開すると回収できます。`,
+    hint: `有効期限を過ぎて ${EXPIRATION_GRACE_PERIOD_DAYS} 日以内の文書。延長すると回収できます。`,
   },
 ];
 
@@ -165,9 +167,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   // ブラウザのタブに出る題名を、一覧の対象に合わせる。
   useEffect(() => {
     document.title =
-      activeTab === 'mine'
-        ? 'マイ文書 - patto-md'
-        : '公開ドキュメント一覧 - patto-md';
+      activeTab === 'mine' ? 'マイ文書 - patto-md' : '公開文書 - patto-md';
   }, [activeTab]);
 
   /** 開いているモーダル。開いていなければ `null`。 */
@@ -362,30 +362,70 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       kind: 'bulkDelete',
       documents: selectedDocs.map((doc) => ({ id: doc.id, title: doc.title })),
     });
+  /** 行と整理、延長、削除の完了の文言。一覧に 1 つだけの状態の領域で読み上げる。 */
+  const { message: rowActionMessage, notify: notifyRowAction } =
+    useActionFeedback();
+  const announceRowAction = useCallback(
+    (message: string) => notifyRowAction('action', message),
+    [notifyRowAction],
+  );
+
+  /** 整理、延長、削除の完了の表示。無ければ `null`。 */
+  const [completionNotice, setCompletionNotice] = useState<string | null>(null);
+
   /**
-   * 文書を削除した後に、一覧を開き直す。
+   * 整理、延長、削除の後に、モーダルを閉じて一覧を取り直す。
    *
-   * 2 ページ目以降で、いまのページの文書をすべて削除したときは、空のページに着かないよう、URL を 1 ページ前へ戻す。
+   * ページは読み直さず、検索語、選択、絞り込みを保つ。一覧から外れた文書は、選択からも外れる。
+   *
+   * @param message - 完了の表示の文言。一部だけが済んだ場合は、省略して表示しない。
+   * @param move - ページを移る場合の指定。
+   */
+  const refreshAfterChange = (
+    message?: string,
+    move?: Parameters<typeof list.reload>[1],
+  ) => {
+    setActiveModal(null);
+    setCompletionNotice(message ?? null);
+    if (message) announceRowAction(message);
+    // タグとフォルダの件数は、変更で古くなる。
+    clearTagCandidates();
+    retryOwnedFolders();
+    list.invalidate();
+    list.reload(currentUser, move);
+  };
+
+  /**
+   * 文書を削除した後に、一覧を取り直す。
+   *
+   * 2 ページ目以降で、いまのページの文書をすべて削除したときは、空のページに着かないよう、1 ページ前へ戻る。
+   * 完了を待つ間に利用者が別のページや一覧へ移った場合は、移った先を保つ。
    *
    * @param removedCount - 削除した文書の数。
+   * @param message - 完了の表示の文言。
    */
-  const reloadAfterRemoval = (removedCount: number) => {
+  const refreshAfterRemoval = (removedCount: number, message: string) => {
     const nextPage = pageAfterRemoval(
       currentPage,
       items.length,
       removedCount,
       hasNext,
     );
-    if (nextPage !== currentPage) {
-      list.replaceUrlPage(nextPage);
-    }
-    window.location.reload();
+    refreshAfterChange(
+      message,
+      nextPage === currentPage
+        ? undefined
+        : { from: list.view, page: nextPage },
+    );
   };
 
   /** 一括の操作のモーダルを閉じる。1 件以上の操作が済んでいる場合は、一覧を取り直す。 */
   const closeBulkAction = (hasChanges: boolean) => {
-    setActiveModal(null);
-    if (hasChanges) window.location.reload();
+    if (hasChanges) {
+      refreshAfterChange();
+    } else {
+      setActiveModal(null);
+    }
   };
 
   /** タグで絞り込んでいるか。 */
@@ -399,10 +439,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
   return (
     <div className="space-y-6">
+      <p role="status" data-testid="row-action-status" className="sr-only">
+        {rowActionMessage}
+      </p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
-            {activeTab === 'mine' ? 'マイ文書' : '公開ドキュメント一覧'}
+            {activeTab === 'mine' ? 'マイ文書' : '公開文書'}
           </h1>
         </div>
 
@@ -410,7 +453,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           href="/"
           className="inline-flex items-center justify-center self-start rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none"
         >
-          ＋ 新規ドキュメントを公開
+          ＋ 文書を公開
         </a>
       </div>
 
@@ -532,7 +575,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           )}
 
           {errorMessage && (
-            <div className="flex items-center justify-between rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+            <div className="flex items-center justify-between rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm text-red-300">
               <span>{errorMessage}</span>
               <button
                 type="button"
@@ -548,17 +591,35 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             <div
               className={`flex items-center justify-between rounded-xl border p-4 text-xs ${
                 claimNotice.type === 'success'
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-red-500/30 bg-red-500/10 text-red-300'
+                  ? 'border-success/40 bg-success/10 text-emerald-300'
+                  : 'border-danger/40 bg-danger/10 text-red-300'
               }`}
             >
               <span>{claimNotice.message}</span>
               <button
                 type="button"
                 onClick={dismissClaimNotice}
-                className="text-neutral-400 transition-colors hover:text-neutral-200"
+                aria-label="アカウント保存の結果を閉じる"
+                className="-my-1 p-1 text-neutral-400 transition-colors hover:text-neutral-200"
               >
-                ✕
+                <CloseSvg />
+              </button>
+            </div>
+          )}
+
+          {completionNotice && (
+            <div
+              data-testid="completion-notice"
+              className="flex items-center justify-between gap-3 rounded-surface border border-success/40 bg-success/10 p-4 text-xs text-success"
+            >
+              <span className="min-w-0 wrap-anywhere">{completionNotice}</span>
+              <button
+                type="button"
+                onClick={() => setCompletionNotice(null)}
+                aria-label="操作の結果を閉じる"
+                className="-my-1 inline-flex shrink-0 items-center justify-center p-1 text-fg-muted transition-colors hover:text-fg max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              >
+                <CloseSvg />
               </button>
             </div>
           )}
@@ -600,7 +661,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 selectedCount={selectedDocs.length}
                 visibleCount={filteredItems.length}
                 canManage={canManageSelected}
-                manageDisabledReason="管理できない文書が含まれているため、整理、再公開、削除はできません。"
+                manageDisabledReason="管理できない文書が含まれているため、整理、延長、削除はできません。"
                 downloadProgress={downloadProgress}
                 notice={bulkNotice}
                 onToggleAll={handleToggleSelectAll}
@@ -616,7 +677,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   <DocumentRow
                     key={doc.id}
                     document={doc}
-                    // 「あなたの投稿」は、公開一覧だけに添える (マイ文書は、全て自分の文書)。
+                    // 「あなたの投稿」は、公開文書の一覧だけに添える (マイ文書は、全て自分の文書)。
                     isMine={
                       activeTab === 'all' && myDocumentIds.includes(doc.id)
                     }
@@ -642,6 +703,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                             setActiveModal({ kind: 'delete', document: doc })
                         : undefined
                     }
+                    onComplete={announceRowAction}
                   />
                 ))}
               </DocumentList>
@@ -683,7 +745,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           allowNever={activeTab === 'mine' && currentUser !== null}
           apiBaseUrl={apiBaseUrl}
           onClose={() => setActiveModal(null)}
-          onRenewed={() => window.location.reload()}
+          onRenewed={() =>
+            refreshAfterChange(
+              `「${activeModal.document.title}」を延長しました。`,
+            )
+          }
         />
       )}
       {activeModal?.kind === 'delete' && (
@@ -700,7 +766,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             // 削除した文書の、このブラウザの記録を消す。
             removeDocumentTokens(activeModal.document.id);
             removeMyDocumentId(activeModal.document.id);
-            reloadAfterRemoval(1);
+            refreshAfterRemoval(
+              1,
+              `「${activeModal.document.title}」を削除しました。`,
+            );
           }}
         />
       )}
@@ -710,7 +779,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           isSignedIn={currentUser !== null}
           apiBaseUrl={apiBaseUrl}
           onClose={closeBulkAction}
-          onCompleted={() => window.location.reload()}
+          onCompleted={() =>
+            refreshAfterChange(
+              `${activeModal.documents.length} 件の文書を整理しました。`,
+            )
+          }
         />
       )}
       {activeModal?.kind === 'bulkRenew' && (
@@ -720,7 +793,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           allowNever={activeTab === 'mine' && currentUser !== null}
           apiBaseUrl={apiBaseUrl}
           onClose={closeBulkAction}
-          onCompleted={() => window.location.reload()}
+          onCompleted={() =>
+            refreshAfterChange(
+              `${activeModal.documents.length} 件の文書を延長しました。`,
+            )
+          }
         />
       )}
       {activeModal?.kind === 'bulkDelete' && (
@@ -728,7 +805,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           documents={activeModal.documents}
           apiBaseUrl={apiBaseUrl}
           onClose={closeBulkAction}
-          onCompleted={() => reloadAfterRemoval(activeModal.documents.length)}
+          onCompleted={() =>
+            refreshAfterRemoval(
+              activeModal.documents.length,
+              `${activeModal.documents.length} 件の文書を削除しました。`,
+            )
+          }
         />
       )}
       {activeModal?.kind === 'organize' &&
@@ -746,7 +828,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             }
             isSignedIn={currentUser !== null}
             onClose={() => setActiveModal(null)}
-            onOrganized={() => window.location.reload()}
+            onOrganized={() =>
+              refreshAfterChange(
+                `「${activeModal.document.title}」を整理しました。`,
+              )
+            }
           />
         )}
     </div>

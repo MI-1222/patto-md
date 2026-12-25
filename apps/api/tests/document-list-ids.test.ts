@@ -82,10 +82,7 @@ describe('ids を指定した一覧の件数の境界', () => {
 
     assert.equal(response.status, 400);
     const body = (await response.json()) as { error: { message: string } };
-    assert.equal(
-      body.error.message,
-      '一度に指定できるドキュメントIDは100件までです。',
-    );
+    assert.equal(body.error.message, '一度に指定できる文書IDは100件までです。');
   });
 
   test('形式の不正な ID は上限の件数に含めないことを確認。', async () => {

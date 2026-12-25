@@ -71,7 +71,7 @@ revisionSettingsRouter.patch(
         .bind(enabled ? 1 : 0, id)
         .run();
       if (switched.meta.changes === 0) {
-        return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+        return c.json(errorBody('文書が見つかりません。'), 404);
       }
 
       if (!enabled) {

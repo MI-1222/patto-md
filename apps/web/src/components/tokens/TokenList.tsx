@@ -73,17 +73,17 @@ function getScopeBadge(scope: TokenScope): {
     case 'documents:read':
       return {
         label: 'read',
-        className: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+        className: 'bg-success/10 text-emerald-400 border-success/40',
       };
     case 'documents:write':
       return {
         label: 'write',
-        className: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+        className: 'bg-blue-500/10 text-blue-400 border-blue-500/40',
       };
     case 'documents:delete':
       return {
         label: 'delete',
-        className: 'bg-red-500/10 text-red-400 border-red-500/20',
+        className: 'bg-danger/10 text-red-400 border-danger/40',
       };
     default:
       return {
@@ -118,7 +118,7 @@ export const TokenList: React.FC<TokenListProps> = ({
           パーソナルアクセストークンは未発行です。
         </h3>
         <p className="mt-1 max-w-md text-xs text-neutral-400">
-          CLIツールや外部スクリプト、AIエージェントからTurnstileボット認証なしでドキュメントを公開・更新するためのトークンを発行できます。
+          CLIツールや外部スクリプト、AIエージェントから文書を公開・更新するためのトークンを発行できます。このトークンを使う場合、ボット検証(Turnstile)は不要です。
         </p>
       </div>
     );
@@ -132,7 +132,7 @@ export const TokenList: React.FC<TokenListProps> = ({
             <tr>
               <th className="px-4 py-3 font-medium">トークン名</th>
               <th className="px-4 py-3 font-medium">プレフィックス / マスク</th>
-              <th className="px-4 py-3 font-medium">スコープ</th>
+              <th className="px-4 py-3 font-medium">権限</th>
               <th className="px-4 py-3 font-medium">有効期限</th>
               <th className="px-4 py-3 font-medium">最終利用</th>
               <th className="px-4 py-3 text-right font-medium">操作</th>
@@ -210,7 +210,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                   </tr>
 
                   {isConfirming && (
-                    <tr className="bg-red-950/20">
+                    <tr className="bg-danger/10">
                       <td colSpan={6} className="px-4 py-3">
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                           <p className="text-xs text-red-300">
@@ -326,7 +326,7 @@ export const TokenList: React.FC<TokenListProps> = ({
               </div>
 
               {isConfirming && (
-                <div className="space-y-2 rounded-lg border border-red-500/30 bg-red-950/20 p-3">
+                <div className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
                   <p className="text-xs text-red-300">
                     このトークンを失効させますか? この操作は取り消せません。
                   </p>

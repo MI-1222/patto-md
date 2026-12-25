@@ -9,6 +9,7 @@ import {
 } from '@patto-md/shared';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 import { ModalShell } from '../ui/ModalShell';
+import { CloseSvg } from '../svg';
 
 /** トークン新規発行モーダルの `props` 定義。 */
 export interface TokenCreateModalProps {
@@ -27,15 +28,15 @@ const SCOPE_DESCRIPTIONS: Record<
 > = {
   'documents:read': {
     label: 'documents:read',
-    description: '所有ドキュメントの一覧取得および本文の読み取り。',
+    description: '所有する文書の一覧取得および本文の読み取り。',
   },
   'documents:write': {
     label: 'documents:write',
-    description: '新規ドキュメント作成・本文更新・画像アップロード。',
+    description: '新しい文書の作成・本文更新・画像アップロード。',
   },
   'documents:delete': {
     label: 'documents:delete',
-    description: '所有ドキュメントの完全削除。',
+    description: '所有する文書の完全削除。',
   },
 };
 
@@ -141,10 +142,10 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
             type="button"
             onClick={handleClose}
             disabled={isSubmitting}
-            className="text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
             aria-label="閉じる"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 
@@ -181,7 +182,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
 
           <div>
             <label className="block text-xs font-semibold text-neutral-300">
-              付与する認可スコープ <span className="text-red-400">*</span>
+              付与する権限 <span className="text-red-400">*</span>
             </label>
             <p className="mt-0.5 text-[11px] text-fg-subtle">
               セキュリティ向上のため、必要な最小限の権限を選択してください。
@@ -223,7 +224,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
 
             {!isScopeValid && (
               <p className="mt-1.5 text-[11px] text-red-400">
-                少なくとも1つのスコープを選択してください。
+                少なくとも1つの権限を選択してください。
               </p>
             )}
           </div>
@@ -253,7 +254,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
           </div>
 
           {errorMessage && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+            <div className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300">
               {errorMessage}
             </div>
           )}

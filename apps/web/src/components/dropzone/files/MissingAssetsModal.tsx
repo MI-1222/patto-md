@@ -162,13 +162,12 @@ export function MissingAssetsModal({
       onClose={onClose}
       closeOnBackdrop={false}
       initialFocusSelectors={['[data-close]']}
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/75 p-4 backdrop-blur-xs outline-none"
     >
       <div className="relative w-full max-w-xl rounded-2xl border border-neutral-700 bg-neutral-900 p-6 shadow-2xl">
         {/* ヘッダー */}
         <div className="flex items-start justify-between gap-4 border-b border-neutral-800 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-400">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-amber-400">
               <WarningSvg className="size-5" />
             </div>
             <div>
@@ -205,11 +204,11 @@ export function MissingAssetsModal({
             return (
               <div
                 key={asset.cleanPath}
-                className="rounded-lg border border-amber-500/20 bg-amber-950/10 px-3.5 py-2.5 text-xs"
+                className="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <div className="flex size-7 shrink-0 items-center justify-center rounded bg-amber-900/30 text-amber-400">
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded bg-warning/10 text-amber-400">
                       <ImageSvg className="size-4" />
                     </div>
                     <div className="min-w-0">
@@ -227,7 +226,7 @@ export function MissingAssetsModal({
                   </div>
 
                   {asset.reason === 'ambiguous_basename' && (
-                    <span className="shrink-0 rounded bg-red-950/60 px-2 py-0.5 text-xs text-red-300">
+                    <span className="shrink-0 rounded bg-danger/10 px-2 py-0.5 text-xs text-red-300">
                       同名衝突
                     </span>
                   )}

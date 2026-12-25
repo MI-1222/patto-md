@@ -17,7 +17,7 @@ R2 のオブジェクトの操作 (署名付き URL の発行、読み取り、�
 ## 担当しない範囲
 
 - R2 キーの生成と形式の検査は `packages/shared` にあります (`r2.ts` は再エクスポートします)
-- 登録と更新で指定されたキーと実体の検査、再公開の手順は [`lib/documents`](../documents/README.md) にあります
+- 登録と更新で指定されたキーと実体の検査、延長の手順は [`lib/documents`](../documents/README.md) にあります
 
 ## 注意
 

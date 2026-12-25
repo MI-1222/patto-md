@@ -271,3 +271,73 @@ describe('初期ユーザーを渡さない場合の初回の読み込み (`Docu
     expect(authMeCalls).toHaveLength(1);
   });
 });
+
+describe('行の操作の完了の読み上げ (`DocumentListContainer`)', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/documents');
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    window.history.replaceState(null, '', '/');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('行の URL をコピーすると、一覧の状態の領域で知らせる。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentListContainer
+          initialData={{
+            items: ['a', 'b'].map((id) => ({
+              id,
+              title: `文書 ${id}`,
+              description: null,
+              expiresAt: null,
+              createdAt: '2026-12-01T00:00:00.000Z',
+              attachmentCount: 0,
+            })),
+            page: 1,
+            limit: 12,
+            hasNext: false,
+          }}
+          apiBaseUrl="http://localhost:8787"
+          initialUser={null}
+        />,
+      );
+    });
+    const announcer = () =>
+      container.querySelector('[data-testid="row-action-status"]');
+    // 読み上げの対象になるように、操作の前から領域を置いておく。
+    expect(announcer()?.getAttribute('role')).toBe('status');
+    expect(announcer()?.textContent).toBe('');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="その他の操作"]')!
+        .click();
+    });
+    await act(async () => {
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      )
+        .find((item) => item.textContent === 'URLをコピー')!
+        .click();
+    });
+
+    expect(announcer()?.textContent).toBe('URLをコピーしました。');
+  });
+});

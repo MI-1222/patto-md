@@ -241,7 +241,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     routes['/api/documents?page=1&limit=10&folder=a'] = () =>
       jsonResponse(documents(['d2']));
     const retry = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent === 'もう一度読み込む',
+      (b) => b.textContent === '再試行',
     );
     await act(async () => retry?.click());
     await act(async () => {
@@ -462,7 +462,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     routes['/api/documents?page=1&limit=10&folder=r'] = () =>
       jsonResponse(documents([]));
     const retry = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent === 'もう一度読み込む',
+      (b) => b.textContent === '再試行',
     );
     await act(async () => retry?.click());
     await act(async () => {

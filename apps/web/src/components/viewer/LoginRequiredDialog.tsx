@@ -53,7 +53,7 @@ export function LoginRequiredDialog({ onClose }: LoginRequiredDialogProps) {
           アカウントに保存
         </h2>
         <p className="mt-2 text-xs text-neutral-400">
-          ドキュメントをアカウントに保存すると、別の端末からでも管理・編集できるようになります。
+          文書をアカウントに保存すると、別の端末からでも管理・編集できるようになります。
         </p>
         <div className="mt-5 space-y-2.5">
           <a

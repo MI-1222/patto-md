@@ -86,7 +86,7 @@ describe('DropZoneContainer 匿名の公開を禁止するサイトの案内', (
   /** 公開のボタンを返す。 */
   const findPublishButton = () =>
     Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
-      (button) => button.textContent?.includes('Web公開する'),
+      (button) => button.textContent?.includes('公開する'),
     );
 
   const renderContainer = async () => {

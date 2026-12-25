@@ -404,7 +404,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     const tokens = getDocumentTokens(initialDocument.id);
     const token = tokens?.editToken || tokens?.modifyToken;
     if (!token && !isSessionOwner) {
-      stopWithError('有効な編集権限トークンが見つかりません。');
+      stopWithError('有効な編集用または本文更新用のトークンが見つかりません。');
       return;
     }
 
@@ -534,7 +534,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       <div className="mx-auto max-w-xl rounded-xl border border-neutral-800 bg-neutral-900/60 p-6 text-neutral-100 shadow-2xl backdrop-blur-sm sm:p-8">
         {loadError ? (
           <>
-            <p role="alert" className="text-sm leading-relaxed text-rose-300">
+            <p role="alert" className="text-sm leading-relaxed text-red-300">
               {loadError}
             </p>
             <div className="mt-6 flex justify-end">
@@ -584,7 +584,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             onChange={(e) => setTitle(e.target.value)}
             readOnly={isEditingLocked}
             maxLength={MAX_TITLE_LENGTH}
-            placeholder="ドキュメントのタイトルを入力..."
+            placeholder="文書のタイトルを入力..."
             className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-xl font-bold text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -614,14 +614,14 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                   <span>保存中...</span>
                 </>
               ) : isAwaitingVerification && isTurnstileFailed ? (
-                <span>認証できません</span>
+                <span>検証できません</span>
               ) : isAwaitingVerification ? (
                 <>
                   <div
                     aria-hidden="true"
                     className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white"
                   />
-                  <span>認証中...</span>
+                  <span>検証中...</span>
                 </>
               ) : (
                 <>
@@ -647,7 +647,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         <div
           key={saveAttempt}
           ref={scrollToFeedback}
-          className="rounded-lg border border-rose-800/60 bg-rose-950/40 p-4 text-sm text-rose-300"
+          className="rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-red-300"
         >
           <p role="alert">{errorMessage}</p>
           {errorMessage === COLLAB_ACTIVE_MESSAGE && (
@@ -665,7 +665,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
               <ul
                 id="unresolved-image-paths"
                 data-unresolved-paths
-                className="mt-2 list-inside list-disc space-y-0.5 font-mono text-xs break-all text-rose-200"
+                className="mt-2 list-inside list-disc space-y-0.5 font-mono text-xs break-all text-red-200"
               >
                 {unresolvedPaths.map((path) => (
                   <li key={path}>{path}</li>
@@ -727,9 +727,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         <div className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4">
           <div className="flex justify-between text-xs text-neutral-400">
             <span>{progressMessage}</span>
-            <span>{progressPercent}%</span>
+            <span aria-hidden="true">{progressPercent}%</span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
+          <div
+            role="progressbar"
+            aria-label="更新の進捗"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPercent}
+            className="h-2 w-full overflow-hidden rounded-full bg-neutral-800"
+          >
             <div
               className="size-full origin-left bg-blue-500 transition-transform duration-300 ease-out"
               style={getProgressBarFillStyle(progressPercent)}
@@ -877,7 +884,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             className="min-h-125 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 outline-focus backdrop-blur-sm focus-visible:outline-2 md:h-(--editor-height,31.25rem) md:min-h-0 md:overflow-y-auto print:h-auto print:overflow-visible"
           >
             <h1 className="mb-6 border-b border-neutral-800 pb-4 text-2xl font-bold tracking-tight text-neutral-100">
-              {title || '無題のドキュメント'}
+              {title || '無題の文書'}
             </h1>
             <article
               className={PREVIEW_ARTICLE_CLASS}

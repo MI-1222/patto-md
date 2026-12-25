@@ -10,30 +10,37 @@ import { useTransientValue } from '../../lib/ui/useTransientValue';
  *
  * @param doc - 行の文書。
  * @param documentUrl - 文書の閲覧ページのパス。
+ * @param onComplete - 操作が完了したときに、読み上げる文言を渡して呼ぶ。
  * @returns 操作と、完了したばかりの操作、失敗などの案内。
  */
 export function useRowDocumentActions(
   doc: DocumentListItem,
   documentUrl: string,
+  onComplete?: (message: string) => void,
 ) {
   /** 完了したばかりの操作。複数の操作が続けて完了した場合は、最後の操作になる。 */
   const { value: completedAction, show: showCompletedAction } =
     useTransientValue<'url' | 'markdown' | 'download'>(2000);
   const [isCopyingMarkdown, setIsCopyingMarkdown] = useState<boolean>(false);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
-  /** 本文の取得、画像の取得、ダウンロードの失敗の案内。次の操作を始めると消す。 */
+  /** コピー、本文と画像の取得、ダウンロードの失敗の案内。次の操作を始めると消す。 */
   const [fetchNotice, setFetchNotice] = useState<string | null>(null);
 
   /**
    * ドキュメントの共有URLをクリップボードにコピーする。
    */
   const handleCopyUrl = async () => {
+    setFetchNotice(null);
     try {
       const fullUrl = `${window.location.origin}${documentUrl}`;
       await navigator.clipboard.writeText(fullUrl);
       showCompletedAction('url');
+      onComplete?.('URLをコピーしました。');
     } catch (error) {
       console.error('URLコピーに失敗。', error);
+      setFetchNotice(
+        'URLのコピーに失敗しました。ブラウザのクリップボードの権限をご確認ください。',
+      );
     }
   };
 
@@ -62,16 +69,25 @@ export function useRowDocumentActions(
     if (isCopyingMarkdown) return;
     setIsCopyingMarkdown(true);
     setFetchNotice(null);
+    /** 本文を取得できたか。失敗の原因で、次にできることが変わる。 */
+    let isFetched = false;
 
     try {
       const fetched = await fetchMarkdown();
       if (fetched === null) {
         return;
       }
+      isFetched = true;
       await navigator.clipboard.writeText(fetched.content);
       showCompletedAction('markdown');
+      onComplete?.('Markdownをコピーしました。');
     } catch (error) {
       console.error('Markdownコピーに失敗。', error);
+      setFetchNotice(
+        isFetched
+          ? 'Markdownのコピーに失敗しました。ブラウザのクリップボードの権限をご確認いただくか、ダウンロードをご利用ください。'
+          : 'Markdownのコピーに失敗しました。時間をおいて、もう一度お試しください。',
+      );
     } finally {
       setIsCopyingMarkdown(false);
     }
@@ -110,6 +126,7 @@ export function useRowDocumentActions(
         setFetchNotice(failureNotice);
       }
       showCompletedAction('download');
+      onComplete?.('Markdownをダウンロードしました。');
     } catch (error) {
       console.error('Markdownダウンロードに失敗。', error);
       setFetchNotice(
@@ -124,11 +141,11 @@ export function useRowDocumentActions(
     /** 完了したばかりの操作。2 秒で `null` に戻る。 */
     completedAction,
     /**
-     * パスコード保護のために本文を取得できない場合と、ダウンロードや画像の取得に失敗した場合の案内。
-     * 案内が無ければ `null`。次の Markdown のコピーかダウンロードを始めると消す。
+     * パスコード保護のために本文を取得できない場合と、コピー、ダウンロード、画像の取得に失敗した場合の案内。
+     * 案内が無ければ `null`。次の操作を始めると消す。
      */
     fetchNotice,
-    /** 閲覧ページの URL をクリップボードにコピーする。失敗はコンソールに記録する。 */
+    /** 閲覧ページの URL をクリップボードにコピーする。 */
     copyUrl: handleCopyUrl,
     /** Markdown の本文を取得して、クリップボードにコピーする。実行中の呼び出しは無視する。 */
     copyMarkdown: handleCopyMarkdown,

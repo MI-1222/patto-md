@@ -8,7 +8,7 @@
 | :-------------------------- | :--------------------------------------------------------- |
 | `DocumentViewTabs.tsx`      | 閲覧ページの「本文」と「変更履歴」のタブ                   |
 | `RevisionHistoryPanel.tsx`  | 履歴の一覧、比較する版の選択、差分の計算の開始             |
-| `RevisionDiffView.tsx`      | 差分の Unified と Split の表示。変更の無い行の折りたたみ   |
+| `RevisionDiffView.tsx`      | 差分の 1 列と 2 列の表示。変更の無い行の折りたたみ         |
 | `RevisionSettingsModal.tsx` | 履歴の保存を有効にする確認と、履歴を削除して無効にする確認 |
 | `useRevisionSetting.ts`     | 履歴の保存の設定と、変更の要求を持つフック                 |
 | `index.ts`                  | コンポーネントとフックの再エクスポート                     |

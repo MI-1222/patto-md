@@ -161,7 +161,7 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
     );
 
     expect(container.querySelector('h2')?.textContent).toBe(
-      'この端末で作成された未保存のドキュメント（6件）',
+      'この端末で作成された未保存の文書（6件）',
     );
     expect(container.querySelectorAll('a[target="_blank"]')).toHaveLength(5);
     expect(container.textContent).toContain('他 1 件');
@@ -179,7 +179,7 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
 
     expect(claimed).toEqual([{ id: documentId('a'), editToken: EDIT_TOKEN }]);
     expect(container.textContent).toContain(
-      '1件のドキュメントをアカウントに保存しました。(1件は保存に失敗)',
+      '1件の文書をアカウントに保存しました。(1件は保存に失敗)',
     );
     expect(
       fetchMock.mock.calls.some(
@@ -221,15 +221,19 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
 
     expect(claimed).toHaveLength(1);
     expect(container.textContent).toContain(
-      'ドキュメントのアカウント保存に失敗しました。',
+      '文書のアカウント保存に失敗しました。',
     );
     expect(findButton('すべてアカウントに保存')).toBeDefined();
 
     await act(async () => {
-      findButton('✕')!.click();
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="アカウント保存の結果を閉じる"]',
+        )!
+        .click();
     });
     expect(container.textContent).not.toContain(
-      'ドキュメントのアカウント保存に失敗しました。',
+      '文書のアカウント保存に失敗しました。',
     );
   });
 

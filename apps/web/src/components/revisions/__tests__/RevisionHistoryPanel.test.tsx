@@ -383,7 +383,7 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
     );
   });
 
-  it('幅が広い場合は、Split に切り替えられることに成功。', async () => {
+  it('幅が広い場合は、2 列に切り替えられることに成功。', async () => {
     stubMatchMedia(true);
     fetchRevisionList.mockResolvedValue({ enabled: true, items: [item(1)] });
     fetchRevision.mockResolvedValue({ ...item(1), content: '旧\n' });
@@ -391,7 +391,7 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
     await render();
 
     const split = [...container.querySelectorAll('button')].find(
-      (el) => el.textContent === 'Split',
+      (el) => el.textContent === '2 列',
     ) as HTMLButtonElement;
     expect(split.disabled).toBe(false);
     await act(async () => {
@@ -405,7 +405,7 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
     ).toBe('split');
   });
 
-  it('幅が狭い場合と、幅を調べられない場合は、Split を選べず Unified に固定することに成功。', async () => {
+  it('幅が狭い場合と、幅を調べられない場合は、2 列を選べず 1 列に固定することに成功。', async () => {
     fetchRevisionList.mockResolvedValue({ enabled: true, items: [item(1)] });
     fetchRevision.mockResolvedValue({ ...item(1), content: '旧\n' });
     fetchDocument.mockResolvedValue({ document: { content: '新\n' } });
@@ -414,7 +414,7 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
     await render();
     const split = () =>
       [...container.querySelectorAll('button')].find(
-        (el) => el.textContent === 'Split',
+        (el) => el.textContent === '2 列',
       ) as HTMLButtonElement;
     expect(split().disabled).toBe(true);
     expect(

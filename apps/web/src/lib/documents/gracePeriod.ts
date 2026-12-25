@@ -43,7 +43,7 @@ function formatPresetDays(preset: DeletablePreset): string {
  * @returns 要点の文章。
  */
 export function describeGracePeriodSummary(): string {
-  return `期限を過ぎると、一般の閲覧はすぐに止まります。ただし、ファイルはすぐには消えません。期限の後 ${EXPIRATION_GRACE_PERIOD_DAYS} 日間は、所有者(ログイン中のアカウント)とフォルダ管理者が文書を取得できます。所有者は再公開、フォルダ管理者は整理または削除もできます。`;
+  return `期限を過ぎると、一般の閲覧はすぐに止まります。ただし、ファイルはすぐには消えません。期限の後 ${EXPIRATION_GRACE_PERIOD_DAYS} 日間は、所有者(ログイン中のアカウント)とフォルダ管理者が文書を取得できます。所有者は延長、フォルダ管理者は整理または削除もできます。`;
 }
 
 /**
@@ -60,7 +60,7 @@ export function describeDeletionSchedule(): string {
     (preset) =>
       `有効期限 ${formatPresetDays(preset)}の文書は ${R2_LIFECYCLE_DELETE_DAYS_MAP[preset]} 日後`,
   );
-  return `ファイルの物理削除は、公開から ${parts.join('、')}が目安です。再公開した文書は、その時点から数え直します。無期限の文書は、期限による削除の対象になりません。`;
+  return `ファイルの物理削除は、公開から ${parts.join('、')}が目安です。延長した文書は、その時点から数え直します。無期限の文書は、期限による削除の対象になりません。`;
 }
 
 /**

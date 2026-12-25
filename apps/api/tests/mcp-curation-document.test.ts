@@ -219,8 +219,8 @@ describe('MCP delete_document ツール', () => {
     const result = await remove(api, pat, 'docdelete001');
 
     assert.strictEqual(result.isError, false);
-    assert.match(result.text, /ドキュメントを削除しました。/);
-    assert.match(result.text, /ドキュメントID: docdelete001/);
+    assert.match(result.text, /文書を削除しました。/);
+    assert.match(result.text, /文書ID: docdelete001/);
     assert.strictEqual(statusOf(api, 'docdelete001'), 'deleted');
     const listed = await api.call(pat, 'list_documents');
     assert.strictEqual(listed.isError, false);
@@ -467,7 +467,7 @@ describe('MCP delete_document ツール', () => {
     const result = await remove(api, pat, 'docdelete001');
 
     assert.strictEqual(result.isError, true);
-    assert.match(result.text, /ドキュメントが見つかりません。/);
+    assert.match(result.text, /文書が見つかりません。/);
     assert.doesNotMatch(result.text, /競合/);
   });
 
@@ -480,7 +480,7 @@ describe('MCP delete_document ツール', () => {
     const result = await remove(api, pat, 'docdelete001');
 
     assert.strictEqual(result.isError, true);
-    assert.match(result.text, /ドキュメントの削除に失敗しました。/);
+    assert.match(result.text, /文書の削除に失敗しました。/);
     assert.strictEqual(statusOf(api, 'docdelete001'), 'published');
   });
 

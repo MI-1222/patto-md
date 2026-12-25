@@ -104,7 +104,7 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
 
     const destination = container.querySelector('[data-testid="destination"]');
     const publishButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('認証中'),
+      (button) => button.textContent?.includes('検証中'),
     );
     expect(destination).not.toBeNull();
     expect(publishButton).toBeDefined();
@@ -140,7 +140,7 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
   /** 公開のボタンを返す。 */
   function findPublishButton(): HTMLButtonElement | undefined {
     return Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Web公開する'),
+      button.textContent?.includes('公開する'),
     );
   }
 
@@ -163,9 +163,9 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
     expect(onPublishClick).toHaveBeenCalledWith(
       expect.objectContaining({ turnstileToken: 'token' }),
     );
-    // 代役のウィジェットは次のトークンを発行しないため、認証中の表示へ戻る。
+    // 代役のウィジェットは次のトークンを発行しないため、検証中の表示へ戻る。
     expect(findPublishButton()).toBeUndefined();
-    expect(container.textContent).toContain('認証中');
+    expect(container.textContent).toContain('検証中');
   });
 
   it('公開の操作は、選んだ有効期限と公開範囲、前後の空白を除いたパスコードを渡す。', async () => {
@@ -205,11 +205,11 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
     turnstileFails = true;
     await renderWithDestination(true);
 
-    expect(container.textContent).toContain('認証できません');
-    expect(container.textContent).not.toContain('認証中');
+    expect(container.textContent).toContain('検証できません');
+    expect(container.textContent).not.toContain('検証中');
     expect(container.textContent).toContain('上の欄から再試行してください。');
     const mainButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === '認証できません',
+      (button) => button.textContent === '検証できません',
     );
     expect(mainButton?.disabled).toBe(true);
 
@@ -217,8 +217,8 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
       retryTurnstile?.();
     });
 
-    expect(container.textContent).toContain('認証中...');
-    expect(container.textContent).not.toContain('認証できません');
+    expect(container.textContent).toContain('検証中...');
+    expect(container.textContent).not.toContain('検証できません');
   });
 
   it('投稿先が無効なら、検証済みでも公開のボタンを押せない。', async () => {

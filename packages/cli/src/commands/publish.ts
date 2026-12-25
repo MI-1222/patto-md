@@ -640,7 +640,7 @@ async function publishDocument(
     apiUrl: destination.apiUrl,
   });
 
-  console.log('ドキュメントをコミット中...');
+  console.log('文書をコミット中...');
   const { title, expiration, visibility, passcode, tags } = settings;
   const commitPayload: DocumentCommitRequest = {
     title,

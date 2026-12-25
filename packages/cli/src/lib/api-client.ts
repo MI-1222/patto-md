@@ -308,7 +308,7 @@ export async function commitDocument(
   if (!response.ok) {
     const { message, details } = await readApiError(
       response,
-      `ドキュメントの保存に失敗しました(${response.status})。`,
+      `文書の保存に失敗しました(${response.status})。`,
     );
     throw new CliApiError(message, response.status, details);
   }

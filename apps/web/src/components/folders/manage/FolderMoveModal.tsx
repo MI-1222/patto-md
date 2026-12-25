@@ -17,6 +17,7 @@ import {
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
 } from '../../ui/classes';
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
+import { CloseSvg } from '../../svg';
 
 /** フォルダの移動モーダルの `props` 定義。 */
 export interface FolderMoveModalProps {
@@ -36,9 +37,9 @@ const INDENT = '\u3000';
 /** 説明の種類ごとの、枠の配色。 */
 const TONE_CLASSES: Record<MovePlanDescription['tone'], string> = {
   same: 'border-neutral-700 bg-neutral-950 text-neutral-300',
-  info: 'border-sky-800 bg-sky-950/40 text-sky-200',
-  warning: 'border-amber-700 bg-amber-950/40 text-amber-200',
-  error: 'border-red-800 bg-red-950/40 text-red-200',
+  info: 'border-blue-500/40 bg-blue-500/10 text-blue-200',
+  warning: 'border-warning/40 bg-warning/10 text-amber-200',
+  error: 'border-danger/40 bg-danger/10 text-red-200',
 };
 
 /**
@@ -166,9 +167,9 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="閉じる"
-            className="text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 
@@ -182,7 +183,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
             <p role="alert" className="text-sm text-red-400">
               {loadError}
               <button type="button" onClick={retry} className="ml-2 underline">
-                もう一度読み込む
+                再試行
               </button>
             </p>
           )}

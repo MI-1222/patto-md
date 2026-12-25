@@ -127,7 +127,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           headers: new Headers(),
           json: async () => ({
             error: {
-              message: 'ドキュメントが見つかりません。',
+              message: '文書が見つかりません。',
             },
           }),
         } as unknown as Response),
@@ -135,7 +135,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
 
       await expect(
         fetchDocument('NotExist1234', 'http://localhost:8787'),
-      ).rejects.toThrow('ドキュメントが見つかりません。');
+      ).rejects.toThrow('文書が見つかりません。');
     });
 
     it.each([404, 500])(
@@ -221,7 +221,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           headers: new Headers(),
           json: async () => ({
             error: {
-              message: 'このドキュメントはパスコードで保護されています。',
+              message: 'この文書はパスコードで保護されています。',
             },
             document: { id: 'ProtDoc12345', content: '', isProtected: true },
           }),
@@ -261,7 +261,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           headers: new Headers(),
           json: async () => ({
             error: {
-              message: 'このドキュメントはパスコードで保護されています。',
+              message: 'この文書はパスコードで保護されています。',
             },
             document: protectedDoc,
           }),
@@ -289,8 +289,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
       headers: new Headers(),
       json: async () => ({
         error: {
-          message:
-            'このドキュメントはパスコードで保護されたフォルダにあります。',
+          message: 'この文書はパスコードで保護されたフォルダにあります。',
         },
         document: {
           id: 'FolderDoc123',
@@ -338,7 +337,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           headers: new Headers(),
           json: async () => ({
             error: {
-              message: 'このドキュメントはパスコードで保護されています。',
+              message: 'この文書はパスコードで保護されています。',
             },
             document: { id: 'ProtDoc12345', content: '', isProtected: true },
           }),
@@ -471,8 +470,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           status: 409,
           json: async () => ({
             error: {
-              message:
-                'このドキュメントは既に別のアカウントに所有されています。',
+              message: 'この文書は既に別のアカウントに所有されています。',
             },
           }),
         } as unknown as Response),
@@ -484,9 +482,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           'pt_edt_testtoken12345',
           'http://localhost:8787',
         ),
-      ).rejects.toThrow(
-        'このドキュメントは既に別のアカウントに所有されています。',
-      );
+      ).rejects.toThrow('この文書は既に別のアカウントに所有されています。');
     });
   });
 

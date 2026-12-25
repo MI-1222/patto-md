@@ -1,6 +1,6 @@
 # components/documents
 
-文書一覧の画面 (`/documents`) です。公開一覧と自分の文書の一覧 (切り替えはヘッダー)、絞り込み、ページ送り、各文書の操作、一括の操作をまとめます。
+文書一覧の画面 (`/documents`) です。公開文書の一覧と自分の文書の一覧 (切り替えはヘッダー)、絞り込み、ページ送り、各文書の操作、一括の操作をまとめます。
 
 ## ファイル
 
@@ -25,9 +25,9 @@
 
 ## ディレクトリ
 
-| ディレクトリ              | 内容                                 |
-| :------------------------ | :----------------------------------- |
-| [`bulk/`](bulk/README.md) | 選んだ文書の一括の整理、再公開、削除 |
+| ディレクトリ              | 内容                               |
+| :------------------------ | :--------------------------------- |
+| [`bulk/`](bulk/README.md) | 選んだ文書の一括の整理、延長、削除 |
 
 ## 関係図
 
@@ -42,6 +42,7 @@ flowchart LR
   Container --> Bulk["bulk"]
   Container --> Actions["documentActions"]
   Container --> Parts["tags・folders"]
+  Container --> Feedback["viewer の useActionFeedback"]
   View --> RowHook["useRowDocumentActions"]
   View --> Actions
   Hooks --> Lib["lib の api・documents・storage"]
@@ -52,7 +53,7 @@ flowchart LR
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
   class Container,View,Side,Hooks,RowHook own
   class Bulk sub
-  class Page,Actions,Parts,Lib ext
+  class Page,Actions,Parts,Lib,Feedback ext
 ```
 
 ## 担当する範囲
@@ -63,7 +64,7 @@ flowchart LR
 
 ## 担当しない範囲
 
-- 1 件の整理、再公開、削除のモーダル: [`documentActions/`](../documentActions/README.md)
+- 1 件の整理、延長、削除のモーダル: [`documentActions/`](../documentActions/README.md)
 - タグの絞り込みの部品: [`tags/`](../tags/README.md)
 - URL のクエリの解釈や一覧の状態の計算: [`lib/documents/`](../../lib/documents/README.md)
 

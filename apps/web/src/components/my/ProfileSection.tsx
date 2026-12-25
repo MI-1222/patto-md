@@ -136,7 +136,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       </p>
 
       {phase === 'failed' ? (
-        <div className="mt-4 flex flex-col gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-300 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col gap-2 rounded-xl border border-danger/40 bg-danger/10 p-4 text-xs text-red-300 sm:flex-row sm:items-center sm:justify-between">
           <span role="alert">表示名の取得に失敗しました。</span>
           <button
             type="button"

@@ -25,7 +25,7 @@ async function highlightedItems(path: string) {
 describe('ヘッダーの現在のページの印 (`Header.astro` の描画)', () => {
   // 事前描画の時点の `Astro.url` は、`build.format: 'file'` のため `.html` が付く。
   it.each(['/documents', '/documents/', '/documents.html'])(
-    '%j では「公開一覧」に印を付ける。',
+    '%j では「公開文書」に印を付ける。',
     async (path) => {
       expect(await highlightedItems(path)).toEqual({ all: true, mine: false });
     },
@@ -58,6 +58,14 @@ describe('ヘッダーの項目名 (`Header.astro` の描画)', () => {
       html,
     );
     expect(link?.[1].trim()).toBe('設定');
+  });
+
+  it('`/documents` へのリンクの文字は「公開文書」にする。', async () => {
+    const renderers = await loadRenderers([getContainerRenderer()]);
+    const container = await AstroContainer.create({ renderers });
+    const html = await container.renderToString(Header);
+    const link = /<a\b[^>]*href="\/documents"[^>]*>([\s\S]*?)<\/a>/.exec(html);
+    expect(link?.[1].trim()).toBe('公開文書');
   });
 });
 

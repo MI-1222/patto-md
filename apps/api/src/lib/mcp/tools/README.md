@@ -4,19 +4,19 @@ Remote MCP のツールです。ツールごとにファイルを分け、`route
 
 ## ファイル
 
-| ファイル               | 内容                                                                                |
-| :--------------------- | :---------------------------------------------------------------------------------- |
-| `publish-document.ts`  | `publish_document`: Markdown と添付画像の新規公開 (`documents:write`)               |
-| `update-document.ts`   | `update_document`: 本文、題名、公開の設定、フォルダ、タグの更新 (`documents:write`) |
-| `delete-document.ts`   | `delete_document`: 文書の論理削除 (`documents:delete`)                              |
-| `get-document.ts`      | `get_document`: 本文、メタデータ、添付の一覧の取得 (`documents:read`)               |
-| `list-documents.ts`    | `list_documents`: 自分が管理する文書の一覧 (`documents:read`)                       |
-| `list-folders.ts`      | `list_folders`: 自分のフォルダの一覧 (`documents:read`)                             |
-| `list-tags.ts`         | `list_tags`: 自分が管理する文書のタグと件数 (`documents:read`)                      |
-| `manage-folder.ts`     | `manage_folder`: フォルダの作成と、名前と説明の変更 (`documents:write`)             |
-| `remove-folder-tag.ts` | `remove_folder_tag`: フォルダと子孫の文書からタグを外す (`documents:write`)         |
-| `whoami.ts`            | `whoami`: PAT の利用者とスコープの確認 (スコープの指定なし)                         |
-| `context.ts`           | 登録の関数が受け取る、要求ごとの文脈の型 (`McpToolContext`)                         |
+| ファイル               | 内容                                                                                    |
+| :--------------------- | :-------------------------------------------------------------------------------------- |
+| `publish-document.ts`  | `publish_document`: Markdown と添付画像の新規公開 (`documents:write`)                   |
+| `update-document.ts`   | `update_document`: 本文、タイトル、公開の設定、フォルダ、タグの更新 (`documents:write`) |
+| `delete-document.ts`   | `delete_document`: 文書の論理削除 (`documents:delete`)                                  |
+| `get-document.ts`      | `get_document`: 本文、メタデータ、添付の一覧の取得 (`documents:read`)                   |
+| `list-documents.ts`    | `list_documents`: 自分が管理する文書の一覧 (`documents:read`)                           |
+| `list-folders.ts`      | `list_folders`: 自分のフォルダの一覧 (`documents:read`)                                 |
+| `list-tags.ts`         | `list_tags`: 自分が管理する文書のタグと件数 (`documents:read`)                          |
+| `manage-folder.ts`     | `manage_folder`: フォルダの作成と、名前と説明の変更 (`documents:write`)                 |
+| `remove-folder-tag.ts` | `remove_folder_tag`: フォルダと下の階層の文書からタグを外す (`documents:write`)         |
+| `whoami.ts`            | `whoami`: PAT の利用者とスコープの確認 (スコープの指定なし)                             |
+| `context.ts`           | 登録の関数が受け取る、要求ごとの文脈の型 (`McpToolContext`)                             |
 
 ## 関係図
 

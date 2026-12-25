@@ -63,7 +63,7 @@ export function registerPublishDocumentTool(
   server.registerTool(
     'publish_document',
     {
-      description: `Markdownドキュメントおよび添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。folderId でフォルダへ所属させ、tags でタグを付けられます。${PUBLISH_GUIDANCE}`,
+      description: `Markdown文書および添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。folderId でフォルダへ所属させ、tags でタグを付けられます。${PUBLISH_GUIDANCE}`,
       inputSchema: mcpPublishDocumentBaseSchema.shape,
     },
     async (params) => {
@@ -230,7 +230,7 @@ export function registerPublishDocumentTool(
 
         if (error instanceof SlugCollisionError) {
           return toolError(
-            'ドキュメントIDの採番に失敗しました。時間をおいて再試行してください。',
+            '文書IDの採番に失敗しました。時間をおいて再試行してください。',
           );
         }
 
@@ -244,7 +244,7 @@ export function registerPublishDocumentTool(
         }
 
         console.error('MCP D1 書き込みエラー:', error);
-        return toolError('ドキュメント情報の永続化に失敗しました。');
+        return toolError('文書情報の永続化に失敗しました。');
       }
 
       const publicUrl = resolvePublicUrl(
@@ -255,11 +255,11 @@ export function registerPublishDocumentTool(
 
       return toolText(
         [
-          'ドキュメントを正常に公開しました。',
+          '文書を正常に公開しました。',
           '',
           `- タイトル: ${title}`,
           `- 公開URL: ${publicUrl}`,
-          `- ドキュメントID: ${createResult.slug}`,
+          `- 文書ID: ${createResult.slug}`,
           `- 更新日時: ${createResult.updatedAt}`,
           `- 公開範囲: ${visibility}`,
           `- 有効期限: ${createResult.expiresAt ?? '無期限'}`,

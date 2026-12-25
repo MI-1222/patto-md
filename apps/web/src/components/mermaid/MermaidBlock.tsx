@@ -85,7 +85,7 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
       <div className="flex items-center justify-between border-b border-neutral-800/80 bg-neutral-900/60 px-4 py-2 text-xs text-neutral-400 select-none print:hidden">
         <div className="flex items-center gap-2">
           {error ? (
-            <span className="inline-flex items-center gap-1.5 rounded border border-rose-800/60 bg-rose-950/80 px-2 py-0.5 text-[11px] font-medium text-rose-400">
+            <span className="inline-flex items-center gap-1.5 rounded border border-danger/40 bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-red-400">
               <svg className="size-3.5" viewBox="0 0 20 20" fill="currentColor">
                 <path
                   fillRule="evenodd"
@@ -140,7 +140,7 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
 
       {error ? (
         <div>
-          <div className="border-b border-rose-900/40 bg-rose-950/20 px-4 py-2 font-mono text-xs text-rose-300">
+          <div className="border-b border-danger/40 bg-danger/10 px-4 py-2 font-mono text-xs text-red-300">
             {error}
           </div>
           <div className="overflow-x-auto bg-neutral-950/80 p-4">

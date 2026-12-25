@@ -400,6 +400,117 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
     },
   );
 
+  it.each([
+    ['URLをコピー', 'URLをコピーしました。'],
+    ['Markdownをコピー', 'Markdownをコピーしました。'],
+    ['Markdownをダウンロード', 'Markdownをダウンロードしました。'],
+  ])(
+    '「%s」が完了すると、完了の文言を呼び出し側へ知らせる。',
+    async (label, message) => {
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      await vi.waitFor(() => expect(onComplete).toHaveBeenCalledWith(message));
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      'URLをコピー',
+      'URLのコピーに失敗しました。ブラウザのクリップボードの権限をご確認ください。',
+    ],
+    [
+      'Markdownをコピー',
+      'Markdownのコピーに失敗しました。ブラウザのクリップボードの権限をご確認いただくか、ダウンロードをご利用ください。',
+    ],
+  ])(
+    '「%s」でクリップボードへ書き込めないと、行に失敗を出し、完了は知らせない。',
+    async (label, message) => {
+      writeText.mockRejectedValueOnce(new Error('denied'));
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        message,
+      );
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      'Markdownをコピー',
+      'Markdownのコピーに失敗しました。時間をおいて、もう一度お試しください。',
+    ],
+    [
+      'Markdownをダウンロード',
+      'ダウンロードに失敗しました。時間をおいて、もう一度お試しください。',
+    ],
+  ])(
+    '「%s」で本文を取得できないと、時間をおく案内を出し、完了は知らせない。',
+    async (label, message) => {
+      vi.mocked(fetchDocument).mockRejectedValueOnce(new Error('offline'));
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      await vi.waitFor(() =>
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+          message,
+        ),
+      );
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['Markdownをコピー', 'Markdownをダウンロード'])(
+    '保護文書の本文が伏せられた場合、「%s」は完了を知らせない。',
+    async (label) => {
+      rejectAsMasked();
+      const onComplete = vi.fn();
+      await act(async () => {
+        root.render(
+          <DocumentRow document={VALID_ID_DOCUMENT} onComplete={onComplete} />,
+        );
+      });
+
+      await selectItem(label);
+
+      await vi.waitFor(() =>
+        expect(container.querySelector('[role="alert"]')).not.toBeNull(),
+      );
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it('コピーの失敗の案内は、次の操作が成功すると消える。', async () => {
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    await renderAndClick('URLをコピー');
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+
+    await selectItem('URLをコピー');
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('保存したトークンと、セッションの Cookie を付けて、本文を取得する。', async () => {
     saveDocumentTokens(VALID_ID_DOCUMENT.id, {
       editToken: `pt_edt_${'a'.repeat(43)}`,
@@ -714,7 +825,7 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
   it('期限まで 24 時間未満の文書の期限の表示に、注意の色の枠を付ける。', async () => {
     await renderWithExpiry(0.5);
 
-    expect(findExpiryBadge()?.className).toContain('border-warning/30');
+    expect(findExpiryBadge()?.className).toContain('border-warning/40');
     expect(findExpiryBadge()?.className).toContain('text-warning');
   });
 
@@ -728,7 +839,7 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
     await renderWithExpiry(-1.5);
 
     expect(findExpiryBadge()?.textContent).toContain('期限切れ');
-    expect(findExpiryBadge()?.className).toContain('border-danger/30');
+    expect(findExpiryBadge()?.className).toContain('border-danger/40');
     expect(findExpiryBadge()?.className).toContain('text-danger');
   });
 });
@@ -789,7 +900,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
     expect(trigger().parentElement?.classList.contains('z-10')).toBe(true);
   });
 
-  it('コールバックを渡さなければ、整理、再公開、削除の項目を出さない。', async () => {
+  it('コールバックを渡さなければ、整理、延長、削除の項目を出さない。', async () => {
     await act(async () => {
       root.render(<DocumentRow document={sampleDocument} />);
     });
@@ -802,7 +913,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
     ]);
   });
 
-  it('コールバックを渡すと、整理、再公開を先頭に、削除を末尾に、区切り線を挟んで出す。', async () => {
+  it('コールバックを渡すと、整理、延長を先頭に、削除を末尾に、区切り線を挟んで出す。', async () => {
     await act(async () => {
       root.render(
         <DocumentRow
@@ -817,7 +928,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
 
     expect(items().map((element) => element.textContent)).toEqual([
       '整理',
-      '再公開',
+      '延長',
       'URLをコピー',
       'Markdownをコピー',
       'Markdownをダウンロード',
@@ -837,7 +948,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
 
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
     expect(trigger().getAttribute('aria-controls')).toBe(menu()?.id);
-    expect(document.activeElement).toBe(item('再公開'));
+    expect(document.activeElement).toBe(item('延長'));
     expect(trigger().parentElement?.classList.contains('z-30')).toBe(true);
   });
 
@@ -851,7 +962,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
     });
     await openMenu();
 
-    await act(async () => item('再公開')!.click());
+    await act(async () => item('延長')!.click());
 
     expect(onRenew).toHaveBeenCalledTimes(1);
     expect(focusedAtSelect).toBe(trigger());
@@ -1154,6 +1265,18 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
     expect(target.classList.contains('z-10')).toBe(true);
     expect(target.classList.contains('max-sm:size-11')).toBe(true);
     expect(target.classList.contains('pointer-coarse:size-11')).toBe(true);
+  });
+
+  it('読み込み中の表示の明滅は、動きを減らす設定では止める。', async () => {
+    await act(async () => {
+      root.render(<DocumentListSkeleton rows={1} />);
+    });
+    const classes = Array.from(container.querySelectorAll('*')).flatMap(
+      (element) => Array.from(element.classList),
+    );
+
+    expect(classes).toContain('motion-safe:animate-pulse');
+    expect(classes).not.toContain('animate-pulse');
   });
 
   it('行と読み込み中の表示は、先頭の列の幅をそろえる。', async () => {

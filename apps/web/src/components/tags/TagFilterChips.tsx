@@ -5,6 +5,7 @@ import {
   toggleTagChip,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
+import { CloseSvg } from '../svg';
 
 /** 選んだタグの行の `props` 定義。 */
 export interface TagFilterChipsProps {
@@ -32,9 +33,10 @@ export const TagFilterChips: FC<TagFilterChipsProps> = ({
           type="button"
           onClick={() => onChange(EMPTY_TAG_FILTER)}
           aria-label={`式 ${filter.expression} を外す`}
-          className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300 hover:bg-blue-500/20"
+          className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300 hover:bg-blue-500/20"
         >
-          {filter.expression} ✕
+          {filter.expression}
+          <CloseSvg className="size-3 shrink-0" />
         </button>
       ) : (
         filter.chips.map((chip) => (
@@ -48,9 +50,10 @@ export const TagFilterChips: FC<TagFilterChipsProps> = ({
               })
             }
             aria-label={`タグ ${chip} を外す`}
-            className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+            className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
           >
-            {chip} ✕
+            {chip}
+            <CloseSvg className="size-3 shrink-0" />
           </button>
         ))
       )}

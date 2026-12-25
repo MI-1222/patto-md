@@ -73,7 +73,7 @@ export function createFetchMock(
       status: 401,
       headers: new Headers(),
       json: async () => ({
-        error: { message: 'このドキュメントはパスコードで保護されています。' },
+        error: { message: 'この文書はパスコードで保護されています。' },
         document: maskedDocument,
       }),
     } as unknown as Response);

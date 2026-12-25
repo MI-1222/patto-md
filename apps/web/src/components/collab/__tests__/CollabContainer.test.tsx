@@ -152,7 +152,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     routes[`/api/documents/${DOC_ID}/ownership`] = () =>
       jsonResponse({ isOwner: true });
     await act(async () => {
-      button('もう一度確認する').click();
+      button('再試行').click();
     });
     await settle();
 

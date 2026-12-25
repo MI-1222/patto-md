@@ -149,7 +149,7 @@ export function describeParentOptionReason(reason: ParentOptionReason): string {
     case 'self':
       return '自分自身は選べません';
     case 'descendant':
-      return '自分の子孫の下へは移動できません';
+      return '自分の下の階層へは移動できません';
     case 'depth':
       return `深さの上限 (${MAX_FOLDER_DEPTH} 段) を超えます`;
   }
@@ -319,7 +319,7 @@ export interface MovePlanDescription {
 export function describeMovePlan(plan: MovePlan): MovePlanDescription {
   if (!plan.ok) {
     const message = {
-      cycle: '自分自身と、自分の子孫の下へは移動できません。',
+      cycle: '自分自身と、自分の下の階層へは移動できません。',
       depth: `移動すると、深さの上限 (${MAX_FOLDER_DEPTH} 段) を超えます。`,
       missing: '移動するフォルダか、移動先のフォルダが見つかりません。',
     }[plan.reason];

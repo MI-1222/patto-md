@@ -93,10 +93,7 @@ describe('MCP publish_document ツール', () => {
 
     assert.strictEqual(json.result.isError, undefined);
     const replyText = json.result.content[0].text;
-    assert.strictEqual(
-      replyText.includes('ドキュメントを正常に公開しました。'),
-      true,
-    );
+    assert.strictEqual(replyText.includes('文書を正常に公開しました。'), true);
     assert.strictEqual(replyText.includes('MCP テストドキュメント'), true);
     assert.strictEqual(
       replyText.includes('https://test.patto-md.com/p/'),

@@ -68,7 +68,7 @@ export async function resolveRequester(
       return {
         kind: 'rejected',
         response: c.json(
-          errorBody(`操作に必要な権限(スコープ: ${scope})がありません。`),
+          errorBody(`操作に必要な権限(${scope})がありません。`),
           403,
         ),
       };

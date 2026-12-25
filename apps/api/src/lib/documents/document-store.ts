@@ -79,7 +79,7 @@ export interface CreateDocumentResult {
 
 /** Slug の衝突による採番失敗エラー。 */
 export class SlugCollisionError extends Error {
-  constructor(message = 'ドキュメント識別子の採番に失敗しました。') {
+  constructor(message = '文書識別子の採番に失敗しました。') {
     super(message);
     this.name = 'SlugCollisionError';
   }
@@ -96,7 +96,7 @@ export class DuplicateAttachmentIdError extends Error {
 /** R2 キーが、他の文書に参照されている場合のエラー。 */
 export class R2KeyInUseError extends Error {
   constructor(
-    message = '指定されたストレージキーは、他のドキュメントで使用されています。',
+    message = '指定されたストレージキーは、他の文書で使用されています。',
   ) {
     super(message);
     this.name = 'R2KeyInUseError';

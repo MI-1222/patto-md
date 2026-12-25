@@ -53,7 +53,7 @@ export async function runWhoami(
       console.log(`トークン名: ${user.tokenName}`);
     }
     if (user.scopes && user.scopes.length > 0) {
-      console.log(`認可スコープ: ${user.scopes.join(', ')}`);
+      console.log(`権限: ${user.scopes.join(', ')}`);
     }
   } else {
     console.log('API認証状態: 照合失敗またはオフライン。');

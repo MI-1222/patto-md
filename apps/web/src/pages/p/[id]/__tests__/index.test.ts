@@ -110,8 +110,7 @@ describe('文書の閲覧ページ (/p/:id) の保護された文書の解錠画
       jsonResponse(
         {
           error: {
-            message:
-              'このドキュメントはパスコードで保護されたフォルダにあります。',
+            message: 'この文書はパスコードで保護されたフォルダにあります。',
           },
           document: MASKED_DOCUMENT,
           folder: { id: 'folder-1', slug: 'secret-room', title: '秘密の場所' },
@@ -136,7 +135,7 @@ describe('文書の閲覧ページ (/p/:id) の保護された文書の解錠画
       jsonResponse(
         {
           error: {
-            message: 'このドキュメントはパスコードで保護されています。',
+            message: 'この文書はパスコードで保護されています。',
           },
           document: {
             ...MASKED_DOCUMENT,
@@ -301,7 +300,7 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
       jsonResponse(
         {
           error: {
-            message: 'このドキュメントはパスコードで保護されています。',
+            message: 'この文書はパスコードで保護されています。',
           },
           document: {
             ...MASKED_DOCUMENT,

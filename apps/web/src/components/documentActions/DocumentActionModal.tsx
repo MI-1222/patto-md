@@ -1,5 +1,6 @@
 import type { FC, FormEvent, ReactNode } from 'react';
 import { ModalShell } from '../ui/ModalShell';
+import { CloseSvg } from '../svg';
 
 /** 文書の操作のモーダルの外枠の `props` 定義。 */
 export interface DocumentActionModalProps {
@@ -83,9 +84,9 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
             onClick={onClose}
             disabled={isBusy}
             aria-label="閉じる"
-            className="text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 

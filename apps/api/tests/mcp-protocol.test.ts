@@ -176,7 +176,10 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       instructions,
       /manage_folder でできるのは、作成\(parentId で子フォルダも作れます\)と、名前と説明の変更だけ/,
     );
-    assert.match(instructions, /作成と変更の前に、名前、説明、公開範囲/);
+    assert.match(
+      instructions,
+      /作成と変更の前に、名前、説明、公開範囲\(public にすると、中の全体公開の文書が公開文書の一覧に載り/,
+    );
     assert.match(instructions, /更新案の元にした取得の「更新日時」/);
     assert.match(instructions, /expectedUpdatedAt に指定/);
     assert.match(instructions, /手元の原稿から更新する場合/);
@@ -197,7 +200,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       instructions,
       /他の利用者のフォルダの ID は、その利用者から受け取ります/,
     );
-    assert.match(instructions, /期限の延長\(再公開\)は、MCP にはありません/);
+    assert.match(instructions, /期限の延長は、MCP にはありません/);
   });
 
   test('`tools/list` の説明に、運用規律が含まれること。', async () => {
@@ -232,10 +235,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       descriptionOf('update_document'),
       /拒否されたら、取得し直して他の更新を反映し/,
     );
-    assert.match(
-      descriptionOf('update_document'),
-      /自分が所有するドキュメントのみ/,
-    );
+    assert.match(descriptionOf('update_document'), /自分が所有する文書のみ/);
     assert.match(
       descriptionOf('update_document'),
       /同時編集中の文書は、本文を更新できず/,
@@ -247,7 +247,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     );
     assert.match(
       descriptionOf('manage_folder'),
-      /名前、説明、公開範囲\(public は公開の一覧に載り、MCP からは戻せません\)を人間に確認/,
+      /名前、説明、公開範囲\(public にすると、中の全体公開の文書が公開文書の一覧に載り、MCP からは戻せません\)を人間に確認/,
     );
     assert.match(descriptionOf('delete_document'), /元に戻せません/);
     assert.match(descriptionOf('delete_document'), /confirm に true/);
@@ -284,7 +284,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(toolNames.includes('whoami'), true);
   });
 
-  test('`whoami` ツールを呼び出してユーザーID、トークン名、認可スコープが返却されること。', async () => {
+  test('`whoami` ツールを呼び出してユーザーID、トークン名、権限が返却されること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',
       headers: {
@@ -316,5 +316,6 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(text.includes('Cursor IDE'), true);
     assert.strictEqual(text.includes('documents:read'), true);
     assert.strictEqual(text.includes('documents:write'), true);
+    assert.match(text, /^権限: /m);
   });
 });

@@ -331,7 +331,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
       status: 401,
       headers: new Headers(),
       json: async () => ({
-        error: { message: 'このドキュメントはパスコードで保護されています。' },
+        error: { message: 'この文書はパスコードで保護されています。' },
         document: maskedDocument,
       }),
     } as unknown as Response;
@@ -587,7 +587,7 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
   it('保存が通信エラーで失敗した場合は、保存済みのトークンを破棄しない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     vi.mocked(executeUpdatePipeline).mockRejectedValue(
-      new ApiError('ドキュメント更新APIへの接続に失敗しました: down', 0),
+      new ApiError('文書更新APIへの接続に失敗しました: down', 0),
     );
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await renderContainer(publicDocument);

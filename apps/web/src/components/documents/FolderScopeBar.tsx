@@ -5,7 +5,7 @@
  */
 
 import { buildFolderPath } from '../../lib/folders/folderView';
-import { FolderIcon } from '../svg';
+import { FolderIcon, CloseSvg } from '../svg';
 
 /** `FolderScopeBar` の `props`。 */
 export interface FolderScopeBarProps {
@@ -38,9 +38,9 @@ export function FolderScopeBar({
           type="button"
           onClick={() => onChange({ folder: '', descendants: false })}
           aria-label="フォルダの絞り込みを解除"
-          className="rounded px-1 text-blue-300/80 hover:text-blue-100"
+          className="-my-0.5 rounded p-1 text-blue-300/80 hover:text-blue-100"
         >
-          ✕
+          <CloseSvg className="size-3" />
         </button>
       </span>
       <button
@@ -59,7 +59,7 @@ export function FolderScopeBar({
             : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
         }`}
       >
-        子孫のフォルダも含める
+        下の階層も含める
       </button>
       <a
         href={buildFolderPath(scope.folder)}

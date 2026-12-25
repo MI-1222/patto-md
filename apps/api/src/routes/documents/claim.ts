@@ -52,7 +52,7 @@ claimRouter.post(
     if (!currentUser) {
       c.header('Cache-Control', 'no-store');
       return c.json(
-        errorBody('ドキュメントの所有権を移譲するにはログインが必要です。'),
+        errorBody('文書の所有権を移譲するにはログインが必要です。'),
         401,
       );
     }
@@ -60,7 +60,7 @@ claimRouter.post(
     const id = c.req.param('id');
     if (!id || !SLUG_PATTERN.test(id)) {
       c.header('Cache-Control', 'no-store');
-      return c.json(errorBody('無効なドキュメント識別子です。'), 400);
+      return c.json(errorBody('無効な文書識別子です。'), 400);
     }
 
     let editToken: string | null = null;
@@ -90,7 +90,7 @@ claimRouter.post(
     if (!editToken) {
       c.header('Cache-Control', 'no-store');
       return c.json(
-        errorBody('有効な特権管理トークン(editToken)が指定されていません。'),
+        errorBody('有効な編集用トークン(editToken)が指定されていません。'),
         400,
       );
     }
@@ -128,7 +128,7 @@ claimRouter.post(
 
     if (!doc || doc.status === 'deleted') {
       c.header('Cache-Control', 'no-store');
-      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+      return c.json(errorBody('文書が見つかりません。'), 404);
     }
 
     if (doc.status === 'suspended') {
@@ -149,7 +149,7 @@ claimRouter.post(
     ) {
       c.header('Cache-Control', 'no-store');
       return c.json(
-        errorBody('このドキュメントは既に別のアカウントに所有されています。'),
+        errorBody('この文書は既に別のアカウントに所有されています。'),
         409,
       );
     }
@@ -193,7 +193,7 @@ claimRouter.post(
       if (changes === 0) {
         c.header('Cache-Control', 'no-store');
         return c.json(
-          errorBody('このドキュメントは既に別のアカウントに所有されています。'),
+          errorBody('この文書は既に別のアカウントに所有されています。'),
           409,
         );
       }

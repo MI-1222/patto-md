@@ -551,7 +551,7 @@ describe('MCP update_document の更新日時の検査', () => {
       content: '# 新規',
     });
     assert.strictEqual(published.isError, false);
-    const id = /^- ドキュメントID: (.+)$/m.exec(published.text)?.[1] ?? '';
+    const id = /^- 文書ID: (.+)$/m.exec(published.text)?.[1] ?? '';
 
     const result = await api.call(pat, 'update_document', {
       id,

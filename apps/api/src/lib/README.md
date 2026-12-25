@@ -13,7 +13,7 @@ API Worker のルート、ミドルウェア、Durable Object (`collab/`)、MCP 
 | ディレクトリ                        | 内容                                                    |
 | :---------------------------------- | :------------------------------------------------------ |
 | [`auth/`](auth/README.md)           | セッション、PAT、パスコード、閲覧トークン、所有者の判定 |
-| [`documents/`](documents/README.md) | 文書の登録、閲覧の認可、一覧の条件、履歴、再公開        |
+| [`documents/`](documents/README.md) | 文書の登録、閲覧の認可、一覧の条件、履歴、延長          |
 | [`folders/`](folders/README.md)     | フォルダの認可と、D1 の読み書き                         |
 | [`http/`](http/README.md)           | CORS、キャッシュ、レートリミット、Turnstile、エラー応答 |
 | [`mcp/`](mcp/README.md)             | MCP のツールと、ツールが共有する処理                    |

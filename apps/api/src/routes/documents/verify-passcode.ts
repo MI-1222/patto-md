@@ -55,7 +55,7 @@ verifyPasscodeRouter.post(
   async (c) => {
     const id = c.req.param('id');
     if (!id || !SLUG_PATTERN.test(id)) {
-      return c.json(errorBody('無効なドキュメント識別子です。'), 400);
+      return c.json(errorBody('無効な文書識別子です。'), 400);
     }
 
     const parseResult = await parseJsonBody(
@@ -98,7 +98,7 @@ verifyPasscodeRouter.post(
     }
 
     if (!doc || doc.status === 'deleted') {
-      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+      return c.json(errorBody('文書が見つかりません。'), 404);
     }
 
     if (doc.status === 'suspended') {
@@ -122,13 +122,13 @@ verifyPasscodeRouter.post(
         }
       }
       if (!isPermitted) {
-        return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+        return c.json(errorBody('文書が見つかりません。'), 404);
       }
     }
 
     if (doc.visibility !== 'protected' || !doc.passcode_hash) {
       return c.json(
-        errorBody('このドキュメントはパスコードで保護されていません。'),
+        errorBody('この文書はパスコードで保護されていません。'),
         400,
       );
     }

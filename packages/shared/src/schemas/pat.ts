@@ -34,7 +34,7 @@ export const createPatRequestSchema = z.object({
   /** 付与する認可スコープ配列(1件以上必須。重複は自動排除)。 */
   scopes: z
     .array(tokenScopeSchema)
-    .min(1, '少なくとも1つのスコープを選択してください。')
+    .min(1, '少なくとも1つの権限を選択してください。')
     .transform((scopes) => Array.from(new Set(scopes))),
 
   /** 有効期限プリセット。 */

@@ -73,7 +73,7 @@ export const DocumentRenewModal: FC<DocumentRenewModalProps> = ({
     isSubmitting,
     error: submitError,
     run,
-  } = useSubmitAction('文書の再公開に失敗しました。');
+  } = useSubmitAction('文書の有効期限の延長に失敗しました。');
   const graceNote = formatGraceNote(target.expiresAt);
   const isShorter = isRenewShorter(expiration, target.expiresAt);
 
@@ -87,20 +87,20 @@ export const DocumentRenewModal: FC<DocumentRenewModalProps> = ({
 
   return (
     <DocumentActionModal
-      title={`「${target.title}」を再公開`}
+      title={`「${target.title}」の期限を延長`}
       titleId="document-renew-title"
       isBusy={isSubmitting}
       onClose={onClose}
       onSubmit={handleSubmit}
       canSubmit
-      submitLabel="再公開する"
-      busyLabel="再公開しています..."
+      submitLabel="延長する"
+      busyLabel="延長しています..."
       initialFocusSelector="input[type='radio']:checked"
     >
       <p className="text-sm text-neutral-400">
         今の時刻から、選んだ期間で有効期限を数え直します。
         {graceNote
-          ? '期限を過ぎた文書も、再公開すると閲覧できる状態に戻ります。'
+          ? '期限を過ぎた文書も、延長すると閲覧できる状態に戻ります。'
           : ''}
       </p>
       <fieldset disabled={isSubmitting} className="space-y-2">

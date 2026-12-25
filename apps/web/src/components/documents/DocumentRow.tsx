@@ -43,7 +43,7 @@ export interface DocumentRowProps {
    */
   onOrganize?: () => void;
   /**
-   * 「再公開」を選んだときのコールバック。
+   * 「延長」を選んだときのコールバック。
    * 渡した場合だけ、有効期限を数え直す項目をメニューに出す。
    */
   onRenew?: () => void;
@@ -52,6 +52,11 @@ export interface DocumentRowProps {
    * 渡した場合だけ、削除の項目をメニューに出す。
    */
   onDelete?: () => void;
+  /**
+   * コピーかダウンロードが完了したときに、読み上げる文言を渡して呼ぶ。
+   * 失敗は、行の中の案内で知らせる。
+   */
+  onComplete?: (message: string) => void;
 }
 
 /** 重ねたアイコンの層に共通のクラス。同じグリッドのセルに置き、不透明度・拡大縮小・ぼかしを補間する。 */
@@ -116,6 +121,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   onOrganize,
   onRenew,
   onDelete,
+  onComplete,
 }) => {
   const documentUrl = `/p/${doc.id}`;
   /** ダウンロードのボタンの説明。添付がある文書は、本文が参照する画像を zip に同梱することを示す。 */
@@ -130,7 +136,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     copyUrl,
     copyMarkdown,
     downloadMarkdown,
-  } = useRowDocumentActions(doc, documentUrl);
+  } = useRowDocumentActions(doc, documentUrl, onComplete);
 
   /** コピーかダウンロードが完了したばかりか。「⋯」のボタンのアイコンをチェックにして示す。 */
   const isActionDone = completedAction !== null;
@@ -159,8 +165,8 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
       ? [
           {
             key: 'renew',
-            label: '再公開',
-            description: '有効期限を数え直して再公開',
+            label: '延長',
+            description: '今の時刻から有効期限を数え直す',
             icon: <RenewIcon className="size-4 text-neutral-400" />,
             onSelect: onRenew,
           },
@@ -296,7 +302,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         {fetchNotice && (
           <p
             role="alert"
-            className="relative z-10 col-span-2 col-start-2 mt-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs leading-relaxed text-warning"
+            className="relative z-10 col-span-2 col-start-2 mt-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs leading-relaxed text-warning"
           >
             {fetchNotice}
           </p>

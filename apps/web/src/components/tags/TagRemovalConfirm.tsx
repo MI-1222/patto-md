@@ -37,7 +37,7 @@ export const TagRemovalConfirm: FC<TagRemovalConfirmProps> = ({
     <div
       role="alertdialog"
       aria-label="タグの削除の確認"
-      className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200"
+      className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-200"
     >
       <p>
         タグ「{tag}」を、フォルダ「

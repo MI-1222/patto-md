@@ -89,7 +89,7 @@ describe('DropZoneContainer 公開を指定のフォルダに限るサイトの�
   /** 公開のボタンを返す。 */
   const findPublishButton = () =>
     Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
-      (button) => button.textContent?.includes('Web公開する'),
+      (button) => button.textContent?.includes('公開する'),
     );
 
   const renderContainer = async () => {
@@ -103,7 +103,7 @@ describe('DropZoneContainer 公開を指定のフォルダに限るサイトの�
 
     await vi.waitFor(() => {
       expect(container.textContent).toContain(
-        '次のフォルダ (子孫のフォルダを含む) の中にだけ、公開と編集ができます。',
+        '次のフォルダ (下の階層を含む) の中にだけ、公開と編集ができます。',
       );
     });
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) =>

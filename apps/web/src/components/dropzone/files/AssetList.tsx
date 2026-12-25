@@ -242,7 +242,7 @@ function AssetRow({
             className={`rounded px-1.5 py-0.5 text-xs ${
               isUnused
                 ? 'bg-neutral-800 text-neutral-400'
-                : 'bg-red-900/60 text-red-300'
+                : 'bg-danger/10 text-red-300'
             }`}
           >
             サイズ超過
@@ -253,7 +253,7 @@ function AssetRow({
             className={`rounded px-1.5 py-0.5 text-xs ${
               isUnused
                 ? 'bg-neutral-800 text-neutral-400'
-                : 'bg-amber-900/60 text-amber-300'
+                : 'bg-warning/10 text-amber-300'
             }`}
           >
             非対応形式

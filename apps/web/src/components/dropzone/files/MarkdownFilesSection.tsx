@@ -35,7 +35,7 @@ export function MarkdownFilesSection({
   return (
     <div className="space-y-2">
       <span className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
-        Markdownドキュメント
+        Markdown文書
       </span>
       {markdownFile ? (
         <div className="flex items-center justify-between rounded-xl border border-blue-500/30 bg-blue-950/10 p-3.5 sm:p-4">
@@ -54,13 +54,13 @@ export function MarkdownFilesSection({
             </div>
           </div>
           {markdownFile.isSizeExceeded && (
-            <span className="shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-xs font-medium text-red-300">
+            <span className="shrink-0 rounded bg-danger/10 px-2 py-0.5 text-xs font-medium text-red-300">
               サイズ超過
             </span>
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-amber-500/40 bg-amber-950/10 p-4 text-xs text-amber-300">
+        <div className="rounded-xl border border-dashed border-warning/40 bg-warning/10 p-4 text-xs text-amber-300">
           Markdownファイル (.md)
           が含まれていません。Markdownファイルをドロップしてください。
         </div>

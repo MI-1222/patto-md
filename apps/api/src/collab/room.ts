@@ -676,7 +676,9 @@ export class CollabRoomCore {
    */
   private receiveMeta(connection: RoomConnection, data: Uint8Array): void {
     if (data.byteLength > MAX_META_MESSAGE_BYTES) {
-      throw new CollabProtocolError('題名と概要のメッセージが大きすぎます。');
+      throw new CollabProtocolError(
+        'タイトルと概要のメッセージが大きすぎます。',
+      );
     }
     let parsed: unknown;
     try {
@@ -684,14 +686,14 @@ export class CollabRoomCore {
       decoding.readVarUint(decoder);
       parsed = JSON.parse(decoding.readVarString(decoder));
     } catch {
-      throw new CollabProtocolError('題名と概要を解釈できません。');
+      throw new CollabProtocolError('タイトルと概要を解釈できません。');
     }
     if (
       typeof parsed !== 'object' ||
       parsed === null ||
       Array.isArray(parsed)
     ) {
-      throw new CollabProtocolError('題名と概要の形式が不正です。');
+      throw new CollabProtocolError('タイトルと概要の形式が不正です。');
     }
     const { title, description } = parsed as Record<string, unknown>;
     const next: CommitMeta = { ...this.pendingMeta };
@@ -702,7 +704,7 @@ export class CollabRoomCore {
           encodeStatusMessage({
             type: 'error',
             reason: 'invalid',
-            message: `題名は 1〜${MAX_TITLE_LENGTH} 文字で指定してください。`,
+            message: `タイトルは 1〜${MAX_TITLE_LENGTH} 文字で指定してください。`,
           }),
         );
         return;

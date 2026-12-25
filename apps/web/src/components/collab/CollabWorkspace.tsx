@@ -53,7 +53,12 @@ import { InviteModal } from './InviteModal';
 import { LeaveConfirmModal } from './LeaveConfirmModal';
 import { useDebouncedTitleSync } from './useDebouncedTitleSync';
 import { useLeaveFlow } from './useLeaveFlow';
-import { PersonAddIcon, SaveIcon, SyncDisabledIcon } from '../svg';
+import {
+  PersonAddIcon,
+  SaveIcon,
+  SyncDisabledIcon,
+  ChevronRightIcon,
+} from '../svg';
 import { TurnstileWidget } from '../turnstile';
 import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { useCollabImageUpload } from './useCollabImageUpload';
@@ -205,9 +210,13 @@ export function CollabWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <a
           href={`/p/${documentId}`}
-          className="text-sm text-neutral-400 hover:text-neutral-200"
+          className="inline-flex items-center gap-1 text-sm text-neutral-400 hover:text-neutral-200"
         >
-          ← 文書のページへ戻る
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-3.5 rotate-180"
+          />
+          文書のページへ戻る
         </a>
         <div className="flex flex-wrap items-center gap-2">
           <StatusChipView chip={connectionChip} />
@@ -218,7 +227,7 @@ export function CollabWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-4">
         <div className="min-w-0 flex-[1_1_20rem]">
           <label htmlFor="collab-title" className="sr-only">
-            題名
+            タイトル
           </label>
           <input
             id="collab-title"
@@ -229,7 +238,7 @@ export function CollabWorkspace({
               changeTitle(event.target.value);
             }}
             placeholder={
-              initialTitle === '' ? '題名 (変えるときだけ入力)' : undefined
+              initialTitle === '' ? 'タイトル (変えるときだけ入力)' : undefined
             }
             aria-invalid={titleInvalid}
             aria-describedby={titleInvalid ? 'collab-title-hint' : undefined}
@@ -237,8 +246,8 @@ export function CollabWorkspace({
           />
           {titleInvalid && (
             <p id="collab-title-hint" className="mt-1 text-xs text-amber-400">
-              題名は 1〜{MAX_TITLE_LENGTH}{' '}
-              文字で入力してください。この題名は、部屋へ送られません。
+              タイトルは 1〜{MAX_TITLE_LENGTH}{' '}
+              文字で入力してください。このタイトルは、部屋へ送られません。
             </p>
           )}
         </div>
@@ -309,7 +318,7 @@ export function CollabWorkspace({
           {saveDetail && (
             <p
               role="alert"
-              className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-neutral-200"
+              className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-neutral-200"
             >
               {saveDetail}
             </p>
@@ -369,7 +378,7 @@ export function CollabWorkspace({
                 <div
                   ref={imageErrorRef}
                   role="alert"
-                  className="mt-2 scroll-mt-16 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-neutral-200"
+                  className="mt-2 scroll-mt-16 rounded-lg border border-danger/40 bg-danger/10 p-2.5 text-xs text-neutral-200"
                 >
                   <p className="font-semibold">画像を挿入できませんでした。</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 wrap-break-word">

@@ -458,7 +458,7 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
     );
     await render();
     expect(container.textContent).toContain('設定の読み込みに失敗しました。');
-    await act(async () => button('もう一度読み込む').click());
+    await act(async () => button('再試行').click());
     expect(find<HTMLInputElement>('#folder-settings-title').value).toBe(
       '勉強会',
     );

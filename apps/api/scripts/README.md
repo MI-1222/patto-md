@@ -38,7 +38,7 @@ flowchart LR
 
 ## 担当しない範囲
 
-- 利用者が行う削除や再公開: [`routes/documents`](../src/routes/documents/README.md)
+- 利用者が行う削除や延長: [`routes/documents`](../src/routes/documents/README.md)
 - 通報の受け付け: [`routes/documents`](../src/routes/documents/README.md) の `report.ts`
 - スキーマの変更: `apps/api/migrations/`
 

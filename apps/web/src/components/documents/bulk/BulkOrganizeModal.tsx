@@ -132,7 +132,7 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
       canSubmit={canSubmit}
       submitLabel={
         bulk.failures.length > 0
-          ? `失敗した ${bulk.remaining.length} 件をやり直す`
+          ? `失敗した ${bulk.remaining.length} 件を再試行`
           : '保存'
       }
       busyLabel="保存しています..."

@@ -71,7 +71,7 @@ export function describeExpiry(expiresAt: string | null, now: Date): string {
     return '無期限';
   }
   if (state === 'grace') {
-    return `${expiresAt} (期限切れ。猶予期間のため、${calculateGraceEndsAt(expiresAt)} までに再公開しないと実体が削除される)`;
+    return `${expiresAt} (期限切れ。猶予期間のため、${calculateGraceEndsAt(expiresAt)} までに延長しないと実体が削除される)`;
   }
   if (state === 'purged') {
     return `${expiresAt} (期限切れ。猶予期間も終了)`;

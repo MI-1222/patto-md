@@ -1,6 +1,6 @@
 ---
 /**
- * 公開ドキュメント一覧画面のエントリーポイント。
+ * 公開文書の一覧画面のエントリーポイント。
  *
  * ビルドで静的な HTML にし、Worker を通さずに返す。
  * 一覧のデータ、ページ番号、絞り込みは、ブラウザだけで描画する React Island が、
@@ -13,10 +13,9 @@ import { getApiBaseUrl } from '../../lib/api';
 export const prerender = true;
 
 /** ページタイトル。自分の文書への絞り込みの題名は、Island がブラウザのタブへ反映する。 */
-const pageTitle = '公開ドキュメント一覧 - patto-md';
+const pageTitle = '公開文書 - patto-md';
 /** ページのメタディスクリプション。 */
-const description =
-  'patto-md上で公開されているMarkdownドキュメントの一覧です。';
+const description = 'patto-mdで公開されているMarkdown文書の一覧です。';
 ---
 
 <BaseLayout title={pageTitle} description={description}>

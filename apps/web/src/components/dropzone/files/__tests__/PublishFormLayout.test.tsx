@@ -115,7 +115,7 @@ describe('公開の画面の配置 (`PublishForm`)', () => {
 
   const publishButton = () =>
     Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.match(/公開|認証/),
+      button.textContent?.match(/公開|検証中|検証できません/),
     )!;
 
   const click = (selector: string) =>
@@ -244,6 +244,16 @@ describe('公開の画面の配置 (`PublishForm`)', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe(
       'ボット検証',
     );
+  });
+
+  it('公開中は、進捗バーに役割、名前、値を持たせる。', async () => {
+    await render({ isPublishing: true, progressPercent: 40 });
+
+    const bar = container.querySelector('[role="progressbar"]');
+    expect(bar?.getAttribute('aria-label')).toBe('公開の進捗');
+    expect(bar?.getAttribute('aria-valuemin')).toBe('0');
+    expect(bar?.getAttribute('aria-valuemax')).toBe('100');
+    expect(bar?.getAttribute('aria-valuenow')).toBe('40');
   });
 
   it('投稿先の欄は閉じておき、開く理由が変わるたびに開く。閉じた後と、理由がなくなった後は、そのままにする。', async () => {

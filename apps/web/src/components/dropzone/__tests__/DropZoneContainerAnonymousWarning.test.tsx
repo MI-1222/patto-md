@@ -115,15 +115,13 @@ describe('DropZoneContainer 悪質な文書の削除についての注意書き'
     await selectMarkdown();
 
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('Web公開する');
+      expect(container.textContent).toContain('公開する');
     });
     const warnings = findWarnings();
     expect(warnings).toHaveLength(1);
     const publishRow = Array.from(
       container.querySelectorAll<HTMLButtonElement>('button'),
-    ).find((button) =>
-      button.textContent?.includes('Web公開する'),
-    )?.parentElement;
+    ).find((button) => button.textContent?.includes('公開する'))?.parentElement;
     expect(publishRow?.parentElement?.contains(warnings[0])).toBe(true);
   });
 

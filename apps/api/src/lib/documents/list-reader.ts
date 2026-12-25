@@ -58,9 +58,7 @@ export async function resolveListReader(
         return {
           ok: false,
           response: c.json(
-            errorBody(
-              '操作に必要な権限(スコープ: documents:read)がありません。',
-            ),
+            errorBody('操作に必要な権限(documents:read)がありません。'),
             403,
           ),
         };

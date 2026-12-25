@@ -111,7 +111,7 @@ function renderImage(
     return (
       <span
         key={key}
-        className="my-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300"
+        className="my-3 flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-amber-300"
       >
         <WarningSvg className="size-4 shrink-0 text-amber-400" />
         <span>

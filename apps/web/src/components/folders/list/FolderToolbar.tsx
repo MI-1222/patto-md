@@ -6,6 +6,7 @@ import {
 } from '../../../lib/documents/tagFilter';
 import { TagFilterChips } from '../../tags/TagFilterChips';
 import { FilterIcon, SearchIcon } from '../../svg/ActionIcons';
+import { CloseSvg } from '../../svg';
 
 /** フォルダの中身のツールバーの `props` 定義。 */
 export interface FolderToolbarProps {
@@ -21,14 +22,14 @@ export interface FolderToolbarProps {
   onSubmitSearch: (query: string) => void;
   /** 子孫のフォルダの文書もまとめて出すか。 */
   includeDescendants: boolean;
-  /** 「このフォルダ」と「子孫をまとめて」を切り替えたときに呼ぶ。 */
+  /** 「このフォルダ」と「下の階層もまとめて」を切り替えたときに呼ぶ。 */
   onChangeIncludeDescendants: (next: boolean) => void;
 }
 
 /** 範囲の切り替えの選択肢。 */
 const SCOPE_OPTIONS = [
   { value: false, label: 'このフォルダ' },
-  { value: true, label: '子孫をまとめて' },
+  { value: true, label: '下の階層もまとめて' },
 ] as const;
 
 /**
@@ -94,8 +95,8 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             maxLength={MAX_DOCUMENT_TITLE_QUERY_LENGTH}
-            aria-label="題名で検索"
-            placeholder="題名で検索"
+            aria-label="タイトルで検索"
+            placeholder="タイトルで検索"
             className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500/60 focus:outline-none"
           />
           <button
@@ -135,10 +136,11 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
           <button
             type="button"
             onClick={() => onSubmitSearch('')}
-            aria-label={`題名「${searchQuery}」の検索を解除`}
-            className="max-w-full truncate rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+            aria-label={`タイトル「${searchQuery}」の検索を解除`}
+            className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
           >
-            題名: {searchQuery} ✕
+            <span className="truncate">タイトル: {searchQuery}</span>
+            <CloseSvg className="size-3 shrink-0" />
           </button>
         </div>
       )}

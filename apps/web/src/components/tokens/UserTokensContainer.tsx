@@ -195,7 +195,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
             APIトークン設定 (PAT)
           </h2>
           <p className="mt-1 text-xs text-neutral-400">
-            CLIツールや外部クライアントからTurnstileボット認証をバイパスしてアクセスするためのトークンです。
+            CLIツールや外部クライアントから接続するためのトークンです。ボット検証(Turnstile)は不要です。
           </p>
         </div>
 
@@ -210,7 +210,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
       </div>
 
       {errorMessage && (
-        <div className="flex flex-col gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-300 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 rounded-xl border border-danger/40 bg-danger/10 p-4 text-xs text-red-300 sm:flex-row sm:items-center sm:justify-between">
           <span>{errorMessage}</span>
           <div className="flex items-center gap-2">
             {isSessionExpired && currentUser ? (

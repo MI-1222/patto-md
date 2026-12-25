@@ -65,6 +65,8 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
   /** 文書の ID ごとに、要求を失敗させる状態コード。 */
   let failingIds: Record<string, number>;
   let reload: ReturnType<typeof vi.spyOn>;
+  /** 描画の後に、一覧を取り直した要求の URL。 */
+  let listLoads: string[];
 
   beforeEach(() => {
     clearTagCandidates();
@@ -73,6 +75,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     vi.mocked(downloadDocumentsArchive).mockReset();
     vi.mocked(saveBlob).mockReset();
     requests = [];
+    listLoads = [];
     failingIds = {};
     window.history.replaceState(null, '', '/documents?mine=1');
     reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
@@ -118,6 +121,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
               )
             : new Response(JSON.stringify({ ok: true }), { status: 200 });
         }
+        if (String(url).includes('limit=12')) listLoads.push(String(url));
         return new Response(JSON.stringify(data), { status: 200 });
       }),
     );
@@ -130,7 +134,14 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
         />,
       );
     });
+    listLoads = [];
   }
+
+  /** ページを読み直さず、一覧を 1 回だけ取り直したことを確かめる。 */
+  const expectRefreshed = () => {
+    expect(reload).not.toHaveBeenCalled();
+    expect(listLoads).toHaveLength(1);
+  };
 
   const checkbox = (id: string) =>
     container.querySelector<HTMLInputElement>(
@@ -249,7 +260,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     expect(bar().textContent).toContain('2 件を選択中');
   });
 
-  it('管理できない文書を含む選択では、整理、再公開、削除を押せず、ダウンロードは押せる。', async () => {
+  it('管理できない文書を含む選択では、整理、延長、削除を押せず、ダウンロードは押せる。', async () => {
     window.history.replaceState(null, '', '/documents');
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678'), item('other1234567')], null);
@@ -262,7 +273,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       '管理できない文書が含まれているため',
     );
     expect(buttonByText('整理', bar())!.disabled).toBe(true);
-    expect(buttonByText('再公開', bar())!.disabled).toBe(true);
+    expect(buttonByText('延長', bar())!.disabled).toBe(true);
     expect(buttonByText('削除', bar())!.disabled).toBe(true);
     expect(buttonByText('ダウンロード (zip)', bar())!.disabled).toBe(false);
   });
@@ -280,10 +291,16 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
 
       expect(requestedIds().sort()).toEqual(['a', 'c']);
       expect(requests.every((r) => r.init?.method === 'DELETE')).toBe(true);
-      expect(reload).toHaveBeenCalledTimes(1);
+      expectRefreshed();
+      // フォルダの件数は、描画のときと変更の後の 2 回取得する。
+      expect(fetchOwnedFolders).toHaveBeenCalledTimes(2);
+      expect(
+        container.querySelector('[data-testid="completion-notice"]')
+          ?.textContent,
+      ).toContain('2 件の文書を削除しました。');
     });
 
-    it('一部が失敗した場合は、失敗した文書を示し、その分だけをやり直せる。', async () => {
+    it('一部が失敗した場合は、失敗した文書を示し、その分だけを再試行できる。', async () => {
       failingIds = { b: 500 };
       await renderList([item('a'), item('b')]);
       await toggle('a');
@@ -294,17 +311,19 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       const alert = dialog().querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('1 件に失敗しました');
       expect(alert?.textContent).toContain('1 件は完了済み');
+      expect(alert?.textContent).toContain('失敗した分だけを再試行できます。');
       expect(alert?.textContent).toContain('「文書 b」');
       expect(reload).not.toHaveBeenCalled();
+      expect(listLoads).toHaveLength(0);
 
       failingIds = {};
       requests = [];
       await act(async () =>
-        buttonByText('失敗した 1 件をやり直す', dialog())!.click(),
+        buttonByText('失敗した 1 件を再試行', dialog())!.click(),
       );
 
       expect(requestedIds()).toEqual(['b']);
-      expect(reload).toHaveBeenCalledTimes(1);
+      expectRefreshed();
     });
 
     it('一部が成功した後に閉じると、一覧を取り直す。何も成功していなければ取り直さない。', async () => {
@@ -317,9 +336,13 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       await act(async () => buttonByText('キャンセル', dialog())!.click());
 
       expect(dialog()).toBeNull();
-      expect(reload).toHaveBeenCalledTimes(1);
+      expectRefreshed();
+      // 一部だけが済んだ場合は、完了を表示しない。
+      expect(
+        container.querySelector('[data-testid="completion-notice"]'),
+      ).toBeNull();
 
-      reload.mockClear();
+      listLoads = [];
       failingIds = { a: 500, b: 500 };
       await toggle('a');
       await act(async () => buttonByText('削除', bar())!.click());
@@ -327,6 +350,34 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       await act(async () => buttonByText('キャンセル', dialog())!.click());
 
       expect(reload).not.toHaveBeenCalled();
+      expect(listLoads).toHaveLength(0);
+    });
+
+    it('一部が成功した後の取り直しに失敗した場合は、変更前の行を出さない。', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      failingIds = { b: 500 };
+      await renderList([item('a'), item('b')]);
+      await toggle('a');
+      await toggle('b');
+      const respond = vi.mocked(fetch);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, init?: RequestInit) =>
+          init?.method === 'DELETE'
+            ? respond(url, init)
+            : Response.json(
+                { error: { message: '取得失敗' } },
+                { status: 500 },
+              ),
+        ),
+      );
+
+      await act(async () => buttonByText('削除', bar())!.click());
+      await act(async () => buttonByText('2 件を削除する', dialog())!.click());
+      await act(async () => buttonByText('キャンセル', dialog())!.click());
+
+      expect(container.textContent).toContain('取得失敗');
+      expect(container.querySelectorAll('article')).toHaveLength(0);
     });
 
     describe('ページが空になるとき', () => {
@@ -334,7 +385,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       const currentPageParam = () =>
         new URLSearchParams(window.location.search).get('page');
 
-      it('2 ページ目の文書をすべて削除したら、1 ページ前の URL にして再読み込みする。', async () => {
+      it('2 ページ目の文書をすべて削除したら、1 ページ前の URL にして取り直す。', async () => {
         window.history.replaceState(null, '', '/documents?mine=1&page=2');
         await renderList([item('a'), item('b')], USER, 2);
         await act(async () => buttonByText('このページをすべて選択')!.click());
@@ -343,7 +394,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
           buttonByText('2 件を削除する', dialog())!.click(),
         );
 
-        expect(reload).toHaveBeenCalledTimes(1);
+        expectRefreshed();
         expect(currentPageParam()).toBeNull();
         expect(new URLSearchParams(window.location.search).get('mine')).toBe(
           '1',
@@ -359,7 +410,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
           buttonByText('1 件を削除する', dialog())!.click(),
         );
 
-        expect(reload).toHaveBeenCalledTimes(1);
+        expectRefreshed();
         expect(currentPageParam()).toBe('2');
       });
 
@@ -376,10 +427,10 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
 
         failingIds = {};
         await act(async () =>
-          buttonByText('失敗した 1 件をやり直す', dialog())!.click(),
+          buttonByText('失敗した 1 件を再試行', dialog())!.click(),
         );
 
-        expect(reload).toHaveBeenCalledTimes(1);
+        expectRefreshed();
         expect(currentPageParam()).toBeNull();
       });
     });
@@ -402,17 +453,15 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     });
   });
 
-  describe('再公開', () => {
-    it('選んだ文書すべてを、同じ期間で再公開する。', async () => {
+  describe('延長', () => {
+    it('選んだ文書すべてを、同じ期間で延長する。', async () => {
       await renderList([item('a'), item('b')]);
       await toggle('a');
       await toggle('b');
 
-      await act(async () => buttonByText('再公開', bar())!.click());
-      expect(dialog().textContent).toContain('2 件の文書を再公開');
-      await act(async () =>
-        buttonByText('2 件を再公開する', dialog())!.click(),
-      );
+      await act(async () => buttonByText('延長', bar())!.click());
+      expect(dialog().textContent).toContain('2 件の文書の期限を延長');
+      await act(async () => buttonByText('2 件を延長する', dialog())!.click());
 
       expect(requestedIds().sort()).toEqual(['a', 'b']);
       for (const request of requests) {
@@ -422,7 +471,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
           JSON.stringify({ expiration: 'never' }),
         );
       }
-      expect(reload).toHaveBeenCalledTimes(1);
+      expectRefreshed();
     });
 
     it('公開一覧では、所有者がいると分からないため「無期限」を選べない。', async () => {
@@ -430,7 +479,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
       await renderList([item('mine12345678')], null);
       await toggle('mine12345678');
-      await act(async () => buttonByText('再公開', bar())!.click());
+      await act(async () => buttonByText('延長', bar())!.click());
 
       expect(dialog().querySelector('input[value="never"]')).toBeNull();
       // 無期限の文書を縮めないため、選べる最も長い 30 日間が既定になる。
@@ -445,7 +494,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       await renderList([item('a', { expiresAt: farFuture }), item('b')]);
       await toggle('a');
       await toggle('b');
-      await act(async () => buttonByText('再公開', bar())!.click());
+      await act(async () => buttonByText('延長', bar())!.click());
 
       const sevenDays = dialog().querySelector<HTMLInputElement>(
         'input[value="7days"]',
@@ -507,7 +556,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       expect(bodyOf('a')).toEqual({ tags: ['メモ', '運用'] });
       expect(bodyOf('b')).toEqual({ tags: ['運用'] });
       expect(bodyOf('c')).toEqual({ tags: ['設計', '運用'] });
-      expect(reload).toHaveBeenCalledTimes(1);
+      expectRefreshed();
     });
 
     it('外すタグの入力欄に、選んだ文書に付いているタグを、通信せずに候補として出す。', async () => {
@@ -651,9 +700,21 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
         'pointer-coarse:min-h-11',
         'pointer-coarse:min-w-11',
       ]) {
-        expect(buttonByText('✕')!.classList.contains(name)).toBe(true);
+        expect(
+          container
+            .querySelector<HTMLButtonElement>(
+              'button[aria-label="案内を閉じる"]',
+            )!
+            .classList.contains(name),
+        ).toBe(true);
       }
-      await act(async () => buttonByText('✕')!.click());
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="案内を閉じる"]',
+          )!
+          .click(),
+      );
       expect(container.querySelector('[role="alert"]')).toBeNull();
     });
   });

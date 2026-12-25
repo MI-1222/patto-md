@@ -18,7 +18,7 @@ import { KeyIcon } from '../svg';
 /** 手動入力の画面へ戻した理由や、確認の失敗の案内。 */
 const NOTICE_MESSAGES: Record<EditAuthorizationNotice, string> = {
   tokenDiscarded:
-    '保存済みの編集トークンが無効だったため、破棄しました。有効なトークンを入力してください。',
+    '保存済みのトークンが無効だったため、破棄しました。有効なトークンを入力してください。',
   sessionRejected:
     'ログイン中のアカウントでは、この文書を編集できませんでした。ログインし直すか、有効なトークンを入力してください。',
   ownershipCheckFailed:
@@ -141,16 +141,15 @@ export function ManualTokenGate({
       </div>
 
       <p className="mt-4 text-sm leading-relaxed text-neutral-300">
-        このドキュメントを編集するには、編集権限（<code>edit</code> または{' '}
-        <code>modify</code> トークン）が必要です。
-        別のブラウザで公開した場合は、発行された管理URLからアクセスするか、トークンを手動で入力してください。
+        この文書を編集するには、編集用トークンか本文更新用トークンが必要です。
+        別のブラウザで公開した場合は、管理用URLから開くか、トークンを手動で入力してください。
       </p>
 
       {notice && (
         <p
           id={MANUAL_TOKEN_NOTICE_ID}
           role="alert"
-          className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/40 p-3 text-sm leading-relaxed text-rose-300"
+          className="mt-4 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm leading-relaxed text-red-300"
         >
           {NOTICE_MESSAGES[notice]}
         </p>
@@ -182,7 +181,7 @@ export function ManualTokenGate({
           className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
         />
         {errorMessage && (
-          <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-rose-400">
+          <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-red-400">
             {errorMessage}
           </p>
         )}

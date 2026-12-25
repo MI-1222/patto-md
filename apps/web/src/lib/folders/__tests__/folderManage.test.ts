@@ -140,7 +140,7 @@ describe('選べない理由の文言(`describeParentOptionReason`)', () => {
   it('理由ごとの文言を返す。', () => {
     expect(describeParentOptionReason('self')).toBe('自分自身は選べません');
     expect(describeParentOptionReason('descendant')).toBe(
-      '自分の子孫の下へは移動できません',
+      '自分の下の階層へは移動できません',
     );
     expect(describeParentOptionReason('depth')).toBe(
       `深さの上限 (${MAX_FOLDER_DEPTH} 段) を超えます`,
@@ -519,7 +519,7 @@ describe('移動の見込みの説明(`describeMovePlan`)', () => {
 
   it('循環、深さ、見つからない、のそれぞれで、実行できない誤りを返す。', () => {
     const expected = {
-      cycle: '自分自身と、自分の子孫の下へは移動できません。',
+      cycle: '自分自身と、自分の下の階層へは移動できません。',
       depth: '移動すると、深さの上限 (10 段) を超えます。',
       missing: '移動するフォルダか、移動先のフォルダが見つかりません。',
     } as const;

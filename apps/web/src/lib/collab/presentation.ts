@@ -191,7 +191,7 @@ export function describeSave(
       case 'invalid':
         return {
           tone: 'err',
-          text: '保存できません: 題名または概要が不正です',
+          text: '保存できません: タイトルまたは概要が不正です',
         };
       default:
         return { tone: 'err', text: '保存に失敗しました。自動で再試行します' };

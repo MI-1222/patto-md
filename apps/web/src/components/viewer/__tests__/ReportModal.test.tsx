@@ -79,7 +79,7 @@ describe('ReportModal 通報モーダル', () => {
 
     const labelledById = dialog?.getAttribute('aria-labelledby') ?? '';
     const titleElement = document.getElementById(labelledById);
-    expect(titleElement?.textContent).toBe('ドキュメントの通報');
+    expect(titleElement?.textContent).toBe('文書の通報');
     expect(dialog?.contains(titleElement)).toBe(true);
 
     const detailsLabel = Array.from(

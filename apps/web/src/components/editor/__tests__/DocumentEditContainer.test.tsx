@@ -171,7 +171,9 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     });
 
     expect(container.querySelector('#markdown-editor-textarea')).toBeNull();
-    expect(container.textContent).toContain('編集トークンが無効');
+    expect(container.textContent).toContain(
+      '保存済みのトークンが無効だったため',
+    );
     expect(container.textContent).not.toContain('更新を保存');
   });
 
@@ -969,6 +971,13 @@ describe('DocumentEditContainer 保護文書の編集', () => {
       container.querySelectorAll<HTMLElement>('div'),
     ).find((element) => element.style.transform.startsWith('scaleX('));
     expect(progressFill).toBeDefined();
+    const bar = progressFill!.closest('[role="progressbar"]');
+    expect(bar?.getAttribute('aria-label')).toBe('更新の進捗');
+    expect(bar?.getAttribute('aria-valuemin')).toBe('0');
+    expect(bar?.getAttribute('aria-valuemax')).toBe('100');
+    expect(progressFill!.style.transform).toBe(
+      `scaleX(${Number(bar?.getAttribute('aria-valuenow')) / 100})`,
+    );
     expect(Array.from(progressFill!.classList)).toEqual(
       expect.arrayContaining([
         'transition-transform',
@@ -1032,7 +1041,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
         status: 404,
         headers: new Headers(),
         json: async () => ({
-          error: { message: 'ドキュメントが見つかりません。' },
+          error: { message: '文書が見つかりません。' },
         }),
       } as unknown as Response),
     );
@@ -1049,7 +1058,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     });
 
     expect(container.querySelector('#markdown-editor-textarea')).toBeNull();
-    expect(container.textContent).toContain('ドキュメントが見つかりません。');
+    expect(container.textContent).toContain('文書が見つかりません。');
   });
 
   it('トークンを手動入力して適用した後に、再取得した本文と添付で編集画面を開く。', async () => {

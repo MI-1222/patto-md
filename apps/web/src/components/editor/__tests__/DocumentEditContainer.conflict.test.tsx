@@ -54,10 +54,10 @@ vi.mock('../../turnstile', async () => {
             data-turnstile-stub
             onClick={() => onSuccess(`token-${++turnstile.tokenCount.value}`)}
           >
-            検証
+            成功の代役
           </button>
           <button type="button" onClick={onError}>
-            検証を失敗させる
+            失敗の代役
           </button>
         </>
       );
@@ -385,7 +385,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await rejectFirstSaveAsModified();
     expect(
       container.querySelector('[data-title-notice]')?.textContent,
-    ).toContain('最新の題名に更新');
+    ).toContain('最新のタイトルに更新');
 
     await clickButton('統合した本文を編集欄へ取り込む');
 
@@ -538,7 +538,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
 
   it('保存の開始時に Turnstile をリセットし、使ったトークンを再び送らないことに成功。', async () => {
     await renderContainer(baseDocument, 'site-key');
-    await clickButton('検証');
+    await clickButton('成功の代役');
     turnstile.resetCount.value = 0;
 
     await rejectFirstSaveAsModified();
@@ -548,24 +548,24 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
       vi.mocked(executeUpdatePipeline).mock.calls[0][0].turnstileToken,
     ).toBe(`token-${turnstile.tokenCount.value}`);
     await clickButton('閉じる');
-    await clickButton('検証');
+    await clickButton('成功の代役');
     await clickButton('更新を保存');
     expect(lastUpdateParams().turnstileToken).toBe(
       `token-${turnstile.tokenCount.value}`,
     );
   });
 
-  it('ボット検証のトークンが届くまで、保存のボタンを無効にして「認証中...」を表示することに成功。', async () => {
+  it('ボット検証のトークンが届くまで、保存のボタンを無効にして「検証中...」を表示することに成功。', async () => {
     await renderContainer(baseDocument, 'site-key');
     const saveButton = () =>
       Array.from(container.querySelectorAll('button')).find((button) =>
-        /更新を保存|認証中/.test(button.textContent ?? ''),
+        /更新を保存|検証中/.test(button.textContent ?? ''),
       )!;
 
     expect(saveButton().disabled).toBe(true);
-    expect(saveButton().textContent).toContain('認証中...');
+    expect(saveButton().textContent).toContain('検証中...');
 
-    await clickButton('検証');
+    await clickButton('成功の代役');
 
     expect(saveButton().disabled).toBe(false);
     expect(saveButton().textContent).toContain('更新を保存');
@@ -574,22 +574,22 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
   it('ボット検証に失敗したら、保存のボタンの近くで知らせ、スピナーを止めることに成功。', async () => {
     await renderContainer(baseDocument, 'site-key');
 
-    await clickButton('検証を失敗させる');
+    await clickButton('失敗の代役');
 
-    expect(container.textContent).toContain('認証できません');
-    expect(container.textContent).not.toContain('認証中...');
+    expect(container.textContent).toContain('検証できません');
+    expect(container.textContent).not.toContain('検証中...');
     expect(container.textContent).toContain(
       '画面の下の欄から再試行してください。',
     );
     const mainButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === '認証できません',
+      (button) => button.textContent === '検証できません',
     );
     expect(mainButton?.disabled).toBe(true);
 
-    await clickButton('検証');
+    await clickButton('成功の代役');
 
     expect(container.textContent).toContain('更新を保存');
-    expect(container.textContent).not.toContain('認証できません');
+    expect(container.textContent).not.toContain('検証できません');
   });
 
   it('開始と終了の行だけを消して、区切りの行が残った本文は、保存を止めることに成功。', async () => {

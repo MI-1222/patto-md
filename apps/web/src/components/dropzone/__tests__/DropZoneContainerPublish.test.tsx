@@ -104,13 +104,13 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
   async function findPublishButton() {
     await vi.waitFor(() => {
       const button = Array.from(container.querySelectorAll('button')).find(
-        (candidate) => candidate.textContent?.includes('Web公開する'),
+        (candidate) => candidate.textContent === '公開する',
       );
       expect(button).toBeDefined();
       expect(button!.disabled).toBe(false);
     });
-    return Array.from(container.querySelectorAll('button')).find((candidate) =>
-      candidate.textContent?.includes('Web公開する'),
+    return Array.from(container.querySelectorAll('button')).find(
+      (candidate) => candidate.textContent === '公開する',
     )!;
   }
 
@@ -309,7 +309,7 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
     await typeTags('-古い');
 
     const button = Array.from(container.querySelectorAll('button')).find(
-      (candidate) => candidate.textContent?.includes('Web公開する'),
+      (candidate) => candidate.textContent?.includes('公開する'),
     );
     expect(button?.disabled).toBe(true);
     expect(container.textContent).toContain('使えないタグがあります');
@@ -346,7 +346,7 @@ describe('DropZoneContainer 公開の処理への投稿先の受け渡し', () =
       'ファイルエラーを解消してください。',
     );
     const button = Array.from(container.querySelectorAll('button')).find(
-      (candidate) => candidate.textContent?.includes('Web公開する'),
+      (candidate) => candidate.textContent?.includes('公開する'),
     );
     expect(button?.disabled).toBe(true);
   });

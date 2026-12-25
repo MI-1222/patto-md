@@ -24,7 +24,7 @@ export const CLI_VERSION: string = packageVersion;
  */
 function applyPublishOptions(command: Command): Command {
   return command
-    .option('-t, --title <title>', 'ドキュメントタイトル')
+    .option('-t, --title <title>', '文書のタイトル')
     .option(
       '-e, --expiration <preset>',
       '有効期限(1day, 7days, 30days, never)',

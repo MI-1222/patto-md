@@ -117,6 +117,22 @@ describe('listDataReducer', () => {
     expect(after).toEqual({ ...BEFORE, unclaimedDocs: documents });
   });
 
+  it('変更の後は、取得した結果を、どの絞り込みとも一致しない古い結果にすることに成功。', () => {
+    const after = listDataReducer(
+      {
+        ...BEFORE,
+        results: { all: { key: 'all-key', data: PAGE_ONE }, mine: null },
+      },
+      { type: 'invalidated' },
+    );
+
+    expect(after.results).toEqual({
+      all: { key: '', data: PAGE_ONE },
+      mine: null,
+    });
+    expect(makeListKey('', NO_FOLDER_SCOPE)).not.toBe('');
+  });
+
   it('失敗では、理由を持ち、前の結果を残すことに成功。', () => {
     const after = listDataReducer(BEFORE, {
       type: 'failed',

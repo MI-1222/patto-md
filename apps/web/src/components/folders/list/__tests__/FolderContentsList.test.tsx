@@ -198,7 +198,7 @@ describe('フォルダの中身の一覧 (`FolderContentsList`)', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       '取得に失敗しました。',
     );
-    act(() => button('もう一度読み込む')?.click());
+    act(() => button('再試行')?.click());
     expect(props.onRetry).toHaveBeenCalledTimes(1);
   });
 
@@ -236,7 +236,7 @@ describe('フォルダの中身の一覧 (`FolderContentsList`)', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       '続きを取れません。',
     );
-    expect(button('もう一度読み込む')).toBeDefined();
+    expect(button('再試行')).toBeDefined();
   });
 
   it('最初のページが読み込めていないときは、続きのボタンを出さない。', () => {

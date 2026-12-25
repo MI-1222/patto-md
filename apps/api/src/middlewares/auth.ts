@@ -87,7 +87,7 @@ async function parseDocumentAuthRequest(
 
   const id = c.req.param('id');
   if (!id || !SLUG_PATTERN.test(id)) {
-    return authFailure(c, '無効なドキュメント識別子です。', 400);
+    return authFailure(c, '無効な文書識別子です。', 400);
   }
 
   const currentUser = !token ? await resolveSessionUser(c) : null;
@@ -150,7 +150,7 @@ async function loadAuthDocument(
   }
 
   if (!doc || doc.status === 'deleted') {
-    return authFailure(c, 'ドキュメントが見つかりません。', 404);
+    return authFailure(c, '文書が見つかりません。', 404);
   }
 
   return { ok: true, value: doc };
@@ -185,7 +185,7 @@ async function matchPatToken(
     if (!patUser.scopes.includes('documents:write')) {
       return authFailure(
         c,
-        '操作に必要な権限(スコープ: documents:write)がありません。',
+        '操作に必要な権限(documents:write)がありません。',
         403,
       );
     }
@@ -194,7 +194,7 @@ async function matchPatToken(
     if (!patUser.scopes.includes(neededScope)) {
       return authFailure(
         c,
-        `操作に必要な権限(スコープ: ${neededScope})がありません。`,
+        `操作に必要な権限(${neededScope})がありません。`,
         403,
       );
     }

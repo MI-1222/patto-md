@@ -1,7 +1,7 @@
 ---
 /**
  * 全画面共通ヘッダーコンポーネント。
- * アプリケーションのロゴ、公開一覧・マイ文書・設定へのリンク、リポジトリのリンクを表示する。
+ * アプリケーションのロゴ、公開文書・マイ文書・設定へのリンク、リポジトリのリンクを表示する。
  */
 import { BrandLogoSvg } from '../svg/BrandLogo';
 import GitHubIconSvg from '../svg/GitHubIcon.astro';
@@ -55,7 +55,7 @@ const navLinkClass =
         aria-current={isDocumentsActive && !isMineActive ? 'page' : undefined}
         class:list={navLinkClass}
       >
-        公開一覧
+        公開文書
       </a>
       <a
         href="/documents?mine=1"

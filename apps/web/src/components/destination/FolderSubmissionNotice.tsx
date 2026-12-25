@@ -26,7 +26,7 @@ export const FolderSubmissionNotice: FC<FolderSubmissionNoticeProps> = ({
   return (
     <aside
       aria-label="このフォルダへの投稿"
-      className="rounded-lg border border-emerald-800/60 bg-emerald-950/20 p-3 text-xs leading-relaxed text-neutral-300"
+      className="rounded-lg border border-success/40 bg-success/10 p-3 text-xs leading-relaxed text-neutral-300"
     >
       <p className="font-medium text-emerald-300">投稿を受け付けています</p>
       <p className="mt-1 text-neutral-400">

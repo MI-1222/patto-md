@@ -159,7 +159,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     expect(byValue('m').textContent).toContain('自分自身は選べません');
     expect(byValue('m1').disabled).toBe(true);
     expect(byValue('m1').textContent).toContain(
-      '自分の子孫の下へは移動できません',
+      '自分の下の階層へは移動できません',
     );
     expect(byValue('top').disabled).toBe(false);
   });
@@ -395,7 +395,10 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     });
     await clickBackdrop();
     expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(button('✕').disabled).toBe(true);
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!
+        .disabled,
+    ).toBe(true);
   });
 
   it('移動に失敗すると、理由を出し、移動先を保って、もう一度実行できる。', async () => {
@@ -424,7 +427,7 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
       'フォルダ一覧の取得に失敗しました。',
     );
     expect(button('移動').disabled).toBe(true);
-    await act(async () => button('もう一度読み込む').click());
+    await act(async () => button('再試行').click());
     expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('p');
   });
 
