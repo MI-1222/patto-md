@@ -138,3 +138,9 @@ export const RATE_LIMIT_PROFILE_UPDATE_LIMIT = 10;
 
 /** 表示名の更新APIのレートリミットウィンドウ秒数(1分)。 */
 export const RATE_LIMIT_PROFILE_UPDATE_WINDOW_SECONDS = 60;
+
+/** MCP の OAuth クライアント発行APIのレートリミット上限(1分あたりの最大リクエスト数、ユーザー単位)。 */
+export const RATE_LIMIT_MCP_OAUTH_CLIENT_CREATE_LIMIT = 5;
+
+/** MCP の OAuth クライアント発行APIのレートリミットウィンドウ秒数(1分)。 */
+export const RATE_LIMIT_MCP_OAUTH_CLIENT_CREATE_WINDOW_SECONDS = 60;

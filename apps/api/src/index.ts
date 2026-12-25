@@ -10,6 +10,7 @@ import { assetsRouter } from './routes/assets.ts';
 import { authRouter } from './routes/auth.ts';
 import { userProfileRouter } from './routes/user-profile.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
+import { userOAuthClientsRouter } from './routes/user-oauth-clients.ts';
 import { mcpRouter } from './routes/mcp.ts';
 import { configRouter } from './routes/config.ts';
 import { resolveAllowedOrigin } from './lib/http/cors.ts';
@@ -122,6 +123,9 @@ app.route('/api/auth', authRouter);
 
 /** PAT管理関連APIサブルーターのマウント。 */
 app.route('/api/user/tokens', userTokensRouter);
+
+/** MCP の OAuth クライアントの管理APIサブルーターのマウント。 */
+app.route('/api/user/oauth-clients', userOAuthClientsRouter);
 
 /** ユーザーのプロフィール (表示名) 関連APIサブルーターのマウント。 */
 app.route('/api/user/profile', userProfileRouter);
