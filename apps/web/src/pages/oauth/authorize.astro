@@ -1,0 +1,28 @@
+---
+/**
+ * MCP の OAuth の同意の画面。
+ *
+ * ビルドで静的な HTML にし、Worker を通さずに返す。
+ * 認可の要求は、URL のクエリからブラウザだけで読み、React Island が API で検証する。
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getApiBaseUrl } from '../../lib/api';
+import { McpConsentContainer } from '../../components/mcpConsent/McpConsentContainer';
+
+export const prerender = true;
+
+/** ページタイトル。 */
+const pageTitle = 'アプリの接続 - patto-md';
+/** ページのメタディスクリプション。 */
+const description =
+  'patto-mdの文書を操作するアプリの接続を、許可または拒否する画面です。';
+---
+
+<BaseLayout title={pageTitle} description={description} noindex>
+  <div class="mx-auto max-w-md px-4 py-8 sm:py-12">
+    <McpConsentContainer client:only="react" apiBaseUrl={getApiBaseUrl()} />
+    <noscript>
+      <p class="text-sm text-fg">この画面の表示には JavaScript が必要です。</p>
+    </noscript>
+  </div>
+</BaseLayout>
