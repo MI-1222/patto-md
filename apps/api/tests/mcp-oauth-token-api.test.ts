@@ -864,3 +864,291 @@ describe('回数の制限', () => {
     );
   });
 });
+
+/** 1 日のミリ秒数。 */
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** リフレッシュトークンの期限 (90 日) のミリ秒数。 */
+const REFRESH_LIFETIME_MS = 90 * DAY_MS;
+
+describe('リフレッシュトークンによる再取得', () => {
+  /** 認可コードを交換して、許可とリフレッシュトークンを用意する。 */
+  async function createGrantedContext(options: SqliteD1Options = {}) {
+    const context = await createContext(options);
+    await context.insertCode(CODE);
+    const issued = (await (await context.exchange()).json()) as TokenBody;
+
+    /** 再取得の要求を送る。 */
+    const refresh = (overrides: Record<string, string | null> = {}) =>
+      context.post(
+        Object.fromEntries(
+          Object.entries({
+            grant_type: 'refresh_token',
+            client_id: context.clientId,
+            client_secret: CLIENT_SECRET,
+            refresh_token: issued.refresh_token,
+            resource: `${API_ORIGIN}/api/mcp`,
+            ...overrides,
+          }).filter((entry): entry is [string, string] => entry[1] !== null),
+        ),
+      );
+
+    /** 許可の期限を、直接書き換える。 */
+    const setExpiresAt = (offsetMs: number) =>
+      context.sqlite
+        .prepare('UPDATE oauth_grants SET expires_at = ?')
+        .run(isoFromNow(offsetMs));
+
+    const expiresAt = () => context.rows('oauth_grants')[0]?.expires_at;
+
+    return { ...context, issued, refresh, setExpiresAt, expiresAt };
+  }
+
+  test('同じリフレッシュトークンと、新しいアクセストークンの取得に成功。', async () => {
+    const context = await createGrantedContext();
+    const [before] = context.rows('oauth_grants');
+
+    const response = await context.refresh();
+
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    const body = (await response.json()) as TokenBody;
+    assert.equal(body.refresh_token, context.issued.refresh_token);
+    assert.equal(body.token_type, 'Bearer');
+    assert.equal(body.expires_in, 900);
+    assert.equal(body.scope, 'documents:read documents:write');
+    assert.deepEqual(
+      await verifyMcpAccessToken(body.access_token, JWT_SECRET),
+      {
+        userId: 'github:owner',
+        clientId: context.clientId,
+        grantId: before!.id,
+      },
+    );
+    assert.deepEqual(context.rows('oauth_grants'), [before]);
+  });
+
+  /**
+   * 期限の残りごとの、再取得の結果と期限の書き込み。
+   *
+   * | 許可の状態 | 応答 | 期限 |
+   * | :--- | :--- | :--- |
+   * | 前回の書き込みから 1 日未満 | 成功 | 書き込まない |
+   * | 前回の書き込みから 1 日ちょうど以上 | 成功 | 90 日後へ延ばす |
+   * | 期限の直前 | 成功 | 90 日後へ延ばす |
+   * | 期限ちょうど、期限切れ | invalid_grant | 変えない |
+   */
+  const states = [
+    {
+      state: '前回の書き込みの直後',
+      remaining: REFRESH_LIFETIME_MS,
+      status: 200,
+      next: REFRESH_LIFETIME_MS,
+    },
+    {
+      state: '前回の書き込みから 1 日の直前',
+      remaining: REFRESH_LIFETIME_MS - DAY_MS + 1,
+      status: 200,
+      next: REFRESH_LIFETIME_MS - DAY_MS + 1,
+    },
+    {
+      state: '前回の書き込みから 1 日ちょうど',
+      remaining: REFRESH_LIFETIME_MS - DAY_MS,
+      status: 200,
+      next: REFRESH_LIFETIME_MS,
+    },
+    {
+      state: '期限の直前',
+      remaining: 1,
+      status: 200,
+      next: REFRESH_LIFETIME_MS,
+    },
+    { state: '期限ちょうど', remaining: 0, status: 400, next: 0 },
+    { state: '期限切れ', remaining: -1, status: 400, next: -1 },
+  ];
+
+  for (const { state, remaining, status, next } of states) {
+    test(`${state}の再取得の結果と期限の確認に成功。`, async () => {
+      const context = await createGrantedContext();
+      context.setExpiresAt(remaining);
+      const writes: string[] = [];
+      context.hooks.onQuery = (query) => {
+        if (/^\s*(INSERT|UPDATE|DELETE)/i.test(query)) {
+          writes.push(query);
+        }
+      };
+
+      const response = await context.refresh();
+
+      assert.equal(response.status, status);
+      if (status !== 200) {
+        assert.equal(await oauthErrorOf(response), 'invalid_grant');
+      }
+      assert.equal(context.expiresAt(), isoFromNow(next));
+      // 期限を延ばさない再取得は、D1 に書き込まない。
+      assert.equal(writes.length, next === remaining ? 0 : 1);
+    });
+  }
+
+  test('読み取りの後に延ばされた期限を、書き直さないことに成功。', async () => {
+    const context = await createGrantedContext();
+    context.setExpiresAt(DAY_MS);
+    // 並行する再取得が、先に期限を書き込んだ状態。
+    const extendedByOther = REFRESH_LIFETIME_MS - 1000;
+    context.hooks.onQuery = (query) => {
+      if (query.trimStart().startsWith('UPDATE oauth_grants')) {
+        context.setExpiresAt(extendedByOther);
+      }
+    };
+
+    assert.equal((await context.refresh()).status, 200);
+
+    assert.equal(context.expiresAt(), isoFromNow(extendedByOther));
+  });
+
+  test('使った許可の期限だけを延ばすことに成功。', async () => {
+    const context = await createGrantedContext();
+    context.setExpiresAt(DAY_MS);
+    await context.insertGrant('unused', { expiresAt: isoFromNow(DAY_MS) });
+
+    assert.equal((await context.refresh()).status, 200);
+
+    assert.deepEqual(
+      context
+        .rows('oauth_grants')
+        .map((row) => row.expires_at)
+        .sort(),
+      [isoFromNow(DAY_MS), isoFromNow(REFRESH_LIFETIME_MS)],
+    );
+  });
+
+  test('時刻が進んだ後の、新しいアクセストークンの取得に成功。', async (t) => {
+    const context = await createGrantedContext();
+    t.mock.method(Date, 'now', () => NOW_MS + 901_000);
+
+    const body = (await (await context.refresh()).json()) as TokenBody;
+
+    assert.equal(
+      await verifyMcpAccessToken(context.issued.access_token, JWT_SECRET),
+      null,
+    );
+    assert.ok(await verifyMcpAccessToken(body.access_token, JWT_SECRET));
+  });
+
+  test('期限の書き込みの失敗でも、再取得できることに成功。', async (t) => {
+    t.mock.method(console, 'error', () => undefined);
+    const context = await createGrantedContext();
+    context.setExpiresAt(DAY_MS);
+    let attempted = 0;
+    context.hooks.onQuery = (query) => {
+      if (query.trimStart().startsWith('UPDATE oauth_grants')) {
+        attempted += 1;
+        throw new Error('D1 の失敗: テストで注入');
+      }
+    };
+
+    assert.equal((await context.refresh()).status, 200);
+    assert.equal(attempted, 1);
+  });
+
+  const resources = [
+    ['resource を省いた', null],
+    ['MCP の別名のパスを指す', `${API_ORIGIN}/mcp`],
+  ] as const;
+
+  for (const [label, resource] of resources) {
+    test(`${label}再取得に成功。`, async () => {
+      const context = await createGrantedContext();
+
+      assert.equal((await context.refresh({ resource })).status, 200);
+    });
+  }
+
+  test('許可の参照の D1 の失敗で、server_error を返すことに成功。', async (t) => {
+    t.mock.method(console, 'error', () => undefined);
+    const context = await createGrantedContext();
+    context.hooks.onQuery = (query) => {
+      if (query.includes('FROM oauth_grants')) {
+        throw new Error('D1 の失敗: テストで注入');
+      }
+    };
+
+    const response = await context.refresh();
+
+    assert.equal(response.status, 500);
+    assert.equal(await oauthErrorOf(response), 'server_error');
+  });
+
+  const failures = [
+    ['リフレッシュトークンが無い', { refresh_token: null }, 'invalid_request'],
+    ['知らないリフレッシュトークンの', { refresh_token: 'x' }, 'invalid_grant'],
+    [
+      '許可に無い権限を指定した',
+      { scope: 'documents:read documents:delete' },
+      'invalid_scope',
+    ],
+    [
+      'resource が別のオリジンを指す',
+      { resource: 'https://other.example.test/api/mcp' },
+      'invalid_target',
+    ],
+  ] as const;
+
+  for (const [label, overrides, error] of failures) {
+    test(`${label}再取得の拒否に成功。`, async () => {
+      const context = await createGrantedContext();
+      context.setExpiresAt(DAY_MS);
+
+      const response = await context.refresh(overrides);
+
+      assert.equal(response.status, 400);
+      assert.equal(await oauthErrorOf(response), error);
+      // 拒否した要求は、期限を延ばさない。
+      assert.equal(context.expiresAt(), isoFromNow(DAY_MS));
+    });
+  }
+
+  test('ほかのクライアントによる再取得の拒否に成功。', async () => {
+    const context = await createGrantedContext();
+
+    const response = await context.refresh({
+      client_id: context.otherClientId,
+    });
+
+    assert.equal(response.status, 400);
+    assert.equal(await oauthErrorOf(response), 'invalid_grant');
+    assert.equal(context.rows('oauth_grants').length, 1);
+  });
+
+  test('権限の一部を指定した再取得で、許可の権限を返すことに成功。', async () => {
+    const context = await createGrantedContext();
+
+    const response = await context.refresh({ scope: 'documents:read' });
+
+    const body = (await response.json()) as TokenBody;
+    assert.equal(body.scope, 'documents:read documents:write');
+  });
+
+  test('許可を取り消した後の再取得の拒否に成功。', async () => {
+    const context = await createGrantedContext();
+    // 同じコードの再利用で、許可を取り消す。
+    await context.exchange();
+
+    const response = await context.refresh();
+
+    assert.equal(response.status, 400);
+    assert.equal(await oauthErrorOf(response), 'invalid_grant');
+  });
+
+  test('クライアントの削除の後の再取得の拒否に成功。', async () => {
+    const context = await createGrantedContext();
+    context.sqlite
+      .prepare('DELETE FROM oauth_clients WHERE id = ?')
+      .run(context.clientId);
+    assert.equal(context.rows('oauth_grants').length, 0);
+
+    const response = await context.refresh();
+
+    assert.equal(response.status, 401);
+    assert.equal(await oauthErrorOf(response), 'invalid_client');
+  });
+});

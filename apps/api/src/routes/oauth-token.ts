@@ -46,6 +46,53 @@ interface AuthorizationCodeRow {
   used_at: string | null;
 }
 
+/** 許可の行のうち、再取得に使う列。 */
+interface GrantRow {
+  id: string;
+  user_id: string;
+  scopes: string;
+  expires_at: string;
+}
+
+/** リフレッシュトークンの期限を書き直す最短の間隔 (秒)。再取得のたびに D1 へ書き込まないようにする。 */
+const REFRESH_EXTENSION_INTERVAL_SECONDS = 24 * 60 * 60;
+
+/** 応答の組み立てに使う、発行先の許可。 */
+interface IssuedGrant {
+  userId: string;
+  clientId: string;
+  grantId: string;
+  refreshToken: string;
+  scopes: string[];
+}
+
+/**
+ * 許可に対するアクセストークンを発行して、トークンの応答を返す。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param secret - アクセストークンの署名の元になる鍵。
+ * @param grant - 発行先の許可。
+ * @returns トークンの応答。
+ */
+async function respondTokens(
+  c: Context<AppEnv>,
+  secret: string,
+  grant: IssuedGrant,
+): Promise<Response> {
+  const { userId, clientId, grantId } = grant;
+  const responsePayload: TokenResponse = {
+    access_token: await createMcpAccessToken(
+      { userId, clientId, grantId },
+      secret,
+    ),
+    token_type: 'Bearer',
+    expires_in: MCP_OAUTH_ACCESS_TOKEN_EXPIRATION_SECONDS,
+    refresh_token: grant.refreshToken,
+    scope: grant.scopes.join(' '),
+  };
+  return c.json(responsePayload, 200);
+}
+
 /**
  * 認可コードから発行した許可を取り消す。コードが再び使われた場合に呼ぶ。
  *
@@ -174,17 +221,101 @@ async function exchangeAuthorizationCode(
     return respondOAuthError(c, 'invalid_grant');
   }
 
-  const responsePayload: TokenResponse = {
-    access_token: await createMcpAccessToken(
-      { userId: row.user_id, clientId, grantId },
-      secret,
-    ),
-    token_type: 'Bearer',
-    expires_in: MCP_OAUTH_ACCESS_TOKEN_EXPIRATION_SECONDS,
-    refresh_token: refreshToken,
-    scope: scopes.join(' '),
-  };
-  return c.json(responsePayload, 200);
+  return respondTokens(c, secret, {
+    userId: row.user_id,
+    clientId,
+    grantId,
+    refreshToken,
+    scopes,
+  });
+}
+
+/**
+ * 使われた許可の期限を延ばす。前回の書き込みから 1 日未満の場合は書き込まない。
+ *
+ * 書き込みを間引くため、最後の利用から期限までは、90 日より最大で 1 日短くなる。
+ * 並行する要求が先に延ばした場合は、書き直さない。延長に失敗しても、今回のトークンの発行は続ける。
+ *
+ * @param db - D1。
+ * @param grant - 許可の行。
+ */
+async function extendGrant(db: D1Database, grant: GrantRow): Promise<void> {
+  const extended =
+    Date.now() + MCP_OAUTH_REFRESH_TOKEN_EXPIRATION_SECONDS * 1000;
+  // 期限がこの時刻以前の場合は、前回の書き込みから 1 日以上が過ぎている。
+  const threshold = new Date(
+    extended - REFRESH_EXTENSION_INTERVAL_SECONDS * 1000,
+  ).toISOString();
+  if (grant.expires_at > threshold) {
+    return;
+  }
+  try {
+    await db
+      .prepare(
+        `UPDATE oauth_grants SET expires_at = ?
+         WHERE id = ? AND expires_at <= ?`,
+      )
+      .bind(new Date(extended).toISOString(), grant.id, threshold)
+      .run();
+  } catch (error) {
+    console.error('D1 の許可の期限の延長に失敗しました。', error);
+  }
+}
+
+/**
+ * リフレッシュトークンから、新しいアクセストークンを発行する。
+ *
+ * リフレッシュトークンは入れ替えず、同じ値を返す。権限は許可のものをそのまま返し、
+ * `scope` の指定は、許可の範囲内であることだけを確かめる。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param clientId - 認証したクライアント。
+ * @param form - 要求のフォーム。
+ * @returns トークンの応答か、OAuth のエラー応答。
+ */
+async function refreshAccessToken(
+  c: Context<AppEnv>,
+  clientId: string,
+  form: URLSearchParams,
+): Promise<Response> {
+  const refreshToken = form.get('refresh_token');
+  if (!refreshToken) {
+    return respondOAuthError(c, 'invalid_request');
+  }
+  const secret = resolveJwtSecret(c.env);
+  const db = c.env.DB;
+
+  const grant = await db
+    .prepare(
+      `SELECT id, user_id, scopes, expires_at
+       FROM oauth_grants
+       WHERE refresh_token_hash = ? AND client_id = ? AND expires_at > ?`,
+    )
+    .bind(
+      await hashToken(refreshToken),
+      clientId,
+      new Date(Date.now()).toISOString(),
+    )
+    .first<GrantRow>();
+  if (!grant) {
+    return respondOAuthError(c, 'invalid_grant');
+  }
+
+  const scopes = JSON.parse(grant.scopes) as string[];
+  const requested = (form.get('scope') ?? '').split(' ').filter(Boolean);
+  if (requested.some((scope) => !scopes.includes(scope))) {
+    return respondOAuthError(c, 'invalid_scope');
+  }
+
+  await extendGrant(db, grant);
+
+  return respondTokens(c, secret, {
+    userId: grant.user_id,
+    clientId,
+    grantId: grant.id,
+    refreshToken,
+    scopes,
+  });
 }
 
 /**
@@ -196,7 +327,11 @@ async function exchangeAuthorizationCode(
  * 認証に失敗した要求は数えないため、`client_id` を知る第三者が、回数の枠を使い切ることはできない。
  *
  * `grant_type` が `authorization_code` の要求は、認可コード、`redirect_uri`、PKCE の `code_verifier` を照合し、
- * アクセストークンとリフレッシュトークンを返す。`resource` は、指定がある場合はこのサーバーの MCP に限る。
+ * アクセストークンとリフレッシュトークンを返す。
+ * `grant_type` が `refresh_token` の要求は、リフレッシュトークンを入れ替えずに、新しいアクセストークンを返す。
+ * リフレッシュトークンの期限は、最後の利用から 90 日とする。
+ * 期限の書き込みは 1 日に 1 回までのため、実際の期限は最大で 1 日短くなる。
+ * どちらの `grant_type` でも、`resource` は指定がある場合はこのサーバーの MCP に限る。
  */
 export const oauthTokenRouter = new Hono<AppEnv>();
 
@@ -231,6 +366,9 @@ oauthTokenRouter.post(
     try {
       if (grantType === 'authorization_code') {
         return await exchangeAuthorizationCode(c, clientId, form);
+      }
+      if (grantType === 'refresh_token') {
+        return await refreshAccessToken(c, clientId, form);
       }
     } catch (error) {
       console.error('トークンの発行に失敗しました。', error);
