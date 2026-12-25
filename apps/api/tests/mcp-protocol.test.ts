@@ -58,7 +58,7 @@ describe('MCP エンドポイント認証および HTTP レベル検証', () => 
 
     assert.strictEqual(res.status, 401);
     const body = (await res.json()) as { error: { message: string } };
-    assert.strictEqual(body.error.message.includes('PATトークン'), true);
+    assert.strictEqual(body.error.message.includes('認証トークン'), true);
   });
 
   test('無効なトークンでの `POST` で 401 Unauthorized を返却すること。', async () => {
@@ -203,6 +203,40 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.match(instructions, /期限の延長は、MCP にはありません/);
   });
 
+  test('`tools/list` の全ツールのアノテーションの返却に成功。', async () => {
+    const res = await app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${TEST_VALID_PAT_ALL}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+
+    const json = (await res.json()) as {
+      result: { tools: Array<{ name: string; annotations?: object }> };
+    };
+    const readOnly = { readOnlyHint: true };
+    const destructive = { readOnlyHint: false, destructiveHint: true };
+    assert.deepStrictEqual(
+      Object.fromEntries(
+        json.result.tools.map((tool) => [tool.name, tool.annotations]),
+      ),
+      {
+        publish_document: { readOnlyHint: false, destructiveHint: false },
+        update_document: destructive,
+        get_document: readOnly,
+        list_documents: readOnly,
+        list_folders: readOnly,
+        list_tags: readOnly,
+        manage_folder: destructive,
+        delete_document: destructive,
+        remove_folder_tag: destructive,
+        whoami: readOnly,
+      },
+    );
+  });
+
   test('`tools/list` の説明に、運用規律が含まれること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',
@@ -313,7 +347,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(json.result.isError, undefined);
     const text = json.result.content[0].text;
     assert.strictEqual(text.includes(USER_A_ID), true);
-    assert.strictEqual(text.includes('Cursor IDE'), true);
+    assert.match(text, /^トークン名: Cursor IDE$/m);
     assert.strictEqual(text.includes('documents:read'), true);
     assert.strictEqual(text.includes('documents:write'), true);
     assert.match(text, /^権限: /m);

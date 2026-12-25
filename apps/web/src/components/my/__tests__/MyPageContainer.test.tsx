@@ -35,7 +35,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
           ok: true,
           status: 200,
           headers: new Headers(),
-          json: async () => ({ items: [], tokens: [] }),
+          json: async () => ({ items: [], tokens: [], clients: [] }),
         } as unknown as Response);
       }),
     );
@@ -176,7 +176,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
           ok: true,
           status: 200,
           headers: new Headers(),
-          json: async () => ({ tokens: [] }),
+          json: async () => ({ tokens: [], clients: [] }),
         } as unknown as Response);
       }),
     );
@@ -204,7 +204,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
   const headings = () =>
     Array.from(container.querySelectorAll('h2')).map((h2) => h2.textContent);
 
-  it('静的な画面でログイン済みなら、ログイン状態を 1 回だけ取得し、アカウント、トークン、表示名、ログアウトの順に出す。', async () => {
+  it('静的な画面でログイン済みなら、ログイン状態を 1 回だけ取得し、アカウント、トークン、Gemini との連携、表示名、ログアウトの順に出す。', async () => {
     window.history.replaceState(null, '', '/my?tab=tokens');
     const user: AuthUser = {
       provider: 'github',
@@ -212,22 +212,26 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
       username: 'Logged-in Dev',
       avatarUrl: 'https://example.com/avatar.png',
     };
-    const fetchMock = vi.fn().mockImplementation(async (url: unknown) =>
-      String(url).includes('/api/auth/me')
-        ? new Response(JSON.stringify({ user }), { status: 200 })
-        : new Response(JSON.stringify({ tokens: [], displayName: null }), {
-            status: 200,
-          }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async (url: unknown) =>
+        String(url).includes('/api/auth/me')
+          ? new Response(JSON.stringify({ user }), { status: 200 })
+          : new Response(
+              JSON.stringify({ tokens: [], clients: [], displayName: null }),
+              { status: 200 },
+            ),
+      );
     vi.stubGlobal('fetch', fetchMock);
 
     await act(async () => {
-      root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
+      root.render(<MyPageContainer apiBaseUrl="https://api.example.test" />);
     });
 
     expect(headings()).toEqual([
       'アカウント',
       'APIトークン設定 (PAT)',
+      'Geminiとの連携',
       '表示名',
       'ログアウト',
     ]);
@@ -239,6 +243,9 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
         String(url).includes('/api/auth/me'),
       ),
     ).toHaveLength(1);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(
+      'https://api.example.test/api/user/oauth-clients',
+    );
   });
 
   it('Discord で入った場合は、アカウントの欄に Discord と示す。', async () => {

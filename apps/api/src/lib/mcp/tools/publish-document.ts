@@ -54,7 +54,7 @@ import { sumAttachmentBytes } from '../../storage/storage-quota.ts';
  * `publish_document` ツールを MCP サーバーへ登録する。
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerPublishDocumentTool(
   server: McpServer,
@@ -65,6 +65,7 @@ export function registerPublishDocumentTool(
     {
       description: `Markdown文書および添付画像を patto-md へ新規公開し、閲覧用パーマリンクURLを発行します。folderId でフォルダへ所属させ、tags でタグを付けられます。${PUBLISH_GUIDANCE}`,
       inputSchema: mcpPublishDocumentBaseSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: false },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:write');

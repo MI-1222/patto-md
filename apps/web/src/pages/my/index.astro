@@ -3,7 +3,7 @@
  * 設定画面のエントリーポイント。
  *
  * ビルドで静的な HTML にし、Worker を通さずに返す。
- * 外部連携用パーソナルアクセストークン(PAT)の発行・管理を提供する。
+ * 外部連携用パーソナルアクセストークン(PAT)の発行・管理と、Geminiとの連携に使うクライアントの発行・管理を提供する。
  * ログイン中のユーザーの取得と、旧 `/my`(マイドキュメント)の文書一覧への転送は、
  * ブラウザだけで描画する React Island が行う。
  */
@@ -17,7 +17,7 @@ export const prerender = true;
 const pageTitle = '設定 - patto-md';
 /** ページのメタディスクリプション。 */
 const description =
-  'patto-mdの設定画面です。外部連携用のAPIトークン(PAT)の発行・管理を行えます。';
+  'patto-mdの設定画面です。外部連携用のAPIトークン(PAT)の発行・管理と、Geminiとの連携の設定を行えます。';
 ---
 
 <BaseLayout title={pageTitle} description={description}>

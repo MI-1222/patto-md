@@ -8,7 +8,7 @@ Remote MCP のツールが共有する処理です。権限と容量の確認、
 | :---------------- | :-------------------------------------------------------------------------------------- |
 | `mcp.ts`          | 添付画像の Base64 のデコードと R2 への保存、本文の画像パスの置換と警告、公開 URL の解決 |
 | `tool-checks.ts`  | フォルダへの投稿、保護フォルダ、保存容量、置換後の本文の大きさの確認                    |
-| `tool-result.ts`  | ツールの応答の組み立てと、PAT のスコープの確認                                          |
+| `tool-result.ts`  | ツールの応答の組み立てと、利用者のスコープの確認                                        |
 | `mcp-format.ts`   | 文書とフォルダの一覧の文面                                                              |
 | `mcp-guidance.ts` | サーバーの指示とツールの説明に入れる、AI 向けの運用の指示文                             |
 
@@ -63,7 +63,7 @@ flowchart TD
 
 ## 担当しない範囲
 
-- HTTP のエンドポイント、PAT の認証、要求全体の回数の制限: [`routes/`](../../routes/README.md) の `mcp.ts`
+- HTTP のエンドポイント、PAT とアクセストークンの認証、要求全体の回数の制限: [`routes/`](../../routes/README.md) の `mcp.ts`
 - 権限、容量、フォルダの判定そのもの: [`lib/folders`](../folders/README.md)、[`lib/policy`](../policy/README.md)、[`lib/storage`](../storage/README.md)
 - ツールの入力のスキーマ: [`packages/shared`](../../../../../packages/shared/README.md)
 

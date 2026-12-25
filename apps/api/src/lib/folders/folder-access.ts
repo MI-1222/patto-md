@@ -25,6 +25,19 @@ import {
 import { resolvePatAuth, resolveSessionUser } from '../auth/request-user.ts';
 import { errorBody } from '../http/responses.ts';
 
+/**
+ * Bearer が、利用者を表すトークンかを判定する。
+ *
+ * PAT のほか、MCP の認可ミドルウェアが解決したアクセストークンを含む。
+ * REST の要求はアクセストークンを解決しないため、PAT に限る。
+ *
+ * @param c - 要求のコンテキスト。
+ * @param bearer - 要求の Bearer の値。
+ */
+function isUserToken(c: Context<AppEnv>, bearer: string): boolean {
+  return isPat(bearer) || c.get('patUser')?.oauthClientId !== undefined;
+}
+
 /** 要求の送り主を特定した結果。 */
 export type Requester =
   | { kind: 'anonymous' }
@@ -37,6 +50,7 @@ export type Requester =
  * PAT があれば PAT の利用者、無ければセッションの利用者とする。どちらも無ければ匿名とする。
  * 形式の壊れた PAT、無効な PAT、必要なスコープの無い PAT は拒否する。匿名として扱わない。
  * フォルダの管理用トークンは、ここでは扱わない (`authorizeFolderAdmin` が照合する)。
+ * MCP の認可で解決したアクセストークンは、PAT と同じに扱う。
  *
  * @param c - 要求のコンテキスト。
  * @param scope - PAT に要求するスコープ。
@@ -47,7 +61,7 @@ export async function resolveRequester(
   scope: 'documents:read' | 'documents:write' | 'documents:delete',
 ): Promise<Requester> {
   const bearer = extractBearerToken(c.req.header('Authorization'));
-  if (bearer && !isPat(bearer)) {
+  if (bearer && !isUserToken(c, bearer)) {
     return {
       kind: 'rejected',
       response: c.json(errorBody('無効なPATトークン形式です。'), 401),
@@ -112,6 +126,7 @@ export type AdminCheck =
  * 管理用トークンは `edit` だけを受け付け、本文更新用 (`modify`) のトークンは受け付けない。
  * 管理用トークンが一致しない場合は、所有者のセッションがあれば認可する。
  * PAT は、所有者と同じ利用者で、操作に必要なスコープを持つ場合に限る。
+ * この説明と図の PAT は、MCP の認可で解決したアクセストークンを含む。
  *
  * `Authorization` の Bearer の形式ごとの判定を次の図に示す。
  * PAT の場合は、拒否してもセッションの確認へは進まない。
@@ -153,7 +168,7 @@ export async function authorizeFolderAdmin(
   let isMalformedBearer = false;
 
   if (bearer) {
-    if (isPat(bearer)) {
+    if (isUserToken(c, bearer)) {
       const requester = await resolveRequester(c, scope);
       if (requester.kind === 'rejected') {
         return { ok: false, response: requester.response };

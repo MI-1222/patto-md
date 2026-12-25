@@ -793,10 +793,22 @@ describe('MCP list_folders ツール', () => {
     const pat = await api.issuePat('anonymous-user');
     const folders = await api.call(pat, 'list_folders');
     const documents = await api.call(pat, 'list_documents');
+    const tags = await api.call(pat, 'list_tags');
+    assert.strictEqual(tags.isError, true);
+    assert.match(
+      tags.text,
+      /GitHub か Discord のアカウントに紐づく認証トークン/,
+    );
     assert.strictEqual(folders.isError, true);
-    assert.match(folders.text, /OAuth のアカウントに紐づく PAT/);
+    assert.match(
+      folders.text,
+      /GitHub か Discord のアカウントに紐づく認証トークン/,
+    );
     assert.strictEqual(documents.isError, true);
-    assert.match(documents.text, /OAuth のアカウントに紐づく PAT/);
+    assert.match(
+      documents.text,
+      /GitHub か Discord のアカウントに紐づく認証トークン/,
+    );
   });
 
   test('スコープ documents:read が無い PAT は拒否する。', async () => {

@@ -25,7 +25,7 @@ import { isOwnedBy } from '../../auth/ownership.ts';
  * `delete_document` ツールを MCP サーバーへ登録する。
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerDeleteDocumentTool(
   server: McpServer,
@@ -37,6 +37,7 @@ export function registerDeleteDocumentTool(
       description:
         '文書を削除します(論理削除。公開URLでは閲覧できなくなり、元に戻せません)。削除できるのは、自分が所有する文書と、自分が所有するフォルダに所属する文書です。冗長な文書の統合や整理の後で、元の文書を削除するときに使います。人間の利用者が削除を明示的に承認した場合に限り、confirm に true を指定してください。',
       inputSchema: mcpDeleteDocumentSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:delete');

@@ -25,7 +25,7 @@ import { isOwnedBy } from '../../auth/ownership.ts';
  * `remove_folder_tag` ツールを MCP サーバーへ登録する。
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerRemoveFolderTagTool(
   server: McpServer,
@@ -36,6 +36,7 @@ export function registerRemoveFolderTagTool(
     {
       description: REMOVE_FOLDER_TAG_GUIDANCE,
       inputSchema: mcpRemoveFolderTagSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:write');
@@ -46,7 +47,7 @@ export function registerRemoveFolderTagTool(
       const requester = parseUserId(patUser.userId);
       if (!requester) {
         return toolError(
-          'フォルダの管理には、OAuth のアカウントに紐づく PAT が必要です。',
+          'フォルダの管理には、GitHub か Discord のアカウントに紐づく認証トークンが必要です。',
         );
       }
 

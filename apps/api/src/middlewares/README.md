@@ -4,16 +4,18 @@
 
 ## ファイル
 
-| ファイル            | 内容                                                                                 |
-| :------------------ | :----------------------------------------------------------------------------------- |
-| `auth.ts`           | 文書の認可 (編集用と本文更新用のトークン、PAT、所有者のセッション、フォルダの管理者) |
-| `edit-scope.ts`     | 編集を保護フォルダの中に限る設定の確認                                               |
-| `pat-auth.ts`       | PAT の認可とスコープの確認、PAT の利用者単位の回数制限、PAT か Turnstile の振り分け  |
-| `session.ts`        | セッション Cookie の解決と、ログインを必須にするガード                               |
-| `origin.ts`         | 自分のフロントエンドからの要求に限るガード                                           |
-| `turnstile.ts`      | Turnstile によるボット検証                                                           |
-| `rate-limit.ts`     | 回数の制限と、制限の応答ヘッダー                                                     |
-| `request-logger.ts` | メソッド、パス、ステータス、所要時間の 1 行のログ                                    |
+| ファイル               | 内容                                                                                 |
+| :--------------------- | :----------------------------------------------------------------------------------- |
+| `auth.ts`              | 文書の認可 (編集用と本文更新用のトークン、PAT、所有者のセッション、フォルダの管理者) |
+| `edit-scope.ts`        | 編集を保護フォルダの中に限る設定の確認                                               |
+| `mcp-auth.ts`          | MCP の認可。PAT か OAuth のアクセストークンの解決と、401 の `WWW-Authenticate`       |
+| `pat-auth.ts`          | PAT の認可とスコープの確認、PAT の利用者単位の回数制限、PAT か Turnstile の振り分け  |
+| `session.ts`           | セッション Cookie の解決と、ログインを必須にするガード                               |
+| `origin.ts`            | 自分のフロントエンドからの要求に限るガード                                           |
+| `turnstile.ts`         | Turnstile によるボット検証                                                           |
+| `rate-limit.ts`        | 回数の制限と、制限の応答ヘッダー                                                     |
+| `oauth-client-auth.ts` | MCP の OAuth のトークンと失効のエンドポイントの、フォーム読み取りとクライアント認証  |
+| `request-logger.ts`    | メソッド、パス、ステータス、所要時間の 1 行のログ                                    |
 
 ## 関係図
 
@@ -25,12 +27,14 @@ flowchart TD
   routes["routes/"]
   auth["auth.ts"]
   scope["edit-scope.ts"]
+  mcp["mcp-auth.ts"]
   pat["pat-auth.ts"]
   session["session.ts"]
   origin["origin.ts"]
   turnstile["turnstile.ts"]
   rate["rate-limit.ts"]
   logger["request-logger.ts"]
+  client["oauth-client-auth.ts"]
   libauth["lib/auth・lib/folders"]
   libpolicy["lib/policy"]
   libhttp["lib/http"]
@@ -38,11 +42,16 @@ flowchart TD
   index --> logger
   routes --> auth
   routes --> scope
+  routes --> mcp
+  mcp --> libauth
+  mcp --> libhttp
   routes --> pat
   routes --> session
   routes --> origin
   routes --> turnstile
   routes --> rate
+  routes --> client
+  client --> libhttp
   pat --> rate
   pat --> turnstile
   auth --> libauth
@@ -55,14 +64,14 @@ flowchart TD
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class auth,scope,pat,session,origin,turnstile,rate,logger own
+  class auth,scope,mcp,pat,session,origin,turnstile,rate,logger,client own
   class index,routes,libauth,libpolicy,libhttp ext
 ```
 
 ## 担当する範囲
 
 - 要求をハンドラーへ渡す前の判定と、拒否の応答
-- 認可で解決した値 (`authDoc`、`tokenRole`、`user`、`patUser`) の受け渡し
+- 認可で解決した値 (`authDoc`、`tokenRole`、`user`、`patUser`、`oauthClient`) の受け渡し
 
 ## 担当しない範囲
 

@@ -1,6 +1,6 @@
 # components/my
 
-設定 (`/my`) の画面です。ログイン中のアカウント、外部連携用のパーソナルアクセストークン (PAT) の管理、同時編集で使う表示名の編集、ログアウトをこの順に並べます。
+設定 (`/my`) の画面です。ログイン中のアカウント、外部連携用のパーソナルアクセストークン (PAT) の管理、Gemini との連携に使う OAuth クライアントの管理、同時編集で使う表示名の編集、ログアウトをこの順に並べます。
 
 ## ファイル
 
@@ -25,6 +25,7 @@ flowchart LR
   Profile["ProfileSection"]:::own
   Logout["LogoutSection"]:::own
   Tokens["tokens/"]:::ext
+  McpClients["mcpClients/"]:::ext
   Api["API（apps/api）"]:::ext
 
   Page --> Index
@@ -33,6 +34,7 @@ flowchart LR
   Container --> Profile
   Container --> Logout
   Container --> Tokens
+  Container --> McpClients
   Container -. "HTTP（ログイン状態）" .-> Api
   Profile -. "HTTP" .-> Api
   Logout -. "HTTP" .-> Api
@@ -51,6 +53,7 @@ flowchart LR
 ## 担当しない範囲
 
 - トークンの発行と管理、ログインの案内は `components/tokens/`
+- OAuth クライアントの発行と管理は `components/mcpClients/`
 - 自分の文書の一覧は、文書一覧の画面 (`/documents?mine=1`、`components/documents/`)
 
 ## 注意

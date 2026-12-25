@@ -31,9 +31,9 @@ export function toolText(text: string): CallToolResult {
 }
 
 /**
- * PAT が必要なスコープを持つかを確かめ、持たない場合は返せる応答を作る。
+ * 利用者のトークンが必要なスコープを持つかを確かめ、持たない場合は返せる応答を作る。
  *
- * @param patUser - 解決済みの PAT 利用者。
+ * @param patUser - 解決済みの利用者。
  * @param scope - 必要なスコープ (`documents:write` など)。
  * @returns スコープを持つ場合は `null`。持たない場合は、そのまま返すエラーの応答。
  */

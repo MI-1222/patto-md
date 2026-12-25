@@ -56,6 +56,7 @@ export async function resolveSessionUser(
  * Hono コンテキストから PAT 認可情報を解決・取得する。
  *
  * コンテキストキャッシュ(`c.get('patUser')`)が存在する場合はそれを優先する。
+ * MCP では、認可ミドルウェアがアクセストークンから解決した利用者も、このキャッシュに入る。
  * 未解決の場合は `Authorization: Bearer <token>` を抽出し、`isPat(token)` で形式検証した上で、
  * D1 の `user_api_tokens` テーブルをハッシュ値で照合する。
  *

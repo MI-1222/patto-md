@@ -9,6 +9,7 @@
 | `index.ts`            | 再エクスポート                                                           |
 | `token.ts`            | 編集用・本文更新用のトークンの生成、SHA-256 のハッシュ化、定数時間の比較 |
 | `pat.ts`              | パーソナルアクセストークンの生成、照合、有効期限の計算、伏せ字の表示     |
+| `mcp-oauth.ts`        | MCP の OAuth クライアントに登録できるリダイレクト URI の判定             |
 | `passcode.ts`         | パスコードの文字数の判定                                                 |
 | `mime.ts`             | 許可する MIME タイプの判定と、拡張子との変換                             |
 | `asset.ts`            | R2 のキーの生成と検証、添付の配信の応答ヘッダー                          |
@@ -30,6 +31,7 @@ flowchart LR
   Mime["mime.ts"]
   TagFilter["tag-filter.ts"]
   Folder["folder.ts"]
+  McpOAuth["mcp-oauth.ts"]
   Hierarchy["folder-hierarchy.ts"]
   Models["models"]
   Constants["constants"]
@@ -37,6 +39,8 @@ flowchart LR
   Schemas --> Mime
   Schemas --> TagFilter
   Schemas --> Folder
+  Schemas --> McpOAuth
+  McpOAuth --> Constants
   Pat --> Token
   Asset --> Mime
   TagFilter --> Folder
@@ -48,7 +52,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Pat,Token,Asset,Mime,TagFilter,Folder,Hierarchy own
+  class Pat,Token,Asset,Mime,TagFilter,Folder,Hierarchy,McpOAuth own
   class Schemas,Models,Constants ext
 ```
 

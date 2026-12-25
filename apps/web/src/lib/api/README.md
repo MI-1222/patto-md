@@ -15,6 +15,8 @@
 | `documentAdmin.ts`         | 文書の整理、延長、削除                                                             |
 | `folderAdmin.ts`           | フォルダの作成、更新、移動、削除、別名、タグの削除                                 |
 | `revisions.ts`             | リビジョン履歴の一覧、本文、保存の設定                                             |
+| `mcpOAuthClients.ts`       | MCP の OAuth クライアントの一覧、発行、削除                                        |
+| `mcpOAuthConsent.ts`       | MCP の OAuth の同意の画面の内容の取得と、許可と拒否の送信                          |
 | `userProfile.ts`           | 同時編集で見せる表示名の取得と保存                                                 |
 | `sharedSessionRequests.ts` | ログインと所有者の照会のうち、進行中の同じ要求の共有                               |
 | `documentPage.ts`          | 取得に失敗したページが返すステータス (404 か 500) の決定                           |
@@ -37,6 +39,7 @@ flowchart LR
   revisions["revisions.ts"]
   folderAdmin["folderAdmin.ts"]
   userProfile["userProfile.ts"]
+  mcpOAuth["mcpOAuthClients.ts<br>mcpOAuthConsent.ts"]
   sharedReq["sharedSessionRequests.ts"]
   documentPage["documentPage.ts"]
   documentRequest["documentRequest.ts"]
@@ -61,6 +64,8 @@ flowchart LR
   folderAdmin --> request
   userProfile --> client
   userProfile --> request
+  mcpOAuth --> client
+  mcpOAuth --> request
   sharedReq --> client
   sharedReq --> baseUrl
   documentPage --> client
@@ -75,7 +80,7 @@ flowchart LR
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef sub fill:#e6efe3,stroke:#6a8a5f,stroke-width:1px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class index,documentAdmin,revisions,folderAdmin,userProfile,sharedReq,documentPage,documentRequest,client,request,baseUrl,errors own
+  class index,documentAdmin,revisions,folderAdmin,userProfile,mcpOAuth,sharedReq,documentPage,documentRequest,client,request,baseUrl,errors own
   class pipeline sub
   class api,r2 ext
 ```

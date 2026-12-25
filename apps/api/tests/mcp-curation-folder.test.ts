@@ -159,6 +159,23 @@ describe('MCP manage_folder ツール', () => {
       assert.strictEqual(folderRows(api).length, 0);
     });
 
+    test('OAuth のアカウントに紐づかない PAT でのタグの削除に失敗。', async () => {
+      const api = createMcpApi();
+      const pat = await api.issuePat('anonymous-user');
+
+      const result = await api.call(pat, 'remove_folder_tag', {
+        folderId: 'folder-1',
+        tag: 'mcp',
+        confirm: true,
+      });
+
+      assert.strictEqual(result.isError, true);
+      assert.match(
+        result.text,
+        /GitHub か Discord のアカウントに紐づく認証トークン/,
+      );
+    });
+
     test('OAuth のアカウントに紐づかない PAT は、所有者のいないフォルダを作れない。', async () => {
       const api = createMcpApi();
       const pat = await api.issuePat('anonymous-user');
@@ -169,7 +186,10 @@ describe('MCP manage_folder ツール', () => {
       });
 
       assert.strictEqual(result.isError, true);
-      assert.match(result.text, /OAuth のアカウントに紐づく PAT/);
+      assert.match(
+        result.text,
+        /GitHub か Discord のアカウントに紐づく認証トークン/,
+      );
       assert.strictEqual(folderRows(api).length, 0);
     });
 

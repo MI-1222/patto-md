@@ -38,7 +38,7 @@ import type { McpToolContext } from './context.ts';
  * `manage_folder` ツールを MCP サーバーへ登録する。
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerManageFolderTool(
   server: McpServer,
@@ -49,6 +49,7 @@ export function registerManageFolderTool(
     {
       description: `フォルダを作成するか、自分が所有するフォルダの名前と説明を変更します。${MANAGE_FOLDER_GUIDANCE}`,
       inputSchema: mcpManageFolderBaseSchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:write');
@@ -68,7 +69,7 @@ export function registerManageFolderTool(
       const requester = parseUserId(patUser.userId);
       if (!requester) {
         return toolError(
-          'フォルダの管理には、OAuth のアカウントに紐づく PAT が必要です。',
+          'フォルダの管理には、GitHub か Discord のアカウントに紐づく認証トークンが必要です。',
         );
       }
       const owner = {

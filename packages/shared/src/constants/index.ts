@@ -7,6 +7,7 @@ export * from './document.ts';
 export * from './expiration.ts';
 export * from './folder.ts';
 export * from './mcp.ts';
+export * from './mcp-oauth.ts';
 export * from './mime.ts';
 export * from './profile.ts';
 export * from './rate-limit.ts';

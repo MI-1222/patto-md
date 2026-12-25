@@ -93,7 +93,7 @@ export const LogoutSection: React.FC<LogoutSectionProps> = ({
         ログアウト
       </h2>
       <p className="mt-1 text-xs leading-relaxed text-neutral-400">
-        この端末のログインを終えます。共有の端末では、使い終えたらログアウトしてください。発行済みのAPIトークン(PAT)は、失効しません。
+        この端末のログインを終えます。共有の端末では、使い終えたらログアウトしてください。発行済みのAPIトークン(PAT)と、Geminiとの連携は、失効しません。
       </p>
 
       <div className="mt-4">

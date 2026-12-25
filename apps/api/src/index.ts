@@ -10,7 +10,12 @@ import { assetsRouter } from './routes/assets.ts';
 import { authRouter } from './routes/auth.ts';
 import { userProfileRouter } from './routes/user-profile.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
+import { userOAuthClientsRouter } from './routes/user-oauth-clients.ts';
 import { mcpRouter } from './routes/mcp.ts';
+import { oauthAuthorizationRouter } from './routes/oauth-authorization.ts';
+import { oauthMetadataRouter } from './routes/oauth-metadata.ts';
+import { oauthRevocationRouter } from './routes/oauth-revocation.ts';
+import { oauthTokenRouter } from './routes/oauth-token.ts';
 import { configRouter } from './routes/config.ts';
 import { resolveAllowedOrigin } from './lib/http/cors.ts';
 import { createRequestLogger } from './middlewares/request-logger.ts';
@@ -123,8 +128,23 @@ app.route('/api/auth', authRouter);
 /** PAT管理関連APIサブルーターのマウント。 */
 app.route('/api/user/tokens', userTokensRouter);
 
+/** MCP の OAuth クライアントの管理APIサブルーターのマウント。 */
+app.route('/api/user/oauth-clients', userOAuthClientsRouter);
+
 /** ユーザーのプロフィール (表示名) 関連APIサブルーターのマウント。 */
 app.route('/api/user/profile', userProfileRouter);
+
+/** MCP の OAuth の同意の API のマウント。 */
+app.route('/api/oauth/authorize', oauthAuthorizationRouter);
+
+/** MCP の OAuth のトークンのエンドポイントのマウント。 */
+app.route('/api/oauth/token', oauthTokenRouter);
+
+/** MCP の OAuth の失効のエンドポイントのマウント。 */
+app.route('/api/oauth/revoke', oauthRevocationRouter);
+
+/** MCP の OAuth 認可のメタデータのマウント。 */
+app.route('/.well-known', oauthMetadataRouter);
 
 /** Model Context Protocol (MCP) エンドポイントのマウント。 */
 app.route('/api/mcp', mcpRouter);

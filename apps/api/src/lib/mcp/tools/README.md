@@ -15,7 +15,7 @@ Remote MCP のツールです。ツールごとにファイルを分け、`route
 | `list-tags.ts`         | `list_tags`: 自分が管理する文書のタグと件数 (`documents:read`)                          |
 | `manage-folder.ts`     | `manage_folder`: フォルダの作成と、名前と説明の変更 (`documents:write`)                 |
 | `remove-folder-tag.ts` | `remove_folder_tag`: フォルダと下の階層の文書からタグを外す (`documents:write`)         |
-| `whoami.ts`            | `whoami`: PAT の利用者とスコープの確認 (スコープの指定なし)                             |
+| `whoami.ts`            | `whoami`: 認証した利用者とスコープの確認 (スコープの指定なし)                           |
 | `context.ts`           | 登録の関数が受け取る、要求ごとの文脈の型 (`McpToolContext`)                             |
 
 ## 関係図
@@ -66,12 +66,13 @@ flowchart TD
 ## 担当しない範囲
 
 - ツールが共有する確認と文面: [`lib/mcp`](../README.md)
-- エンドポイントと PAT の認証: [`routes/`](../../../routes/README.md) の `mcp.ts`
+- エンドポイントの認証 (PAT とアクセストークン): [`routes/`](../../../routes/README.md) の `mcp.ts`
 - 入力のスキーマ: [`packages/shared`](../../../../../../packages/shared/README.md)
 
 ## 注意
 
 - ツールは、文書の API (`routes/documents`) のミドルウェアを通りません。操作に必要な確認は各ツールの中で行うため、ツールを足すときや REST の判定を変えるときは、スコープ、回数の制限、保護フォルダ、保存容量、同時編集の貸出のうち必要なものを確かめます
 - ツールを足すときは、`routes/mcp.ts` に登録します
+- ツールを足すときは、アノテーションを指定します。参照だけなら `readOnlyHint: true`、書き込みなら `destructiveHint` で削除や上書きの有無を示します (省略すると、破壊的な操作とみなされます)。全ツールの指定は `apps/api/tests/mcp-protocol.test.ts` で固定しています
 - `get_document` は自分の文書に限りません。他の利用者の文書も、公開範囲と保護の条件を満たせば取得できます
 - テストは `apps/api/tests/` の `mcp-*.test.ts` にあります

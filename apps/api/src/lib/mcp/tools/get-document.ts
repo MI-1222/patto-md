@@ -30,7 +30,7 @@ import { isOwnedBy } from '../../auth/ownership.ts';
  * `get_document` ツールを MCP サーバーへ登録する。
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerGetDocumentTool(
   server: McpServer,
@@ -42,6 +42,7 @@ export function registerGetDocumentTool(
       description:
         '指定された文書の Markdown 本文原本およびメタデータ、添付ファイル一覧を取得します。',
       inputSchema: mcpGetDocumentSchema.shape,
+      annotations: { readOnlyHint: true },
     },
     async (params) => {
       const scopeError = requireScope(patUser, 'documents:read');
