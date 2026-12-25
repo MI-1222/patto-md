@@ -378,17 +378,17 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
             onClick={() => setMode('unified')}
             className={`px-2.5 py-1 ${effectiveMode === 'unified' ? 'bg-blue-500/15 text-blue-300' : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'}`}
           >
-            Unified
+            1 列
           </button>
           <button
             type="button"
             aria-pressed={effectiveMode === 'split'}
             disabled={!canSplit}
-            title={canSplit ? undefined : '幅が狭いため、Splitは使えません。'}
+            title={canSplit ? undefined : '幅が狭いため、2 列は使えません。'}
             onClick={() => setMode('split')}
             className={`px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40 ${effectiveMode === 'split' ? 'bg-blue-500/15 text-blue-300' : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'}`}
           >
-            Split
+            2 列
           </button>
         </div>
       </div>

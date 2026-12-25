@@ -103,7 +103,7 @@ describe('DropZoneContainer 公開を指定のフォルダに限るサイトの�
 
     await vi.waitFor(() => {
       expect(container.textContent).toContain(
-        '次のフォルダ (子孫のフォルダを含む) の中にだけ、公開と編集ができます。',
+        '次のフォルダ (下の階層を含む) の中にだけ、公開と編集ができます。',
       );
     });
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) =>

@@ -269,7 +269,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           }}
           className="ml-2 underline"
         >
-          もう一度読み込む
+          再試行
         </button>
       </p>
     );
@@ -564,7 +564,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             className={FOLDER_FORM_INPUT_CLASS}
           />
           <p className="mt-1 text-xs text-fg-subtle">
-            このフォルダと子孫の文書で使えるタグの種類の上限です。0 から{' '}
+            このフォルダと下の階層の文書で使えるタグの種類の上限です。0 から{' '}
             {MAX_TAGS_PER_FOLDER} の間で指定します。
           </p>
           <FolderFieldError message={shownErrors.tagLimit} />

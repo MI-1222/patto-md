@@ -21,14 +21,14 @@ export interface FolderToolbarProps {
   onSubmitSearch: (query: string) => void;
   /** 子孫のフォルダの文書もまとめて出すか。 */
   includeDescendants: boolean;
-  /** 「このフォルダ」と「子孫をまとめて」を切り替えたときに呼ぶ。 */
+  /** 「このフォルダ」と「下の階層もまとめて」を切り替えたときに呼ぶ。 */
   onChangeIncludeDescendants: (next: boolean) => void;
 }
 
 /** 範囲の切り替えの選択肢。 */
 const SCOPE_OPTIONS = [
   { value: false, label: 'このフォルダ' },
-  { value: true, label: '子孫をまとめて' },
+  { value: true, label: '下の階層もまとめて' },
 ] as const;
 
 /**

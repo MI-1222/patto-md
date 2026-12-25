@@ -225,7 +225,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                   onClick={retry}
                   className="ml-2 underline"
                 >
-                  もう一度読み込む
+                  再試行
                 </button>
               </p>
             )}

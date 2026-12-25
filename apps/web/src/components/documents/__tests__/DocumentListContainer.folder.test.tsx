@@ -252,7 +252,7 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     expect(container.textContent).toContain(
       'このフォルダには、表示できる文書がありません。',
     );
-    expect(container.textContent).toContain('「子孫のフォルダも含める」');
+    expect(container.textContent).toContain('「下の階層も含める」');
     expect(container.textContent).not.toContain('あなたの文書はありません。');
     expect(container.textContent).not.toContain(
       'アカウントに保存した文書が表示されます。',
@@ -283,19 +283,19 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     await renderList(null);
 
     expect(container.textContent).not.toContain('フォルダ:');
-    expect(container.textContent).not.toContain('子孫のフォルダも含める');
+    expect(container.textContent).not.toContain('下の階層も含める');
   });
 
-  it('「子孫のフォルダも含める」で、descendants を付けて取り直す。', async () => {
+  it('「下の階層も含める」で、descendants を付けて取り直す。', async () => {
     await renderList();
     await click(folderButton('議事録'));
-    await click(button('子孫のフォルダも含める'));
+    await click(button('下の階層も含める'));
 
     const last = urlsOf('/api/documents').at(-1);
     expect(last?.searchParams.get('folder')).toBe('slug-p');
     expect(last?.searchParams.get('descendants')).toBe('true');
     expect(window.location.search).toBe('?mine=1&folder=slug-p&descendants=1');
-    expect(button('子孫のフォルダも含める')?.getAttribute('aria-pressed')).toBe(
+    expect(button('下の階層も含める')?.getAttribute('aria-pressed')).toBe(
       'true',
     );
   });
@@ -390,7 +390,7 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     expect(container.textContent).toContain('フォルダを読み込めませんでした。');
 
     fail = false;
-    await click(button('もう一度読み込む'));
+    await click(button('再試行'));
     expect(button('議事録')).toBeDefined();
   });
 

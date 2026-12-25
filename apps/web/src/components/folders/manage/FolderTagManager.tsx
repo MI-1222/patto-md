@@ -227,7 +227,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
           {visible.length === 0 ? (
             <p className="text-xs text-fg-subtle">
               {items.length === 0
-                ? 'このフォルダと子孫の文書に、タグはありません。'
+                ? 'このフォルダと下の階層の文書に、タグはありません。'
                 : '一致するタグがありません。'}
             </p>
           ) : (

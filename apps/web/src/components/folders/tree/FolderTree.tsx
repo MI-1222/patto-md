@@ -35,7 +35,7 @@ export interface FolderTreeProps {
   onOpenDocument: (document: DocumentListItem) => void;
   /** 「さらに読み込む」を押したときに呼ぶ。 */
   onLoadMore: (folderId: string) => void;
-  /** 読み込みに失敗したフォルダで、「もう一度読み込む」を押したときに呼ぶ。 */
+  /** 読み込みに失敗したフォルダで、「再試行」を押したときに呼ぶ。 */
   onRetry: (folderId: string) => void;
 }
 
@@ -267,7 +267,7 @@ export const FolderTree: FC<FolderTreeProps> = ({
                 {row.loading
                   ? '読み込み中...'
                   : row.errorMessage
-                    ? 'もう一度読み込む'
+                    ? '再試行'
                     : 'さらに読み込む'}
               </button>
             </div>
@@ -292,7 +292,7 @@ export const FolderTree: FC<FolderTreeProps> = ({
                   onClick={() => onRetry(row.folderId)}
                   className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300 hover:bg-neutral-800"
                 >
-                  もう一度読み込む
+                  再試行
                 </button>
               </span>
             )}

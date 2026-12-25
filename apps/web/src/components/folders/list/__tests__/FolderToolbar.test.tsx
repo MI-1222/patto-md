@@ -97,12 +97,16 @@ describe('フォルダの中身のツールバー(`FolderToolbar`)', () => {
   it('範囲の切り替えは、現在の範囲を押下状態で示し、押すと切り替える。', () => {
     render();
     expect(button('このフォルダ').getAttribute('aria-pressed')).toBe('true');
-    expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe('false');
-    act(() => button('子孫をまとめて').click());
+    expect(button('下の階層もまとめて').getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    act(() => button('下の階層もまとめて').click());
     expect(props.onChangeIncludeDescendants).toHaveBeenCalledWith(true);
 
     render({ includeDescendants: true });
-    expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe('true');
+    expect(button('下の階層もまとめて').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     act(() => button('このフォルダ').click());
     expect(props.onChangeIncludeDescendants).toHaveBeenLastCalledWith(false);
   });

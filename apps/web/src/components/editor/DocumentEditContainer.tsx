@@ -404,7 +404,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     const tokens = getDocumentTokens(initialDocument.id);
     const token = tokens?.editToken || tokens?.modifyToken;
     if (!token && !isSessionOwner) {
-      stopWithError('有効な編集権限トークンが見つかりません。');
+      stopWithError('有効な編集用または本文更新用のトークンが見つかりません。');
       return;
     }
 

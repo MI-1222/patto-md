@@ -371,7 +371,7 @@ describe('フォルダの階層ツリー(`FolderTree`)', () => {
     expect(handlers.onLoadMore).toHaveBeenCalledWith('a');
   });
 
-  it('続きの読み込みに失敗したときは、理由を role=alert で出し、ボタンを「もう一度読み込む」にする。', () => {
+  it('続きの読み込みに失敗したときは、理由を role=alert で出し、ボタンを「再試行」にする。', () => {
     const rows = sampleRows().map((row) =>
       row.type === 'more'
         ? { ...row, errorMessage: '続きの読み込みに失敗しました。' }
@@ -383,7 +383,7 @@ describe('フォルダの階層ツリー(`FolderTree`)', () => {
     );
     expect(
       [...container.querySelectorAll('button')].some(
-        (b) => b.textContent === 'もう一度読み込む',
+        (b) => b.textContent === '再試行',
       ),
     ).toBe(true);
   });
@@ -441,7 +441,7 @@ describe('フォルダの階層ツリー(`FolderTree`)', () => {
       '子フォルダの読み込みに失敗しました。',
     );
     const retry = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent === 'もう一度読み込む',
+      (b) => b.textContent === '再試行',
     );
     act(() => retry?.click());
     expect(handlers.onRetry).toHaveBeenCalledWith('z');

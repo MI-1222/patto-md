@@ -18,7 +18,7 @@ export interface OwnedFolderTreeProps {
   onSelect: (slug: string) => void;
   /** 矢印を押して、フォルダを開閉するときに呼ぶ。 */
   onToggle: (folderId: string) => void;
-  /** 読み込みに失敗したときの「もう一度読み込む」を押したときに呼ぶ。 */
+  /** 読み込みに失敗したときの「再試行」を押したときに呼ぶ。 */
   onRetry: () => void;
   /** 「新しいフォルダ」を押して、フォルダの作成を始めるときに呼ぶ。 */
   onCreateFolder: () => void;
@@ -84,7 +84,7 @@ export const OwnedFolderTree: FC<OwnedFolderTreeProps> = ({
                   onClick={onRetry}
                   className="text-blue-400 hover:underline"
                 >
-                  もう一度読み込む
+                  再試行
                 </button>
               </div>
             )}

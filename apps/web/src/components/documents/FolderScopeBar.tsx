@@ -59,7 +59,7 @@ export function FolderScopeBar({
             : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
         }`}
       >
-        子孫のフォルダも含める
+        下の階層も含める
       </button>
       <a
         href={buildFolderPath(scope.folder)}

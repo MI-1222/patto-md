@@ -171,7 +171,9 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     });
 
     expect(container.querySelector('#markdown-editor-textarea')).toBeNull();
-    expect(container.textContent).toContain('編集トークンが無効');
+    expect(container.textContent).toContain(
+      '保存済みのトークンが無効だったため',
+    );
     expect(container.textContent).not.toContain('更新を保存');
   });
 

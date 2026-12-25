@@ -105,8 +105,8 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
       ) : isFolderActive ? (
         <p className="mt-1 text-xs text-fg-subtle">
           {includesDescendants
-            ? 'このフォルダと、子孫のフォルダのどちらにも文書がありません。'
-            : '子フォルダの文書は、「子孫のフォルダも含める」で表示できます。'}
+            ? 'このフォルダにも、下の階層にも、文書がありません。'
+            : '子フォルダの文書は、「下の階層も含める」で表示できます。'}
         </p>
       ) : (
         <p className="mt-1 text-xs text-fg-subtle">

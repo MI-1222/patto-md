@@ -15,7 +15,7 @@ export function EditRestrictionNotice({ slugs }: { slugs: string[] }) {
       className="mb-4 rounded-xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 text-center"
     >
       <p className="text-sm text-amber-200">
-        このサイトでは、次のフォルダ (子孫のフォルダを含む)
+        このサイトでは、次のフォルダ (下の階層を含む)
         の中にだけ、公開と編集ができます。
       </p>
       <ul className="mt-3 flex flex-wrap items-center justify-center gap-2">

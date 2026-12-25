@@ -118,7 +118,7 @@ export const TokenList: React.FC<TokenListProps> = ({
           パーソナルアクセストークンは未発行です。
         </h3>
         <p className="mt-1 max-w-md text-xs text-neutral-400">
-          CLIツールや外部スクリプト、AIエージェントからTurnstileボット認証なしで文書を公開・更新するためのトークンを発行できます。
+          CLIツールや外部スクリプト、AIエージェントから文書を公開・更新するためのトークンを発行できます。このトークンを使う場合、ボット認証(Turnstile)は不要です。
         </p>
       </div>
     );
@@ -132,7 +132,7 @@ export const TokenList: React.FC<TokenListProps> = ({
             <tr>
               <th className="px-4 py-3 font-medium">トークン名</th>
               <th className="px-4 py-3 font-medium">プレフィックス / マスク</th>
-              <th className="px-4 py-3 font-medium">スコープ</th>
+              <th className="px-4 py-3 font-medium">権限</th>
               <th className="px-4 py-3 font-medium">有効期限</th>
               <th className="px-4 py-3 font-medium">最終利用</th>
               <th className="px-4 py-3 text-right font-medium">操作</th>

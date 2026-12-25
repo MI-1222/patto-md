@@ -195,7 +195,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
             APIトークン設定 (PAT)
           </h2>
           <p className="mt-1 text-xs text-neutral-400">
-            CLIツールや外部クライアントからTurnstileボット認証をバイパスしてアクセスするためのトークンです。
+            CLIツールや外部クライアントから接続するためのトークンです。ボット認証(Turnstile)は不要です。
           </p>
         </div>
 

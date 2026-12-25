@@ -640,7 +640,7 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
             onClick={() => void load()}
             className="rounded border border-neutral-700 px-3 py-1 text-neutral-200 hover:bg-neutral-800"
           >
-            もう一度読み込む
+            再試行
           </button>
         </div>
       );

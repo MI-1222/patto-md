@@ -326,7 +326,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     try {
       const tokens = getDocumentTokens(documentId);
       if (!tokens?.editToken) {
-        triggerFeedback('admin-url', '管理トークンが見つかりません。');
+        triggerFeedback('admin-url', '編集用トークンが見つかりません。');
         return;
       }
       await navigator.clipboard.writeText(buildAdminUrl(tokens.editToken));
@@ -391,7 +391,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
     const tokens = getDocumentTokens(documentId);
     if (!tokens?.editToken) {
-      triggerFeedback('claim', '特権管理トークンが見つかりません。');
+      triggerFeedback('claim', '編集用トークンが見つかりません。');
       return;
     }
 

@@ -289,7 +289,7 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
       'フォルダ一覧の取得に失敗しました。',
     );
     expect(button('作成').disabled).toBe(true);
-    await act(async () => button('もう一度読み込む').click());
+    await act(async () => button('再試行').click());
     expect(mockedFetchOwnedFolders).toHaveBeenCalledTimes(2);
     expect(button('作成').disabled).toBe(false);
   });

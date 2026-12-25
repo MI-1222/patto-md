@@ -97,7 +97,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
 
       expect(button('タグ go を外す')).toBeDefined();
       expect(button('タグで絞り込む(1 件選択中)')).toBeDefined();
-      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+      expect(button('下の階層もまとめて').getAttribute('aria-pressed')).toBe(
         'true',
       );
       expect(contentRows()).toEqual([
@@ -149,7 +149,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         });
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
-      await act(async () => button('子孫をまとめて').click());
+      await act(async () => button('下の階層もまとめて').click());
       await act(async () => {
         await Promise.resolve();
       });
@@ -161,14 +161,14 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       expect(rows[1].querySelector('a[href="/f/a"]')?.textContent).toBe('子');
     });
 
-    it('絞り込まずに「子孫をまとめて」を選ぶと、タグ無しで子孫の文書をまとめて取得する。', async () => {
+    it('絞り込まずに「下の階層もまとめて」を選ぶと、タグ無しで子孫の文書をまとめて取得する。', async () => {
       routes['/api/documents?page=1&limit=10&folder=r'] = () =>
         jsonResponse(documents(['plain1']));
       routes['/api/documents?page=1&limit=20&folder=r&descendants=true'] = () =>
         jsonResponse(documents(['deep1']));
       await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
 
-      await act(async () => button('子孫をまとめて').click());
+      await act(async () => button('下の階層もまとめて').click());
       await act(async () => {
         await Promise.resolve();
       });
@@ -194,8 +194,8 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       routes['/api/documents?page=1&limit=10&tag=go&folder=r'] = () =>
         jsonResponse(documents(['tree1']));
       await render({ initialDetail: detailOf('r') });
-      await act(async () => button('子孫をまとめて').click());
-      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+      await act(async () => button('下の階層もまとめて').click());
+      expect(button('下の階層もまとめて').getAttribute('aria-pressed')).toBe(
         'true',
       );
 
@@ -210,7 +210,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await act(async () => {
         window.dispatchEvent(new PopStateEvent('popstate'));
       });
-      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+      expect(button('下の階層もまとめて').getAttribute('aria-pressed')).toBe(
         'true',
       );
     });
@@ -326,7 +326,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         expect.stringContaining('文書 hit1'),
         expect.stringContaining('文書 hit2'),
       ]);
-      expect(button('子孫をまとめて').getAttribute('aria-pressed')).toBe(
+      expect(button('下の階層もまとめて').getAttribute('aria-pressed')).toBe(
         'true',
       );
     });

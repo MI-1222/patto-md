@@ -181,7 +181,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
 
           <div>
             <label className="block text-xs font-semibold text-neutral-300">
-              付与する認可スコープ <span className="text-red-400">*</span>
+              付与する権限 <span className="text-red-400">*</span>
             </label>
             <p className="mt-0.5 text-[11px] text-fg-subtle">
               セキュリティ向上のため、必要な最小限の権限を選択してください。
@@ -223,7 +223,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
 
             {!isScopeValid && (
               <p className="mt-1.5 text-[11px] text-red-400">
-                少なくとも1つのスコープを選択してください。
+                少なくとも1つの権限を選択してください。
               </p>
             )}
           </div>

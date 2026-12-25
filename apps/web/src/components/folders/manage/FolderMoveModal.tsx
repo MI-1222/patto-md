@@ -182,7 +182,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
             <p role="alert" className="text-sm text-red-400">
               {loadError}
               <button type="button" onClick={retry} className="ml-2 underline">
-                もう一度読み込む
+                再試行
               </button>
             </p>
           )}

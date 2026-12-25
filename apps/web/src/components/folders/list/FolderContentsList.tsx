@@ -169,7 +169,7 @@ export const FolderContentsList: FC<FolderContentsListProps> = ({
               onClick={onRetry}
               className="mt-1 rounded-control border border-line-strong px-3 py-1 text-fg hover:bg-surface-strong max-sm:min-h-11 pointer-coarse:min-h-11"
             >
-              もう一度読み込む
+              再試行
             </button>
           </div>
         )}
@@ -196,7 +196,7 @@ export const FolderContentsList: FC<FolderContentsListProps> = ({
               {isLoadingMore
                 ? '読み込み中...'
                 : moreErrorMessage
-                  ? 'もう一度読み込む'
+                  ? '再試行'
                   : 'さらに読み込む'}
             </button>
           </div>
