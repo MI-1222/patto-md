@@ -261,24 +261,31 @@ describe('computeDiff', () => {
     expect(few[0].added?.parts).not.toBeNull();
   });
 
-  test('単語単位の差分を付ける対の数に上限があり、超えた分は parts が null になる。', () => {
-    const count = 2100;
-    const oldText = Array.from({ length: count }, (_, i) => `x${i} old`).join(
-      '\n',
-    );
-    const newText = Array.from({ length: count }, (_, i) => `x${i} new`).join(
-      '\n',
-    );
-    const changes = changesOf(
-      computeDiff(oldText, newText, { maxEditLength: 10_000 }).rows,
-    );
+  test(
+    '単語単位の差分を付ける対の数に上限があり、超えた分は parts が null になる。',
+    () => {
+      const count = 2100;
+      const oldText = Array.from({ length: count }, (_, i) => `x${i} old`).join(
+        '\n',
+      );
+      const newText = Array.from({ length: count }, (_, i) => `x${i} new`).join(
+        '\n',
+      );
+      const changes = changesOf(
+        computeDiff(oldText, newText, {
+          maxEditLength: 10_000,
+          timeoutMs: WORST_CASE_TIMEOUT_MS,
+        }).rows,
+      );
 
-    expect(changes).toHaveLength(count);
-    expect(changes[0].added?.parts).not.toBeNull();
-    expect(changes[1999].added?.parts).not.toBeNull();
-    expect(changes[2000].added?.parts).toBeNull();
-    expect(changes[count - 1].removed?.parts).toBeNull();
-  });
+      expect(changes).toHaveLength(count);
+      expect(changes[0].added?.parts).not.toBeNull();
+      expect(changes[1999].added?.parts).not.toBeNull();
+      expect(changes[2000].added?.parts).toBeNull();
+      expect(changes[count - 1].removed?.parts).toBeNull();
+    },
+    WORST_CASE_TIMEOUT_MS,
+  );
 
   test(
     '既定の上限は、3000 行の全変更を計算し、3001 行の全変更で DiffTooLargeError を送出。',
@@ -301,21 +308,34 @@ describe('computeDiff', () => {
     WORST_CASE_TIMEOUT_MS,
   );
 
-  test('失敗する対が続いても、単語単位の差分を試みる対の数に上限があり、計算が長引かない。', () => {
-    // 行長の上限に収まり、編集の上限を超える対を、行数の上限いっぱいまで並べる。
-    const line = (prefix: string) =>
-      Array.from({ length: 300 }, (_, i) => `${prefix}${i}`).join(' ');
-    const oldText = Array.from({ length: 2500 }, () => line('a')).join('\n');
-    const newText = Array.from({ length: 2500 }, () => line('b')).join('\n');
+  test(
+    '失敗する対が続いても、単語単位の差分を試みる対の数に上限があり、計算が長引かない。',
+    () => {
+      // 行長の上限に収まり、編集の上限を超える対を、行数の上限いっぱいまで並べる。
+      const line = (prefix: string) =>
+        Array.from({ length: 300 }, (_, i) => `${prefix}${i}`).join(' ');
+      const oldText = Array.from({ length: 2500 }, () => line('a')).join('\n');
+      const newText = Array.from({ length: 2500 }, () => line('b')).join('\n');
 
-    const startedAt = performance.now();
-    const result = computeDiff(oldText, newText);
-    const elapsed = performance.now() - startedAt;
+      // 行単位の計算の時間は、実行環境の負荷で変わる。
+      // 既定の時間では打ち切らず、単語単位の差分で増えた時間だけを調べる。
+      const measure = (deferWordDiff: boolean) => {
+        const startedAt = performance.now();
+        const result = computeDiff(oldText, newText, {
+          timeoutMs: WORST_CASE_TIMEOUT_MS,
+          deferWordDiff,
+        });
+        return { result, elapsed: performance.now() - startedAt };
+      };
+      const lineOnly = measure(true);
+      const withWords = measure(false);
 
-    expect(result.stats).toEqual({ added: 2500, removed: 2500 });
-    // 単語単位の差分の打ち切りが無い場合は、10 秒を超える。
-    expect(elapsed).toBeLessThan(5000);
-  });
+      expect(withWords.result.stats).toEqual({ added: 2500, removed: 2500 });
+      // 単語単位の差分の打ち切りが無い場合は、10 秒を超える。
+      expect(withWords.elapsed - lineOnly.elapsed).toBeLessThan(5000);
+    },
+    WORST_CASE_TIMEOUT_MS,
+  );
 
   test('大きな追加だけの本文でも、引数の上限を超えず、計算に成功。', () => {
     const lineCount = 150_000;
