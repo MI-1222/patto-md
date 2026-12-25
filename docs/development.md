@@ -4,7 +4,7 @@ patto-mdの 構成, データの持ち方, 開発環境, 検証, デプロイ �
 
 ## 構成
 
-Web, API の2つの Cloudflare Workers で動く。ブラウザとCLIは、ファイルの実体をR2へ直接アップロードする。APIは 署名の発行, メタデータの登録, 権限の判定, 配信 を受け持つ。APIがR2に書き込むのは、MCPの公開と更新, 有効期限の延長, 履歴の版の退避 のときである。
+Web, API の2つの Cloudflare Workers で動く。同時編集は、APIのWorkerに置いた Durable Object が、文書ごとの部屋として受け持つ。ブラウザとCLIは、ファイルの実体をR2へ直接アップロードする。APIは 署名の発行, メタデータの登録, 権限の判定, 配信 を受け持つ。APIがR2に書き込むのは、MCPの公開と更新, 有効期限の延長, 履歴の版の退避, 同時編集の保存 のときである。
 
 ```mermaid
 flowchart LR
@@ -15,6 +15,7 @@ flowchart LR
   API["patto-md-api（Hono on Workers）"]
   D1[("D1（メタデータ）")]
   R2[("R2（本文・画像）")]
+  Room["CollabRoom（Durable Objects）"]
   OAuth["GitHub / Discord（OAuth）"]
   Turnstile["Turnstile"]
 
@@ -29,14 +30,18 @@ flowchart LR
   API --> R2
   API --> OAuth
   API --> Turnstile
+  Browser -->|同時編集のWebSocket| API
+  API -->|接続の転送| Room
+  Room --> D1
+  Room --> R2
 ```
 
-| パッケージ        | 内容                                                                                                | テスト      |
-| :---------------- | :-------------------------------------------------------------------------------------------------- | :---------- |
-| `apps/api`        | HonoのAPI。D1のマイグレーション(`migrations/`), ログイン(OAuth), PAT, MCPの認可サーバー, Remote MCP | `node:test` |
-| `apps/web`        | Astro(`@astrojs/cloudflare`)のサーバー描画とReactのIsland, Tailwind CSS v4                          | Vitest      |
-| `packages/cli`    | CLI(`patto-md`)。tsupで依存ごと1つのファイルにまとめる                                              | Vitest      |
-| `packages/shared` | zodのスキーマ, 定数, モデル, ユーティリティ。Markdownの解析(`@patto-md/shared/markdown`)も含む      | Vitest      |
+| パッケージ        | 内容                                                                                                                         | テスト      |
+| :---------------- | :--------------------------------------------------------------------------------------------------------------------------- | :---------- |
+| `apps/api`        | HonoのAPI。D1のマイグレーション(`migrations/`), ログイン(OAuth), PAT, MCPの認可サーバー, Remote MCP, 同時編集(`src/collab/`) | `node:test` |
+| `apps/web`        | Astro(`@astrojs/cloudflare`)のサーバー描画とReactのIsland, Tailwind CSS v4                                                   | Vitest      |
+| `packages/cli`    | CLI(`patto-md`)。tsupで依存ごと1つのファイルにまとめる                                                                       | Vitest      |
+| `packages/shared` | zodのスキーマ, 定数, モデル, ユーティリティ。Markdownの解析(`@patto-md/shared/markdown`)も含む                               | Vitest      |
 
 依存の向きは`packages/shared`から`apps/api`, `apps/web`, `packages/cli` への一方向で、アプリどうしは参照しない。
 
@@ -65,11 +70,14 @@ flowchart LR
 | `oauth_authorization_codes` | 認可コードのハッシュ, 権限, PKCE の値                                                                        |
 | `oauth_grants`              | 利用者の許可。権限, リフレッシュトークンのハッシュ                                                           |
 | `user_profiles`             | 利用者の表示名。表示名を設定した利用者だけに行がある                                                         |
+| `collab_usage_daily`        | 同時編集の部屋の、日ごと(UTC)の稼働時間                                                                      |
 | `abuse_reports`             | 通報。通報した人のIPアドレスは、ハッシュにして保存する                                                       |
 
 - 利用者のアカウントのテーブルは無い。文書とフォルダは、所有者をOAuthの 提供元, 利用者ID の2列で持つ。PAT, OAuthの3つのテーブル, `user_profiles` は`<提供元>:<利用者ID>`の1列で持つ
 - トークンとパスコードは、ハッシュだけを保存する
 - タグの種類の上限と、フォルダの別名の重複は、D1のトリガーで検査する
+- 同時編集中の文書は、`documents.collab_until`に期限を持つ。期限までは、部屋の外からの本文の更新を断る
+- 同時編集の途中の状態は、部屋ごとの Durable Object の SQLite に置き、D1とR2へ確定する
 
 ### R2
 
@@ -86,7 +94,7 @@ flowchart LR
 - 履歴の版の本文は`<プレフィックス>revisions/<文書ID>/...`に置く
 - 有効期限を延長すると(`renew`)、新しいプレフィックスのキーへ実体をコピーし、本文の画像の参照を書き換えてから、古いキーを削除する。プレフィックスが変わらないときは、同じキーに書き直してライフサイクルの起点を新しくする。履歴の版の本文にある画像の参照は書き換えない
 - 有期のプレフィックスの実体は、R2のライフサイクルルールで削除する(`exp-1d/`は8日, `exp-7d/`は14日, `exp-30d/`は37日。起点はアップロードの時点)
-- APIがその場で削除するのは、延長で置き換えた古いキー, MCPの更新で置き換えた本文, 上限を超えた履歴や保存をやめた履歴の本文, 文書から外れたOGP用の画像 である
+- APIがその場で削除するのは、延長で置き換えた古いキー, MCPの更新と同時編集で置き換えた本文, 上限を超えた履歴や保存をやめた履歴の本文, 文書から外れたOGP用の画像 である
 - 文書の削除はD1の状態を変えるだけで、R2の実体を消さない。Webと REST API の更新は、置き換えた本文を消さない。更新で外れた添付は、どの経路でも消さない。`permanent/`の実体は、これらの場合に残り続ける
 
 ## 無料枠を前提にした設計
@@ -101,6 +109,7 @@ Cloudflareの無料枠の範囲で運用することを前提に、Workersの CP
 - 画像の配信は、D1で 公開中の文書の添付, OGP用の画像 のキーかを確かめてから、R2を読む。登録されていないキーの要求はR2に届かない
 - レート制限はWorkersの Cache API に回数を記録する(D1とKVを使わない)
 - PATの最終使用日時は5分以上たったときだけ更新する
+- 同時編集の部屋は WebSocket Hibernation を使い、定期のタイマーを持たない。部屋の数と1日の稼働時間に上限を置き、超えるときは通常の編集画面へ案内する
 
 ## 開発環境
 
@@ -121,15 +130,15 @@ pnpm --filter @patto-md/api db:migrate:local
 
 `apps/api/.dev.vars`に値を入れる。キーの意味は`.dev.vars.example`のコメントにある。
 
-| キー                                                                                     | 用途                                                                                                     |
-| :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
-| `ENVIRONMENT`                                                                            | ローカルでは`development`にする                                                                          |
-| `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`    | R2の署名付きURLの発行                                                                                    |
-| `FRONTEND_ORIGIN`                                                                        | Webのオリジン。CORS, ログイン後の転送先, MCPが返す公開URL                                                |
-| `TURNSTILE_SECRET_KEY`                                                                   | Turnstileの検証(ローカルはCloudflareの試験用のキー)                                                      |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | OAuth                                                                                                    |
-| `AUTH_REDIRECT_BASE_URL`                                                                 | OAuthのコールバックのオリジン(任意)                                                                      |
-| `JWT_SECRET`                                                                             | ログインのセッション, 閲覧の許可, MCPのアクセストークン の署名。通報した人のIPアドレスのハッシュにも使う |
+| キー                                                                                     | 用途                                                                                                                         |
+| :--------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `ENVIRONMENT`                                                                            | ローカルでは`development`にする                                                                                              |
+| `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`    | R2の署名付きURLの発行                                                                                                        |
+| `FRONTEND_ORIGIN`                                                                        | Webのオリジン。CORS, ログイン後の転送先, MCPが返す公開URL                                                                    |
+| `TURNSTILE_SECRET_KEY`                                                                   | Turnstileの検証(ローカルはCloudflareの試験用のキー)                                                                          |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | OAuth                                                                                                                        |
+| `AUTH_REDIRECT_BASE_URL`                                                                 | OAuthのコールバックのオリジン(任意)                                                                                          |
+| `JWT_SECRET`                                                                             | ログインのセッション, 閲覧の許可, MCPのアクセストークン, 同時編集のチケット の署名。通報した人のIPアドレスのハッシュにも使う |
 
 `apps/web/.env`には`PUBLIC_API_URL`と`PUBLIC_TURNSTILE_SITE_KEY`を書く。
 

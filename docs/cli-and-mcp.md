@@ -208,6 +208,7 @@ Gemini の「カスタムアプリ」として patto-md を追加し、OAuth で
 
 - `delete_document`と`remove_folder_tag`は、`confirm: true`を指定したときだけ実行する
 - `update_document`に`expectedUpdatedAt`(取得したときの更新日時)を指定すると、取得の後にほかの更新があった場合は更新を拒否する。指定しなければ上書きする
+- `update_document`は、同時編集中の文書を更新できない
 - 既定値は、有効期限が`7days`、公開範囲が`unlisted`である
 - `list_documents`と`list_folders`は総件数を返さず、次のページがあるかどうかを示す(1ページ最大50件)。`list_tags`はページ送りが無く、一度に最大100件を返す
 - `folderId`で投稿できるのは、自分のフォルダと、投稿を受け付けているほかの人のフォルダである。ほかの人のパスコード保護のフォルダには、MCPからは投稿できない
