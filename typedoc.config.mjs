@@ -33,7 +33,11 @@ export default {
   readme: 'README.md',
   projectDocuments: ['docs/*.md'],
   out: 'api-docs',
-  plugin: ['@boneskull/typedoc-plugin-mermaid'],
+  plugin: [
+    '@boneskull/typedoc-plugin-mermaid',
+    // README のツリーを、モジュールのツリーと合流させる。
+    './scripts/typedoc-plugin-readme-tree.mjs',
+  ],
   mermaidSource: 'local',
   ignoredHighlightLanguages: ['mermaid'],
   // 一覧の要約の欄に、コメントの最初の段落を使う。
