@@ -92,7 +92,7 @@ describe('CLI コマンド実行テスト (commands/*.ts)', () => {
       expect(logSpy).toHaveBeenCalledWith('プロバイダユーザーID: 1');
       expect(logSpy).toHaveBeenCalledWith('トークン名: CLI Dev Token');
       expect(logSpy).toHaveBeenCalledWith(
-        '認可スコープ: documents:read, documents:write',
+        '権限: documents:read, documents:write',
       );
     });
   });
