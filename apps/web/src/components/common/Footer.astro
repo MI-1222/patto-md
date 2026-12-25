@@ -2,6 +2,8 @@
 /**
  * 全画面共通フッターコンポーネント。
  */
+import { CONTACT_FORM_URL } from './contact';
+
 interface Props {
   className?: string;
 }
@@ -17,7 +19,32 @@ const { className = '' } = Astro.props;
       <p class="font-medium text-neutral-400">patto-md</p>
     </div>
 
-    <div class="flex items-center gap-6">
+    <div class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+      <nav
+        aria-label="サイトの情報"
+        class="flex flex-wrap items-center justify-center gap-x-6 gap-y-2"
+      >
+        <a
+          href="/terms"
+          class="text-fg-muted transition-colors hover:text-heading pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+        >
+          利用規約
+        </a>
+        <a
+          href="/privacy"
+          class="text-fg-muted transition-colors hover:text-heading pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+        >
+          情報の取り扱い
+        </a>
+        <a
+          href={CONTACT_FORM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-fg-muted transition-colors hover:text-heading pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+        >
+          お問い合わせ
+        </a>
+      </nav>
       <span class="text-fg-subtle">&copy; 2026 MI-1222</span>
     </div>
   </div>
