@@ -296,7 +296,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         {fetchNotice && (
           <p
             role="alert"
-            className="relative z-10 col-span-2 col-start-2 mt-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs leading-relaxed text-warning"
+            className="relative z-10 col-span-2 col-start-2 mt-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs leading-relaxed text-warning"
           >
             {fetchNotice}
           </p>

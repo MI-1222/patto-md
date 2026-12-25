@@ -12,7 +12,7 @@ export function EditRestrictionNotice({ slugs }: { slugs: string[] }) {
   return (
     <div
       role="status"
-      className="mb-4 rounded-xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 text-center"
+      className="mb-4 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-center"
     >
       <p className="text-sm text-amber-200">
         このサイトでは、次のフォルダ (下の階層を含む)

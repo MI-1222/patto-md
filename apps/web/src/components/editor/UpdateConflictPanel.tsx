@@ -59,7 +59,7 @@ export const UpdateConflictPanel: FC<UpdateConflictPanelProps> = ({
     <section
       aria-labelledby="update-conflict-heading"
       data-update-conflict
-      className="space-y-4 rounded-lg border border-amber-800/60 bg-amber-950/30 p-4 text-sm text-amber-100"
+      className="space-y-4 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm text-amber-100"
     >
       <div className="space-y-2">
         <h3

@@ -149,7 +149,7 @@ export function ManualTokenGate({
         <p
           id={MANUAL_TOKEN_NOTICE_ID}
           role="alert"
-          className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/40 p-3 text-sm leading-relaxed text-rose-300"
+          className="mt-4 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm leading-relaxed text-red-300"
         >
           {NOTICE_MESSAGES[notice]}
         </p>
@@ -181,7 +181,7 @@ export function ManualTokenGate({
           className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
         />
         {errorMessage && (
-          <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-rose-400">
+          <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-red-400">
             {errorMessage}
           </p>
         )}

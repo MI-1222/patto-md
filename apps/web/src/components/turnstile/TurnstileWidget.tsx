@@ -289,7 +289,7 @@ export const TurnstileWidget = forwardRef<
       {failure && (
         <div
           role="alert"
-          className="max-w-sm rounded-xl border border-red-500/30 bg-red-950/20 p-3 text-left text-xs text-red-300"
+          className="max-w-sm rounded-xl border border-danger/40 bg-danger/10 p-3 text-left text-xs text-red-300"
         >
           <p className="font-semibold">{FAILURE_MESSAGES[failure]}</p>
           <p className="mt-1 text-red-400">{FAILURE_GUIDANCE}</p>

@@ -31,7 +31,7 @@ export function UnclaimedBanner({
   onClaimAll,
 }: UnclaimedBannerProps) {
   return (
-    <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 sm:p-5">
+    <div className="rounded-xl border border-blue-500/40 bg-blue-500/10 p-4 sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="mt-0.5 rounded-lg bg-blue-500/20 p-2 text-blue-400">

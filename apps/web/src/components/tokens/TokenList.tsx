@@ -73,17 +73,17 @@ function getScopeBadge(scope: TokenScope): {
     case 'documents:read':
       return {
         label: 'read',
-        className: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+        className: 'bg-success/10 text-emerald-400 border-success/40',
       };
     case 'documents:write':
       return {
         label: 'write',
-        className: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+        className: 'bg-blue-500/10 text-blue-400 border-blue-500/40',
       };
     case 'documents:delete':
       return {
         label: 'delete',
-        className: 'bg-red-500/10 text-red-400 border-red-500/20',
+        className: 'bg-danger/10 text-red-400 border-danger/40',
       };
     default:
       return {
@@ -210,7 +210,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                   </tr>
 
                   {isConfirming && (
-                    <tr className="bg-red-950/20">
+                    <tr className="bg-danger/10">
                       <td colSpan={6} className="px-4 py-3">
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                           <p className="text-xs text-red-300">
@@ -326,7 +326,7 @@ export const TokenList: React.FC<TokenListProps> = ({
               </div>
 
               {isConfirming && (
-                <div className="space-y-2 rounded-lg border border-red-500/30 bg-red-950/20 p-3">
+                <div className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
                   <p className="text-xs text-red-300">
                     このトークンを失効させますか? この操作は取り消せません。
                   </p>

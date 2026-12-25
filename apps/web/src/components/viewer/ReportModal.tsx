@@ -166,7 +166,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
           {...dialogProps}
           aria-labelledby={REPORT_MODAL_TITLE_ID}
           onClose={handleDialogClose}
-          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-neutral-950/80 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
+          className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
           <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between border-b border-neutral-800 pb-3">
@@ -210,7 +210,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
 
                 <fieldset className="space-y-2">
                   <legend className="mb-2 block text-xs font-medium text-neutral-300">
-                    通報の理由 <span className="text-rose-400">*</span>
+                    通報の理由 <span className="text-red-400">*</span>
                   </legend>
                   <div className="space-y-1.5 rounded-lg border border-neutral-800 bg-neutral-950/50 p-2.5">
                     {ABUSE_REPORT_REASONS.map((reasonKey) => (
@@ -266,7 +266,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                 {errorMessage && (
                   <div
                     role="alert"
-                    className="rounded border border-rose-900/50 bg-rose-950/40 p-2 text-xs text-rose-300"
+                    className="rounded border border-danger/40 bg-danger/10 p-2 text-xs text-red-300"
                   >
                     {errorMessage}
                   </div>
@@ -284,7 +284,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                   <button
                     type="submit"
                     disabled={isSubmitting || !turnstileToken}
-                    className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isSubmitting ? '送信中...' : '通報を送信'}
                   </button>

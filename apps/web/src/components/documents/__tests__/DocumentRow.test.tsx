@@ -714,7 +714,7 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
   it('期限まで 24 時間未満の文書の期限の表示に、注意の色の枠を付ける。', async () => {
     await renderWithExpiry(0.5);
 
-    expect(findExpiryBadge()?.className).toContain('border-warning/30');
+    expect(findExpiryBadge()?.className).toContain('border-warning/40');
     expect(findExpiryBadge()?.className).toContain('text-warning');
   });
 
@@ -728,7 +728,7 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
     await renderWithExpiry(-1.5);
 
     expect(findExpiryBadge()?.textContent).toContain('期限切れ');
-    expect(findExpiryBadge()?.className).toContain('border-danger/30');
+    expect(findExpiryBadge()?.className).toContain('border-danger/40');
     expect(findExpiryBadge()?.className).toContain('text-danger');
   });
 });

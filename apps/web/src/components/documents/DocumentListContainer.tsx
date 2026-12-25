@@ -531,7 +531,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           )}
 
           {errorMessage && (
-            <div className="flex items-center justify-between rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+            <div className="flex items-center justify-between rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm text-red-300">
               <span>{errorMessage}</span>
               <button
                 type="button"
@@ -547,8 +547,8 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             <div
               className={`flex items-center justify-between rounded-xl border p-4 text-xs ${
                 claimNotice.type === 'success'
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-red-500/30 bg-red-500/10 text-red-300'
+                  ? 'border-success/40 bg-success/10 text-emerald-300'
+                  : 'border-danger/40 bg-danger/10 text-red-300'
               }`}
             >
               <span>{claimNotice.message}</span>

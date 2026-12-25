@@ -214,7 +214,7 @@ export function CollabContainer({
         {backLink}
         <p
           role="alert"
-          className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-neutral-200"
+          className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-neutral-200"
         >
           権限の確認に失敗しました。通信の状態を確かめて、もう一度お試しください。
         </p>

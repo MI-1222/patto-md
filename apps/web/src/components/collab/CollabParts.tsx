@@ -14,15 +14,15 @@ import type {
 
 /** チップの種類ごとの配色。色だけに頼らず、文言でも状態が分かる。 */
 const CHIP_CLASSES: Record<ChipTone, string> = {
-  ok: 'border-green-500/40 bg-green-500/10 text-green-400',
-  warn: 'border-amber-500/40 bg-amber-500/10 text-amber-400',
-  err: 'border-red-500/40 bg-red-500/10 text-red-400',
+  ok: 'border-success/40 bg-success/10 text-emerald-400',
+  warn: 'border-warning/40 bg-warning/10 text-amber-400',
+  err: 'border-danger/40 bg-danger/10 text-red-400',
   busy: 'border-blue-500/40 bg-blue-500/10 text-blue-300',
 };
 
 /** チップの点の配色。 */
 const DOT_CLASSES: Record<ChipTone, string> = {
-  ok: 'bg-green-400',
+  ok: 'bg-emerald-400',
   warn: 'bg-amber-400',
   err: 'bg-red-400',
   busy: 'bg-blue-400 motion-safe:animate-pulse',
@@ -128,8 +128,8 @@ export function PeerList({ peers }: { peers: CollabPeer[] }) {
 /** 帯の種類ごとの配色。 */
 const BANNER_CLASSES: Record<BannerSpec['tone'], string> = {
   info: 'border-blue-500/40 bg-blue-500/10',
-  warn: 'border-amber-500/40 bg-amber-500/10',
-  err: 'border-red-500/40 bg-red-500/10',
+  warn: 'border-warning/40 bg-warning/10',
+  err: 'border-danger/40 bg-danger/10',
 };
 
 /** 帯の操作の種類ごとの文言。 */

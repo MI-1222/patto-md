@@ -160,7 +160,7 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
       {notice !== null && (
         <p
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
+          className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
         >
           <span>{notice}</span>
           <button

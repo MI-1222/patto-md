@@ -36,7 +36,7 @@ export const DeleteFolderSection: FC<DeleteFolderSectionProps> = ({
   return (
     <section
       aria-labelledby="folder-settings-danger"
-      className="space-y-3 rounded-xl border border-red-900/60 bg-red-950/10 p-4"
+      className="space-y-3 rounded-xl border border-danger/40 bg-danger/10 p-4"
     >
       <h2
         id="folder-settings-danger"

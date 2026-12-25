@@ -67,7 +67,7 @@ export function FileListNotices({
       {hasFileErrors && (
         <div
           role="alert"
-          className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300"
+          className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
         >
           <p className="font-semibold">一部のファイルに問題があります。</p>
           <ul className="mt-1 list-inside list-disc space-y-0.5 text-red-400/90">
@@ -113,7 +113,7 @@ export function FileListNotices({
 
       {/* 未解決画像アラートバナー */}
       {missingCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5 text-xs text-amber-300">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-xs text-amber-300">
           <div className="flex items-center gap-2.5">
             <WarningSvg className="size-5 shrink-0 text-amber-400" />
             <div>
@@ -142,7 +142,7 @@ export function FileListNotices({
       {nonImageNotations.length > 0 && (
         <div
           data-non-image-notations
-          className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-300"
+          className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-amber-300"
         >
           <p className="font-semibold">
             画像として扱われない書き方が {nonImageNotations.length} 件あります。

@@ -41,9 +41,9 @@ export const DocumentMeta: FC<DocumentMetaProps> = ({ document: doc }) => {
   );
   const expiryClass =
     remaining === '期限切れ'
-      ? 'rounded-md border border-danger/30 px-1.5 text-danger'
+      ? 'rounded-md border border-danger/40 px-1.5 text-danger'
       : isExpiringSoon(doc.expiresAt)
-        ? 'rounded-md border border-warning/30 px-1.5 text-warning'
+        ? 'rounded-md border border-warning/40 px-1.5 text-warning'
         : '';
 
   return (

@@ -79,7 +79,7 @@ omitted: [colors, typography, spacing, rounded, motion, components]
 | 成功       | `success`                            | 完了、公開できる状態、選択した行の地 (8%)                                | 装飾                                                                             |
 
 - 強調色は青の 1 色にする。`red` と `rose`、`emerald` と `green` を併用しない
-- 状態の枠は同じ色の 40% 前後の透明度にし、状態は色だけで示さない。通常の文字は 4.5:1 以上にする
+- 状態の枠とバッジは、役割の色で地を 10%、枠線を 40% の透明度にする (`bg-danger/10`、`border-danger/40`。地と枠線の片方だけでもよい)。状態は色だけで示さない。通常の文字は 4.5:1 以上にする
 - アイコンは、地との比が 3:1 以上あれば、弱い文字の色より暗くしてよい
 - 本文のリンクは、色のほかに下線でも区別する
 
@@ -120,6 +120,7 @@ omitted: [colors, typography, spacing, rounded, motion, components]
 ## Elevation & Depth
 
 - 影はメニューとモーダルだけ、面の半透明とぼかしはヘッダーとモーダルの背景だけに使う (状態を示す地と枠の透明度は除く)
+- モーダルの背景は、黒の 60% と小さいぼかしにする (`bg-black/60 backdrop-blur-sm`)。画面全体を使う図の拡大表示は除く
 
 ## Shapes
 

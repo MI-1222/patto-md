@@ -55,7 +55,6 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
     <ModalShell
       labelledBy="reveal-token-title"
       initialFocusSelectors={['#revealed-token-input']}
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-black/80 p-4 backdrop-blur-sm focus:outline-none"
     >
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-neutral-700 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center gap-3 border-b border-neutral-800 pb-4">
@@ -78,7 +77,7 @@ export const TokenRevealModal: React.FC<TokenRevealModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+        <div className="mt-4 rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-xs text-amber-200">
           <div className="flex items-start gap-2.5">
             <WarningSvg
               fill="currentColor"

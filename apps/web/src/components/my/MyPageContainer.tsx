@@ -111,7 +111,7 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
       {auth.phase === 'failed' && (
         <div
           role="alert"
-          className="flex flex-col gap-2 rounded-surface border border-danger/30 bg-danger/10 p-4 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-2 rounded-surface border border-danger/40 bg-danger/10 p-4 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
         >
           <span>ログイン状態の取得に失敗しました。</span>
           <button

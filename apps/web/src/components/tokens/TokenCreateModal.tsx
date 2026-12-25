@@ -254,7 +254,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
           </div>
 
           {errorMessage && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+            <div className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300">
               {errorMessage}
             </div>
           )}

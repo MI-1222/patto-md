@@ -170,3 +170,13 @@ describe('主要ボタンの地の色', () => {
     },
   );
 });
+
+describe('併用しない色', () => {
+  it('`red` と `emerald` に寄せて、`rose` と `green` のクラスを使わない。', () => {
+    const offenders = sourceFiles
+      .filter((path) => /-(?:rose|green)-\d/.test(readFileSync(path, 'utf8')))
+      .map((path) => relative(sourceRoot, path));
+
+    expect(offenders).toEqual([]);
+  });
+});

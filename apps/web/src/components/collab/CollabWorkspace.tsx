@@ -318,7 +318,7 @@ export function CollabWorkspace({
           {saveDetail && (
             <p
               role="alert"
-              className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-neutral-200"
+              className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-neutral-200"
             >
               {saveDetail}
             </p>
@@ -378,7 +378,7 @@ export function CollabWorkspace({
                 <div
                   ref={imageErrorRef}
                   role="alert"
-                  className="mt-2 scroll-mt-16 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-neutral-200"
+                  className="mt-2 scroll-mt-16 rounded-lg border border-danger/40 bg-danger/10 p-2.5 text-xs text-neutral-200"
                 >
                   <p className="font-semibold">画像を挿入できませんでした。</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 wrap-break-word">

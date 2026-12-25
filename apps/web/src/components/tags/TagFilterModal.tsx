@@ -346,7 +346,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
               {candidates.status === 'error' && (
                 <div
                   role="alert"
-                  className="flex items-center justify-between gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
                 >
                   <span>{candidates.message}</span>
                   <button

@@ -534,7 +534,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       <div className="mx-auto max-w-xl rounded-xl border border-neutral-800 bg-neutral-900/60 p-6 text-neutral-100 shadow-2xl backdrop-blur-sm sm:p-8">
         {loadError ? (
           <>
-            <p role="alert" className="text-sm leading-relaxed text-rose-300">
+            <p role="alert" className="text-sm leading-relaxed text-red-300">
               {loadError}
             </p>
             <div className="mt-6 flex justify-end">
@@ -647,7 +647,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         <div
           key={saveAttempt}
           ref={scrollToFeedback}
-          className="rounded-lg border border-rose-800/60 bg-rose-950/40 p-4 text-sm text-rose-300"
+          className="rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-red-300"
         >
           <p role="alert">{errorMessage}</p>
           {errorMessage === COLLAB_ACTIVE_MESSAGE && (
@@ -665,7 +665,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
               <ul
                 id="unresolved-image-paths"
                 data-unresolved-paths
-                className="mt-2 list-inside list-disc space-y-0.5 font-mono text-xs break-all text-rose-200"
+                className="mt-2 list-inside list-disc space-y-0.5 font-mono text-xs break-all text-red-200"
               >
                 {unresolvedPaths.map((path) => (
                   <li key={path}>{path}</li>

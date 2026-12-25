@@ -94,7 +94,7 @@ export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
           {(errorMessage ?? notice) && (
             <div
               role="alert"
-              className="rounded-control border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300"
+              className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
             >
               {errorMessage ?? notice}
             </div>

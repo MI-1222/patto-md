@@ -37,9 +37,9 @@ const INDENT = '\u3000';
 /** 説明の種類ごとの、枠の配色。 */
 const TONE_CLASSES: Record<MovePlanDescription['tone'], string> = {
   same: 'border-neutral-700 bg-neutral-950 text-neutral-300',
-  info: 'border-sky-800 bg-sky-950/40 text-sky-200',
-  warning: 'border-amber-700 bg-amber-950/40 text-amber-200',
-  error: 'border-red-800 bg-red-950/40 text-red-200',
+  info: 'border-blue-500/40 bg-blue-500/10 text-blue-200',
+  warning: 'border-warning/40 bg-warning/10 text-amber-200',
+  error: 'border-danger/40 bg-danger/10 text-red-200',
 };
 
 /**
