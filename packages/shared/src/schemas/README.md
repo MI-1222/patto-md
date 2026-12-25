@@ -15,6 +15,7 @@ REST API の要求と応答、MCP のツールの入力の zod スキーマと�
 | `tag.ts`                  | タグ、タグの一覧、絞り込みの式                                                     |
 | `tag-count.ts`            | タグの件数の一覧 (`GET /api/tags` と MCP)                                          |
 | `mcp.ts`                  | MCP のツールの入力                                                                 |
+| `mcp-oauth.ts`            | MCP の OAuth クライアントの発行、一覧、削除                                        |
 | `auth.ts`                 | ログイン中の利用者の確認とログアウトの応答                                         |
 | `pat.ts`                  | パーソナルアクセストークンの発行、一覧、失効                                       |
 | `profile.ts`              | 表示名の正規化と更新                                                               |
@@ -41,6 +42,8 @@ flowchart LR
   Base["utils、constants"]
 
   Mcp --> ListFilter
+  McpOAuth["mcp-oauth.ts"]
+  McpOAuth --> Base
   Mcp --> Folder
   Mcp --> Document
   TagCount --> ListFilter
@@ -58,7 +61,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Mcp,TagCount,ListFilter,Folder,Document,Upload,Tag,Fields,Query own
+  class Mcp,McpOAuth,TagCount,ListFilter,Folder,Document,Upload,Tag,Fields,Query own
   class Base ext
 ```
 

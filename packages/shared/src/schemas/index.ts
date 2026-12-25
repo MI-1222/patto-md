@@ -6,6 +6,7 @@ export * from './auth.ts';
 export * from './abuse.ts';
 export * from './pat.ts';
 export * from './mcp.ts';
+export * from './mcp-oauth.ts';
 export * from './folder.ts';
 export * from './document-list-filter.ts';
 export * from './tag-count.ts';
