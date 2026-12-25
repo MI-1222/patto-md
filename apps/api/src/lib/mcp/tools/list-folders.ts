@@ -17,7 +17,7 @@ import type { McpToolContext } from './context.ts';
  * `list_folders` ツールを MCP サーバーへ登録する。
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerListFoldersTool(
   server: McpServer,
@@ -48,7 +48,7 @@ export function registerListFoldersTool(
       const requester = parseUserId(patUser.userId);
       if (!requester) {
         return toolError(
-          'フォルダの一覧には、OAuth のアカウントに紐づく PAT が必要です。',
+          'フォルダの一覧には、GitHub か Discord のアカウントに紐づく認証トークンが必要です。',
         );
       }
 

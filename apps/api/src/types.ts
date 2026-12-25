@@ -138,7 +138,7 @@ export type AppEnv = {
     tokenRole?: CapabilityTokenRole;
     /** 認証セッションミドルウェアによって検証・解決されたログインユーザー情報。 */
     user?: AuthUser | null;
-    /** PAT認可ミドルウェアによって解決されたPATユーザー情報。 */
+    /** トークンから解決した利用者。REST では PAT、MCP では PAT かアクセストークン。 */
     patUser?: PatAuthContext | null;
     /** パスコード照合の前段で解決された、対象のフォルダ。 */
     verifyTargetFolder?: FolderRecord;

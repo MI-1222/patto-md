@@ -313,7 +313,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(json.result.isError, undefined);
     const text = json.result.content[0].text;
     assert.strictEqual(text.includes(USER_A_ID), true);
-    assert.strictEqual(text.includes('Cursor IDE'), true);
+    assert.match(text, /^トークン名: Cursor IDE$/m);
     assert.strictEqual(text.includes('documents:read'), true);
     assert.strictEqual(text.includes('documents:write'), true);
     assert.match(text, /^権限: /m);

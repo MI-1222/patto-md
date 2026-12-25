@@ -15,7 +15,7 @@ Remote MCP のツールです。ツールごとにファイルを分け、`route
 | `list-tags.ts`         | `list_tags`: 自分が管理する文書のタグと件数 (`documents:read`)                          |
 | `manage-folder.ts`     | `manage_folder`: フォルダの作成と、名前と説明の変更 (`documents:write`)                 |
 | `remove-folder-tag.ts` | `remove_folder_tag`: フォルダと下の階層の文書からタグを外す (`documents:write`)         |
-| `whoami.ts`            | `whoami`: PAT の利用者とスコープの確認 (スコープの指定なし)                             |
+| `whoami.ts`            | `whoami`: 認証した利用者とスコープの確認 (スコープの指定なし)                           |
 | `context.ts`           | 登録の関数が受け取る、要求ごとの文脈の型 (`McpToolContext`)                             |
 
 ## 関係図

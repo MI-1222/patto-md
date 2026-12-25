@@ -122,7 +122,7 @@ async function confirmContentKey(
  * 存在、削除と凍結、有効期限、所有者、編集の範囲、同時編集の貸出、取得後の更新を、この順に確かめる。
  *
  * @param c - 要求のコンテキスト。
- * @param patUser - 解決済みの PAT 利用者。
+ * @param patUser - 解決済みの利用者。
  * @param id - 文書 ID。
  * @param expectedUpdatedAt - 呼び出し側が取得した時点の更新日時。指定がなければ `undefined`。
  * @returns 更新できる場合は文書の行。できない場合は、そのまま返せるエラーの応答。
@@ -793,7 +793,7 @@ async function cleanupAfterUpdate(
  * ```
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerUpdateDocumentTool(
   server: McpServer,

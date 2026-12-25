@@ -30,7 +30,7 @@ import { isOwnedBy } from '../../auth/ownership.ts';
  * `get_document` ツールを MCP サーバーへ登録する。
  *
  * @param server - 登録先の MCP サーバー。
- * @param context - 要求のコンテキストと、解決済みの PAT 利用者。
+ * @param context - 要求のコンテキストと、解決済みの利用者。
  */
 export function registerGetDocumentTool(
   server: McpServer,

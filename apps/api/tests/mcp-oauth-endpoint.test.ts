@@ -318,6 +318,19 @@ describe('アクセストークンでのツールの実行', () => {
     assert.strictEqual(documentRow(api)?.status, 'deleted');
   });
 
+  test('whoami で、クライアント名の表示に成功。', async () => {
+    const api = createMcpApi();
+    const { token, clientId } = await api.issueAccessToken(USER);
+    api.sqlite
+      .prepare('UPDATE oauth_clients SET name = ? WHERE id = ?')
+      .run('Gemini\n権限: all', clientId);
+
+    const { text } = await api.call(token, 'whoami');
+
+    assert.match(text, /^クライアント名: Gemini 権限: all$/m);
+    assert.doesNotMatch(text, /トークン名/);
+  });
+
   test('要求の回数は、PAT とアクセストークンで、利用者ごとにまとめて計数。', async () => {
     const api = createMcpApi();
     const pat = await api.issuePat(USER);
