@@ -91,7 +91,7 @@ export const BulkRenewModal: FC<BulkRenewModalProps> = ({
       canSubmit={bulk.remaining.length > 0}
       submitLabel={
         bulk.failures.length > 0
-          ? `失敗した ${bulk.remaining.length} 件をやり直す`
+          ? `失敗した ${bulk.remaining.length} 件を再試行`
           : `${documents.length} 件を延長する`
       }
       busyLabel="延長しています..."

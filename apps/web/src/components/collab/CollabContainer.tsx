@@ -81,7 +81,7 @@ function readToken(documentId: string): string | null {
  *   Checking --> Entry: 保存済みのトークンがある、または所有者
  *   Checking --> Denied: 所有者でない
  *   Checking --> Failed: 照会に失敗
- *   Failed --> Checking: もう一度確認する
+ *   Failed --> Checking: 再試行
  *   Entry --> Entry: ゲストの表示名が不正
  *   Entry --> Joined: 始める
  *   Joined --> Joined: 接続を作り直す
@@ -223,7 +223,7 @@ export function CollabContainer({
           onClick={() => setRecheck((value) => value + 1)}
           className="min-h-9 rounded-lg border border-neutral-600 px-4 text-sm text-neutral-200 hover:bg-neutral-800"
         >
-          もう一度確認する
+          再試行
         </button>
       </div>
     );

@@ -83,7 +83,7 @@ export const BulkDeleteModal: FC<BulkDeleteModalProps> = ({
       isDestructive
       submitLabel={
         hasFailures
-          ? `失敗した ${bulk.remaining.length} 件をやり直す`
+          ? `失敗した ${bulk.remaining.length} 件を再試行`
           : `${documents.length} 件を削除する`
       }
       busyLabel="削除しています..."

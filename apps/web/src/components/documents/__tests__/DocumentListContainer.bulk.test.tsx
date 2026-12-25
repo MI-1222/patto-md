@@ -300,7 +300,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       ).toContain('2 件の文書を削除しました。');
     });
 
-    it('一部が失敗した場合は、失敗した文書を示し、その分だけをやり直せる。', async () => {
+    it('一部が失敗した場合は、失敗した文書を示し、その分だけを再試行できる。', async () => {
       failingIds = { b: 500 };
       await renderList([item('a'), item('b')]);
       await toggle('a');
@@ -311,6 +311,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       const alert = dialog().querySelector('[role="alert"]');
       expect(alert?.textContent).toContain('1 件に失敗しました');
       expect(alert?.textContent).toContain('1 件は完了済み');
+      expect(alert?.textContent).toContain('失敗した分だけを再試行できます。');
       expect(alert?.textContent).toContain('「文書 b」');
       expect(reload).not.toHaveBeenCalled();
       expect(listLoads).toHaveLength(0);
@@ -318,7 +319,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       failingIds = {};
       requests = [];
       await act(async () =>
-        buttonByText('失敗した 1 件をやり直す', dialog())!.click(),
+        buttonByText('失敗した 1 件を再試行', dialog())!.click(),
       );
 
       expect(requestedIds()).toEqual(['b']);
@@ -426,7 +427,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
 
         failingIds = {};
         await act(async () =>
-          buttonByText('失敗した 1 件をやり直す', dialog())!.click(),
+          buttonByText('失敗した 1 件を再試行', dialog())!.click(),
         );
 
         expectRefreshed();

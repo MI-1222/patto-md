@@ -94,7 +94,7 @@ const MAX_LISTED_FAILURES = 10;
  * 一括の処理の状況 (進捗、失敗した文書の一覧) を表示する。
  *
  * 進捗は `role="status"`、失敗は `role="alert"` で伝える。失敗が一部だけの場合は、成功した件数も示し、
- * 失敗した分だけをやり直せることを案内する。
+ * 失敗した分だけを再試行できることを案内する。
  */
 export const BulkRunStatus: FC<BulkRunStatusProps> = ({
   progress,
@@ -117,7 +117,7 @@ export const BulkRunStatus: FC<BulkRunStatusProps> = ({
         <p>
           {failures.length} 件に失敗しました。
           {succeededCount > 0
-            ? `(${succeededCount} 件は完了済みです。失敗した分だけをやり直せます。)`
+            ? `(${succeededCount} 件は完了済みです。失敗した分だけを再試行できます。)`
             : ''}
         </p>
         <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
