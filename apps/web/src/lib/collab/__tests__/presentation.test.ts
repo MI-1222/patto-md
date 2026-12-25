@@ -366,7 +366,7 @@ describe('履歴の保存についての案内(`describeRevisionNotes`)', () => 
     expect(notes.headline).toContain('履歴の保存が無効です');
     expect(notes.headline).toContain('本文は保存されます');
     expect(notes.headline).toContain('過去の版は残らず');
-    expect(notes.caution).toContain('「変更履歴」');
+    expect(notes.caution).toContain('「履歴の保存を始める」');
   });
 
   it('分からない場合は、有効な文書と無効な文書の両方の場合を伝える。', () => {

@@ -16,7 +16,9 @@ import {
   DOCUMENT_ID,
   EDIT_TOKEN,
   MODIFY_TOKEN,
-  getVisibleLabel,
+  clickOperation,
+  collectOperationLabels,
+  openMenu,
 } from '../../../test-utils/documentActionBar';
 
 // 自分のフォルダの取得は、実際の API に接続させず、テストごとに決める。
@@ -100,13 +102,6 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     });
   }
 
-  /** 画面に出ているボタンの文言の一覧。 */
-  function buttonLabels(): string[] {
-    return Array.from(container.querySelectorAll('button')).map((button) =>
-      getVisibleLabel(button),
-    );
-  }
-
   const LOGGED_IN_USER = {
     provider: 'github',
     providerUserId: 'gh-owner-1',
@@ -130,15 +125,15 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     vi.unstubAllGlobals();
   });
 
-  it('ログイン中で、API が所有者と答えた場合は、「作成者」のバッジと「編集」のボタンを出す。', async () => {
+  it('ログイン中で、API が所有者と答えた場合は、「あなたが所有」と「編集」のボタンを出す。', async () => {
     stubApi({ user: LOGGED_IN_USER, isOwner: true });
 
     await renderBar();
 
-    expect(buttonLabels()).toContain('編集');
+    expect(await collectOperationLabels(container)).toContain('編集');
     // 管理用のトークンを持たないため、作成者 (トークンの保持者) とは区別する。
-    expect(container.textContent).toContain('所有者');
-    expect(container.textContent).not.toContain('作成者');
+    expect(container.textContent).toContain('あなたが所有');
+    expect(container.textContent).not.toContain('あなたが作成');
     expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(true);
   });
 
@@ -147,8 +142,8 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
 
     await renderBar();
 
-    const labels = buttonLabels();
-    expect(labels).not.toContain('管理URL');
+    const labels = await collectOperationLabels(container);
+    expect(labels).not.toContain('管理用URLをコピー');
     expect(labels).toContain('延長');
     expect(labels).toContain('削除');
   });
@@ -156,6 +151,7 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
   it('編集の権限がある場合は、同時編集の画面へのリンクを出す。権限が無ければ出さない。', async () => {
     stubApi({ user: LOGGED_IN_USER, isOwner: true });
     await renderBar();
+    await openMenu(container, 'その他の操作');
     const link = container.querySelector(`a[href="/p/${DOCUMENT_ID}/collab"]`);
     expect(link?.textContent).toBe('同時編集');
 
@@ -165,6 +161,7 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     root = createRoot(container);
     stubApi({ user: LOGGED_IN_USER, isOwner: false });
     await renderBar();
+    await openMenu(container, 'その他の操作');
 
     expect(
       container.querySelector(`a[href="/p/${DOCUMENT_ID}/collab"]`),
@@ -176,8 +173,8 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
 
     await renderBar();
 
-    expect(buttonLabels()).not.toContain('編集');
-    expect(container.textContent).not.toContain('所有者');
+    expect(await collectOperationLabels(container)).not.toContain('編集');
+    expect(container.textContent).not.toContain('あなたが所有');
   });
 
   it('未ログインの場合は、所有者を照会しない。', async () => {
@@ -186,7 +183,7 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     await renderBar();
 
     expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(false);
-    expect(buttonLabels()).not.toContain('編集');
+    expect(await collectOperationLabels(container)).not.toContain('編集');
   });
 
   it('トークンを保持している場合は、所有者を照会しない。', async () => {
@@ -196,15 +193,17 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     await renderBar();
 
     expect(requestedUrls.some((url) => url.endsWith('/ownership'))).toBe(false);
-    expect(container.textContent).toContain('共同編集');
+    expect(container.textContent).toContain('編集権限あり');
   });
 
   it('ログイン状態の取得や所有者の照会が失敗しても、編集のボタンを出さず、画面は壊れない。', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     stubApi({ user: null, authStatus: 503 });
     await renderBar();
-    expect(buttonLabels()).not.toContain('編集');
-    expect(buttonLabels()).toContain('Markdown');
+    expect(await collectOperationLabels(container)).not.toContain('編集');
+    expect(await collectOperationLabels(container)).toContain(
+      'Markdownをコピー',
+    );
 
     await act(async () => {
       root.unmount();
@@ -212,8 +211,10 @@ describe('DocumentActionBar のトークンを持たない所有者', () => {
     root = createRoot(container);
     stubApi({ user: LOGGED_IN_USER, ownershipStatus: 500 });
     await renderBar();
-    expect(buttonLabels()).not.toContain('編集');
-    expect(buttonLabels()).toContain('Markdown');
+    expect(await collectOperationLabels(container)).not.toContain('編集');
+    expect(await collectOperationLabels(container)).toContain(
+      'Markdownをコピー',
+    );
   });
 });
 
@@ -270,13 +271,6 @@ describe('DocumentActionBar の文書の整理', () => {
     });
   }
 
-  /** 画面に出ているボタンの文言の一覧。 */
-  function buttonLabels(): string[] {
-    return Array.from(container.querySelectorAll('button')).map((button) =>
-      getVisibleLabel(button),
-    );
-  }
-
   beforeEach(() => {
     window.localStorage.clear();
     fetchOwnedFolders.mockReset();
@@ -300,13 +294,10 @@ describe('DocumentActionBar の文書の整理', () => {
     stubApi({ user: null });
     await renderBar();
 
-    expect(buttonLabels()).toContain('整理');
-    const button = Array.from(container.querySelectorAll('button')).find(
-      (candidate) => getVisibleLabel(candidate) === '整理',
-    );
-    await act(async () => button!.click());
+    expect(await collectOperationLabels(container)).toContain('整理');
+    await clickOperation(container, '整理');
 
-    // モーダルは、バーの `backdrop-filter` の影響を避けるため、`document.body` へ描画される。
+    // モーダルは、バーの重なりの順の影響を避けるため、`document.body` へ描画される。
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('「見出し」を整理');
@@ -320,10 +311,7 @@ describe('DocumentActionBar の文書の整理', () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     await renderBar();
-    const organize = Array.from(container.querySelectorAll('button')).find(
-      (candidate) => getVisibleLabel(candidate) === '整理',
-    );
-    await act(async () => organize!.click());
+    await clickOperation(container, '整理');
 
     const cancel = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>(
@@ -341,7 +329,7 @@ describe('DocumentActionBar の文書の整理', () => {
 
     await renderBar();
 
-    expect(buttonLabels()).toContain('整理');
+    expect(await collectOperationLabels(container)).toContain('整理');
     expect(window.location.hash).toBe('');
   });
 
@@ -350,14 +338,14 @@ describe('DocumentActionBar の文書の整理', () => {
     stubApi({ user: null });
     await renderBar();
 
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
   });
 
   it('トークンも権限も無い閲覧者には、「整理」を出さない。', async () => {
     stubApi({ user: null });
     await renderBar();
 
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
     expect(fetchOwnedFolders).not.toHaveBeenCalled();
   });
 
@@ -365,7 +353,7 @@ describe('DocumentActionBar の文書の整理', () => {
     stubApi({ user: USER, isOwner: true });
     await renderBar();
 
-    expect(buttonLabels()).toContain('整理');
+    expect(await collectOperationLabels(container)).toContain('整理');
     // 所有者として整理できるため、フォルダの管理者かは確かめない。
     expect(fetchOwnedFolders).not.toHaveBeenCalled();
   });
@@ -394,7 +382,7 @@ describe('DocumentActionBar の文書の整理', () => {
       answerOwnership(true);
     });
 
-    expect(buttonLabels()).toContain('整理');
+    expect(await collectOperationLabels(container)).toContain('整理');
     expect(fetchOwnedFolders).not.toHaveBeenCalled();
   });
 
@@ -415,7 +403,7 @@ describe('DocumentActionBar の文書の整理', () => {
       );
     });
 
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
   });
 
   it('自分のフォルダの取得に失敗したときは、フォルダの管理者として扱わない。', async () => {
@@ -429,7 +417,7 @@ describe('DocumentActionBar の文書の整理', () => {
       'フォルダの管理者かの確認に失敗。',
       expect.any(Error),
     );
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
   });
 
   it('所有者でなくても、所属先のフォルダの管理者には「整理」を出す。', async () => {
@@ -437,24 +425,24 @@ describe('DocumentActionBar の文書の整理', () => {
     fetchOwnedFolders.mockResolvedValue([{ id: 'folder-1' }]);
     await renderBar();
 
-    expect(buttonLabels()).toContain('整理');
-    expect(buttonLabels()).not.toContain('編集');
+    expect(await collectOperationLabels(container)).toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('編集');
   });
 
   it('所属先のフォルダが変わったら、前のフォルダの管理者の判定を持ち越さない。', async () => {
     stubApi({ user: USER, isOwner: false });
     fetchOwnedFolders.mockResolvedValue([{ id: 'folder-1' }]);
     await renderBar();
-    expect(buttonLabels()).toContain('整理');
+    expect(await collectOperationLabels(container)).toContain('整理');
 
     // 次の確認が終わらない間。
     fetchOwnedFolders.mockReturnValue(new Promise(() => {}));
     await renderBar({ folder: { ...FOLDER, id: 'folder-2' } });
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
 
     // 元のフォルダに戻っても、確認が終わるまでは管理者として扱わない。
     await renderBar();
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
   });
 
   it('所有者でも所属先のフォルダの管理者でもないログイン中の閲覧者には、「整理」を出さない。', async () => {
@@ -463,7 +451,7 @@ describe('DocumentActionBar の文書の整理', () => {
     await renderBar();
 
     expect(fetchOwnedFolders).toHaveBeenCalledTimes(1);
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
   });
 
   it('所属先のフォルダが分からない文書では、フォルダの管理者かを確かめない。', async () => {
@@ -471,6 +459,6 @@ describe('DocumentActionBar の文書の整理', () => {
     await renderBar({});
 
     expect(fetchOwnedFolders).not.toHaveBeenCalled();
-    expect(buttonLabels()).not.toContain('整理');
+    expect(await collectOperationLabels(container)).not.toContain('整理');
   });
 });

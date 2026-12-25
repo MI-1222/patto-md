@@ -178,4 +178,16 @@ describe('DropZoneContainer 匿名の公開を禁止するサイトの案内', (
       '公開するには、ログインしてください。',
     );
   });
+
+  it('ログインに失敗して戻った場合は、失敗の案内を出す。', async () => {
+    window.history.replaceState(null, '', '/?auth_error=cancelled');
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'ログインは完了しませんでした。',
+    );
+    expect(window.location.search).toBe('');
+  });
 });

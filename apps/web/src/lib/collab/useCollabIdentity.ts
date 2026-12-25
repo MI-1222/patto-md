@@ -8,7 +8,7 @@ export interface CollabIdentity {
   ready: boolean;
   /** ログインしているか。 */
   loggedIn: boolean;
-  /** マイページで保存した表示名。未設定、または未ログインは `null`。 */
+  /** 設定画面で保存した表示名。未設定、または未ログインは `null`。 */
   profileName: string | null;
   /** ログイン名 (OAuth のユーザー名)。未ログインは `null`。 */
   username: string | null;

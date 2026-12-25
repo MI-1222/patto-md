@@ -10,7 +10,8 @@
 | `RevisionHistoryPanel.tsx`  | 履歴の一覧、比較する版の選択、差分の計算の開始             |
 | `RevisionDiffView.tsx`      | 差分の Unified と Split の表示。変更の無い行の折りたたみ   |
 | `RevisionSettingsModal.tsx` | 履歴の保存を有効にする確認と、履歴を削除して無効にする確認 |
-| `index.ts`                  | 4 つのコンポーネントの再エクスポート                       |
+| `useRevisionSetting.ts`     | 履歴の保存の設定と、変更の要求を持つフック                 |
+| `index.ts`                  | コンポーネントとフックの再エクスポート                     |
 
 ## 関係図
 
@@ -46,9 +47,9 @@ flowchart LR
 
 ## 担当する範囲
 
-- 履歴のタブの出し分け (履歴を保存する文書では閲覧者にも出し、保存しない文書では `edit` の権限を持つ人にだけ出す)
+- 履歴のタブの出し分け (履歴を保存する文書にだけ出す)
 - 版の本文の取得と、差分の表示
-- 履歴の保存の設定の変更
+- 履歴の保存の設定の変更の確認と、結果の通知 (切り替えの項目は、閲覧ページの「⋯」にある)
 
 ## 担当しない範囲
 
@@ -60,4 +61,5 @@ flowchart LR
 
 - `DocumentViewTabs` は、`bodyContainerId` の要素を DOM で直接操作します (`hidden`、`role`)。印刷の間は本文を表示に戻します
 - `RevisionHistoryPanel` と `RevisionSettingsModal` は、閲覧ページの読み込みを軽くするために `lazy` で読み込みます。静的な import に変えるとこの分割が失われます
+- `useRevisionSetting` は、切り替えの項目を持つ操作の行と共有するため、両方の親 (`viewer/DocumentControls`) で呼びます
 - テストは `__tests__/` にあります

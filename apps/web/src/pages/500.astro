@@ -8,6 +8,7 @@
  * 例外の内容 (`Astro.props.error`) は利用者に見せない。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { buttonClass } from '../components/ui/classes';
 
 /** 静的な HTML にする。Astro が、資産として保存したこのページを取り出して返す。 */
 export const prerender = true;
@@ -31,10 +32,7 @@ export const prerender = true;
       サーバーでエラーが発生したため、ページを表示できませんでした。時間をおいて、もう一度お試しください。
     </p>
 
-    <a
-      href="/"
-      class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-hover"
-    >
+    <a href="/" class:list={buttonClass('primary')}>
       トップページへ戻る
     </a>
   </div>

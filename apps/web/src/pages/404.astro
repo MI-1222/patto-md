@@ -5,6 +5,7 @@
  * 理由は区別できないため、文言で期限切れなどと断定しない。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { buttonClass } from '../components/ui/classes';
 
 /** 静的な HTML にする。存在しないパスは、Worker を通さずにこのページで返す。 */
 export const prerender = true;
@@ -28,10 +29,7 @@ export const prerender = true;
       指定されたURLのページは存在しないか、公開されていません。URLをご確認ください。
     </p>
 
-    <a
-      href="/"
-      class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-hover"
-    >
+    <a href="/" class:list={buttonClass('primary')}>
       トップページへ戻る
     </a>
   </div>

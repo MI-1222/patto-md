@@ -39,7 +39,7 @@ function validateDisplayName(value: string): string | null {
 /**
  * 同時編集で他の参加者に見せる表示名を、自分で編集して保存する欄。
  *
- * ログインしていない場合 (取得が 401) は、何も表示しない。ログインの案内は同じ画面のトークン管理が担う。
+ * ログインしていない場合 (取得が 401) は、何も表示しない。ログインの案内は呼び出し側の `MyPageContainer` が担う。
  */
 export const ProfileSection: React.FC<ProfileSectionProps> = ({
   apiBaseUrl = getApiBaseUrl(),

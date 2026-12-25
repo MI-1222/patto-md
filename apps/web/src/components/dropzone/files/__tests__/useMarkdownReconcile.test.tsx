@@ -2,8 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { parseMarkdown } from '@patto-md/shared/markdown';
 import { useMarkdownReconcile } from '../useMarkdownReconcile';
 import type { ParsedFiles, VirtualFile } from '../../../../lib/publish/types';
+
+// 解析の失敗を起こせるように、解析の関数だけを差し替えられるようにする。
+vi.mock('@patto-md/shared/markdown', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('@patto-md/shared/markdown')>();
+  return { ...original, parseMarkdown: vi.fn(original.parseMarkdown) };
+});
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -129,6 +137,8 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
   let latest: ReturnType<typeof useMarkdownReconcile>;
   /** 描画ごとの、解決中かどうか。 */
   let resolvingHistory: boolean[];
+  /** 描画ごとの、本文が空かどうか。 */
+  let emptyHistory: boolean[];
   let created: string[];
   let revoked: string[];
 
@@ -141,6 +151,7 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
   }) {
     latest = useMarkdownReconcile(parsedFiles, selections);
     resolvingHistory.push(latest.isResolving);
+    emptyHistory.push(latest.hasEmptyContent);
     return null;
   }
 
@@ -168,6 +179,7 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
     selections?: ReadonlyMap<string, string>,
   ) => {
     resolvingHistory = [];
+    emptyHistory = [];
     return act(async () => {
       root.render(<Probe parsedFiles={parsedFiles} selections={selections} />);
     });
@@ -242,8 +254,27 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
 
     await act(async () => next.controls.reject(new Error('読み込みに失敗')));
 
-    expect(latest).toMatchObject({ parseResult: null, isResolving: false });
+    expect(latest).toMatchObject({
+      parseResult: null,
+      isResolving: false,
+      hasParseFailed: true,
+    });
     expect(revoked).toEqual(['blob:test-0']);
+  });
+
+  it('読み込みの失敗は、今の本文の照合を終えた場合だけ知らせる。', async () => {
+    const broken = createDeferredMarkdown('broken.md');
+    await render(filesWith(broken.file));
+    expect(latest.hasParseFailed).toBe(false);
+    await act(async () => broken.controls.reject(new Error('読み込みに失敗')));
+    expect(latest.hasParseFailed).toBe(true);
+
+    const next = createDeferredMarkdown('next.md');
+    await render(filesWith(next.file));
+    expect(latest.hasParseFailed).toBe(false);
+
+    await render(filesWith(null));
+    expect(latest.hasParseFailed).toBe(false);
   });
 
   it('本文を続けて入れ替えたとき、前の本文の遅れた結果で上書きしない。', async () => {
@@ -350,5 +381,81 @@ describe('useMarkdownReconcile の状態の移り変わりと blob URL の寿命
     });
 
     expect(revoked).toEqual(['blob:test-0']);
+  });
+
+  it('空の本文は、空と判定する。', async () => {
+    const empty = createDeferredMarkdown('empty.md');
+    await render(filesWith(empty.file));
+    expect(latest.hasEmptyContent).toBe(false);
+
+    await act(async () => empty.controls.resolve(''));
+    await waitForSettled();
+
+    expect(latest.hasEmptyContent).toBe(true);
+    expect(latest.isReadyToPublish).toBe(false);
+  });
+
+  it('BOM だけの本文は、大きさが 0 でなくても空と判定する。', async () => {
+    const bomOnly = createMarkdown('bom.md', '\uFEFF');
+    // ブラウザの `File.text()` は BOM を取り除くが、テスト環境は取り除かないため差し替える。
+    Object.defineProperty(bomOnly.file, 'text', { value: async () => '' });
+    expect(bomOnly.file.size).toBe(3);
+
+    await render(filesWith(bomOnly));
+    await waitForSettled();
+
+    expect(latest.hasEmptyContent).toBe(true);
+  });
+
+  it('解析に失敗した本文は、読み込みの失敗と同じく失敗とする。', async () => {
+    vi.mocked(parseMarkdown).mockResolvedValueOnce({
+      ast: { type: 'root', children: [] },
+      imageRefs: [],
+      uniqueAssetPaths: [],
+      title: null,
+      externalImageCount: 0,
+      hostedAssetUrls: [],
+      hostedAssetRefs: [],
+      nonImageNotations: [],
+      isParseFailed: true,
+    });
+
+    await render(filesWith(createMarkdown('broken.md', '# 題名\n')));
+    await vi.waitFor(() => {
+      expect(latest.hasParseFailed).toBe(true);
+    });
+
+    expect(latest).toMatchObject({
+      parseResult: null,
+      reconciliation: null,
+      isReadyToPublish: false,
+    });
+  });
+
+  it('添付を差し替えて照合し直す間も、空の本文の判定を保つ。', async () => {
+    const empty = createMarkdown('empty.md', '');
+    await render(filesWith(empty));
+    await vi.waitFor(() => {
+      expect(latest.hasEmptyContent).toBe(true);
+    });
+
+    await render(filesWith(empty, new Map()));
+    await waitForSettled();
+
+    // 添付を差し替えた直後の描画は、解決中でも空のままにする。
+    expect(resolvingHistory[0]).toBe(true);
+    expect(emptyHistory).not.toContain(false);
+  });
+
+  it('本文を入れ替えたら、前の本文が空だった判定は持ち越さない。', async () => {
+    await render(filesWith(createMarkdown('empty.md', '')));
+    await vi.waitFor(() => {
+      expect(latest.hasEmptyContent).toBe(true);
+    });
+
+    await render(filesWith(createDeferredMarkdown('next.md').file));
+
+    expect(latest.isResolving).toBe(true);
+    expect(latest.hasEmptyContent).toBe(false);
   });
 });

@@ -1,4 +1,11 @@
-import { useState, useReducer, useRef, useCallback, type FC } from 'react';
+import {
+  useState,
+  useReducer,
+  useRef,
+  useCallback,
+  type CSSProperties,
+  type FC,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { COLLAB_ACTIVE_MESSAGE, type DocumentResponse } from '@patto-md/shared';
 import { MAX_TITLE_LENGTH } from '@patto-md/shared';
@@ -125,6 +132,38 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
+  /** 本文の入力欄の高さ。測る前は `null`。 */
+  const [editorHeight, setEditorHeight] = useState<number | null>(null);
+  /**
+   * 本文の入力欄を参照し、高さを追う。利用者が入力欄の高さを変えても、プレビューをそろえる。
+   * 狭い画面の「プレビュー」のタブでは入力欄が非表示で高さが 0 になるため、その値は使わない。
+   */
+  const attachTextarea = useCallback((element: HTMLTextAreaElement | null) => {
+    markdownTextareaRef.current = element;
+    if (!element || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      if (element.offsetHeight > 0) {
+        setEditorHeight(element.offsetHeight);
+      }
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      markdownTextareaRef.current = null;
+    };
+  }, []);
+  /** 保存を押した回数。押すたびにエラーの表示を作り直し、見える位置へ移して読み上げさせる。 */
+  const [saveAttempt, setSaveAttempt] = useState(0);
+
+  /**
+   * 保存の結果の表示が現れたら、見える位置まで移す。固定した保存のボタンは、
+   * 画面の上の表示が見えない位置からも押せるためである。
+   */
+  const scrollToFeedback = useCallback((element: HTMLElement | null) => {
+    element?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   const {
     conflict,
     isOpening: isOpeningConflict,
@@ -340,6 +379,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   /** 更新パイプラインを実行してドキュメントを更新保存するハンドラー。 */
   const handleSave = useCallback(async () => {
+    setSaveAttempt((count) => count + 1);
     /** 保存を中止して、理由を表示する。 */
     const stopWithError = (message: string | null) => {
       dispatchSave({ type: 'stopped', errorMessage: message });
@@ -524,8 +564,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 border-b border-neutral-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex-1">
+      {/*
+        保存のボタンは、本文の下まで読み進めても押せるように、ヘッダーの下に固定する。
+        640px 未満は題名とボタンが 2 段になるため、ボタンの行だけを固定する。
+      */}
+      <div
+        data-edit-bar
+        className="contents sm:sticky sm:top-14 sm:z-30 sm:-mx-6 sm:flex sm:items-center sm:justify-between sm:gap-4 sm:border-b sm:border-line sm:bg-canvas sm:px-6 sm:py-3"
+      >
+        <div className="flex-1 max-sm:mb-3">
           <label htmlFor="document-title-input" className="sr-only">
             タイトル
           </label>
@@ -542,55 +589,66 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={isSubmitting}
-            className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-50"
-          >
-            キャンセル
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={isEditingLocked || isAwaitingVerification}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-50"
-          >
-            {isSubmitting ? (
-              <>
-                <div className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
-                <span>保存中...</span>
-              </>
-            ) : isAwaitingVerification && isTurnstileFailed ? (
-              <span>認証できません</span>
-            ) : isAwaitingVerification ? (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white"
-                />
-                <span>認証中...</span>
-              </>
-            ) : (
-              <>
-                <EditIcon className="size-4" />
-                <span>更新を保存</span>
-              </>
-            )}
-          </button>
+        <div
+          data-edit-actions
+          className="flex flex-col gap-1 max-sm:sticky max-sm:top-14 max-sm:z-30 max-sm:-mx-4 max-sm:mb-6 max-sm:border-b max-sm:border-line max-sm:bg-canvas max-sm:px-4 max-sm:py-2 sm:items-end"
+        >
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={isSubmitting}
+              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-50"
+            >
+              キャンセル
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={isEditingLocked || isAwaitingVerification}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-50"
+            >
+              {isSubmitting ? (
+                <>
+                  <div className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
+                  <span>保存中...</span>
+                </>
+              ) : isAwaitingVerification && isTurnstileFailed ? (
+                <span>認証できません</span>
+              ) : isAwaitingVerification ? (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white"
+                  />
+                  <span>認証中...</span>
+                </>
+              ) : (
+                <>
+                  <EditIcon className="size-4" />
+                  <span>更新を保存</span>
+                </>
+              )}
+            </button>
+          </div>
+          {/*
+            検証の欄は画面の下にあるため、保存のボタンの近くでも失敗を知らせる。
+            幅を 0 にして広げ直し、長い文でボタンの列が広がらないようにする。
+          */}
+          {isAwaitingVerification && isTurnstileFailed && (
+            <p className="w-0 min-w-full text-xs text-warning sm:text-right">
+              ボット検証に失敗しました。画面の下の欄から再試行してください。
+            </p>
+          )}
         </div>
       </div>
 
-      {/* 検証の欄は画面の下にあるため、保存のボタンの近くでも失敗を知らせる。 */}
-      {isAwaitingVerification && isTurnstileFailed && (
-        <p className="text-right text-xs text-amber-400">
-          ボット検証に失敗しました。画面の下の欄から再試行してください。
-        </p>
-      )}
-
       {errorMessage && (
-        <div className="rounded-lg border border-rose-800/60 bg-rose-950/40 p-4 text-sm text-rose-300">
+        <div
+          key={saveAttempt}
+          ref={scrollToFeedback}
+          className="rounded-lg border border-rose-800/60 bg-rose-950/40 p-4 text-sm text-rose-300"
+        >
           <p role="alert">{errorMessage}</p>
           {errorMessage === COLLAB_ACTIVE_MESSAGE && (
             <p className="mt-2">
@@ -656,6 +714,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
       {mergeNotice && (
         <p
+          ref={scrollToFeedback}
           role="status"
           data-merge-notice
           className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-3 text-sm leading-relaxed text-neutral-300"
@@ -731,7 +790,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
           <textarea
             id="markdown-editor-textarea"
-            ref={markdownTextareaRef}
+            ref={attachTextarea}
             value={markdownContent}
             onChange={(e) => setMarkdownContent(e.target.value)}
             readOnly={isEditingLocked}
@@ -802,9 +861,20 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             </span>
           </div>
 
+          {/* 2 列の画面では入力欄と同じ高さにして、中をスクロールする。 */}
           <div
             ref={previewContainerRef}
-            className="min-h-125 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 backdrop-blur-sm"
+            role="region"
+            aria-label="プレビュー"
+            tabIndex={0}
+            style={
+              editorHeight === null
+                ? undefined
+                : ({
+                    '--editor-height': `${editorHeight}px`,
+                  } as CSSProperties)
+            }
+            className="min-h-125 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 outline-focus backdrop-blur-sm focus-visible:outline-2 md:h-(--editor-height,31.25rem) md:min-h-0 md:overflow-y-auto print:h-auto print:overflow-visible"
           >
             <h1 className="mb-6 border-b border-neutral-800 pb-4 text-2xl font-bold tracking-tight text-neutral-100">
               {title || '無題のドキュメント'}

@@ -20,6 +20,8 @@ export interface FolderHeaderProps {
   onSelectFolder: (folderId: string) => void;
   /** 所有者向けの管理の操作。省くと、操作のボタンを出さない。 */
   manageActions?: FolderManageActions;
+  /** 所有者向けの、自分のフォルダの一覧へ戻るリンクの遷移先。省くと、リンクを出さない。 */
+  ownedListHref?: string;
 }
 
 /** 選んでいるフォルダに対する、所有者向けの管理の操作。渡した操作のボタンだけを出す。 */
@@ -55,17 +57,17 @@ function manageButtons(
 const COPIED_FEEDBACK_MS = 2000;
 
 /**
- * フォルダの見出し。パンくずと、リンクのコピー、公開範囲などの小さなチップを出す。
+ * フォルダの見出し。パンくず、名前、説明文、リンクのコピー、公開範囲などの小さなチップを出す。
  *
- * パンくずは `フォルダ / 親 / このフォルダ` の形で、ページのフォルダより上は別のページへのリンク、
- * ページのフォルダから下は、ツリーの選択を切り替えるボタンにする。
- * 説明文は目立たせないため、ここには出さない(ツリーの行にカーソルを重ねたときだけ出す)。
+ * パンくずは `フォルダ / 親` の形で、選んでいるフォルダの祖先を並べる。
+ * ページのフォルダより上は別のページへのリンク、ページのフォルダから下は、ツリーの選択を切り替えるボタンにする。
  */
 export const FolderHeader: FC<FolderHeaderProps> = ({
   ancestors,
   path,
   onSelectFolder,
   manageActions,
+  ownedListHref,
 }) => {
   const selected = path[path.length - 1];
   const {
@@ -105,16 +107,16 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
 
   return (
     <header className="space-y-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
         <nav aria-label="パンくず" className="min-w-0">
-          <ol className="flex flex-wrap items-center gap-x-1.5 text-sm text-neutral-400">
+          <ol className="flex flex-wrap items-center gap-x-1.5 text-fg-muted">
             <li>フォルダ</li>
             {ancestors.map((ancestor) => (
               <li key={ancestor.id} className="flex items-center gap-1.5">
                 <span aria-hidden="true">/</span>
                 <a
                   href={buildFolderPath(ancestor.slug)}
-                  className="hover:text-blue-300"
+                  className="wrap-anywhere hover:text-accent"
                 >
                   {ancestor.title}
                 </a>
@@ -126,23 +128,27 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectFolder(folder.id)}
-                  className="hover:text-blue-300"
+                  className="text-left wrap-anywhere hover:text-accent"
                 >
                   {folder.title}
                 </button>
               </li>
             ))}
-            <li className="flex items-center gap-1.5">
-              <span aria-hidden="true">/</span>
-              <h1
-                aria-current="page"
-                className="text-base font-semibold text-neutral-100"
-              >
-                {selected.title}
-              </h1>
-            </li>
           </ol>
         </nav>
+        {ownedListHref && (
+          <a
+            href={ownedListHref}
+            className="inline-flex items-center text-fg-muted underline underline-offset-2 hover:text-accent max-sm:min-h-11 pointer-coarse:min-h-11"
+          >
+            自分のフォルダの一覧へ戻る
+          </a>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <h1 className="min-w-0 text-2xl font-bold tracking-tight wrap-anywhere text-heading sm:text-3xl">
+          {selected.title}
+        </h1>
         <button
           type="button"
           onClick={handleCopy}
@@ -161,6 +167,11 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
           {copyState === 'failed' && 'コピーに失敗しました。'}
         </span>
       </div>
+      {selected.description?.trim() && (
+        <p className="text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-fg-muted">
+          {selected.description}
+        </p>
+      )}
       {manageActions && manageButtons(manageActions).length > 0 && (
         <div
           role="group"

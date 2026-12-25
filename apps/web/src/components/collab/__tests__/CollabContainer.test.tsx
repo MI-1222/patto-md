@@ -167,6 +167,9 @@ describe('同時編集の入口(`CollabContainer`)', () => {
       'input[type="text"]',
     ) as HTMLInputElement;
     expect(input.value).toBe('花子');
+    expect(container.textContent).toContain(
+      'ログインすると、設定で表示名を保存できます。',
+    );
 
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -213,7 +216,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     expect(container.querySelector('.cm-content')).toBeNull();
   });
 
-  it('ログイン中は、マイページの表示名を使い、名前の入力欄を出さない。', async () => {
+  it('ログイン中は、設定画面の表示名を使い、名前の入力欄を出さない。', async () => {
     storeToken();
     routes['/api/auth/me'] = () =>
       jsonResponse({
@@ -225,13 +228,13 @@ describe('同時編集の入口(`CollabContainer`)', () => {
         },
       });
     routes['/api/user/profile'] = () =>
-      jsonResponse({ displayName: 'マイページの名前' });
+      jsonResponse({ displayName: '設定で付けた名前' });
 
     await mount();
 
     expect(container.querySelector('input[type="text"]')).toBeNull();
     expect(container.textContent).toContain(
-      '「マイページの名前」と表示されます',
+      '「設定で付けた名前」と表示されます',
     );
     expect(container.querySelector('a[href="/my?tab=tokens"]')).not.toBeNull();
 
@@ -239,7 +242,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
       button('同時編集を始める').click();
     });
     await settle();
-    expect(container.textContent).toContain('マイページの名前');
+    expect(container.textContent).toContain('設定で付けた名前');
   });
 
   it('表示名が未設定なら、ログイン名を使う。', async () => {
@@ -277,7 +280,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     const list = container.querySelector('ul')!.textContent!;
     expect(list).toContain('履歴の保存が無効です');
     expect(list).toContain('過去の版は残らず');
-    expect(list).toContain('「変更履歴」');
+    expect(list).toContain('「履歴の保存を始める」');
   });
 
   it('履歴の保存の有無が分からない文書では、どちらの場合も示す。', async () => {

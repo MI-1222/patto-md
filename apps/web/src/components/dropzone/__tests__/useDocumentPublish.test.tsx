@@ -9,6 +9,7 @@ import {
 } from '../useDocumentPublish';
 import type { ParsedFiles } from '../../../lib/publish/types';
 import { getDocumentTokens } from '../../../lib/storage/tokens';
+import { PUBLISHED_MARKER_STORAGE_KEY } from '../../../lib/publish/publishedMarker';
 
 const executePublishPipeline = vi.fn();
 
@@ -80,6 +81,32 @@ describe('useDocumentPublish 投稿先の受け渡し', () => {
     };
     expect(params.folderId).toBe('folder-id-1');
     expect(params.tags).toEqual(['設計', 'メモ']);
+  });
+
+  it('閲覧ページへ移動する場合だけ、公開直後の印を残す。', async () => {
+    window.sessionStorage.clear();
+    act(() => root.render(<Probe />));
+    const params = {
+      parsedFiles: {} as ParsedFiles,
+      reconciliation: null,
+      parseResult: null,
+      markdownContent: '# テスト',
+      expiration: '7days' as const,
+    };
+
+    await act(async () => {
+      await latest!.publish({ ...params, onSuccess: () => {} });
+    });
+    expect(
+      window.sessionStorage.getItem(PUBLISHED_MARKER_STORAGE_KEY),
+    ).toBeNull();
+
+    await act(async () => {
+      await latest!.publish(params);
+    });
+    expect(window.sessionStorage.getItem(PUBLISHED_MARKER_STORAGE_KEY)).toBe(
+      'testSlug123',
+    );
   });
 
   it('公開の処理の間だけ、ページを離れる前の確認を出す。', async () => {

@@ -7,6 +7,7 @@
 import { useState, type FC } from 'react';
 import { EyeIcon, EyeSlashIcon } from '../svg/ActionIcons';
 import { SpinnerSvg } from '../svg/FileIcons';
+import { Button } from './Button';
 
 /** `PasscodeField` の `props`。 */
 export interface PasscodeFieldProps {
@@ -20,8 +21,6 @@ export interface PasscodeFieldProps {
   disabled: boolean;
   /** 入力欄の `autocomplete` 属性。 */
   autoComplete?: string;
-  /** 表示の切り替えボタンを、Tab キーの移動先から外すか。 */
-  skipToggleInTabOrder?: boolean;
 }
 
 /** 表示を切り替えられる、パスコードの入力欄。開いたときにフォーカスを受ける。 */
@@ -31,7 +30,6 @@ export const PasscodeField: FC<PasscodeFieldProps> = ({
   onChange,
   disabled,
   autoComplete,
-  skipToggleInTabOrder = false,
 }) => {
   const [isVisible, setIsVisible] = useState(false);
 
@@ -53,14 +51,13 @@ export const PasscodeField: FC<PasscodeFieldProps> = ({
           disabled={disabled}
           autoFocus
           autoComplete={autoComplete}
-          className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 pr-10 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          className="w-full rounded-control border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 pr-12 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         />
         <button
           type="button"
           onClick={() => setIsVisible(!isVisible)}
           aria-label={isVisible ? 'パスコードを隠す' : 'パスコードを表示'}
-          className="absolute right-3 text-neutral-400 hover:text-neutral-200"
-          tabIndex={skipToggleInTabOrder ? -1 : undefined}
+          className="absolute right-1 inline-flex size-8 items-center justify-center rounded-control text-neutral-400 outline-focus hover:text-neutral-200 focus-visible:outline-2 max-sm:size-11 pointer-coarse:size-11"
         >
           {isVisible ? (
             <EyeSlashIcon className="size-4" />
@@ -86,10 +83,12 @@ export const PasscodeSubmitButton: FC<PasscodeSubmitButtonProps> = ({
   isVerifying,
   passcode,
 }) => (
-  <button
+  // 画面の主な操作のため、主要のボタンにする。押下の縮小は、押せる状態のときに限る。
+  <Button
+    variant="primary"
     type="submit"
     disabled={passcode.trim().length === 0 || isVerifying}
-    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-[color,background-color,scale] hover:bg-primary-hover enabled:active:scale-98 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-fg-subtle"
+    className="w-full transition-[color,background-color,scale]! enabled:active:scale-98"
   >
     {isVerifying ? (
       <>
@@ -99,5 +98,5 @@ export const PasscodeSubmitButton: FC<PasscodeSubmitButtonProps> = ({
     ) : (
       <span>解除して閲覧する</span>
     )}
-  </button>
+  </Button>
 );

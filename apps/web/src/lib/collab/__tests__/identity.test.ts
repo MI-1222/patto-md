@@ -93,7 +93,7 @@ describe('同時編集の参加者の表示(`identity`)', () => {
   });
 
   describe('resolveDisplayName', () => {
-    it('マイページの表示名、ログイン名、ゲストの名前の順に使う。', () => {
+    it('設定画面の表示名、ログイン名、ゲストの名前の順に使う。', () => {
       expect(
         resolveDisplayName({
           profileName: '表示名',

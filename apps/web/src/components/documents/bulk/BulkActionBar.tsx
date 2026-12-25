@@ -42,12 +42,12 @@ export interface BulkActionBarProps {
 
 /** バーのボタンに共通のクラス。 */
 const BAR_BUTTON_CLASS =
-  'inline-flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2.5 py-1.5 text-xs text-neutral-200 transition-colors hover:border-neutral-700 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-neutral-800 disabled:hover:bg-neutral-900/60';
+  'inline-flex items-center gap-1.5 max-sm:min-h-11 pointer-coarse:min-h-11 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2.5 py-1.5 text-xs text-neutral-200 transition-colors hover:border-neutral-700 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-neutral-800 disabled:hover:bg-neutral-900/60';
 
 /**
  * 文書の一覧の上に置く、一括の操作のバー。
  *
- * 何も選んでいない間は、文書のアイコンで選べることを案内する。選ぶと、選択の件数と、
+ * 何も選んでいない間は、全件の選択だけを出す。選ぶと、選択の件数と、
  * ダウンロード、整理、再公開、削除のボタンを出す。件数は `role="status"` で伝える。
  */
 export const BulkActionBar: FC<BulkActionBarProps> = ({
@@ -107,11 +107,7 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
           {isAllSelected ? 'すべての選択を解除' : 'このページをすべて選択'}
         </button>
 
-        {selectedCount === 0 ? (
-          <span className="text-fg-subtle">
-            文書のアイコンを押すと、まとめて操作できます。
-          </span>
-        ) : (
+        {selectedCount > 0 && (
           <>
             <span role="status" className="font-medium text-emerald-300">
               {selectedCount} 件を選択中
@@ -119,7 +115,7 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
             <button
               type="button"
               onClick={onClear}
-              className="text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline"
+              className="inline-flex items-center text-neutral-400 underline-offset-2 hover:text-neutral-200 hover:underline max-sm:min-h-11 pointer-coarse:min-h-11"
             >
               選択を解除
             </button>
@@ -163,14 +159,14 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
       {notice !== null && (
         <p
           role="alert"
-          className="flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
+          className="flex items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
         >
           <span>{notice}</span>
           <button
             type="button"
             onClick={onDismissNotice}
             aria-label="案内を閉じる"
-            className="shrink-0 text-amber-300/70 hover:text-amber-200"
+            className="inline-flex shrink-0 items-center justify-center text-amber-300/70 hover:text-amber-200 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             ✕
           </button>

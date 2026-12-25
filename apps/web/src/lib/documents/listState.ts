@@ -75,7 +75,7 @@ export function makeListKey(tag: string, scope: FolderScope): string {
  * 取得の状態の初期値を作る。
  *
  * @param initialData - サーバーが描画に使った、絞り込みの無い全体の一覧。
- * @param initialMine - 自分の文書で開くか。開く場合は、全体の一覧の結果を持たず、切り替えたときに取得する。
+ * @param initialMine - 自分の文書で開くか。開く場合は、全体の一覧の結果を持たず、マウント後に取得する。
  * @returns 初期状態。マウント後に取得する場合は、読み込み中にする。
  */
 export function createListDataState(
@@ -132,23 +132,4 @@ export function listDataReducer(
       return unhandled;
     }
   }
-}
-
-/**
- * 一覧の対象を切り替えるときに、取り直すか。
- * 切り替えの後は、フォルダで絞り込まない 1 ページ目を表示する。
- *
- * @param result - 切り替え先の、最後に取得した結果。
- * @param tagQuery - いまのタグの絞り込みの式。
- * @returns 取り直すなら `true`。
- */
-export function needsReloadOnSwitch(
-  result: ListResult | null,
-  tagQuery: string,
-): boolean {
-  return (
-    result === null ||
-    result.data.page !== 1 ||
-    result.key !== makeListKey(tagQuery, NO_FOLDER_SCOPE)
-  );
 }

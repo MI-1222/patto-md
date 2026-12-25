@@ -1,12 +1,5 @@
 import React from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
-import {
-  formatGraceNote,
-  formatRemainingTime,
-  isExpiringSoon,
-} from '../../lib/documents/expiry';
-import { describeGracePeriod } from '../../lib/documents/gracePeriod';
-import { foldTags } from '../../lib/documents/tagFold';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { formatDateTime } from '../../lib/format/dateTime';
 import { formatRelativeTime } from '../../lib/format/relativeTime';
@@ -15,7 +8,6 @@ import {
   MarkdownCopyIcon,
   DownloadIcon,
   CheckIcon,
-  ClockIcon,
   DocumentIcon,
   FolderIcon,
   MoreHorizIcon,
@@ -23,6 +15,7 @@ import {
   TrashIcon,
   PhotoIcon,
 } from '../svg/ActionIcons';
+import { DocumentMeta } from '../documentActions/DocumentMeta';
 import {
   RowActionMenu,
   type RowActionMenuItem,
@@ -41,7 +34,7 @@ export interface DocumentRowProps {
   isSelected?: boolean;
   /**
    * 選択を切り替えるコールバック。
-   * 渡した場合だけ、行の先頭の文書のアイコンを、選択のボタンにする。選択すると、緑のチェックに替わる。
+   * 渡した場合だけ、行の先頭に選択のチェックボックスを置く。
    */
   onToggleSelect?: () => void;
   /**
@@ -111,10 +104,9 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
  * 行の全面を閲覧のリンクとし、整理、再公開、削除、URL のコピー、Markdown のコピー、
  * Markdown のダウンロードを、行ごとの「⋯」のメニュー 1 つにまとめて前面 (z-10) に置く。
  * 操作を並べると、一覧で最も読みたい題名の列の幅を取るためである。
- * 行の先頭の文書のアイコンは、押すと緑のチェックに替わる選択のボタンになる (`onToggleSelect` を渡した場合)。
+ * 行の先頭には、選択のチェックボックスを置く (`onToggleSelect` を渡した場合。渡さなければ文書のアイコン)。
  * コピーとダウンロードの完了は、メニューを閉じた後も分かるよう、「⋯」のボタンのアイコンをチェックに入れ替えて示す。
- * 広い画面では `DocumentList` の列 (題名、タグ、期限、作成、操作) にそろえ、
- * 狭い画面では、題名の下に期限、作成、操作を折り返して並べる。
+ * どの画面幅でも 2 段にする。1 段目は題名と抜粋、2 段目は期限、公開範囲、タグ、所属フォルダ、作成を並べる。
  */
 export const DocumentRow: React.FC<DocumentRowProps> = ({
   document: doc,
@@ -139,14 +131,6 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     copyMarkdown,
     downloadMarkdown,
   } = useRowDocumentActions(doc, documentUrl);
-
-  const remaining = formatRemainingTime(doc.expiresAt);
-  const graceNote = formatGraceNote(doc.expiresAt);
-  const isNearExpiry = isExpiringSoon(doc.expiresAt);
-
-  const { visible: visibleTags, hiddenCount: hiddenTagCount } = foldTags(
-    doc.tags,
-  );
 
   /** コピーかダウンロードが完了したばかりか。「⋯」のボタンのアイコンをチェックにして示す。 */
   const isActionDone = completedAction !== null;
@@ -216,37 +200,35 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   ];
 
   return (
-    <li className="md:col-span-full md:grid md:grid-cols-subgrid">
+    <li>
       <article
-        className={`group relative flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-neutral-800/80 px-3 py-2.5 transition-colors md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4 ${
+        className={`group relative grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-2 border-b border-line px-1 py-2.5 transition-colors max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:px-3 pointer-coarse:grid-cols-[2.75rem_minmax(0,1fr)_auto] ${
           isSelected
-            ? 'bg-emerald-500/5 hover:bg-emerald-500/10'
-            : 'hover:bg-neutral-900/60'
+            ? 'bg-success/5 hover:bg-success/10'
+            : 'hover:bg-surface/60'
         }`}
       >
-        {/* 題名: Stretched Link により行の全面が遷移対象 */}
-        <div className="w-full min-w-0 md:w-auto">
-          <div className="flex min-w-0 items-center gap-2">
-            {onToggleSelect ? (
-              <button
-                type="button"
-                onClick={onToggleSelect}
-                aria-pressed={isSelected}
+        <div className="flex h-5 items-center justify-center">
+          {onToggleSelect ? (
+            // 押せる範囲は、狭い画面とタッチ端末で 44px にする。
+            <label className="relative z-10 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-surface-strong max-sm:size-11 pointer-coarse:size-11">
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={onToggleSelect}
                 aria-label={`「${doc.title}」を選択`}
-                title={isSelected ? '選択を解除' : '選択'}
-                className="relative z-10 -m-1.5 flex shrink-0 items-center justify-center rounded-md p-1.5 transition-colors hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
-              >
-                <CompletionIcon
-                  isDone={isSelected}
-                  idleIcon={
-                    <DocumentIcon className="size-4 text-neutral-500" />
-                  }
-                />
-              </button>
-            ) : (
-              <DocumentIcon className="size-4 shrink-0 text-neutral-500" />
-            )}
-            <h2 className="min-w-0 truncate text-sm font-semibold text-neutral-100 transition-colors group-hover:text-blue-400">
+                className="size-4 cursor-pointer accent-accent outline-focus focus-visible:outline-2 focus-visible:outline-offset-2"
+              />
+            </label>
+          ) : (
+            <DocumentIcon className="size-4 shrink-0 text-fg-subtle" />
+          )}
+        </div>
+
+        {/* 題名と抜粋。題名は折り返して全体を読めるようにし、Stretched Link で行の全面を遷移先にする。 */}
+        <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="min-w-0 text-sm font-semibold wrap-anywhere text-heading transition-colors group-hover:text-accent">
               <a
                 href={documentUrl}
                 className="after:absolute after:inset-0 after:z-0 focus:underline focus:outline-none"
@@ -255,114 +237,70 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
               </a>
             </h2>
             {isMine && (
-              <span className="inline-flex shrink-0 items-center rounded-md border border-blue-500/20 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
+              <span className="inline-flex shrink-0 items-center rounded-md border border-accent/40 px-1.5 text-xs text-accent">
                 あなたの投稿
               </span>
             )}
             {doc.attachmentCount > 0 && (
               <span
-                className="flex shrink-0 items-center gap-1 text-[11px] text-neutral-400"
+                className="flex shrink-0 items-center gap-1 text-xs text-fg-muted"
                 title={`添付画像 ${doc.attachmentCount}件`}
               >
-                <PhotoIcon className="size-3.5 text-neutral-400" />
-                <span className="font-mono">{doc.attachmentCount}</span>
+                <PhotoIcon className="size-3.5" />
+                {doc.attachmentCount}
               </span>
             )}
           </div>
-
-          {/* 抜粋と所属フォルダ (フォルダは広い画面でホバーかフォーカスのときだけ出し、行の全面のリンクより前に置く) */}
-          {(doc.description || doc.folder) && (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 pl-6 text-xs">
-              {doc.description && (
-                <p className="min-w-0 flex-1 truncate text-neutral-400">
-                  {doc.description}
-                </p>
-              )}
-              {doc.folder && (
-                <a
-                  href={buildFolderPath(doc.folder.slug)}
-                  title={`フォルダ「${doc.folder.title}」のページを開く`}
-                  className="relative z-10 ml-auto inline-flex max-w-48 shrink-0 items-center gap-1 rounded text-fg-subtle transition-opacity hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within:opacity-100 lg:[@media(hover:hover)]:group-hover:opacity-100"
-                >
-                  <FolderIcon className="size-3 shrink-0" />
-                  <span className="truncate">{doc.folder.title}</span>
-                </a>
-              )}
-            </div>
-          )}
-
-          {fetchNotice && (
-            <p
-              role="alert"
-              className="relative z-10 mt-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300"
-            >
-              {fetchNotice}
-            </p>
+          {doc.description && (
+            <p className="truncate text-xs text-fg-muted">{doc.description}</p>
           )}
         </div>
-
-        {/* タグ: 広い画面だけに出す */}
-        <div className="hidden min-w-0 flex-wrap gap-1 lg:flex">
-          {visibleTags.map((tag) => (
-            <span
-              key={tag}
-              className="max-w-full truncate rounded border border-neutral-700 px-1.5 py-0.5 text-[11px] text-neutral-300"
-            >
-              {tag}
-            </span>
-          ))}
-          {hiddenTagCount > 0 && (
-            <span className="px-1 py-0.5 text-[11px] text-fg-subtle">
-              ほか {hiddenTagCount} 件
-            </span>
-          )}
-        </div>
-
-        {/* 期限 */}
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 md:flex-col md:items-start">
-          <span
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs whitespace-nowrap ${
-              isNearExpiry
-                ? 'border-amber-500/20 bg-amber-500/10 text-amber-300'
-                : 'border-neutral-700/60 bg-neutral-800/80 text-neutral-300'
-            }`}
-          >
-            <ClockIcon className="size-3 text-neutral-400" />
-            {remaining}
-          </span>
-          {graceNote && (
-            <span
-              className="text-xs text-red-300/90"
-              title={describeGracePeriod()}
-            >
-              {graceNote}
-            </span>
-          )}
-        </div>
-
-        {/* 作成 */}
-        <time
-          dateTime={doc.createdAt}
-          title={`${formatDateTime(doc.createdAt)} (#${doc.id})`}
-          className="font-mono text-[11px] whitespace-nowrap text-neutral-400"
-        >
-          {formatRelativeTime(doc.createdAt)}
-        </time>
 
         {/* 操作 (メニューは z-10 で、行全面のリンクより前に出す) */}
-        <div className="ml-auto flex justify-end md:ml-0">
+        <div className="flex justify-end">
           <RowActionMenu
             label="その他の操作"
             title={actionTriggerTitle}
             trigger={
               <CompletionIcon
                 isDone={isActionDone}
-                idleIcon={<MoreHorizIcon className="size-4 text-neutral-400" />}
+                idleIcon={<MoreHorizIcon className="size-4 text-fg-muted" />}
               />
             }
             items={menuItems}
           />
         </div>
+
+        {/* 期限、公開範囲、タグ、所属フォルダ、作成 */}
+        <div className="col-span-2 col-start-2 mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+          <DocumentMeta document={doc} />
+          {doc.folder && (
+            <a
+              href={buildFolderPath(doc.folder.slug)}
+              title={`フォルダ「${doc.folder.title}」のページを開く`}
+              className="relative z-10 inline-flex max-w-48 items-center gap-1 rounded hover:text-accent focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+            >
+              <FolderIcon className="size-3 shrink-0" />
+              <span className="truncate">{doc.folder.title}</span>
+            </a>
+          )}
+          <time
+            dateTime={doc.createdAt}
+            title={`${formatDateTime(doc.createdAt)} (#${doc.id})`}
+            className="whitespace-nowrap text-fg-subtle"
+          >
+            {formatRelativeTime(doc.createdAt)}
+          </time>
+        </div>
+
+        {fetchNotice && (
+          <p
+            role="alert"
+            className="relative z-10 col-span-2 col-start-2 mt-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs leading-relaxed text-warning"
+          >
+            {fetchNotice}
+          </p>
+        )}
       </article>
     </li>
   );

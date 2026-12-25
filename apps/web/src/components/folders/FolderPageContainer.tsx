@@ -33,9 +33,9 @@ import { buildPublishHref } from '../../lib/publish/destination';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
 import { TagFilterModal } from '../tags/TagFilterModal';
 import {
-  FolderContentsTable,
-  type FolderContentsTableProps,
-} from './list/FolderContentsTable';
+  FolderContentsList,
+  type FolderContentsListProps,
+} from './list/FolderContentsList';
 import { FolderCreateModal } from './manage/FolderCreateModal';
 import { FolderHeader } from './list/FolderHeader';
 import { FolderMoveModal } from './manage/FolderMoveModal';
@@ -49,6 +49,8 @@ import {
   folderViewTabId,
 } from './list/FolderViewTabs';
 import { FolderTree } from './tree/FolderTree';
+import { FolderIcon } from '../svg/ActionIcons';
+import { NarrowDisclosure } from '../ui/NarrowDisclosure';
 import {
   useFolderDocuments,
   type FolderDocumentsLoader,
@@ -126,7 +128,7 @@ const FolderWorkspace: FC<{
     () => setOpenModal((current) => (current === 'tagFilter' ? null : current)),
     [],
   );
-  /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、表を合わせるため再読み込みする。 */
+  /** タグの絞り込みのモーダルか設定で、タグを削除したか。閉じたときに、一覧を合わせるため再読み込みする。 */
   const [hasRemovedTag, setHasRemovedTag] = useState(false);
   /** ログイン中のユーザーが所有者なら、管理の操作を出す。 */
   const isOwner = useFolderOwnership(detail, apiBaseUrl);
@@ -146,7 +148,7 @@ const FolderWorkspace: FC<{
     ? filteredDescendants
     : plainDescendants;
   /**
-   * 表に、フォルダ別のツリーの読み込みではなく、文書だけの 1 本の一覧を出すか。
+   * 中身の一覧に、フォルダ別のツリーの読み込みではなく、文書だけの 1 本の一覧を出すか。
    * 子孫をまとめるときと、題名で検索するとき(子フォルダの行は出さない)が当たる。
    */
   const isFlat = includeDescendants || searchQuery !== '';
@@ -187,11 +189,13 @@ const FolderWorkspace: FC<{
   // 閉じる、再読み込みなどでページを離れるときも、保存していない設定の変更を確認させる。
   useBeforeUnloadGuard(() => settingsDirtyRef.current);
 
-  const selectFolder = (folderId: string) => {
+  /** フォルダを選ぶ。保存していない変更の確認を取り消したときは、選ばずに偽を返す。 */
+  const selectFolder = (folderId: string): boolean => {
     // 設定の画面は、フォルダを切り替えると作り直されるため、保存していない変更が消える。
-    if (folderId !== selectedId && !confirmDiscardSettings()) return;
+    if (folderId !== selectedId && !confirmDiscardSettings()) return false;
     setSelectedId(folderId);
     expand(folderId);
+    return true;
   };
 
   /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
@@ -215,7 +219,7 @@ const FolderWorkspace: FC<{
   /**
    * タグを削除できたときに、絞り込みから、削除したタグを外す。
    * 絞り込みの式にそのタグが含まれる場合は、式を使えなくなるため、絞り込みを解除する。
-   * 表は、モーダルを閉じたときに、再読み込みして合わせる。
+   * 中身の一覧は、モーダルを閉じたときに、再読み込みして合わせる。
    */
   const handleTagRemoved = useCallback(
     (tag: string) => {
@@ -237,7 +241,7 @@ const FolderWorkspace: FC<{
     [changeTagFilter],
   );
 
-  // タグを削除していたら、モーダルや設定の表示がどの経路で閉じても、表のタグを合わせるため、再読み込みする。
+  // タグを削除していたら、モーダルや設定の表示がどの経路で閉じても、一覧のタグを合わせるため、再読み込みする。
   useEffect(() => {
     if (!isTagModalOpen && view !== 'settings' && hasRemovedTag) {
       setHasRemovedTag(false);
@@ -321,14 +325,14 @@ const FolderWorkspace: FC<{
     entry.childrenStatus === 'loading' ||
     entry.documentsStatus === 'idle' ||
     entry.documentsStatus === 'loading';
-  const status: FolderContentsTableProps['status'] = hasLoadError
+  const status: FolderContentsListProps['status'] = hasLoadError
     ? 'error'
     : isLoading
       ? 'loading'
       : 'loaded';
 
-  /** 表に渡す文書と状態。子孫をまとめるときと検索中は、まとめて取得した一覧を使う。 */
-  const table = isFlat
+  /** 中身の一覧に渡す文書と状態。子孫をまとめるときと検索中は、まとめて取得した一覧を使う。 */
+  const contents = isFlat
     ? {
         documents: flat.items,
         status: flat.status,
@@ -356,6 +360,7 @@ const FolderWorkspace: FC<{
         ancestors={detail.ancestors}
         path={path}
         onSelectFolder={selectFolder}
+        ownedListHref={isOwner ? '/documents?mine=1' : undefined}
         manageActions={
           isOwner
             ? {
@@ -365,17 +370,29 @@ const FolderWorkspace: FC<{
             : undefined
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className="grid gap-6 min-[900px]:grid-cols-[14rem_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
-          <FolderTree
-            rows={tree.rows}
-            selectedFolderId={entry.folder.id}
-            onToggleFolder={tree.toggle}
-            onSelectFolder={selectFolder}
-            onOpenDocument={(document) => openDocument(document.id)}
-            onLoadMore={tree.loadMore}
-            onRetry={tree.retry}
-          />
+          {/* 開閉のボタンと中身の間隔は、部品の中で決めるため、枠を 1 つ挟む。 */}
+          <div>
+            <NarrowDisclosure
+              icon={<FolderIcon className="size-3.5 shrink-0 text-fg-muted" />}
+              label={`フォルダ: ${entry.folder.title}`}
+            >
+              {(close) => (
+                <FolderTree
+                  rows={tree.rows}
+                  selectedFolderId={entry.folder.id}
+                  onToggleFolder={tree.toggle}
+                  onSelectFolder={(folderId) => {
+                    if (selectFolder(folderId)) close();
+                  }}
+                  onOpenDocument={(document) => openDocument(document.id)}
+                  onLoadMore={tree.loadMore}
+                  onRetry={tree.retry}
+                />
+              )}
+            </NarrowDisclosure>
+          </div>
           <FolderSubmissionNotice
             acceptSubmissions={entry.folder.acceptSubmissions}
             postHref={buildPublishHref(entry.folder.slug)}
@@ -413,11 +430,12 @@ const FolderWorkspace: FC<{
                     isFiltered ? setFilteredDescendants : setPlainDescendants
                   }
                 />
-                <FolderContentsTable
+                <FolderContentsList
+                  currentFolderSlug={entry.folder.slug}
                   folders={folders}
                   isFiltered={isFiltered}
                   onSelectFolder={selectFolder}
-                  {...table}
+                  {...contents}
                 />
               </>
             )}

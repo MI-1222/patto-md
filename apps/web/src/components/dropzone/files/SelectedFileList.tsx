@@ -42,6 +42,10 @@ export interface SelectedFileListProps extends PublishFormOptions {
   hostedAssetUrls?: string[];
   /** 突合・解析中フラグ。 */
   isResolving: boolean;
+  /** 本文の読み込みか解析に失敗したか。省略した場合は、偽として扱う。 */
+  hasParseFailed?: boolean;
+  /** 本文が空か。真の間は公開できない。省略した場合は、偽として扱う。 */
+  hasEmptyContent?: boolean;
   /** 公開の準備ができたか。このコンポーネントの表示には使わない。 */
   isReadyToPublish: boolean;
   /** 不足画像モーダル表示ハンドラー。 */
@@ -82,6 +86,8 @@ export function SelectedFileList({
   nonImageNotations = [],
   hostedAssetUrls = [],
   isResolving,
+  hasParseFailed = false,
+  hasEmptyContent = false,
   isReadyToPublish: _isReadyToPublish,
   onOpenMissingModal,
   onClearCandidateSelection,
@@ -100,12 +106,14 @@ export function SelectedFileList({
   ].sort(compareRelativePaths);
   /** アップロードするファイル、除外するファイル、公開を止める問題の判定。 */
   const fileAssessment = assessPublishFiles(parsedFiles, reconciliation);
-  const hasBlockingIssues = fileAssessment.hasBlockingIssues;
+  const hasBlockingIssues = fileAssessment.hasBlockingIssues || hasEmptyContent;
   /**
    * 利用者が直すべきファイルの問題があるかどうか。
    * 照合が古いことは、照合のやり直しで解消するため含めない (公開は `hasBlockingIssues` で止める)。
    */
   const hasFileErrors =
+    hasParseFailed ||
+    hasEmptyContent ||
     fileAssessment.isMarkdownSizeExceeded ||
     fileAssessment.isUploadTotalSizeExceeded ||
     fileAssessment.unsupportedReferencedAssets.length > 0 ||
@@ -114,12 +122,20 @@ export function SelectedFileList({
   const [activeTab, setActiveTab] = useState<FileListView>('files');
   const assetList = Array.from(assetFiles.values());
   return (
-    <div className="space-y-6">
+    <PublishForm
+      markdownFile={markdownFile}
+      reconciliation={reconciliation}
+      hasBlockingIssues={hasBlockingIssues}
+      hasFileErrors={hasFileErrors}
+      isResolving={isResolving}
+      isPublishing={isPublishing}
+      {...publishOptions}
+    >
       {/* 全体サマリーおよびタブ切替 */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-4">
         <div>
           <h2 className="text-base font-bold text-neutral-100">
-            受け付けたドキュメント
+            受け付けた内容
           </h2>
           <p className="mt-0.5 text-xs text-neutral-400">
             合計: {assetList.length + markdownCandidates.length} 件 (
@@ -191,6 +207,8 @@ export function SelectedFileList({
       <FileListNotices
         assessment={fileAssessment}
         hasFileErrors={hasFileErrors}
+        hasParseFailed={hasParseFailed}
+        hasEmptyContent={hasEmptyContent}
         reconciliation={reconciliation}
         nonImageNotations={nonImageNotations}
         hostedAssetUrls={hostedAssetUrls}
@@ -233,16 +251,6 @@ export function SelectedFileList({
           />
         )}
       </div>
-
-      <PublishForm
-        markdownFile={markdownFile}
-        reconciliation={reconciliation}
-        hasBlockingIssues={hasBlockingIssues}
-        hasFileErrors={hasFileErrors}
-        isResolving={isResolving}
-        isPublishing={isPublishing}
-        {...publishOptions}
-      />
-    </div>
+    </PublishForm>
   );
 }

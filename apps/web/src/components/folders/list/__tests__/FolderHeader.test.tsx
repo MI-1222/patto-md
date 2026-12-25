@@ -16,7 +16,7 @@ function folder(id: string, overrides: Partial<TreeFolder> = {}): TreeFolder {
     id,
     slug: `slug-${id}`,
     title: `フォルダ ${id}`,
-    description: '説明文',
+    description: `説明 ${id}`,
     effectiveVisibility: 'public',
     acceptSubmissions: false,
     documentCount: 0,
@@ -62,15 +62,49 @@ describe('フォルダの見出し(`FolderHeader`)', () => {
     });
   }
 
-  it('パンくずを、フォルダ、祖先、経路の順に並べ、最後を見出しにする。', () => {
+  it('パンくずを、フォルダ、祖先、経路の順に並べ、選んでいるフォルダは見出しにする。', () => {
     render();
     const items = [...container.querySelectorAll('nav li')].map(
       (li) => li.textContent,
     );
-    expect(items).toEqual(['フォルダ', '/親', '/フォルダ r', '/フォルダ a']);
+    expect(items).toEqual(['フォルダ', '/親', '/フォルダ r']);
     const heading = container.querySelector('h1');
     expect(heading?.textContent).toBe('フォルダ a');
-    expect(heading?.getAttribute('aria-current')).toBe('page');
+    expect(heading?.closest('nav')).toBeNull();
+  });
+
+  it('選んでいるフォルダの説明文を、ホバーしなくても読める位置に出す。', () => {
+    render();
+
+    const description = [...container.querySelectorAll('p')].find(
+      (p) => p.textContent === '説明 a',
+    );
+    expect(description).toBeDefined();
+    expect(container.textContent).not.toContain('説明 r');
+  });
+
+  it.each([null, '', ' \n '])(
+    '説明文が %j のフォルダには、親の説明も、空の段落も出さない。',
+    (description) => {
+      render({ path: [folder('r'), folder('a', { description })] });
+
+      expect(container.querySelector('header p')).toBeNull();
+    },
+  );
+
+  it('遷移先を渡すと、自分のフォルダの一覧へ戻るリンクを出す。', () => {
+    render({ ownedListHref: '/documents?mine=1' });
+
+    const link = [...container.querySelectorAll('a')].find(
+      (a) => a.textContent === '自分のフォルダの一覧へ戻る',
+    );
+    expect(link?.getAttribute('href')).toBe('/documents?mine=1');
+  });
+
+  it('遷移先を渡さなければ、戻るリンクを出さない。', () => {
+    render();
+
+    expect(container.textContent).not.toContain('自分のフォルダの一覧へ戻る');
   });
 
   it('祖先は、符号化した slug の、フォルダのページへのリンクにする。', () => {
@@ -177,7 +211,7 @@ describe('フォルダの見出し(`FolderHeader`)', () => {
     );
   });
 
-  it('公開範囲と、投稿受付中と、件数を、チップで出す。説明文は出さない。', () => {
+  it('公開範囲と、投稿受付中と、件数を、チップで出す。', () => {
     render({
       path: [
         folder('r', {
@@ -196,7 +230,6 @@ describe('フォルダの見出し(`FolderHeader`)', () => {
       '投稿受付中',
       '文書 4 件 ・ 子フォルダ 2 件',
     ]);
-    expect(container.textContent).not.toContain('説明文');
   });
 
   it('投稿を受け付けず、子フォルダも無ければ、公開範囲と文書の件数のチップだけを出す。', () => {

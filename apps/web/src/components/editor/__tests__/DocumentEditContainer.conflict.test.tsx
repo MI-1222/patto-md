@@ -306,10 +306,15 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await typeMarkdown('A2\nB\nC\nD\n');
     await rejectFirstSaveAsModified();
 
+    const scrollSpy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     await clickButton('統合した本文を編集欄へ取り込む');
 
     expect(hasConflictPanel()).toBe(false);
     expect(readMarkdown()).toBe('A2\nB\nC\nD2\n');
+    // 通知は見える位置へ移す。
+    expect(scrollSpy.mock.contexts).toContain(
+      container.querySelector('[data-merge-notice]'),
+    );
     expect(
       container.querySelector('[data-merge-notice]')?.textContent,
     ).toContain('内容を確かめてから');

@@ -656,6 +656,67 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     ).toBeNull();
   });
 
+  it('保存のボタンを固定した行に置き、保存に失敗した表示は見える位置まで移す。', async () => {
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    vi.stubGlobal('fetch', createFetchMock());
+    vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
+      new Error('通信に失敗しました。'),
+    );
+    const scrolled: Element[] = [];
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(
+      function (this: HTMLElement) {
+        scrolled.push(this);
+      },
+    );
+
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+    const saveButton = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-edit-bar] button'),
+    ).find((button) => button.textContent?.includes('保存'));
+    expect(scrolled).toEqual([]);
+
+    await act(async () => {
+      saveButton!.click();
+    });
+
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0]?.textContent).toContain('通信に失敗しました。');
+    expect([
+      ...container.querySelector('[data-edit-bar]')!.classList,
+    ]).toContain('sm:sticky');
+    expect([
+      ...container.querySelector('[data-edit-actions]')!.classList,
+    ]).toContain('max-sm:sticky');
+
+    // 題名を空にすると、保存の処理を始めずにエラーになる。表示があるままでも、もう一度移す。
+    const titleInput = container.querySelector<HTMLInputElement>(
+      '#document-title-input',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set?.call(titleInput, '');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      saveButton!.click();
+    });
+    await act(async () => {
+      saveButton!.click();
+    });
+
+    expect(scrolled).toHaveLength(3);
+  });
+
   it('未解決以外の理由で保存に失敗した場合は、前回の未解決の一覧と同意を消す。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     vi.stubGlobal('fetch', createFetchMock());
@@ -748,6 +809,63 @@ describe('DocumentEditContainer 保護文書の編集', () => {
 
     expect(renderMarkdown).toHaveBeenCalledTimes(1);
     expect(pressed()).toEqual(['false', 'true']);
+  });
+
+  it('プレビューは、本文の入力欄の高さにそろえ、非表示で高さが 0 の間は直前の値を保つ。', async () => {
+    const observed: { target: Element; notify: () => void }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(target: Element) {
+          observed.push({ target, notify: this.callback });
+        }
+        disconnect() {}
+      },
+    );
+    saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
+    await act(async () => {
+      root.render(
+        <DocumentEditContainer
+          initialDocument={{ ...unlockedDocument, visibility: 'public' }}
+          turnstileSiteKey=""
+          apiBaseUrl={API_BASE_URL}
+        />,
+      );
+    });
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      '#markdown-editor-textarea',
+    )!;
+    const preview = container.querySelector<HTMLElement>(
+      '[role="region"][aria-label="プレビュー"]',
+    )!;
+    const resize = async (height: number) => {
+      Object.defineProperty(textarea, 'offsetHeight', {
+        configurable: true,
+        value: height,
+      });
+      await act(async () => {
+        observed
+          .filter((entry) => entry.target === textarea)
+          .forEach((entry) => entry.notify());
+      });
+    };
+
+    await resize(640);
+    expect(preview.style.getPropertyValue('--editor-height')).toBe('640px');
+    expect([...preview.classList]).toEqual(
+      expect.arrayContaining([
+        'md:h-(--editor-height,31.25rem)',
+        // 最小の高さが残ると、入力欄より高くなる。
+        'md:min-h-0',
+        'md:overflow-y-auto',
+      ]),
+    );
+    // 長い本文は中をスクロールするため、キーボードでも届くようにする。
+    expect(preview.tabIndex).toBe(0);
+
+    await resize(0);
+    expect(preview.style.getPropertyValue('--editor-height')).toBe('640px');
   });
 
   it('プレビューの HTML を更新すると、プレビューの中の数式を描画する。', async () => {

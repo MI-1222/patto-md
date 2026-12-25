@@ -224,22 +224,6 @@ export const RenewIcon: FC<SVGProps<SVGSVGElement>> = ({
   </svg>
 );
 
-/** 作成者・特権保護シールドSVGアイコン。 */
-export const ShieldCheckIcon: FC<SVGProps<SVGSVGElement>> = ({
-  className = 'w-4 h-4',
-  ...props
-}) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    {...props}
-  >
-    <path d="M18.06,16.56q0.44-0.44 0.44-1.06t-0.44-1.06T17,14t-1.06,0.44T15.5,15.5t0.44,1.06T17,17t1.06-0.44ZM17,20q0.78,0 1.43-0.36t1.05-0.96q-0.55-0.32-1.18-0.5T17,18t-1.3,0.18t-1.18,0.5q0.4,0.6 1.05,0.96T17,20Zm-5,2q-3.47-0.88-5.74-3.99T4,11.1V5l8-3l8,3v5.67q-0.47-0.2-0.97-0.36T18,10.07V6.4L12,4.15L6,6.4v4.7q0,1.17 0.31,2.35t0.88,2.24t1.36,1.96t1.78,1.5q0.28,0.8 0.72,1.53t1.03,1.3q-0.03,0-0.04,0.01T12,22Zm5,0q-2.07,0-3.54-1.46T12,17t1.46-3.54T17,12t3.54,1.46Q22,14.93 22,17t-1.46,3.54T17,22ZM12,11.65Z" />
-  </svg>
-);
-
 /** 鍵・管理トークン用SVGアイコン。 */
 export const KeyIcon: FC<SVGProps<SVGSVGElement>> = ({
   className = 'w-4 h-4',

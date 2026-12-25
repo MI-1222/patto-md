@@ -18,7 +18,7 @@
 | `userProfile.ts`           | 同時編集で見せる表示名の取得と保存                                                 |
 | `sharedSessionRequests.ts` | ログインと所有者の照会のうち、進行中の同じ要求の共有                               |
 | `documentPage.ts`          | 取得に失敗したページが返すステータス (404 か 500) の決定                           |
-| `oauthLogin.ts`            | OAuth のログインを始める URL の組み立て                                            |
+| `oauthLogin.ts`            | OAuth のログインを始める URL の組み立てと、失敗の文言                              |
 
 ## ディレクトリ
 

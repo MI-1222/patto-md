@@ -4,6 +4,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentResponse } from '@patto-md/shared';
 import { ApiError } from '../../../lib/api/client';
+import {
+  VIEWER_BODY_CLASS,
+  VIEWER_CONTAINER_CLASS,
+  VIEWER_FOOTER_CLASS,
+} from '../../../lib/viewer/viewerLayout';
 
 const fetchDocumentMock = vi.fn();
 vi.mock('../../../lib/api/client', async (importOriginal) => ({
@@ -24,7 +29,8 @@ vi.mock(
 
 const getPasscodeViewTokenMock = vi.fn<(id: string) => string | null>();
 const getFolderPasscodeViewTokenMock = vi.fn<(id: string) => string | null>();
-vi.mock('../../../lib/storage/tokens', () => ({
+vi.mock('../../../lib/storage/tokens', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/storage/tokens')>()),
   getPasscodeViewToken: (id: string) => getPasscodeViewTokenMock(id),
   getFolderPasscodeViewToken: (id: string) =>
     getFolderPasscodeViewTokenMock(id),
@@ -42,11 +48,24 @@ vi.mock('../DocumentActionBar', () => ({
     <div data-testid="action-bar">{JSON.stringify(props)}</div>
   ),
 }));
+vi.mock('../../../lib/session/useDocumentEditAccess', () => ({
+  useDocumentEditAccess: () => ({
+    isResolved: true,
+    canEdit: false,
+    editToken: null,
+  }),
+}));
 vi.mock('../../revisions/DocumentViewTabs', () => ({
-  DocumentViewTabs: (props: { bodyContainerId: string }) => (
-    <div data-testid="tabs">{props.bodyContainerId}</div>
+  DocumentViewTabs: (props: { bodyContainerId: string; enabled: boolean }) => (
+    <div data-testid="tabs" data-revisions={String(props.enabled)}>
+      {props.bodyContainerId}
+    </div>
   ),
 }));
+vi.mock('../DocumentOutline', () => ({
+  DocumentOutline: () => <div data-testid="outline" />,
+}));
+
 vi.mock('../ReportModal', () => ({
   ReportModal: (props: { documentId: string }) => (
     <div data-testid="report">{props.documentId}</div>
@@ -68,6 +87,8 @@ vi.mock('../FolderUnlockCard', () => ({
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+import { saveDocumentTokens } from '../../../lib/storage';
+import { PUBLISHED_MARKER_STORAGE_KEY } from '../../../lib/publish/publishedMarker';
 import { buildSourceHtml, DocumentViewer } from '../DocumentViewer';
 
 /** テスト用の文書の ID。 */
@@ -155,6 +176,8 @@ describe('文書の閲覧画面', () => {
     await renderViewer();
 
     expect(container.querySelector('h1')?.textContent).toBe('検査の題名');
+    // 公開直後の案内を閉じたときの、フォーカスの移し先にする。
+    expect(container.querySelector('h1')?.getAttribute('tabindex')).toBe('-1');
     expect(container.querySelector('[data-testid="report"]')?.textContent).toBe(
       DOCUMENT_ID,
     );
@@ -226,6 +249,61 @@ describe('文書の閲覧画面', () => {
     expect(html).not.toContain('<b>');
   });
 
+  it('公開の印がある文書は、公開直後の案内を出して、印を消す。', async () => {
+    window.sessionStorage.setItem(PUBLISHED_MARKER_STORAGE_KEY, DOCUMENT_ID);
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument(),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    expect(container.textContent).toContain('公開しました');
+    expect(
+      window.sessionStorage.getItem(PUBLISHED_MARKER_STORAGE_KEY),
+    ).toBeNull();
+  });
+
+  it.each([
+    [null, true],
+    ['user-1', false],
+  ])(
+    '所有者が %s の文書は、公開直後の案内に管理用URLのコピーを出すかを %s にする。',
+    async (ownerUserId, hasAdminUrl) => {
+      window.sessionStorage.setItem(PUBLISHED_MARKER_STORAGE_KEY, DOCUMENT_ID);
+      saveDocumentTokens(DOCUMENT_ID, {
+        editToken: 'pt_edt_0123456789abcdef0123456789abcdef0123456789a',
+      });
+      fetchDocumentMock.mockResolvedValue({
+        document: createDocument({ ownerUserId }),
+        cacheControl: null,
+      });
+
+      await renderViewer();
+
+      expect(container.textContent?.includes('管理用URLをコピー')).toBe(
+        hasAdminUrl,
+      );
+      window.localStorage.clear();
+    },
+  );
+
+  it('パスコード保護の文書の解錠の画面では、公開の印を残す。', async () => {
+    window.sessionStorage.setItem(PUBLISHED_MARKER_STORAGE_KEY, DOCUMENT_ID);
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument({ isProtected: true, content: '' }),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    expect(container.textContent).not.toContain('公開しました');
+    expect(window.sessionStorage.getItem(PUBLISHED_MARKER_STORAGE_KEY)).toBe(
+      DOCUMENT_ID,
+    );
+    window.sessionStorage.clear();
+  });
+
   it('パスコード保護の文書は、解錠の画面を表示し、本文は描画しない。', async () => {
     fetchDocumentMock.mockResolvedValue({
       document: createDocument({ isProtected: true, content: '' }),
@@ -288,6 +366,46 @@ describe('文書の閲覧画面', () => {
         mimeType: 'image/png',
       },
     ]);
+  });
+
+  it('タブへ、本文の要素の ID と、履歴の保存の設定を渡す。', async () => {
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument({ revisionsEnabled: true }),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    const tabs = container.querySelector('[data-testid="tabs"]');
+    expect(tabs?.textContent).toBe('document-body');
+    expect(tabs?.getAttribute('data-revisions')).toBe('true');
+  });
+
+  it('配置は、サーバーで描画する閲覧ページと同じクラスにする。', async () => {
+    fetchDocumentMock.mockResolvedValue({
+      document: createDocument(),
+      cacheControl: null,
+    });
+
+    await renderViewer();
+
+    const body = container.querySelector('#document-body');
+    expect(body?.className).toBe(VIEWER_BODY_CLASS);
+    expect(body?.parentElement?.className).toBe(VIEWER_CONTAINER_CLASS);
+    expect(body?.nextElementSibling?.className).toBe(VIEWER_FOOTER_CLASS);
+    // 目次は、本文の前に置く。
+    expect(body?.previousElementSibling?.getAttribute('data-testid')).toBe(
+      'outline',
+    );
+    // 「本文の後へ」のリンクの移動先。
+    const skip = container.querySelector('a[href="#PattoMd-after-body"]');
+    expect(skip).not.toBeNull();
+    expect(body?.nextElementSibling?.id).toBe('PattoMd-after-body');
+    expect(body?.nextElementSibling?.getAttribute('tabindex')).toBe('-1');
+    // 読み物の幅の制限は画面向けで、印刷では 896px まで使う。
+    expect(VIEWER_CONTAINER_CLASS.split(' ')).toEqual(
+      expect.arrayContaining(['max-w-[43rem]', 'print:max-w-4xl']),
+    );
   });
 
   it('所属のフォルダへの入口を表示。', async () => {

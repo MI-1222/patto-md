@@ -147,6 +147,7 @@ function addLineHighlights(
  *
  * @param targetElement - スクロール対象のDOM要素。
  * @param offset - ヘッダー等の上部固定領域の高さ(デフォルト 80px)。
+ *   ページの `scroll-padding-top` がこれより大きい場合は、そちらを使う。
  */
 export function scrollToLineElement(
   targetElement: HTMLElement,
@@ -161,7 +162,12 @@ export function scrollToLineElement(
   }
 
   const rect = targetElement.getBoundingClientRect();
-  const targetTop = rect.top + window.scrollY - offset;
+  // 閲覧ページは、題名を固定するバーの分を `scroll-padding-top` に含める。
+  const scrollPadding =
+    parseFloat(
+      window.getComputedStyle(document.documentElement).scrollPaddingTop,
+    ) || 0;
+  const targetTop = rect.top + window.scrollY - Math.max(offset, scrollPadding);
 
   window.scrollTo({
     top: Math.max(0, targetTop),

@@ -13,4 +13,19 @@ describe('本文の `<article>` のクラス', () => {
 
     expect(linkClasses).toEqual(['prose-a:underline']);
   });
+
+  it('閲覧ページの本文にだけ、`global.css` の規則の目印を付ける。', () => {
+    expect(VIEWER_ARTICLE_CLASS.split(' ')).toContain('viewer-article');
+    expect(PREVIEW_ARTICLE_CLASS.split(' ')).not.toContain('viewer-article');
+  });
+
+  it.each([
+    ['閲覧', VIEWER_ARTICLE_CLASS],
+    ['プレビュー', PREVIEW_ARTICLE_CLASS],
+  ])(
+    '%sの本文に、見出しと引用の組版の目印を付ける。',
+    (_name, articleClass) => {
+      expect(articleClass.split(' ')).toContain('markdown-typography');
+    },
+  );
 });

@@ -12,6 +12,10 @@ export interface FileListNoticesProps {
   assessment: PublishFileAssessment;
   /** 利用者が直すべきファイルの問題があるか。 */
   hasFileErrors: boolean;
+  /** 本文の読み込みか解析に失敗したか。 */
+  hasParseFailed: boolean;
+  /** 本文が空か。 */
+  hasEmptyContent: boolean;
   /** 突合結果。 */
   reconciliation: ReconciliationResult | null;
   /** 画像のつもりで書かれたが、画像の記法として扱われない書き方。 */
@@ -37,6 +41,8 @@ export interface FileListNoticesProps {
 export function FileListNotices({
   assessment,
   hasFileErrors,
+  hasParseFailed,
+  hasEmptyContent,
   reconciliation,
   nonImageNotations,
   hostedAssetUrls,
@@ -59,9 +65,22 @@ export function FileListNotices({
     <>
       {/* 制約違反エラー警告表示 */}
       {hasFileErrors && (
-        <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300">
+        <div
+          role="alert"
+          className="rounded-lg border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300"
+        >
           <p className="font-semibold">一部のファイルに問題があります。</p>
           <ul className="mt-1 list-inside list-disc space-y-0.5 text-red-400/90">
+            {hasParseFailed && (
+              <li>
+                Markdownファイルの読み込みか解析に失敗しました。ファイルを確認して、選び直してください。
+              </li>
+            )}
+            {hasEmptyContent && (
+              <li>
+                Markdownファイルが空です。本文を書いたファイルを選んでください。
+              </li>
+            )}
             {assessment.isUploadTotalSizeExceeded && (
               <li>
                 アップロードするファイルの合計サイズが上限(30MB)を超過しています。

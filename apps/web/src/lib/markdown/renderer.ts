@@ -8,7 +8,7 @@ import rehypePrism from 'rehype-prism-plus/common';
 import rehypeSanitize from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import { visit } from 'unist-util-visit';
-import type { Root as HastRoot, Element } from 'hast';
+import type { Root as HastRoot, Element, ElementContent } from 'hast';
 import {
   MATH_DISPLAY_CLASS,
   MATH_INLINE_CLASS,
@@ -20,6 +20,7 @@ import { rehypeAddLineNumbers } from './rehypeLineNumbers';
 import { rehypeProtectMermaid, rehypeRestoreMermaid } from './rehypeMermaid';
 import { rehypeMarkTitleHeading } from './rehypeTitleHeading';
 import { sanitizeSchema } from './sanitizeSchema';
+import { rehypeMarkImageBlocks } from './rehypeImageBlock';
 
 // 既存の参照先 (`./renderer`) からも使えるよう、再エクスポートする。
 export { sanitizeSchema };
@@ -119,6 +120,43 @@ function rehypeResolveAssetUrls() {
 }
 
 /**
+ * 脚注の戻りリンクの記号。
+ * 異体字セレクタ (U+FE0E) を付けないと、絵文字の形で表示するブラウザがある。
+ */
+const FOOTNOTE_BACK_SYMBOL = '\u21A9\uFE0E';
+
+/**
+ * 脚注の見出しと戻りリンクの指定。`remark-rehype` の既定は英語のため、日本語にする。
+ * 同じ脚注を 2 回以上参照すると、戻りリンクは参照の数だけ並び、2 つ目から番号が付く。
+ */
+const FOOTNOTE_OPTIONS = {
+  footnoteLabel: '脚注',
+  footnoteBackLabel: (referenceIndex: number, rereferenceIndex: number) => {
+    const suffix = rereferenceIndex > 1 ? `-${rereferenceIndex}` : '';
+    return `本文の参照 ${referenceIndex + 1}${suffix} へ戻る`;
+  },
+  footnoteBackContent: (
+    _referenceIndex: number,
+    rereferenceIndex: number,
+  ): ElementContent[] => {
+    const symbol: ElementContent = {
+      type: 'text',
+      value: FOOTNOTE_BACK_SYMBOL,
+    };
+    if (rereferenceIndex <= 1) return [symbol];
+    return [
+      symbol,
+      {
+        type: 'element',
+        tagName: 'sup',
+        properties: {},
+        children: [{ type: 'text', value: String(rereferenceIndex) }],
+      },
+    ];
+  },
+};
+
+/**
  * モジュールスコープで初期化し、イミュータブルに凍結した `unified` プロセッサ。
  * リクエストごとのプラグイン再登録処理を省き、Cloudflare Workers での実行負荷を抑える。
  */
@@ -127,7 +165,7 @@ const markdownProcessor = unified()
   .use(remarkGfm)
   .use(remarkMath)
   .use(remarkPandocMath)
-  .use(remarkRehype, { allowDangerousHtml: false })
+  .use(remarkRehype, { allowDangerousHtml: false, ...FOOTNOTE_OPTIONS })
   .use(rehypeSlug)
   // 行のアンカーの `#` が見出しの文字に混ざる前に、タイトルと比べる。
   .use(rehypeMarkTitleHeading)
@@ -141,6 +179,8 @@ const markdownProcessor = unified()
     rehypeSanitize,
     sanitizeSchema as unknown as Parameters<typeof rehypeSanitize>[0],
   )
+  // 利用者の入力に依存しない目印のため、サニタイズの後に付ける。
+  .use(rehypeMarkImageBlocks)
   .use(rehypeStringify)
   .freeze();
 

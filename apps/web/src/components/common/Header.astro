@@ -1,7 +1,7 @@
 ---
 /**
  * 全画面共通ヘッダーコンポーネント。
- * アプリケーションのロゴ、公開一覧・マイ文書・マイページへのリンク、リポジトリのリンクを表示する。
+ * アプリケーションのロゴ、公開一覧・マイ文書・設定へのリンク、リポジトリのリンクを表示する。
  */
 import { BrandLogoSvg } from '../svg/BrandLogo';
 import GitHubIconSvg from '../svg/GitHubIcon.astro';
@@ -19,72 +19,70 @@ const currentPath = Astro.url.pathname;
 const isDocumentsActive = isDocumentListPath(
   currentPath.replace(/\.html$/, ''),
 );
-/** 文書一覧が、自分の文書のみの絞り込み(`mine=1`)で開かれているか。 */
+/** 文書一覧が、自分の文書の一覧 (`mine=1`) として開かれているか。 */
 const isMineActive =
   isDocumentsActive && parseDocumentListUrl(Astro.url.search).mine;
+// `/mypage` などの存在しないページ (404) に印を付けないため、前方一致にしない。
+const isSettingsActive = ['/my', '/my/'].includes(
+  currentPath.replace(/\.html$/, ''),
+);
+/** ページの項目のリンクのクラス。現在のページは `aria-current` で示し、下線を付ける。 */
+const navLinkClass =
+  'inline-flex items-center text-[13px] text-fg-muted transition-colors hover:text-heading aria-[current=page]:font-bold aria-[current=page]:text-heading aria-[current=page]:underline aria-[current=page]:decoration-accent aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center';
 ---
 
 <header
-  class:list={`border-b border-neutral-800 bg-neutral-950/80 backdrop-blur-md sticky top-0 z-40 print:hidden ${className}`}
+  data-site-header
+  class:list={`border-b border-line bg-canvas/80 backdrop-blur-md sticky top-0 z-40 print:hidden ${className}`}
 >
-  <div class="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
+  <div class="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 max-[400px]:px-3 sm:px-6">
     <div class="flex items-center gap-3">
       <a
         href="/"
-        class="flex items-center gap-2.5 group transition-opacity hover:opacity-90"
+        class="flex items-center gap-2.5 group transition-opacity hover:opacity-90 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11"
       >
         <BrandLogoSvg className="size-8 motion-safe:transition-transform motion-safe:group-hover:scale-105" />
-        <span class="font-mono text-lg font-bold tracking-tight whitespace-nowrap text-neutral-100">
+        <span class="font-mono text-lg font-bold tracking-tight whitespace-nowrap text-heading max-[375px]:sr-only">
           patto-md
         </span>
       </a>
     </div>
 
-    <nav class="flex items-center gap-3 text-sm whitespace-nowrap text-neutral-400 sm:gap-5">
+    <nav class="flex items-center gap-2 whitespace-nowrap sm:gap-5">
       <a
         href="/documents"
         data-header-nav="all-documents"
-        class:list={[
-          'text-xs font-mono transition-colors hover:text-neutral-100',
-          isDocumentsActive && !isMineActive
-            ? 'text-blue-400 font-semibold'
-            : 'text-neutral-400',
-        ]}
+        aria-current={isDocumentsActive && !isMineActive ? 'page' : undefined}
+        class:list={navLinkClass}
       >
         公開一覧
       </a>
       <a
         href="/documents?mine=1"
         data-header-nav="my-documents"
-        class:list={[
-          'text-xs font-mono transition-colors hover:text-neutral-100',
-          isMineActive ? 'text-blue-400 font-semibold' : 'text-neutral-400',
-        ]}
+        aria-current={isMineActive ? 'page' : undefined}
+        class:list={navLinkClass}
       >
         マイ文書
       </a>
       <a
         href="/my?tab=tokens"
-        class:list={[
-          'text-xs font-mono transition-colors hover:text-neutral-100',
-          currentPath.startsWith('/my')
-            ? 'text-blue-400 font-semibold'
-            : 'text-neutral-400',
-        ]}
+        aria-current={isSettingsActive ? 'page' : undefined}
+        class:list={navLinkClass}
       >
-        マイページ
+        設定
       </a>
       <a
         href="https://github.com/MI-1222/patto-md"
         target="_blank"
         rel="noopener noreferrer"
-        class="group/link flex items-center gap-2 text-neutral-400 transition-colors hover:text-neutral-100"
+        class="group/link flex items-center gap-2 text-fg-muted transition-colors hover:text-heading max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center"
         aria-label="GitHub Repository"
       >
         <GitHubIconSvg class="size-4" />
-        <span class="hidden font-mono text-xs sm:inline">GitHub</span>
+        <span class="hidden font-mono text-[13px] sm:inline">GitHub</span>
         <OpenInNewSvg
-          class="hidden size-3 text-neutral-500 transition-colors group-hover/link:text-neutral-300 sm:block"
+          class="hidden size-3 text-fg-subtle transition-colors group-hover/link:text-fg sm:block"
           interactive={true}
         />
       </a>
@@ -93,8 +91,12 @@ const isMineActive =
 </header>
 
 <script>
-  // 文書一覧は、自分の文書のみの切り替えで `pushState` するため、ヘッダーの強調を URL の変化に追従させる。
-  import { watchHeaderDocumentsNav } from '../../lib/documents/headerNav';
+  // 文書一覧は静的な HTML のため、現在のページの印を、開いた URL に合わせる。
+  import { syncHeaderDocumentsNav } from '../../lib/documents/headerNav';
 
-  watchHeaderDocumentsNav(document, window, () => window.location);
+  syncHeaderDocumentsNav(
+    document,
+    window.location.pathname,
+    window.location.search,
+  );
 </script>

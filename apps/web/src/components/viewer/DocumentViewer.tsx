@@ -18,7 +18,6 @@ import {
   getApiBaseUrl,
   type FetchDocumentResult,
 } from '../../lib/api/client';
-import { buildFolderPath } from '../../lib/folders/folderView';
 import {
   getFolderPasscodeViewToken,
   getPasscodeViewToken,
@@ -34,15 +33,20 @@ import {
 } from '../../lib/viewer/browserRenderedArticle';
 import { initRenderedArticle } from '../../lib/viewer/renderedArticle';
 import { VIEWER_ARTICLE_CLASS } from '../../lib/viewer/articleClass';
-import { DocumentViewTabs } from '../revisions/DocumentViewTabs';
-import { FolderIcon } from '../svg/ActionIcons';
-import { DocumentActionBar } from './DocumentActionBar';
+import { DOCUMENT_AFTER_BODY_ID } from '../../lib/ui/elementIds';
+import {
+  DOCUMENT_BODY_CONTAINER_ID,
+  VIEWER_BODY_CLASS,
+  VIEWER_CONTAINER_CLASS,
+  VIEWER_FOOTER_CLASS,
+} from '../../lib/viewer/viewerLayout';
+import { DocumentControls, toDocumentControlsProps } from './DocumentControls';
+import { DocumentHeading } from './DocumentHeading';
 import { FolderUnlockCard } from './FolderUnlockCard';
+import { DocumentOutline } from './DocumentOutline';
 import { PasscodeUnlockCard } from './PasscodeUnlockCard';
+import { PublishedNotice } from './PublishedNotice';
 import { ReportModal } from './ReportModal';
-
-/** 本文の描画先の要素の ID。操作バーとタブが参照する。 */
-const BODY_CONTAINER_ID = 'document-body';
 
 /** 閲覧画面の状態。 */
 type ViewerState =
@@ -154,68 +158,30 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
   }, [sourceHtml]);
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-12 print:p-0">
-      <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40 shadow-2xl backdrop-blur-sm print:overflow-visible print:rounded-none print:border-0 print:bg-transparent print:shadow-none print:backdrop-blur-none">
-        <header className="border-b border-neutral-800 p-6 sm:p-8 print:border-0 print:px-0 print:pt-0 print:pb-4">
-          {doc.folder && (
-            <a
-              href={buildFolderPath(doc.folder.slug)}
-              title="このフォルダのページを開く"
-              className="mb-3 inline-flex max-w-full items-center gap-1.5 rounded text-xs text-neutral-400 transition-colors hover:text-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none print:hidden"
-            >
-              <FolderIcon className="size-3.5 shrink-0 text-neutral-500" />
-              <span className="truncate">{doc.folder.title}</span>
-            </a>
-          )}
-          <h1 className="text-2xl font-bold tracking-tight wrap-anywhere text-neutral-100 sm:text-3xl">
-            {doc.title}
-          </h1>
-        </header>
-
-        <DocumentActionBar
-          documentId={doc.id}
-          title={doc.title}
-          rawMarkdown={doc.content}
-          attachments={doc.attachments.map(({ fileName, r2Key, mimeType }) => ({
-            fileName,
-            r2Key,
-            mimeType,
-          }))}
-          expiresAt={doc.expiresAt}
-          createdAt={doc.createdAt}
-          visibility={doc.visibility}
-          ownerUserId={doc.ownerUserId}
-          ownerProvider={doc.ownerProvider}
-          folder={doc.folder}
-          tags={doc.tags}
+    <div className={VIEWER_CONTAINER_CLASS}>
+      <PublishedNotice documentId={doc.id} isAnonymous={!doc.ownerUserId} />
+      <DocumentHeading title={doc.title} folder={doc.folder} />
+      <DocumentControls {...toDocumentControlsProps(doc)} />
+      <DocumentOutline />
+      <div id={DOCUMENT_BODY_CONTAINER_ID} className={VIEWER_BODY_CLASS}>
+        <article
+          ref={articleRef}
+          className={VIEWER_ARTICLE_CLASS}
+          {...{
+            [BROWSER_RENDER_ATTRIBUTE]: 'browser',
+            [ASSET_BASE_URL_ATTRIBUTE]: apiBaseUrl,
+            [DOCUMENT_TITLE_ATTRIBUTE]: doc.title,
+          }}
+          dangerouslySetInnerHTML={sourceHtml}
         />
-
-        <DocumentViewTabs
-          documentId={doc.id}
-          initialRevisionsEnabled={doc.revisionsEnabled ?? false}
-          bodyContainerId={BODY_CONTAINER_ID}
-        />
-
-        <div
-          id={BODY_CONTAINER_ID}
-          className="px-4 py-6 sm:px-8 sm:py-10 print:p-0"
-        >
-          <article
-            ref={articleRef}
-            className={VIEWER_ARTICLE_CLASS}
-            {...{
-              [BROWSER_RENDER_ATTRIBUTE]: 'browser',
-              [ASSET_BASE_URL_ATTRIBUTE]: apiBaseUrl,
-              [DOCUMENT_TITLE_ATTRIBUTE]: doc.title,
-            }}
-            dangerouslySetInnerHTML={sourceHtml}
-          />
-        </div>
-
-        <footer className="border-t border-neutral-800/60 bg-neutral-950/20 px-6 py-4 sm:px-8 print:hidden">
-          <ReportModal documentId={doc.id} />
-        </footer>
       </div>
+      <footer
+        id={DOCUMENT_AFTER_BODY_ID}
+        tabIndex={-1}
+        className={VIEWER_FOOTER_CLASS}
+      >
+        <ReportModal documentId={doc.id} />
+      </footer>
     </div>
   );
 }

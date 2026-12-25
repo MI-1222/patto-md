@@ -14,7 +14,6 @@ import type {
   OwnerProvider,
 } from '@patto-md/shared';
 import {
-  CopyIcon,
   CheckIcon,
   LinkIcon,
   ClockIcon,
@@ -24,9 +23,13 @@ import {
   PersonIcon,
   TrashIcon,
   RenewIcon,
-  ShieldCheckIcon,
+  ChevronRightIcon,
+  MarkdownCopyIcon,
+  MoreHorizIcon,
+  HistoryIcon,
+  HistoryOffIcon,
+  PhotoIcon,
   KeyIcon,
-  LockIcon,
   UserCheckIcon,
   FolderIcon,
 } from '../svg/ActionIcons';
@@ -51,13 +54,21 @@ import type { DownloadAttachment } from '../../lib/download/archivePlan';
 import {
   formatGraceNote,
   formatRemainingTime,
+  isExpiringSoon,
 } from '../../lib/documents/expiry';
 import { describeGracePeriod } from '../../lib/documents/gracePeriod';
 import { formatDate } from '../../lib/format/dateTime';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
+import { buildAdminUrl, buildShareUrl } from '../../lib/viewer/documentUrls';
+import { VISIBILITY_DISPLAY } from '../documentActions/visibilityDisplay';
 import { useActionFeedback } from './useActionFeedback';
 import { useDocumentDownload } from './useDocumentDownload';
+import {
+  RowActionMenu,
+  type RowActionMenuItem,
+} from '../documentActions/RowActionMenu';
+import { buttonClass } from '../ui/classes';
 import { LoginRequiredDialog } from './LoginRequiredDialog';
 
 /** 削除のモーダル。所有者が開くまで使わないため、開いたときに読み込む。 */
@@ -121,47 +132,20 @@ export interface DocumentActionBarProps {
   onRenew?: () => void;
   /** 削除ボタン押下時のコールバック(任意)。 */
   onDelete?: () => void;
+  /** 履歴を保存しているか。 */
+  revisionsEnabled?: boolean;
+  /** 履歴の保存の切り替えを求めるコールバック。`edit` の権限を持つ場合にだけ渡す。省くと、項目を出さない。 */
+  onRequestRevisions?: (nextEnabled: boolean) => void;
 }
-
-/** `SwapLabel` の `props` 定義。 */
-interface SwapLabelProps {
-  /** 完了の文言を見せるかどうかの真偽値。 */
-  isDone: boolean;
-  /** 完了前に見せる文言。 */
-  idleLabel: string;
-  /** 完了したときに見せる文言。 */
-  doneLabel: string;
-}
-
-/**
- * ボタンの文言を、ボタンの幅を変えずに完了の文言と入れ替える。
- *
- * 2 つの文言を同じグリッドのセルに重ねて常に置き、見せない方を `invisible` にする。
- * ボタンの幅は長い方の文言にそろうため、入れ替えても周りのボタンが動かない。
- * `invisible` (`visibility: hidden`) の文言は支援技術からも外れ、ボタンの名前は見えている文言になる。
- */
-const SwapLabel: React.FC<SwapLabelProps> = ({
-  isDone,
-  idleLabel,
-  doneLabel,
-}) => (
-  <span className="grid place-items-center">
-    <span className={`col-start-1 row-start-1 ${isDone ? 'invisible' : ''}`}>
-      {idleLabel}
-    </span>
-    <span className={`col-start-1 row-start-1 ${isDone ? '' : 'invisible'}`}>
-      {doneLabel}
-    </span>
-  </span>
-);
 
 /**
  * ドキュメント閲覧用のアクションバーコンポーネント。
  *
- * 閲覧者向けに、Markdown と URL のコピー、Raw 表示、Markdown と zip の保存、印刷 (PDF) を提供する。
+ * 閲覧者向けの操作は、「URLをコピー」と「ダウンロード」の 2 つである。「ダウンロード」には、
+ * Markdown の保存とコピー、画像付きの zip、原文の表示、印刷 (PDF) をまとめる。
  * zip の保存は、同梱できる画像がある文書にだけ出す。
- * 保持しているトークン、ログイン中のユーザー、フォルダの管理権限に応じて、整理、編集と同時編集、
- * アカウントへの保存と管理 URL、有効期限の延長、削除の操作を加える。
+ * 保持しているトークン、ログイン中のユーザー、フォルダの管理権限に応じて、「編集」のボタンと「⋯」のメニューを加える。
+ * 「⋯」には、整理、同時編集、有効期限の延長、管理用URLのコピー、アカウントへの保存、履歴の保存の切り替え、削除が入る。
  *
  * 権限と、追加で出る操作の対応は次のとおりである。複数の権限を持つ場合は、操作を合わせて出す。
  * 所有者の照会は、トークンを持たない場合にだけ行う。
@@ -169,8 +153,8 @@ const SwapLabel: React.FC<SwapLabelProps> = ({
  *
  * ```mermaid
  * flowchart LR
- *   Edit["edit トークン"] --> Keys["アカウント保存（未保存の場合）、<br>管理 URL"]
- *   Edit --> Full["編集、同時編集、延長、<br>削除、整理"]
+ *   Edit["edit トークン"] --> Keys["アカウントに保存（未保存の場合）、<br>管理用URLをコピー"]
+ *   Edit --> Full["編集、同時編集、延長、<br>履歴の保存の切り替え、<br>削除、整理"]
  *   Owner["トークンが無い<br>ログイン中の所有者"] --> Full
  *   Modify["modify トークン"] --> Write["編集、同時編集"]
  *   Admin["所属先のフォルダの管理者"] --> Manage["削除、整理"]
@@ -191,6 +175,8 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   onEdit,
   onRenew,
   onDelete,
+  revisionsEnabled = false,
+  onRequestRevisions,
 }) => {
   const {
     target: feedbackTarget,
@@ -230,17 +216,17 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   /** ログイン状態と、所有者の照会が済んだか。失敗した場合も、確かめ終えたものとして `true` にする。 */
   const [isAuthResolved, setIsAuthResolved] = useState(false);
 
-  /** 「アカウント保存」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
-  const claimButtonRef = useRef<HTMLButtonElement>(null);
+  /** 「⋯」のボタン。ログインのモーダルを閉じたときにフォーカスを戻す。 */
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   /**
-   * ログインのモーダルの `close` イベントで、モーダルを除き、「アカウント保存」のボタンへフォーカスを戻す。
+   * ログインのモーダルの `close` イベントで、モーダルを除き、「⋯」のボタンへフォーカスを戻す。
    *
    * Esc キー、「キャンセル」、背景のクリックのどれで閉じても、この経路を通る。
    * Safari はクリックしたボタンへフォーカスを移さず、ブラウザの既定の復帰に頼れないため、明示的に戻す。
    */
   const handleLoginDialogClose = useCallback(() => {
     setOpenDialog(null);
-    claimButtonRef.current?.focus();
+    moreButtonRef.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -328,11 +314,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
    */
   const handleCopyUrl = useCallback(async () => {
     try {
-      const shareUrl =
-        typeof window !== 'undefined'
-          ? `${window.location.origin}${window.location.pathname}`
-          : '';
-      await navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(buildShareUrl());
       triggerFeedback('url', 'URLをコピーしました。');
     } catch (_error) {
       triggerFeedback('url', 'コピーに失敗しました。');
@@ -347,8 +329,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         triggerFeedback('admin-url', '管理トークンが見つかりません。');
         return;
       }
-      const adminUrl = `${window.location.origin}${window.location.pathname}#edit_token=${tokens.editToken}`;
-      await navigator.clipboard.writeText(adminUrl);
+      await navigator.clipboard.writeText(buildAdminUrl(tokens.editToken));
       triggerFeedback('admin-url', '管理用URLをコピーしました。');
     } catch (_error) {
       triggerFeedback('admin-url', 'コピーに失敗しました。');
@@ -441,6 +422,18 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   /** 日本語ロケールで整形した公開日文字列。 */
   const formattedCreatedDate = formatDate(createdAt);
 
+  const isExpired = remainingText === '期限切れ';
+  /** 期限の表示に枠を付けるか。注意が要る状態 (期限切れと、残り 24 時間未満) だけに付ける。 */
+  const needsAttention = isExpired || isExpiringSoon(expiresAt);
+  /**
+   * 公開範囲の表示。`folder` が省かれた文書は、限定公開かパスコード保護のフォルダに属し、
+   * 文書の設定だけでは実際の公開範囲が分からないため、パスコード保護の文書を除いて出さない。
+   */
+  const visibilityDisplay =
+    visibility && (folder !== undefined || visibility === 'protected')
+      ? VISIBILITY_DISPLAY[visibility]
+      : undefined;
+
   const isOwner = tokenRole === 'edit';
   const isEditor = tokenRole === 'modify';
   const hasManagementPermission = isOwner || isEditor || isSessionOwner;
@@ -457,272 +450,254 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     [documentId, title, folder, tags],
   );
 
+  /** 「ダウンロード」のメニューの項目。 */
+  const downloadItems: RowActionMenuItem[] = [
+    {
+      key: 'download-markdown',
+      label: 'Markdownをダウンロード',
+      description: 'Markdownだけを保存 (画像はhttpsのURLで参照)',
+      icon: <DownloadIcon className="size-4 text-fg-muted" />,
+      isDisabled: downloading !== null,
+      onSelect: () => void handleDownloadMarkdown(),
+    },
+    ...(canDownloadArchive
+      ? [
+          {
+            key: 'download-archive',
+            label: '画像付きのzip',
+            description: '画像を同梱したzipを保存',
+            icon: <PhotoIcon className="size-4 text-fg-muted" />,
+            isDisabled: downloading !== null,
+            onSelect: () => void handleDownloadArchive(),
+          },
+        ]
+      : []),
+    {
+      key: 'copy-markdown',
+      label: 'Markdownをコピー',
+      icon: <MarkdownCopyIcon className="size-4 text-fg-muted" />,
+      onSelect: () => void handleCopyMarkdown(),
+    },
+    {
+      key: 'raw',
+      label: '原文を表示',
+      description: '別のタブで、Markdownの原文を表示',
+      icon: <RawTextIcon className="size-4 text-fg-muted" />,
+      onSelect: handleOpenRaw,
+    },
+    {
+      key: 'print',
+      label: '印刷 / PDF',
+      icon: <DownloadIcon className="size-4 text-fg-muted" />,
+      onSelect: handlePrint,
+    },
+  ];
+
+  /** 「⋯」のメニューの項目。権限が無ければ空になり、「⋯」を出さない。 */
+  const moreItems: RowActionMenuItem[] = !isMounted
+    ? []
+    : [
+        ...(canOrganize
+          ? [
+              {
+                key: 'organize',
+                label: '整理',
+                description: 'フォルダへの移動とタグの付け替え',
+                icon: <FolderIcon className="size-4 text-fg-muted" />,
+                onSelect: () => setOpenDialog('organize'),
+              },
+            ]
+          : []),
+        ...(hasManagementPermission
+          ? [
+              {
+                key: 'collab',
+                label: '同時編集',
+                description: '複数人で、同時に本文を編集',
+                icon: <PersonIcon className="size-4 text-fg-muted" />,
+                href: `/p/${documentId}/collab`,
+              },
+            ]
+          : []),
+        ...(canRenew
+          ? [
+              {
+                key: 'renew',
+                label: '延長',
+                description: 'ドキュメントの有効期限を延長',
+                icon: <RenewIcon className="size-4 text-fg-muted" />,
+                onSelect: handleRenew,
+              },
+            ]
+          : []),
+        ...(isOwner
+          ? [
+              {
+                key: 'admin-url',
+                label: '管理用URLをコピー',
+                description: '他の端末で管理するためのURLをコピー',
+                icon: <KeyIcon className="size-4 text-fg-muted" />,
+                onSelect: () => void handleCopyAdminUrl(),
+              },
+            ]
+          : []),
+        ...(isOwner && !claimedOwner
+          ? [
+              {
+                key: 'claim',
+                label: isClaiming ? '保存中...' : 'アカウントに保存',
+                description: 'このドキュメントをアカウントの管理下に保存',
+                icon: <UserCheckIcon className="size-4 text-fg-muted" />,
+                isDisabled: isClaiming,
+                onSelect: () => void handleClaim(),
+              },
+            ]
+          : []),
+        ...(onRequestRevisions
+          ? [
+              {
+                key: 'revisions',
+                label: revisionsEnabled
+                  ? '履歴の保存をやめる'
+                  : '履歴の保存を始める',
+                description: revisionsEnabled
+                  ? '履歴の保存をやめ、履歴をすべて削除'
+                  : '本文を更新する前の版を、履歴として保存',
+                icon: revisionsEnabled ? (
+                  <HistoryOffIcon className="size-4 text-fg-muted" />
+                ) : (
+                  <HistoryIcon className="size-4 text-fg-muted" />
+                ),
+                onSelect: () => onRequestRevisions(!revisionsEnabled),
+              },
+            ]
+          : []),
+        ...(canDelete
+          ? [
+              {
+                key: 'delete',
+                label: '削除',
+                description: 'ドキュメントを削除',
+                icon: <TrashIcon className="size-4 text-red-300" />,
+                isDestructive: true,
+                onSelect: handleDelete,
+              },
+            ]
+          : []),
+      ];
+
+  const isArchiving = downloading === 'archive';
+  /**
+   * 時間のかかる操作の途中経過。通知が無い間は、通知の領域に出す。
+   * メニューを閉じた後や、ボタンの文言を隠す幅でも分かり、読み上げられる。
+   */
+  const progressMessage = isArchiving
+    ? 'zipを作成中...'
+    : isClaiming
+      ? 'アカウントに保存中...'
+      : null;
+  const statusMessage = feedbackMessage ?? progressMessage;
+
   return (
-    <div className="relative z-10 flex flex-col border-b border-neutral-800 bg-neutral-900/60 backdrop-blur-md print:hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center gap-2.5 text-xs text-neutral-400">
-          <span>公開日: {formattedCreatedDate}</span>
-          <span className="text-neutral-700">•</span>
-          <div
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
-              expiresAt === null || remainingText === '-'
-                ? 'bg-neutral-800 text-neutral-300'
-                : remainingText === '期限切れ'
-                  ? 'bg-red-500/10 text-red-400'
-                  : 'bg-amber-500/10 text-amber-300'
-            }`}
-          >
-            <ClockIcon className="size-3" />
-            <span>{remainingText}</span>
-          </div>
-          {graceNote && (
+    <div className="relative z-10 flex flex-col print:hidden">
+      <div className="flex flex-col items-start gap-3 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
+          <span>{formattedCreatedDate} 公開</span>
+          {needsAttention ? (
             <span
-              className="text-xs text-red-300/90"
-              title={describeGracePeriod()}
+              className={`inline-flex items-center gap-1 rounded-sm border px-1.5 ${
+                isExpired
+                  ? 'border-danger/40 text-danger'
+                  : 'border-warning/40 text-warning'
+              }`}
             >
+              <ClockIcon className="size-3" />
+              {remainingText}
+            </span>
+          ) : (
+            <span>{remainingText}</span>
+          )}
+          {graceNote && (
+            <span className="text-danger" title={describeGracePeriod()}>
               {graceNote}
             </span>
           )}
-
-          {visibility === 'protected' && (
-            <div
-              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300"
-              title="パスコードで保護されたドキュメント"
-            >
-              <LockIcon className="size-3 text-amber-400" />
-              <span>保護中</span>
-            </div>
+          {visibilityDisplay && (
+            <span className="inline-flex items-center gap-1">
+              <visibilityDisplay.Icon className="size-3.5" />
+              {visibilityDisplay.label}
+            </span>
           )}
-
           {isMounted && hasManagementPermission && (
-            <div
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                isOwner || isSessionOwner
-                  ? 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
-                  : 'border border-cyan-500/20 bg-cyan-500/10 text-cyan-300'
-              }`}
-            >
-              {isOwner || isSessionOwner ? (
-                <>
-                  <ShieldCheckIcon className="size-3 text-emerald-400" />
-                  {/* 管理用のトークンを持たない所有者は、トークンの保持者である作成者とは区別する。 */}
-                  <span>{isOwner ? '作成者' : '所有者'}</span>
-                </>
-              ) : (
-                <>
-                  <KeyIcon className="size-3 text-cyan-400" />
-                  <span>共同編集</span>
-                </>
-              )}
-            </div>
+            // 管理用のトークンを持たない所有者は、トークンの保持者である作成者とは区別する。
+            <span>
+              {isOwner
+                ? 'あなたが作成'
+                : isSessionOwner
+                  ? 'あなたが所有'
+                  : '編集権限あり'}
+            </span>
           )}
-
           {isMounted && isOwner && claimedOwner && (
-            <div
-              className="inline-flex items-center gap-1 rounded-full border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300"
-              title="アカウント連携済みドキュメント"
-            >
-              <UserCheckIcon className="size-3 text-purple-400" />
-              <span>アカウント所有</span>
-            </div>
+            <span title="アカウントに保存済みの文書">アカウント所有</span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
-          {isMounted &&
-            (hasManagementPermission || canOrganize || canDelete) && (
-              <div className="flex basis-full flex-wrap items-center gap-1.5">
-                {canOrganize && (
-                  <button
-                    type="button"
-                    onClick={() => setOpenDialog('organize')}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                    title="フォルダへの移動とタグの付け替え"
-                  >
-                    <FolderIcon className="size-3.5 text-neutral-300" />
-                    <span>整理</span>
-                  </button>
-                )}
-
-                {hasManagementPermission && (
-                  <button
-                    type="button"
-                    onClick={handleEdit}
-                    className="inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 px-2.5 py-1.5 text-xs font-medium text-blue-300 transition-colors hover:border-blue-500/50 hover:bg-blue-500/20 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                    title="ドキュメント本文を編集"
-                  >
-                    <EditIcon className="size-3.5 text-blue-400" />
-                    <span>編集</span>
-                  </button>
-                )}
-
-                {hasManagementPermission && (
-                  <a
-                    href={`/p/${documentId}/collab`}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                    title="複数人で、同時に本文を編集"
-                  >
-                    <PersonIcon className="size-3.5 text-emerald-400" />
-                    <span>同時編集</span>
-                  </a>
-                )}
-
-                {isOwner && (
-                  <>
-                    {!claimedOwner && (
-                      <button
-                        ref={claimButtonRef}
-                        type="button"
-                        onClick={handleClaim}
-                        disabled={isClaiming}
-                        className="inline-flex items-center gap-1 rounded-md border border-purple-500/30 bg-purple-500/10 px-2.5 py-1.5 text-xs font-medium text-purple-300 transition-colors hover:border-purple-500/50 hover:bg-purple-500/20 focus:ring-1 focus:ring-purple-500 focus:outline-none disabled:opacity-50"
-                        title="このドキュメントをアカウントの管理下に保存"
-                      >
-                        <UserCheckIcon className="size-3.5 text-purple-400" />
-                        <span>
-                          {isClaiming ? '保存中...' : 'アカウント保存'}
-                        </span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleCopyAdminUrl}
-                      className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                      title="管理権限付きURLをコピー(他端末引き継ぎ用)"
-                    >
-                      <KeyIcon className="size-3.5 text-amber-400" />
-                      <SwapLabel
-                        isDone={feedbackTarget === 'admin-url'}
-                        idleLabel="管理URL"
-                        doneLabel="コピー完了"
-                      />
-                    </button>
-                  </>
-                )}
-
-                {canRenew && (
-                  <button
-                    type="button"
-                    onClick={handleRenew}
-                    className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                    title="ドキュメントの有効期限を延長"
-                  >
-                    <RenewIcon className="size-3.5 text-neutral-300" />
-                    <span>延長</span>
-                  </button>
-                )}
-
-                {canDelete && (
-                  <button
-                    type="button"
-                    onClick={handleDelete}
-                    className="inline-flex items-center gap-1 rounded-md border border-red-500/20 bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-300 transition-colors hover:border-red-500/40 hover:bg-red-500/20 focus:ring-1 focus:ring-red-500 focus:outline-none"
-                    title="ドキュメントを削除"
-                  >
-                    <TrashIcon className="size-3.5 text-red-400" />
-                    <span>削除</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-          <button
-            type="button"
-            onClick={handleCopyMarkdown}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-            title="Markdown本文をクリップボードにコピー"
-          >
-            {feedbackTarget === 'markdown' ? (
-              <CheckIcon className="size-3.5 text-emerald-400" />
-            ) : (
-              <CopyIcon className="size-3.5 text-neutral-400" />
-            )}
-            <SwapLabel
-              isDone={feedbackTarget === 'markdown'}
-              idleLabel="Markdown"
-              doneLabel="コピー完了"
-            />
-          </button>
-
+        <div className="flex w-full items-center gap-2 max-[375px]:gap-1">
           <button
             type="button"
             onClick={handleCopyUrl}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            className={buttonClass('primary')}
             title="共有リンクURLをコピー(ハッシュなし)"
           >
             {feedbackTarget === 'url' ? (
-              <CheckIcon className="size-3.5 text-emerald-400" />
+              <CheckIcon className="size-4" />
             ) : (
-              <LinkIcon className="size-3.5 text-neutral-400" />
+              <LinkIcon className="size-4" />
             )}
-            <SwapLabel
-              isDone={feedbackTarget === 'url'}
-              idleLabel="URL共有"
-              doneLabel="コピー完了"
-            />
+            <span>URLをコピー</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenRaw}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-            title="別タブでMarkdownプレーンテキストを表示"
-          >
-            <RawTextIcon className="size-3.5 text-neutral-400" />
-            <span>Raw</span>
-          </button>
+          <RowActionMenu
+            label="ダウンロード"
+            align="start"
+            isBusy={downloading !== null}
+            triggerClassName={buttonClass('secondary', 'max-sm:px-3')}
+            trigger={
+              <>
+                <DownloadIcon className="size-4" />
+                <span className="max-sm:hidden">
+                  {isArchiving ? '作成中...' : 'ダウンロード'}
+                </span>
+                <ChevronRightIcon className="size-4 rotate-90 max-sm:hidden" />
+              </>
+            }
+            items={downloadItems}
+          />
 
-          {canDownloadArchive && (
-            <button
-              type="button"
-              onClick={handleDownloadArchive}
-              disabled={downloading !== null}
-              aria-busy={downloading === 'archive'}
-              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:opacity-50"
-              title="画像を同梱したzipを保存"
-            >
-              {feedbackTarget === 'download-archive' ? (
-                <CheckIcon className="size-3.5 text-emerald-400" />
-              ) : (
-                <DownloadIcon className="size-3.5 text-neutral-400" />
+          {isMounted && (hasManagementPermission || moreItems.length > 0) && (
+            <div className="ml-auto flex items-center gap-2 max-[375px]:gap-1">
+              {hasManagementPermission && (
+                <button
+                  type="button"
+                  onClick={handleEdit}
+                  className={buttonClass('secondary', 'max-sm:px-3')}
+                  title="ドキュメント本文を編集"
+                >
+                  <EditIcon className="size-4" />
+                  <span className="max-[375px]:sr-only">編集</span>
+                </button>
               )}
-              <SwapLabel
-                isDone={feedbackTarget === 'download-archive'}
-                idleLabel={downloading === 'archive' ? '作成中...' : 'zip保存'}
-                doneLabel="保存完了"
+              <RowActionMenu
+                label="その他の操作"
+                triggerRef={moreButtonRef}
+                isBusy={isClaiming}
+                triggerClassName={buttonClass('secondary', 'max-sm:px-3')}
+                trigger={<MoreHorizIcon className="my-0.5 size-4" />}
+                items={moreItems}
               />
-            </button>
+            </div>
           )}
-
-          <button
-            type="button"
-            onClick={handleDownloadMarkdown}
-            disabled={downloading !== null}
-            aria-busy={downloading === 'markdown'}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:opacity-50"
-            title="Markdownだけを保存 (画像はhttpsのURLで参照)"
-          >
-            {feedbackTarget === 'download-markdown' ? (
-              <CheckIcon className="size-3.5 text-emerald-400" />
-            ) : (
-              <DownloadIcon className="size-3.5 text-neutral-400" />
-            )}
-            <SwapLabel
-              isDone={feedbackTarget === 'download-markdown'}
-              idleLabel=".md保存"
-              doneLabel="保存完了"
-            />
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800/80 px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700 focus:ring-1 focus:ring-blue-500 focus:outline-none"
-            title="印刷、またはPDFとして保存"
-          >
-            <DownloadIcon className="size-3.5 text-neutral-400" />
-            <span>印刷 / PDF</span>
-          </button>
         </div>
       </div>
 
@@ -733,11 +708,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
        */}
       <span
         role="status"
-        className="pointer-events-none absolute top-full right-4 mt-2 sm:right-6"
+        className="pointer-events-none absolute top-full right-0 mt-2"
       >
-        {feedbackMessage && (
+        {statusMessage && (
           <span className="block max-w-xs animate-fade-in rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs font-medium text-emerald-400 shadow-2xl">
-            {feedbackMessage}
+            {statusMessage}
           </span>
         )}
       </span>
@@ -749,7 +724,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       */}
       {/*
        * 整理のモーダルは、`document.body` へ描画する。
-       * このバーは `backdrop-filter` を持つため、その中の `fixed` の要素は画面ではなくバーを基準にしてしまう。
+       * このバーは重なりの順 (`z-10`) を持つため、中に描画すると、固定したヘッダーがモーダルの手前に出る。
        */}
       {openDialog === 'organize' &&
         organizeTarget &&

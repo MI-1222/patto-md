@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PasscodeUnlockCard } from '../PasscodeUnlockCard';
@@ -30,6 +30,7 @@ describe('PasscodeUnlockCard 解錠画面', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await act(async () => {
       root.unmount();
     });
@@ -85,7 +86,44 @@ describe('PasscodeUnlockCard 解錠画面', () => {
   it('区切りの無い長い題名を、カードの幅で折り返す。', async () => {
     await renderCard();
 
-    expect(container.querySelector('h2')?.classList).toContain('wrap-anywhere');
+    expect(container.querySelector('h1')?.classList).toContain('wrap-anywhere');
+  });
+
+  it('題名を見出し (`h1`) にし、切り替えボタンにも Tab キーで移れるようにする。', async () => {
+    await renderCard();
+
+    expect(container.querySelector('h1')?.textContent).toBe('保護された文書');
+    expect(
+      container
+        .querySelector('button[aria-label="パスコードを表示"]')
+        ?.hasAttribute('tabindex'),
+    ).toBe(false);
+  });
+
+  it('照合に失敗した理由を、読み上げの対象にする。', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network')));
+    await renderCard();
+    const input = container.querySelector<HTMLInputElement>('#passcode-input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set?.call(input, 'secret');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      container
+        .querySelector('form')!
+        .dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'パスコード照合APIへの接続に失敗しました',
+    );
   });
 
   it('送信ボタンの押下時の縮小は、押せる状態のときに限る。', async () => {
@@ -98,6 +136,13 @@ describe('PasscodeUnlockCard 解錠画面', () => {
     );
     expect(submitButton).not.toBeNull();
     expect(submitButton?.disabled).toBe(true);
+    // 共通の主要ボタンを使い、縮小は色と合わせて滑らかに変える。
+    expect([...submitButton!.classList]).toEqual(
+      expect.arrayContaining([
+        'bg-primary',
+        'transition-[color,background-color,scale]!',
+      ]),
+    );
     const pressScaleClasses = Array.from(submitButton?.classList ?? []).filter(
       (className) => {
         const variants = className.split(':');

@@ -68,6 +68,8 @@ export interface MarkdownParseResult {
   hostedAssetRefs: ImageDestinationRef[];
   /** 画像のつもりで書かれたが、画像の記法として扱われない書き方 (本文の順)。 */
   nonImageNotations: NonImageNotation[];
+  /** 解析中に例外が起きたか。真の場合、本文の内容は結果に反映されていない。成功した場合は持たない。 */
+  isParseFailed?: boolean;
 }
 
 /**

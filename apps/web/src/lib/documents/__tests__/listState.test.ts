@@ -5,7 +5,6 @@ import {
   createListDataState,
   listDataReducer,
   makeListKey,
-  needsReloadOnSwitch,
   type ListDataState,
 } from '../listState';
 
@@ -131,30 +130,5 @@ describe('listDataReducer', () => {
     const after = listDataReducer(BEFORE, { type: 'finished' });
 
     expect(after).toEqual({ ...BEFORE, isLoading: false });
-  });
-});
-
-describe('needsReloadOnSwitch', () => {
-  const key = makeListKey('rust', NO_FOLDER_SCOPE);
-
-  it.each([
-    { label: '結果が無い', result: null, expected: true },
-    {
-      label: '1 ページ目でない',
-      result: { key, data: { ...PAGE_ONE, page: 2 } },
-      expected: true,
-    },
-    {
-      label: '別の絞り込みの結果',
-      result: { key: 'other', data: PAGE_ONE },
-      expected: true,
-    },
-    {
-      label: '同じ絞り込みの 1 ページ目',
-      result: { key, data: PAGE_ONE },
-      expected: false,
-    },
-  ])('$labelの場合の取り直しの判定に成功。', ({ result, expected }) => {
-    expect(needsReloadOnSwitch(result, 'rust')).toBe(expected);
   });
 });

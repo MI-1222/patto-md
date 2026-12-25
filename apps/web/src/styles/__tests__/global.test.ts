@@ -118,6 +118,155 @@ function collectAtRuleBodies(css: string, prelude: RegExp): string[] {
 }
 
 describe('全体のスタイル (`global.css`)', () => {
+  it('題名を固定するバーがある画面は、移動先の上の余白をヘッダーとバーの合計より大きくする。', () => {
+    const rules = collectRules(stripComments(globalCss));
+    const padding = rules.find(
+      (rule) =>
+        rule.selectors.includes('html:has([data-pinned-title])') &&
+        declaresProperty(rule, 'scroll-padding-top'),
+    );
+    const rem = Number(
+      /scroll-padding-top:\s*([\d.]+)rem/.exec(
+        padding?.declarations.join(';') ?? '',
+      )?.[1],
+    );
+    // ヘッダー 57px とバー 40px の合計より大きくする。
+    expect(rem * 16).toBeGreaterThan(97);
+    /** 空白をそろえたセレクタで、バーがある画面の規則の宣言を返す。 */
+    const declarationsOf = (selector: string) =>
+      rules.find(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )?.declarations;
+
+    // `scroll-padding` に足し合わされないよう、行の要素の余白は外す。
+    expect(
+      declarationsOf(
+        'html:has([data-pinned-title]) :is(.line-anchor, [data-line], [data-line-start], .code-line)',
+      ),
+    ).toContain('scroll-margin-top: 0');
+    // ヘッダーとバーの中の要素は、余白を打ち消して、フォーカスでページが動かないようにする。
+    expect(
+      declarationsOf(
+        'html:has([data-pinned-title]) :is([data-site-header], [data-pinned-title]) *',
+      ),
+    ).toContain(`scroll-margin-top: -${rem}rem`);
+    // 内部でスクロールする目次の一覧には、負の余白を当てない。
+    expect(
+      declarationsOf('html:has([data-pinned-title]) [data-pinned-title] nav *'),
+    ).toContain('scroll-margin-top: 0');
+  });
+
+  it('保存のボタンを固定する画面は、上の余白を取り、固定した行の中では打ち消す。', () => {
+    const rules = collectRules(stripComments(globalCss));
+    /** 空白をそろえたセレクタで、規則の宣言を返す。 */
+    const declarationsOf = (selector: string) =>
+      rules.find(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )?.declarations;
+
+    expect(declarationsOf('html:has([data-edit-bar])')).toContain(
+      'scroll-padding-top: 10rem',
+    );
+    expect(
+      declarationsOf(
+        'html:has([data-edit-bar]) :is([data-site-header], [data-edit-actions]) *',
+      ),
+    ).toContain('scroll-margin-top: -10rem');
+    // 題名の欄まで打ち消すのは、行の全体を固定する 640px 以上だけにする。
+    expect(
+      collectAtRuleBodies(
+        stripComments(globalCss),
+        /@media \(min-width: 40rem\)/,
+      ).some((body) => body.includes('[data-edit-bar] *')),
+    ).toBe(true);
+    expect(
+      declarationsOf(
+        'html:has([data-edit-bar]) :is(.line-anchor, [data-line], [data-line-start], .code-line)',
+      ),
+    ).toContain('scroll-margin-top: 0');
+  });
+
+  it('公開の操作を下端に固定する画面は、下の余白を取り、固定した欄の中では打ち消す。', () => {
+    const rules = collectRules(stripComments(globalCss));
+    /** 空白をそろえたセレクタで、規則の宣言を返す。 */
+    const declarationsOf = (selector: string) =>
+      rules.find(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )?.declarations;
+
+    expect(declarationsOf('html:has([data-publish-bar])')).toContain(
+      'scroll-padding-bottom: calc(var(--publish-bar-height, 11rem) + 0.5rem)',
+    );
+    expect(
+      declarationsOf('html:has([data-publish-bar]) [data-publish-bar] *'),
+    ).toContain(
+      'scroll-margin-bottom: calc(-0.5rem - var(--publish-bar-height, 11rem))',
+    );
+  });
+
+  it('閲覧ページの表、コード、図は、900px 以上の画面でだけ本文より広げる。', () => {
+    const bodies = collectAtRuleBodies(
+      stripComments(globalCss),
+      /@media screen and \(min-width: 56\.25rem\)/,
+    );
+    /** 空白をそろえたセレクタが、表などを広げる規則のものかを返す。 */
+    const isWideRule = (rule: CssRule) =>
+      rule.selectors.join(', ').replace(/\s+/g, ' ') ===
+      '.viewer-article > :is(pre:not([data-render-source]), .table-container, .mermaid-block)';
+    const rule = bodies.flatMap((body) => collectRules(body)).find(isWideRule);
+    // 本文 640px の左右に 6rem (96px) ずつ広げて、832px にする。
+    expect(rule?.declarations).toContain('margin-inline: -6rem');
+    // メディアクエリの外に、同じ規則を置かない。
+    expect(
+      collectRules(stripComments(globalCss)).filter(isWideRule),
+    ).toHaveLength(1);
+  });
+
+  it('画像だけの段落は、900px 以上の画面で、本文の幅を下限にして画像の幅まで広げる。', () => {
+    const rule = collectAtRuleBodies(
+      stripComments(globalCss),
+      /@media screen and \(min-width: 56\.25rem\)/,
+    )
+      .flatMap((body) => collectRules(body))
+      .find((candidate) =>
+        candidate.selectors.includes('.viewer-article > p[data-image-block]'),
+      );
+
+    expect(rule?.declarations).toEqual(
+      expect.arrayContaining([
+        'left: 50%',
+        'width: max-content',
+        'min-width: 100%',
+        'max-width: 52rem',
+        'transform: translateX(-50%)',
+      ]),
+    );
+    // 画像の余白の相殺と、本文の先頭の要素の余白を変えない。
+    expect(rule?.declarations.join(';')).not.toMatch(/margin|display/);
+    // 段落の中の画像とリンクには、指定を足さない。余白の相殺と、押せる範囲が変わるためである。
+    expect(
+      collectRules(stripComments(globalCss)).filter((candidate) =>
+        candidate.selectors.some((selector) =>
+          /\[data-image-block\]\S*\s+\S/.test(selector),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('変更履歴の差分は、広い画面で 896px まで広げ、画面の左右には余白を残す。', () => {
+    const rule = collectAtRuleBodies(
+      stripComments(globalCss),
+      /@media screen and \(min-width: 43rem\)/,
+    )
+      .flatMap((body) => collectRules(body))
+      .find((candidate) =>
+        candidate.selectors.includes('.revision-history-frame'),
+      );
+    expect(rule?.declarations).toContain(
+      'margin-inline: calc(50% - min(28rem, 50vw - 0.75rem))',
+    );
+  });
+
   describe('タッチ操作の端末での入力欄の文字サイズ', () => {
     const css = stripComments(globalCss);
     const bodies = collectAtRuleBodies(css, /@media\s*\(pointer:\s*coarse\)/);
@@ -253,6 +402,29 @@ describe('全体のスタイル (`global.css`)', () => {
         (match) => match[1].trim(),
       );
       expect(selectors).toEqual(['from']);
+    });
+
+    it('ハイライトの規則は、余白と位置を変えない。', () => {
+      // 余白を書き換えると、箇条書きの字下げと、行のアンカーの位置がずれる。
+      const changes = collectRules(css)
+        .filter((rule) =>
+          rule.selectors.some((selector) =>
+            /\.line-highlight(?![\w-])/.test(selector),
+          ),
+        )
+        .flatMap((rule) =>
+          rule.declarations
+            .filter((declaration) =>
+              /^(?:margin|padding|left|top|inset|translate|transform)(?:-[a-z]+)*\s*:/.test(
+                declaration,
+              ),
+            )
+            .map(
+              (declaration) =>
+                `${rule.selectors.join(', ')} { ${declaration} }`,
+            ),
+        );
+      expect(changes).toEqual([]);
     });
 
     it('動きを減らす設定でも、ハイライトの点滅を止めない。', () => {
@@ -414,6 +586,152 @@ describe('引用のスタイル (`global.css`)', () => {
 
     expect(rule?.selectors).toContain('.prose blockquote p::after');
     expect(rule?.declarations).toContain('content: none');
+  });
+});
+
+describe('本文の見出しの階層 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  const wideCss = collectAtRuleBodies(css, /@media \(min-width: 40rem\)/).join(
+    '\n',
+  );
+
+  /** 指定したセレクタの規則にある、宣言の値を返す。 */
+  const valueOf = (source: string, selector: string, property: string) =>
+    collectRules(source)
+      .filter(
+        (rule) => rule.selectors.join(', ').replace(/\s+/g, ' ') === selector,
+      )
+      .flatMap((rule) => rule.declarations)
+      .map((declaration) => declaration.split(':'))
+      .find(([name]) => name.trim() === property)?.[1]
+      .trim();
+
+  it.each([
+    ['640px 未満', () => css, 22],
+    ['640px 以上', () => wideCss, 28],
+  ])(
+    '%sの画面では、本文の見出しを題名より小さくし、段ごとに小さくする。',
+    (_width, source, titleSize) => {
+      const sizes = ['h1', 'h2', 'h3'].map(
+        (name) =>
+          parseFloat(
+            valueOf(source(), `.markdown-typography ${name}`, 'font-size') ??
+              '',
+          ) * 16,
+      );
+
+      expect(sizes[0]).toBeLessThan(titleSize);
+      expect(sizes[0]).toBeGreaterThan(sizes[1]);
+      expect(sizes[1]).toBeGreaterThan(sizes[2]);
+    },
+  );
+
+  it('行を指した h3 の左の線は、行のハイライトの `!important` に勝って隠れる。', () => {
+    expect(
+      valueOf(
+        css,
+        '.markdown-typography h3.line-highlight',
+        'border-left-color',
+      ),
+    ).toBe('transparent !important');
+  });
+
+  it('h4 から h6 は、小さい補助の色の文字にする。', () => {
+    const selector = '.markdown-typography :is(h4, h5, h6)';
+    expect(valueOf(css, selector, 'font-size')).toBe('0.875rem');
+    expect(valueOf(css, selector, 'color')).toBe('var(--color-fg-muted)');
+  });
+
+  it('箇条書きの項目の中の段落と入れ子の箇条書きの余白を、0.5em にする。', () => {
+    const selector = '.markdown-typography li > :is(p, ul, ol)';
+    expect(valueOf(css, selector, 'margin-top')).toBe('0.5em');
+    expect(valueOf(css, selector, 'margin-bottom')).toBe('0.5em');
+  });
+
+  it('引用は、左の線と補助の文字色で区別する。', () => {
+    const selector = '.markdown-typography blockquote';
+    expect(valueOf(css, selector, 'border-left')).toBe(
+      '3px solid var(--color-line-strong)',
+    );
+    expect(valueOf(css, selector, 'color')).toBe('var(--color-fg-muted)');
+  });
+
+  it('本文の先頭の要素の上の余白は、公開前のプレビューの包みの中でも空けない。', () => {
+    const rule = collectRules(css).find((candidate) =>
+      candidate.selectors.includes(
+        '.markdown-typography > [data-preview-root] > :first-child',
+      ),
+    );
+
+    expect(rule?.declarations).toContain('margin-top: 0');
+    expect(rule?.selectors.join(', ').replace(/\s+/g, ' ')).toContain(
+      '.markdown-typography > :is(:first-child, h1[data-title-heading] + *)',
+    );
+  });
+
+  it('h1 と h2 は下線の太さ、h3 は左の線で区別する。', () => {
+    expect(
+      valueOf(
+        css,
+        '.markdown-typography :is(h1, h2):not(.sr-only)',
+        'border-bottom',
+      ),
+    ).toBe('1px solid var(--color-line-strong)');
+    expect(
+      valueOf(
+        css,
+        '.markdown-typography h1:not(.sr-only)',
+        'border-bottom-width',
+      ),
+    ).toBe('2px');
+    expect(valueOf(css, '.markdown-typography h3', 'border-left')).toBe(
+      '3px solid var(--color-line-strong)',
+    );
+    // 行番号のアンカーは、線の幅だけ外へずらす。
+    expect(
+      valueOf(css, '.markdown-typography h3 > .line-anchor', 'margin-left'),
+    ).toBe('-3px');
+  });
+});
+
+describe('横にはみ出した表の陰影 (`global.css`)', () => {
+  const css = stripComments(globalCss);
+  const screenRules = collectAtRuleBodies(css, /@media screen(?= \{)/).flatMap(
+    (body) => collectRules(body),
+  );
+
+  it('画面でだけ、続きがある側の陰影を表示する。', () => {
+    const rule = screenRules.find(
+      (candidate) =>
+        candidate.selectors.join(', ').replace(/\s+/g, ' ') ===
+        '.table-container.has-more-left::before, .table-container.has-more-right::after',
+    );
+
+    expect(rule?.declarations).toContain('opacity: 1');
+  });
+
+  it('陰影は、表の操作を遮らない。', () => {
+    const rule = screenRules.find((candidate) =>
+      candidate.selectors.includes('.table-container::after'),
+    );
+
+    expect(rule?.declarations).toContain('pointer-events: none');
+    expect(rule?.declarations).toContain('opacity: 0');
+    expect(rule?.declarations).toContain("content: ''");
+  });
+
+  it.each([
+    ['.table-container::before', 'left: 0', 'to right'],
+    ['.table-container::after', 'right: 0', 'to left'],
+  ])('%s の陰影は、表の端から内側へ薄くする。', (selector, side, direction) => {
+    const rule = screenRules.find(
+      (candidate) => candidate.selectors.join(', ') === selector,
+    );
+
+    expect(rule?.declarations).toContain(side);
+    expect(rule?.declarations.join(';')).toContain(
+      `linear-gradient(${direction},`,
+    );
   });
 });
 

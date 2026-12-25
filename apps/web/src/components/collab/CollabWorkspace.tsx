@@ -8,7 +8,14 @@
  * @module
  */
 
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import * as Y from 'yjs';
 import { MAX_TITLE_LENGTH } from '@patto-md/shared';
 import {
@@ -119,6 +126,7 @@ export function CollabWorkspace({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const markdown = useYTextValue(session?.ytext ?? null);
+  const imageErrorRef = useRef<HTMLDivElement>(null);
 
   const editable =
     snapshot.state === 'connected' &&
@@ -139,6 +147,11 @@ export function CollabWorkspace({
     turnstileFailed: turnstile.failed,
     takeTurnstileToken: () => turnstile.take() ?? '',
   });
+
+  // 画像の挿入の失敗は、欄が下に回る幅では画面の外に出るため、起きるたびに見える位置まで移す。
+  useEffect(() => {
+    imageErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [imageUpload.errors]);
 
   const {
     title,
@@ -311,19 +324,23 @@ export function CollabWorkspace({
 
       <CollabTabBar active={activeTab} onChange={setActiveTab} />
 
+      {/*
+        768px 付近で 3 列にするとプレビューが 200px 未満になるため、
+        1024px 未満は入力欄とプレビューの 2 列にして、参加者の欄は下に回す。
+      */}
       <div
         className={`grid grid-cols-1 gap-5 md:items-start ${
           previewVisible
-            ? 'md:grid-cols-[15rem_minmax(0,1fr)_minmax(0,0.8fr)]'
-            : 'md:grid-cols-[15rem_minmax(0,1fr)]'
+            ? 'md:grid-cols-2 lg:grid-cols-[15rem_minmax(0,1fr)_minmax(0,0.8fr)]'
+            : 'lg:grid-cols-[15rem_minmax(0,1fr)]'
         }`}
       >
         <aside
           id={collabPanelId('people')}
           {...tabPanelProps('people', narrowLayout)}
           aria-label="参加者と文書の情報"
-          className={`space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 md:order-first ${
-            activeTab === 'people' ? '' : 'hidden md:block'
+          className={`space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 md:order-last md:col-span-full md:grid md:grid-cols-3 md:gap-4 md:space-y-0 lg:order-first lg:col-span-1 lg:block lg:space-y-4 ${
+            activeTab === 'people' ? '' : 'hidden'
           }`}
         >
           <section>
@@ -350,8 +367,9 @@ export function CollabWorkspace({
               )}
               {imageUpload.errors.length > 0 && (
                 <div
+                  ref={imageErrorRef}
                   role="alert"
-                  className="mt-2 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-neutral-200"
+                  className="mt-2 scroll-mt-16 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-neutral-200"
                 >
                   <p className="font-semibold">画像を挿入できませんでした。</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 wrap-break-word">

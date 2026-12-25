@@ -5,3 +5,4 @@ export * from './DocumentViewTabs';
 export * from './RevisionDiffView';
 export * from './RevisionHistoryPanel';
 export * from './RevisionSettingsModal';
+export * from './useRevisionSetting';

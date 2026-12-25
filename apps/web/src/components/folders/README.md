@@ -1,24 +1,24 @@
 # components/folders
 
-フォルダのページ (`/f/:slug`) の画面を組み立てる React のコンポーネントです。取得、パスコードの解除、階層のツリー、中身の表、所有者向けの管理をまとめます。
+フォルダのページ (`/f/:slug`) の画面を組み立てる React のコンポーネントです。取得、パスコードの解除、階層のツリー、中身の一覧、所有者向けの管理をまとめます。
 
 ## ファイル
 
-| ファイル                  | 内容                                                                                     |
-| :------------------------ | :--------------------------------------------------------------------------------------- |
-| `FolderPageContainer.tsx` | フォルダのページの本体。取得の状態に応じた表示と、ツリー、表、設定、モーダルの組み合わせ |
-| `FolderPageShell.tsx`     | 静的な HTML 用の入口。URL から slug、タグ、表示を読み、本体へ渡す                        |
-| `FolderPasscodeForm.tsx`  | 保護されたフォルダのパスコードの入力欄。照合と閲覧トークンの保存                         |
-| `useOwnedFolders.ts`      | 自分のフォルダの一覧を取得する hook。ほかの画面からも使う                                |
-| `index.ts`                | `FolderPageContainer` と `FolderPageShell` の再エクスポート                              |
+| ファイル                  | 内容                                                                                       |
+| :------------------------ | :----------------------------------------------------------------------------------------- |
+| `FolderPageContainer.tsx` | フォルダのページの本体。取得の状態に応じた表示と、ツリー、一覧、設定、モーダルの組み合わせ |
+| `FolderPageShell.tsx`     | 静的な HTML 用の入口。URL から slug、タグ、表示を読み、本体へ渡す                          |
+| `FolderPasscodeForm.tsx`  | 保護されたフォルダのパスコードの入力欄。照合と閲覧トークンの保存                           |
+| `useOwnedFolders.ts`      | 自分のフォルダの一覧を取得する hook。ほかの画面からも使う                                  |
+| `index.ts`                | `FolderPageContainer` と `FolderPageShell` の再エクスポート                                |
 
 ## ディレクトリ
 
-| ディレクトリ                  | 内容                                           |
-| :---------------------------- | :--------------------------------------------- |
-| [`list/`](list/README.md)     | 見出し、ツールバー、中身の表、文書と設定のタブ |
-| [`manage/`](manage/README.md) | 作成、移動、設定、別名、タグ、削除             |
-| [`tree/`](tree/README.md)     | フォルダと文書の階層ツリー                     |
+| ディレクトリ                  | 内容                                             |
+| :---------------------------- | :----------------------------------------------- |
+| [`list/`](list/README.md)     | 見出し、ツールバー、中身の一覧、文書と設定のタブ |
+| [`manage/`](manage/README.md) | 作成、移動、設定、別名、タグ、削除               |
+| [`tree/`](tree/README.md)     | フォルダと文書の階層ツリー                       |
 
 ## 関係図
 
@@ -37,6 +37,7 @@ flowchart LR
   Tree["tree/"]:::sub
   Viewer["viewer/"]:::ext
   Users["documents/、destination/"]:::ext
+  Actions["documentActions/"]:::ext
   Api["API（apps/api）"]:::ext
 
   Pages --> Index
@@ -48,6 +49,7 @@ flowchart LR
   Container --> Manage
   Container --> Tree
   List --> Tree
+  List --> Actions
   Manage --> Owned
   Viewer --> Passcode
   Viewer --> Owned

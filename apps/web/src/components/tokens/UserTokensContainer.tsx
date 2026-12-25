@@ -14,9 +14,9 @@ import {
 } from '../../lib/api';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import { isUnauthorizedError } from '../../lib/api/errors';
-import { KeyIcon } from '../svg/ActionIcons';
 import { TokenCreateModal } from './TokenCreateModal';
 import { TokenList } from './TokenList';
+import { TokenLoginPrompt } from './TokenLoginPrompt';
 import { TokenRevealModal } from './TokenRevealModal';
 import { ClientSetupGuide } from './ClientSetupGuide';
 import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
@@ -52,6 +52,10 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
   const [tokens, setTokens] = useState<UserApiTokenItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  /** 一覧を一度でも取得できたか。`false` の間は、`tokens` が空でも件数は分からない。 */
+  const [hasTokenList, setHasTokenList] = useState<boolean>(false);
+  /** 最初の読み込みが、成否を問わず終わったか。 */
+  const [isSettled, setIsSettled] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSessionExpired, setIsSessionExpired] = useState<boolean>(false);
 
@@ -87,6 +91,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
       const res = await fetchUserTokens(apiBaseUrl);
       setTokens(res.tokens);
+      setHasTokenList(true);
     } catch (error) {
       console.error('PAT一覧の取得に失敗。', error);
       const isAuthError = isUnauthorizedError(error);
@@ -105,6 +110,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
       }
     } finally {
       setIsLoading(false);
+      setIsSettled(true);
     }
   }, [apiBaseUrl]);
 
@@ -178,34 +184,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
   // ログイン状態を取得できなかった場合 (API の障害など) は、未ログインとは区別し、エラーと再試行を表示する。
   if (!isLoading && !currentUser && !errorMessage) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900/40 p-8 text-center sm:p-12">
-        <div className="mb-4 rounded-full bg-blue-500/10 p-3 text-blue-400">
-          <KeyIcon className="size-8" />
-        </div>
-        <h3 className="text-base font-bold text-neutral-100 sm:text-lg">
-          パーソナルアクセストークン(PAT)の発行・管理
-        </h3>
-        <p className="mt-2 max-w-md text-xs leading-relaxed text-neutral-400">
-          CLIツールやAIエージェント、外部スクリプトと連携するためのPATを発行するには、アカウントへのログインが必要です。
-        </p>
-
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <a
-            href={buildOAuthLoginUrl(apiBaseUrl, 'github', returnToUrl)}
-            className="inline-flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-2 text-xs font-semibold text-neutral-100 transition-colors hover:bg-neutral-700 focus:ring-2 focus:ring-neutral-500 focus:outline-none"
-          >
-            <span>GitHubでログイン</span>
-          </a>
-          <a
-            href={buildOAuthLoginUrl(apiBaseUrl, 'discord', returnToUrl)}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#5865F2]/20 px-4 py-2 text-xs font-semibold text-[#5865F2] transition-colors hover:bg-[#5865F2]/30 focus:ring-2 focus:ring-[#5865F2]/50 focus:outline-none"
-          >
-            <span>Discordでログイン</span>
-          </a>
-        </div>
-      </div>
-    );
+    return <TokenLoginPrompt apiBaseUrl={apiBaseUrl} returnTo={returnToUrl} />;
   }
 
   return (
@@ -270,12 +249,20 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
         <TokenList
           tokens={tokens}
           onDeleteToken={handleDeleteToken}
-          onCreateClick={() => setIsCreateOpen(true)}
           isDeletingId={isDeletingId}
         />
       ) : null}
 
-      <ClientSetupGuide apiBaseUrl={apiBaseUrl} />
+      {/*
+        トークンが無いうちは手順を最後まで進めないため閉じておき、発行のボタンを目立たせる。
+        件数が分かる前に置き換わらないように最初の読み込みの間は出さず、取得できず件数が分からない場合は開いて出す。
+      */}
+      {isSettled && (
+        <ClientSetupGuide
+          apiBaseUrl={apiBaseUrl}
+          collapsible={hasTokenList && tokens.length === 0}
+        />
+      )}
 
       <TokenCreateModal
         isOpen={isCreateOpen}

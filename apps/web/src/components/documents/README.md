@@ -1,19 +1,21 @@
 # components/documents
 
-文書一覧の画面 (`/documents`) です。公開一覧と自分の文書の切り替え、絞り込み、ページ送り、各文書の操作、一括の操作をまとめます。
+文書一覧の画面 (`/documents`) です。公開一覧と自分の文書の一覧 (切り替えはヘッダー)、絞り込み、ページ送り、各文書の操作、一括の操作をまとめます。
 
 ## ファイル
 
 | ファイル                     | 内容                                                             |
 | :--------------------------- | :--------------------------------------------------------------- |
 | `DocumentListContainer.tsx`  | 画面全体の組み立てと、開いているモーダルの管理                   |
-| `DocumentList.tsx`           | 一覧の外枠、列の見出し、読み込み中の表示                         |
+| `DocumentList.tsx`           | 一覧の外枠と、読み込み中の表示                                   |
 | `DocumentRow.tsx`            | 一覧の 1 行と、行の操作メニュー                                  |
 | `DocumentListEmptyState.tsx` | 表示する文書が無いときの案内                                     |
 | `DocumentListPagination.tsx` | ページ送り                                                       |
 | `FolderScopeBar.tsx`         | フォルダで絞り込んでいるときの表示と解除                         |
 | `OwnedFolderTree.tsx`        | 自分のフォルダのツリー                                           |
 | `UnclaimedBanner.tsx`        | このブラウザの記録にあり、アカウントに未保存と判定した文書の案内 |
+| `SignedOutNotice.tsx`        | 未ログインの自分の文書に添える、端末の注意とログインの案内       |
+| `SignInButtons.tsx`          | 案内に置く GitHub と Discord のログインのボタン                  |
 | `useDocumentList.ts`         | 一覧の取得と、対象・ページ・絞り込みの URL との同期              |
 | `useDocumentSelection.ts`    | 一括の操作のための選択                                           |
 | `useRowDocumentActions.ts`   | 行の URL コピー、Markdown のコピーとダウンロード                 |
@@ -67,6 +69,6 @@ flowchart LR
 
 ## 注意
 
-- `DocumentRow` は `DocumentList` の列の定義を subgrid で引き継ぎます。列を変えるときは両方を直します
+- 読み込み中の表示 (`DocumentListSkeleton`) は `DocumentRow` の 2 段の形に合わせます。行の形を変えるときは両方を直します
 - 行の全面は閲覧ページへのリンクです。行の中に操作を足すときは、リンクより前面に置きます (`relative z-10`)
 - テストは `__tests__/` にあります

@@ -21,7 +21,8 @@ import {
   DOCUMENT_ID,
   EDIT_TOKEN,
   MODIFY_TOKEN,
-  getVisibleLabel,
+  clickOperation,
+  collectOperationLabels,
 } from '../../../test-utils/documentActionBar';
 
 // 自分のフォルダの取得は、実際の API に接続させず、テストごとに決める。
@@ -115,11 +116,11 @@ describe('DocumentActionBar 期限切れの後の猶予の表示', () => {
       );
     });
 
-    const badge = Array.from(container.querySelectorAll('span')).find(
+    const expiry = Array.from(container.querySelectorAll('span')).find(
       (span) => span.textContent === '-',
-    )?.parentElement;
-    expect(badge?.classList.contains('text-neutral-300')).toBe(true);
-    expect(badge?.classList.contains('text-amber-300')).toBe(false);
+    );
+    expect(expiry).toBeDefined();
+    expect(expiry?.className).toBe('');
   });
 
   it('期限の前の文書には、猶予の表示を出さない。', async () => {
@@ -201,17 +202,6 @@ describe('DocumentActionBar の再公開と削除', () => {
     });
   }
 
-  function buttonLabels(): string[] {
-    return Array.from(container.querySelectorAll('button')).map((button) =>
-      getVisibleLabel(button),
-    );
-  }
-
-  const barButton = (label: string) =>
-    Array.from(container.querySelectorAll('button')).find(
-      (candidate) => getVisibleLabel(candidate) === label,
-    )!;
-
   /** モーダル (`document.body` へ描画される) の中のボタンを文言で探す。 */
   const modalButton = (label: string) =>
     Array.from(document.body.querySelectorAll('[role="dialog"] button')).find(
@@ -245,8 +235,8 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: null });
     await renderBar();
 
-    expect(buttonLabels()).toContain('延長');
-    expect(buttonLabels()).toContain('削除');
+    expect(await collectOperationLabels(container)).toContain('延長');
+    expect(await collectOperationLabels(container)).toContain('削除');
   });
 
   it('ログイン中でも、所有者でも所属先のフォルダの管理者でもない閲覧者には、「延長」も「削除」も出さない。', async () => {
@@ -254,8 +244,8 @@ describe('DocumentActionBar の再公開と削除', () => {
     fetchOwnedFolders.mockResolvedValue([{ id: 'other-folder' }]);
     await renderBar();
 
-    expect(buttonLabels()).not.toContain('延長');
-    expect(buttonLabels()).not.toContain('削除');
+    expect(await collectOperationLabels(container)).not.toContain('延長');
+    expect(await collectOperationLabels(container)).not.toContain('削除');
   });
 
   it('共同編集のトークンだけの閲覧者には、「延長」も「削除」も出さない。', async () => {
@@ -263,17 +253,30 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: null });
     await renderBar();
 
-    expect(buttonLabels()).not.toContain('延長');
-    expect(buttonLabels()).not.toContain('削除');
+    const labels = await collectOperationLabels(container);
+    expect(labels).toContain('同時編集');
+    for (const label of [
+      '整理',
+      '延長',
+      '管理用URLをコピー',
+      'アカウントに保存',
+      '削除',
+    ]) {
+      expect(labels).not.toContain(label);
+    }
   });
 
-  it('所属先のフォルダの管理者には、「削除」だけを出す。再公開はできない。', async () => {
+  it('所属先のフォルダの管理者には、「整理」と「削除」を出す。再公開と編集はできない。', async () => {
     stubApi({ user: USER, isOwner: false });
     fetchOwnedFolders.mockResolvedValue([{ id: 'folder-1' }]);
     await renderBar();
 
-    expect(buttonLabels()).toContain('削除');
-    expect(buttonLabels()).not.toContain('延長');
+    const labels = await collectOperationLabels(container);
+    expect(labels).toContain('整理');
+    expect(labels).toContain('削除');
+    for (const label of ['編集', '同時編集', '延長', '管理用URLをコピー']) {
+      expect(labels).not.toContain(label);
+    }
   });
 
   it('「延長」を押すと、再公開のモーダルを開き、選んだ期間で再公開して、再読み込みする。', async () => {
@@ -284,9 +287,9 @@ describe('DocumentActionBar の再公開と削除', () => {
       .mockImplementation(() => {});
     await renderBar();
 
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
     const dialog = document.body.querySelector('[role="dialog"]');
-    // バーの `backdrop-filter` の影響を避けるため、バーの外 (`document.body`) へ描画される。
+    // バーの重なりの順の影響を避けるため、バーの外 (`document.body`) へ描画される。
     expect(container.contains(dialog)).toBe(false);
     expect(dialog?.textContent).toContain('「見出し」を再公開');
     // 開いたら、選ばれている (既定の) 選択肢へフォーカスを移す。
@@ -321,7 +324,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: null });
     vi.spyOn(window.location, 'reload').mockImplementation(() => {});
     await renderBar();
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     await act(async () => modalButton('再公開する').click());
 
@@ -332,13 +335,13 @@ describe('DocumentActionBar の再公開と削除', () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     await renderBar();
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
     expect(document.body.querySelector('input[value="never"]')).toBeNull();
     await act(async () => modalButton('キャンセル').click());
 
     await act(async () => root.render(<div />));
     await renderBar({ ownerUserId: 'gh-user-1' });
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
     expect(document.body.querySelector('input[value="never"]')).not.toBeNull();
   });
 
@@ -346,7 +349,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: USER, isOwner: true });
     await renderBar();
 
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     expect(document.body.querySelector('input[value="never"]')).not.toBeNull();
   });
@@ -358,7 +361,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     });
 
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     expect(
       document.body.querySelector('[role="dialog"]')?.textContent,
@@ -376,7 +379,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       .spyOn(window.location, 'reload')
       .mockImplementation(() => {});
     await renderBar();
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     await act(async () => modalButton('再公開する').click());
 
@@ -395,7 +398,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       .mockImplementation(() => {});
     await renderBar();
 
-    await act(async () => barButton('削除').click());
+    await clickOperation(container, '削除');
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain('「見出し」を削除');
     // 誤って確定しないよう、開いたら「キャンセル」へフォーカスを移す。
@@ -417,7 +420,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: null });
     vi.spyOn(window.location, 'replace').mockImplementation(() => {});
     await renderBar();
-    await act(async () => barButton('削除').click());
+    await clickOperation(container, '削除');
 
     await act(async () => modalButton('削除する').click());
 
@@ -436,7 +439,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       .spyOn(window.location, 'replace')
       .mockImplementation(() => {});
     await renderBar();
-    await act(async () => barButton('削除').click());
+    await clickOperation(container, '削除');
 
     await act(async () => modalButton('削除する').click());
 
@@ -452,7 +455,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     await renderBar();
-    await act(async () => barButton('削除').click());
+    await clickOperation(container, '削除');
 
     await act(async () => modalButton('キャンセル').click());
 
@@ -463,7 +466,7 @@ describe('DocumentActionBar の再公開と削除', () => {
   it('トークンの無いログイン中の所有者の削除は、トークンを送らず、Cookie で認可させる。', async () => {
     stubApi({ user: USER, isOwner: true });
     await renderBar();
-    await act(async () => barButton('削除').click());
+    await clickOperation(container, '削除');
     vi.spyOn(window.location, 'replace').mockImplementation(() => {});
 
     await act(async () => modalButton('削除する').click());
@@ -479,7 +482,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: USER, isOwner: true });
     await renderBar({ expiresAt: null });
 
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     expect(
       document.body.querySelector<HTMLInputElement>('input[value="never"]')
@@ -495,7 +498,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: null });
     await renderBar({ expiresAt: null });
 
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     expect(
       document.body.querySelector<HTMLInputElement>('input[value="30days"]')
@@ -506,7 +509,7 @@ describe('DocumentActionBar の再公開と削除', () => {
   it('今の有効期限より短くなる期間を選ぶと、警告を出す。', async () => {
     stubApi({ user: USER, isOwner: true });
     await renderBar({ expiresAt: null });
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     await act(async () =>
       document.body
@@ -528,7 +531,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       release = resolve;
     });
     await renderBar();
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
 
     await act(async () => modalButton('再公開する').click());
     // 送信中は、確定ボタンの文言が変わり、押せなくなる。
@@ -562,7 +565,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       release = resolve;
     });
     await renderBar();
-    await act(async () => barButton('削除').click());
+    await clickOperation(container, '削除');
 
     await act(async () => modalButton('削除する').click());
     expect(modalButton('削除しています...').disabled).toBe(true);
@@ -595,7 +598,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       { status: 500 },
     );
     await renderBar();
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
     await act(async () => modalButton('再公開する').click());
     expect(modalButton('再公開する').disabled).toBe(false);
 
@@ -614,7 +617,7 @@ describe('DocumentActionBar の再公開と削除', () => {
       .mockImplementation(() => {});
     await renderBar({ expiresAt: null });
 
-    await act(async () => barButton('延長').click());
+    await clickOperation(container, '延長');
     expect(
       document.body.querySelector('[role="dialog"]')?.textContent,
     ).not.toContain('期限を過ぎた文書も');
@@ -631,7 +634,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     stubApi({ user: null });
     await renderBar();
 
-    await act(async () => barButton('削除').click());
+    await clickOperation(container, '削除');
 
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();

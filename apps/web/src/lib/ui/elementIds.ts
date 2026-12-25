@@ -26,11 +26,23 @@ export const MERMAID_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}mermaid-modal-tit
 /** Mermaid の拡大モーダルの閉じるボタンの ID。 */
 export const MERMAID_MODAL_CLOSE_BUTTON_ID = `${APP_ELEMENT_ID_PREFIX}mermaid-modal-close-btn`;
 
+/** 閲覧ページの本文の後ろの欄の ID。「本文の後へ」のリンクの移動先。 */
+export const DOCUMENT_AFTER_BODY_ID = `${APP_ELEMENT_ID_PREFIX}after-body`;
+
+/** 閲覧ページの題名の見出しの ID。画面の外へ出たかを、題名を固定するバーが監視する。 */
+export const DOCUMENT_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}document-title`;
+
 /** 閲覧ページの「アカウントに保存」のモーダルの見出しの ID。`aria-labelledby` から参照する。 */
 export const LOGIN_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}login-modal-title`;
+
+/** 閲覧ページの横の目次の `<nav>` の ID。開閉のボタンが `aria-controls` で参照する。 */
+export const OUTLINE_SIDE_NAV_ID = `${APP_ELEMENT_ID_PREFIX}outline-side`;
 
 /** 通報モーダルの見出しの ID。`aria-labelledby` から参照する。 */
 export const REPORT_MODAL_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}report-modal-title`;
 
 /** 通報モーダルの補足説明の入力欄の ID。`<label>` の `htmlFor` から参照する。 */
 export const REPORT_DETAILS_INPUT_ID = `${APP_ELEMENT_ID_PREFIX}report-details`;
+
+/** 公開直後の案内の見出しの ID。`aria-labelledby` から参照する。 */
+export const PUBLISHED_NOTICE_TITLE_ID = `${APP_ELEMENT_ID_PREFIX}published-notice-title`;

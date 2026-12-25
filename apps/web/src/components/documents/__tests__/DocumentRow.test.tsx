@@ -13,7 +13,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { DocumentListItem } from '@patto-md/shared';
 import { strFromU8, unzipSync } from 'fflate';
 import { DocumentRow } from '../DocumentRow';
-import { DocumentList } from '../DocumentList';
+import { DocumentList, DocumentListSkeleton } from '../DocumentList';
 import { findFontSizeClass } from '../../../test-utils/fontSize';
 import {
   fetchDocument,
@@ -711,23 +711,25 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
     }
   });
 
-  it('期限まで 24 時間未満の文書の期限の表示を、強調する。', async () => {
+  it('期限まで 24 時間未満の文書の期限の表示に、注意の色の枠を付ける。', async () => {
     await renderWithExpiry(0.5);
 
-    expect(findExpiryBadge()?.className).toContain('text-amber-300');
+    expect(findExpiryBadge()?.className).toContain('border-warning/30');
+    expect(findExpiryBadge()?.className).toContain('text-warning');
   });
 
-  it('期限まで 24 時間以上ある文書の期限の表示を、強調しない。', async () => {
+  it('期限まで 24 時間以上ある文書の期限の表示には、枠を付けない。', async () => {
     await renderWithExpiry(2);
 
-    expect(findExpiryBadge()?.className).not.toContain('text-amber-300');
+    expect(findExpiryBadge()?.className).not.toContain('border');
   });
 
-  it('期限を過ぎた文書の期限の表示を、強調しない。', async () => {
+  it('期限を過ぎた文書の期限の表示に、危険の色の枠を付ける。', async () => {
     await renderWithExpiry(-1.5);
 
     expect(findExpiryBadge()?.textContent).toContain('期限切れ');
-    expect(findExpiryBadge()?.className).not.toContain('text-amber-300');
+    expect(findExpiryBadge()?.className).toContain('border-danger/30');
+    expect(findExpiryBadge()?.className).toContain('text-danger');
   });
 });
 
@@ -978,7 +980,7 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     container.remove();
   });
 
-  it('文書を 1 件ずつリストの項目として並べ、列の見出しを支援技術から隠す。', async () => {
+  it('文書を 1 件ずつリストの項目として並べ、列の見出しは出さない。', async () => {
     await act(async () => {
       root.render(
         <DocumentList>
@@ -989,10 +991,46 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     });
 
     expect(container.querySelectorAll('ul > li > article')).toHaveLength(2);
-    const header = container.querySelector('[aria-hidden="true"]');
-    expect(header?.textContent).toContain('タイトル');
-    expect(header?.textContent).toContain('期限');
-    expect(header?.textContent).toContain('操作');
+    expect(container.textContent).not.toContain('タイトル');
+    expect(container.textContent).not.toContain('操作');
+  });
+
+  it.each([
+    ['public', ''],
+    ['unlisted', '限定公開'],
+    ['protected', 'パスコード保護'],
+  ] as const)(
+    '公開範囲が %s の行は、「%s」を示す。',
+    async (visibility, label) => {
+      await act(async () => {
+        root.render(
+          <DocumentList>
+            <DocumentRow document={{ ...sampleDocument, visibility }} />
+          </DocumentList>,
+        );
+      });
+
+      const shown = ['限定公開', 'パスコード保護', '全体公開'].filter((text) =>
+        container.textContent?.includes(text),
+      );
+      expect(shown).toEqual(label ? [label] : []);
+    },
+  );
+
+  it('無期限は、枠の無い文字にする。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow document={{ ...sampleDocument, expiresAt: null }} />
+        </DocumentList>,
+      );
+    });
+
+    const expiry = Array.from(container.querySelectorAll('span')).find(
+      (span) => span.textContent === '無期限',
+    );
+    expect(expiry?.className).not.toContain('border');
+    expect(expiry?.querySelector('svg')).toBeNull();
   });
 
   it('題名を文書のページへのリンクにし、自分の投稿の印と添付の件数を題名に添える。', async () => {
@@ -1033,6 +1071,26 @@ describe('文書の一覧の行の構成 (`DocumentList`、`DocumentRow`)', () =
     expect(container.textContent).not.toContain('保留');
   });
 
+  it('題名は折り返し、所属フォルダは常に出して行の全面のリンクより前に置く。', async () => {
+    await act(async () => {
+      root.render(
+        <DocumentList>
+          <DocumentRow
+            document={{
+              ...sampleDocument,
+              folder: { id: 'folder-1', slug: 'notes', title: 'ノート' },
+            }}
+          />
+        </DocumentList>,
+      );
+    });
+
+    expect(container.querySelector('h2')?.className).not.toContain('truncate');
+    const folder = container.querySelector('a[href="/f/notes"]')!;
+    expect(folder.className).not.toContain('opacity-0');
+    expect(folder.classList.contains('z-10')).toBe(true);
+  });
+
   it('作成日時の説明に、文書の ID を添える。', async () => {
     await act(async () => {
       root.render(
@@ -1065,20 +1123,20 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
     container.remove();
   });
 
-  const selectButton = () =>
-    container.querySelector<HTMLButtonElement>(
-      'button[aria-label="「サンプル」を選択"]',
+  const checkbox = () =>
+    container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][aria-label="「サンプル」を選択"]',
     );
 
-  it('選択のコールバックを渡さなければ、文書のアイコンはボタンにしない。', async () => {
+  it('選択のコールバックを渡さなければ、チェックボックスを出さない。', async () => {
     await act(async () => {
       root.render(<DocumentRow document={sampleDocument} />);
     });
 
-    expect(selectButton()).toBeNull();
+    expect(checkbox()).toBeNull();
   });
 
-  it('選択のボタンを押すと、コールバックを呼ぶ。行の全面のリンクより前に出す。', async () => {
+  it('チェックボックスを押すと、コールバックを呼ぶ。押せる範囲は、行の全面のリンクより前に出し、狭い画面とタッチ端末で 44px にする。', async () => {
     const onToggleSelect = vi.fn();
     await act(async () => {
       root.render(
@@ -1089,33 +1147,38 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
       );
     });
 
-    await act(async () => selectButton()!.click());
+    await act(async () => checkbox()!.click());
 
     expect(onToggleSelect).toHaveBeenCalledTimes(1);
-    expect(selectButton()!.classList.contains('z-10')).toBe(true);
+    const target = checkbox()!.closest('label')!;
+    expect(target.classList.contains('z-10')).toBe(true);
+    expect(target.classList.contains('max-sm:size-11')).toBe(true);
+    expect(target.classList.contains('pointer-coarse:size-11')).toBe(true);
   });
 
-  it('選択すると、`aria-pressed` を真にし、文書のアイコンを緑のチェックに替え、行の背景を変える。', async () => {
+  it('行と読み込み中の表示は、先頭の列の幅をそろえる。', async () => {
     await act(async () => {
       root.render(
-        <DocumentRow
-          document={sampleDocument}
-          onToggleSelect={() => {}}
-          isSelected={false}
-        />,
+        <>
+          <DocumentRow document={sampleDocument} onToggleSelect={() => {}} />
+          <DocumentListSkeleton rows={1} />
+        </>,
       );
     });
-    const button = selectButton()!;
-    const layers = Array.from(button.querySelectorAll('svg')).map(
-      (svg) => svg.parentElement as HTMLElement,
+    const columns = (element: Element) =>
+      Array.from(element.classList)
+        .filter((name) => name.includes('grid-cols-'))
+        .sort();
+    const row = container.querySelector('article')!;
+    const skeleton = container.querySelector('[aria-hidden="true"] > .grid')!;
+
+    expect(columns(row)).toContain(
+      'max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto]',
     );
-    const done = layers.find((layer) =>
-      layer.querySelector(`path[d="${CHECK_ICON_PATH}"]`),
-    )!;
+    expect(columns(skeleton)).toEqual(columns(row));
+  });
 
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    expect(done.classList.contains('opacity-0')).toBe(true);
-
+  it('選択中は、チェックを付け、行の背景を変える。', async () => {
     await act(async () => {
       root.render(
         <DocumentRow
@@ -1126,13 +1189,9 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
       );
     });
 
-    expect(selectButton()!.getAttribute('aria-pressed')).toBe('true');
-    expect(done.classList.contains('opacity-100')).toBe(true);
-    expect(done.querySelector('svg')?.getAttribute('class')).toContain(
-      'text-emerald-400',
-    );
+    expect(checkbox()!.checked).toBe(true);
     expect(
-      container.querySelector('article')!.className.includes('bg-emerald-500'),
+      container.querySelector('article')!.className.includes('bg-success/5'),
     ).toBe(true);
   });
 });

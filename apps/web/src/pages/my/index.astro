@@ -1,6 +1,6 @@
 ---
 /**
- * マイページ画面のエントリーポイント。
+ * 設定画面のエントリーポイント。
  *
  * ビルドで静的な HTML にし、Worker を通さずに返す。
  * 外部連携用パーソナルアクセストークン(PAT)の発行・管理を提供する。
@@ -14,10 +14,10 @@ import { MyPageContainer } from '../../components/my';
 export const prerender = true;
 
 /** ページタイトル。 */
-const pageTitle = 'マイページ - patto-md';
+const pageTitle = '設定 - patto-md';
 /** ページのメタディスクリプション。 */
 const description =
-  'patto-mdのマイページです。外部連携用のAPIトークン(PAT)の発行・管理を行えます。';
+  'patto-mdの設定画面です。外部連携用のAPIトークン(PAT)の発行・管理を行えます。';
 ---
 
 <BaseLayout title={pageTitle} description={description}>

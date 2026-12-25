@@ -56,6 +56,7 @@ import { useBatchClaim } from './useBatchClaim';
 import { useBulkDownload } from './useBulkDownload';
 import { useDocumentSelection } from './useDocumentSelection';
 import { useDocumentList } from './useDocumentList';
+import { SignedOutNotice } from './SignedOutNotice';
 import { UnclaimedBanner } from './UnclaimedBanner';
 import { DocumentListPagination } from './DocumentListPagination';
 import {
@@ -127,7 +128,7 @@ const EXPIRY_OPTIONS: ReadonlyArray<{
 /**
  * ドキュメント一覧画面のメインインタラクティブコンポーネント。
  *
- * 全体公開ドキュメントと、自分の文書だけへの絞り込み(URL の `mine=1` と同期する)の切り替え、
+ * 全体公開ドキュメントか、自分の文書だけの一覧 (URL の `mine=1`、切り替えはヘッダーで行う) を表示し、
  * タグの絞り込み(モーダルで設定し、URL の `tag` と同期する)、
  * URLクエリパラメータ同期、クライアント側クイックフィルター、
  * ページネーションおよびデータフェッチ状態を管理する。
@@ -153,7 +154,6 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     isLoading,
     errorMessage,
     unclaimedDocs,
-    changeTab: handleTabChange,
     changePage: handlePageChange,
     applyScope,
   } = list;
@@ -417,16 +417,17 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       <div
         className={
           showFolderTree
-            ? 'grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]'
+            ? 'grid gap-6 min-[900px]:grid-cols-[14rem_minmax(0,1fr)]'
             : undefined
         }
       >
         {showFolderTree && (
-          <aside className="max-h-72 overflow-y-auto lg:max-h-none">
+          <aside className="min-w-0">
             <OwnedFolderTree
               rows={ownedFolderRows}
               status={ownedFoldersStatus}
               selectedSlug={folderScope.folder}
+              selectedTitle={selectedFolderTitle}
               onSelect={(slug) =>
                 handleFolderScopeChange({
                   folder: slug,
@@ -441,24 +442,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         )}
         <div className="min-w-0 space-y-6">
           <div className="flex flex-col gap-3 border-b border-neutral-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  handleTabChange(activeTab === 'mine' ? 'all' : 'mine')
-                }
-                disabled={isLoading}
-                aria-pressed={activeTab === 'mine'}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait ${
-                  activeTab === 'mine'
-                    ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
-                    : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                自分の文書のみ
-              </button>
-              {showFolderTree &&
-                EXPIRY_OPTIONS.map((option) => (
+            {showFolderTree && (
+              <div className="flex items-center gap-2">
+                {EXPIRY_OPTIONS.map((option) => (
                   <button
                     key={option.value}
                     type="button"
@@ -475,9 +461,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                     {option.label}
                   </button>
                 ))}
-            </div>
+              </div>
+            )}
 
-            <div className="flex flex-1 items-center gap-2 sm:max-w-sm">
+            <div className="flex flex-1 items-center gap-2 sm:ml-auto sm:max-w-sm">
               <div className="relative min-w-0 flex-1">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
                   <SearchIcon className="size-3.5 text-neutral-500" />
@@ -584,6 +571,11 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             />
           )}
 
+          {activeTab === 'mine' &&
+            !currentUser &&
+            !isDataStale &&
+            items.length > 0 && <SignedOutNotice />}
+
           {isLoading ? (
             <DocumentListSkeleton />
           ) : isDataStale ? null : items.length === 0 ? (
@@ -624,7 +616,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   <DocumentRow
                     key={doc.id}
                     document={doc}
-                    isMine={myDocumentIds.includes(doc.id)}
+                    // 「あなたの投稿」は、公開一覧だけに添える (マイ文書は、全て自分の文書)。
+                    isMine={
+                      activeTab === 'all' && myDocumentIds.includes(doc.id)
+                    }
                     isSelected={selectedIds.has(doc.id)}
                     onToggleSelect={() => handleToggleSelect(doc.id)}
                     // 編集用トークンを持つ文書と、ログイン中の自分の文書の一覧の文書だけを、整理できる。

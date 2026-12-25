@@ -11,7 +11,10 @@ import {
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { saveDocumentTokens } from '../../../lib/storage';
-import { DocumentViewTabs } from '../DocumentViewTabs';
+import {
+  DocumentViewTabsWithSetting,
+  REVISION_TOGGLE_ID,
+} from '../../../test-utils/documentViewTabs';
 
 const fetchCurrentUser = vi.fn();
 const fetchDocumentOwnership = vi.fn();
@@ -91,7 +94,7 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
   const render = async (initialRevisionsEnabled: boolean) => {
     await act(async () => {
       root.render(
-        <DocumentViewTabs
+        <DocumentViewTabsWithSetting
           documentId={DOCUMENT_ID}
           initialRevisionsEnabled={initialRevisionsEnabled}
           bodyContainerId="document-body"
@@ -113,16 +116,48 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     });
   };
 
+  /** 切り替えを求めるボタン。文言は現在の設定になる。 */
+  const findToggle = () =>
+    container.querySelector<HTMLButtonElement>(`#${REVISION_TOGGLE_ID}`);
+
+  /** 画面とモーダルの中から、文言の一致するボタンを押す。 */
+  const clickButton = async (label: string) => {
+    const button = [...document.body.querySelectorAll('button')].find(
+      (el) => el.textContent === label,
+    );
+    expect(button, label).toBeDefined();
+    await act(async () => {
+      button?.click();
+    });
+  };
+
+  /** 切り替えを求め、確認のモーダルで確定する。 */
+  const changeSetting = async (submitLabel: string) => {
+    await act(async () => {
+      findToggle()?.click();
+    });
+    await waitForLazyRender(() =>
+      [...document.body.querySelectorAll('button')].some(
+        (el) => el.textContent === submitLabel,
+      ),
+    );
+    await clickButton(submitLabel);
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+
   /** ログイン中の所有者として、判定させる。 */
   const loginAsOwner = () => {
     fetchCurrentUser.mockResolvedValue({ id: 'github:owner' });
     fetchDocumentOwnership.mockResolvedValue(true);
   };
 
-  it('履歴を保存していない文書は、閲覧者には何も描画しないことに成功。', async () => {
+  it('履歴を保存していない文書は、タブを出さず、空の通知の領域だけを置くことに成功。', async () => {
     await render(false);
 
-    expect(container.innerHTML).toBe('');
+    expect(container.querySelector('[role="tab"]')).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('');
     expect(fetchRevisionList).not.toHaveBeenCalled();
   });
 
@@ -130,7 +165,6 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     await render(true);
 
     expect(container.textContent).toContain('変更履歴');
-    expect(container.textContent).not.toContain('履歴の保存:');
     expect(fetchRevisionList).not.toHaveBeenCalled();
   });
 
@@ -145,6 +179,12 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     expect(body.hidden).toBe(true);
     expect(fetchRevisionList).toHaveBeenCalledTimes(1);
     expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    // 広い画面の幅を決める `global.css` の規則の目印。
+    expect(
+      container.querySelector(
+        '#document-history-panel > .revision-history-frame',
+      ),
+    ).not.toBeNull();
 
     await act(async () => {
       tabs[0].click();
@@ -240,44 +280,28 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     root = createRoot(container);
   });
 
-  it('編集の権限を持つ所有者には、履歴を保存していない文書でも、設定のボタンとタブを出すことに成功。', async () => {
+  it('編集の権限を持つ所有者でも、履歴を保存していない文書には、タブを出さないことに成功。', async () => {
     loginAsOwner();
 
     await render(false);
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
 
-    expect(container.textContent).toContain('履歴の保存: 無効');
-    expect(container.textContent).toContain('変更履歴');
+    expect(container.querySelector('[role="tab"]')).toBeNull();
   });
 
-  it('所有者が履歴の保存を有効にすると、設定を送り、表示が有効に変わることに成功。', async () => {
+  it('所有者が履歴の保存を始めると、設定を送り、タブを出して本文と結び付けることに成功。', async () => {
     loginAsOwner();
     updateRevisionSettings.mockResolvedValue({
       enabled: true,
       deletedCount: 0,
     });
     await render(false);
-    const settings = [...container.querySelectorAll('button')].find((el) =>
-      el.textContent?.includes('履歴の保存: 無効'),
-    );
 
-    await act(async () => {
-      settings?.click();
-    });
-    await waitForLazyRender(() =>
-      [...document.body.querySelectorAll('button')].some(
-        (el) => el.textContent === '有効にする',
-      ),
-    );
-    const submit = [...document.body.querySelectorAll('button')].find(
-      (el) => el.textContent === '有効にする',
-    );
-    expect(submit).toBeDefined();
-    await act(async () => {
-      submit?.click();
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await changeSetting('有効にする');
 
     expect(updateRevisionSettings).toHaveBeenCalledWith(
       DOCUMENT_ID,
@@ -285,39 +309,45 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
       null,
       'https://api.example.test',
     );
-    expect(container.textContent).toContain('履歴の保存: 有効');
+    expect(findToggle()?.textContent).toBe('有効');
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+    expect(body.getAttribute('role')).toBe('tabpanel');
+    expect(body.getAttribute('aria-labelledby')).toBe('document-tab-body');
     expect(container.textContent).toContain('履歴の保存を有効にしました。');
   });
 
-  it('所有者が履歴の保存をやめると、削除した件数を知らせることに成功。', async () => {
+  it('変更履歴のタブを開いたまま保存をやめると、タブを消して本文を表示し、削除した件数を知らせることに成功。', async () => {
     loginAsOwner();
     updateRevisionSettings.mockResolvedValue({
       enabled: false,
       deletedCount: 4,
     });
     await render(true);
-    const settings = [...container.querySelectorAll('button')].find((el) =>
-      el.textContent?.includes('履歴の保存: 有効'),
-    );
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
+    });
+    expect(body.hidden).toBe(true);
 
-    await act(async () => {
-      settings?.click();
-    });
-    expect(document.body.textContent).toContain('元に戻せません');
-    const submit = [...document.body.querySelectorAll('button')].find(
-      (el) => el.textContent === '履歴を削除して無効にする',
-    );
-    await act(async () => {
-      submit?.click();
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await changeSetting('履歴を削除して無効にする');
 
+    expect(container.querySelector('[role="tab"]')).toBeNull();
+    expect(container.querySelector('#document-history-panel')).toBeNull();
+    expect(body.hidden).toBe(false);
+    expect(body.hasAttribute('role')).toBe(false);
     expect(container.textContent).toContain(
       '履歴の保存をやめ、4 件の履歴を削除しました。',
     );
-    expect(container.textContent).toContain('履歴の保存: 無効');
+
+    // もう一度保存を始めたときは、本文のタブから表示する。
+    updateRevisionSettings.mockResolvedValue({
+      enabled: true,
+      deletedCount: 0,
+    });
+    await changeSetting('有効にする');
+
+    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(body.hidden).toBe(false);
   });
 
   it('編集トークンを持つ場合は、トークンを付けて設定を送ることに成功。', async () => {
@@ -329,9 +359,7 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     });
     await render(false);
 
-    const settings = [...container.querySelectorAll('button')].find((el) =>
-      el.textContent?.includes('履歴の保存: 無効'),
-    );
+    const settings = findToggle();
     await act(async () => {
       settings?.click();
     });
@@ -346,21 +374,13 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     expect(fetchCurrentUser).not.toHaveBeenCalled();
   });
 
-  it('ログインの確認が失敗した場合は、権限を与えず、無効な文書には何も描画しないことに成功。', async () => {
+  it('ログインの確認が失敗した場合は、権限を与えず、無効な文書にはタブを出さないことに成功。', async () => {
     fetchCurrentUser.mockRejectedValue(new Error('network'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await render(false);
 
-    expect(container.innerHTML).toBe('');
-  });
-
-  it('未ログインの閲覧者には、有効な文書でも設定のボタンを出さないことに成功。', async () => {
-    await render(true);
-
-    expect(container.textContent).toContain('変更履歴');
-    expect(container.textContent).not.toContain('履歴の保存:');
-    expect(fetchDocumentOwnership).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="tab"]')).toBeNull();
   });
 
   it('アンマウントすると、隠していた本文を表示に戻すことに成功。', async () => {
@@ -400,20 +420,6 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     expect(body.hasAttribute('role')).toBe(false);
     expect(body.hasAttribute('aria-labelledby')).toBe(false);
     root = createRoot(container);
-  });
-
-  it('履歴を保存していない文書でも、権限の判定の後にタブが出たら、本文の要素にタブパネルの属性を付けることに成功。', async () => {
-    loginAsOwner();
-    await render(false);
-    for (let i = 0; i < 3; i++) {
-      await act(async () => {
-        await Promise.resolve();
-      });
-    }
-
-    expect(container.querySelector('[role="tab"]')).not.toBeNull();
-    expect(body.getAttribute('role')).toBe('tabpanel');
-    expect(body.getAttribute('aria-labelledby')).toBe('document-tab-body');
   });
 
   it('変更履歴のタブを選んでいる間も、本文のタブは本文の要素を指し、その要素のタブパネルの属性は残ることに成功。', async () => {
@@ -470,29 +476,23 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
 
   it('設定を変えた後は、履歴のパネルを作り直して一覧を取得し直すことに成功。', async () => {
     loginAsOwner();
+    // 別の場所で保存をやめた後の画面を想定し、パネルの「有効にする」から設定を変える。
+    fetchRevisionList.mockResolvedValue({ enabled: false, items: [] });
     updateRevisionSettings.mockResolvedValue({
-      enabled: false,
-      deletedCount: 2,
+      enabled: true,
+      deletedCount: 0,
     });
     await render(true);
-    const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
     await act(async () => {
-      tabs[1].click();
+      container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click();
     });
+    await waitForLazyRender(
+      () => container.textContent?.includes('履歴の保存を有効にする') ?? false,
+    );
     expect(fetchRevisionList).toHaveBeenCalledTimes(1);
 
-    const settings = [...container.querySelectorAll('button')].find((el) =>
-      el.textContent?.includes('履歴の保存: 有効'),
-    );
-    await act(async () => {
-      settings?.click();
-    });
-    const submit = [...document.body.querySelectorAll('button')].find(
-      (el) => el.textContent === '履歴を削除して無効にする',
-    );
-    await act(async () => {
-      submit?.click();
-    });
+    await clickButton('履歴の保存を有効にする');
+    await clickButton('有効にする');
     await act(async () => {
       await Promise.resolve();
     });
@@ -509,9 +509,7 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
         deletedCount: 0,
       });
       await render(false);
-      const settings = [...container.querySelectorAll('button')].find((el) =>
-        el.textContent?.includes('履歴の保存: 無効'),
-      );
+      const settings = findToggle();
       await act(async () => {
         settings?.click();
       });

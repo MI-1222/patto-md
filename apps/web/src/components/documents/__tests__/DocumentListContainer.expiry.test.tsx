@@ -8,7 +8,6 @@ import type {
   FolderListItem,
 } from '@patto-md/shared';
 import { DocumentListContainer } from '../DocumentListContainer';
-import { DOCUMENT_LIST_URL_CHANGED_EVENT } from '../../../lib/documents/headerNav';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
 
 // React 19 の act 環境フラグを有効化。
@@ -161,6 +160,31 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     expect(button('期限が近い')).toBeUndefined();
   });
 
+  it('一覧を読み込んでいる間は、有効期限の絞り込みを押せない。', async () => {
+    await renderList();
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const respond = fetchMock.getMockImplementation() as (
+      input: string | URL | Request,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string | URL | Request) => {
+      if (new URL(String(input)).pathname === '/api/documents') await held;
+      return respond(input);
+    });
+
+    await click(button('期限が近い'));
+
+    expect(button('期限が近い')?.disabled).toBe(true);
+    expect(button('猶予中')?.disabled).toBe(true);
+
+    await act(async () => {
+      release();
+    });
+    expect(button('猶予中')?.disabled).toBe(false);
+  });
+
   it('「期限が近い」を選ぶと、expiry を付けて取り直し、URL に反映して、文書を出す。', async () => {
     await renderList();
     await click(button('期限が近い'));
@@ -234,19 +258,6 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     },
   );
 
-  it('自分の文書のみを外して、また付けても、有効期限の絞り込みは戻らない。', async () => {
-    await renderList();
-    await click(button('期限が近い'));
-    await click(button('自分の文書のみ'));
-    expect(window.location.search).toBe('');
-
-    await click(button('自分の文書のみ'));
-
-    expect(window.location.search).toBe('?mine=1');
-    expect(documentUrls().at(-1)?.searchParams.has('expiry')).toBe(false);
-    expect(button('期限が近い')?.getAttribute('aria-pressed')).toBe('false');
-  });
-
   it('戻る操作で、有効期限の絞り込みのある URL へ戻ると、絞り込みも戻る。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1&expiry=grace');
     await renderList();
@@ -303,24 +314,5 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
 
     expect(window.location.search).toBe('?mine=1&expiry=grace');
     expect(documentUrls().at(-1)?.searchParams.get('page')).toBe('1');
-  });
-
-  it('絞り込みの URL を書き換えたら、ヘッダーの強調を合わせさせるイベントを送る。', async () => {
-    // 送信の時点で、URL が書き換わった後であることを確かめるため、そのときの検索文字列を控える。
-    const searches: string[] = [];
-    const listener = () => searches.push(window.location.search);
-    window.addEventListener(DOCUMENT_LIST_URL_CHANGED_EVENT, listener);
-    try {
-      await renderList();
-
-      // 初期の URL は `?mine=1` のため、解除すると検索文字列が空になる。
-      await click(button('自分の文書のみ'));
-      expect(searches.at(-1)).toBe('');
-
-      await click(button('自分の文書のみ'));
-      expect(searches.at(-1)).toBe('?mine=1');
-    } finally {
-      window.removeEventListener(DOCUMENT_LIST_URL_CHANGED_EVENT, listener);
-    }
   });
 });

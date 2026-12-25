@@ -326,8 +326,15 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     const last = urlsOf('/api/documents').at(-1);
     expect(last?.searchParams.get('folder')).toBe('slug-c');
     expect(last?.searchParams.get('descendants')).toBe('true');
-    expect(button('第 1 四半期')?.getAttribute('aria-current')).toBe('true');
-    expect(container.textContent).toContain('フォルダ: 第 1 四半期');
+    expect(folderButton('第 1 四半期')?.getAttribute('aria-current')).toBe(
+      'true',
+    );
+    // 開閉のボタンと絞り込みの帯の、それぞれに名前が出る。
+    const opener = container.querySelector('button[aria-controls]')!;
+    expect(opener.textContent).toBe('フォルダ: 第 1 四半期');
+    const rest = container.cloneNode(true) as HTMLElement;
+    rest.querySelector('button[aria-controls]')!.remove();
+    expect(rest.textContent).toContain('フォルダ: 第 1 四半期');
   });
 
   it('選んだフォルダの祖先は、開いた後に手で閉じられる。', async () => {
@@ -340,20 +347,8 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
 
     await click(button('議事録を閉じる'));
 
-    expect(button('第 1 四半期')).toBeUndefined();
+    expect(folderButton('第 1 四半期')).toBeUndefined();
     expect(button('議事録を開く')).toBeDefined();
-  });
-
-  it('自分の文書のみを外すと、フォルダの絞り込みも外して全体の一覧へ戻る。', async () => {
-    await renderList();
-    await click(folderButton('その他'));
-    await click(button('自分の文書のみ'));
-
-    expect(window.location.search).toBe('');
-    expect(container.textContent).not.toContain('フォルダ: その他');
-    expect(
-      container.querySelector('nav[aria-label="自分のフォルダ"]'),
-    ).toBeNull();
   });
 
   it('戻る操作で、フォルダの絞り込みの状態が追従する。', async () => {

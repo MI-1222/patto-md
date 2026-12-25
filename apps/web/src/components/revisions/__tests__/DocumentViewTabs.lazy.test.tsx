@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { DocumentViewTabs } from '../DocumentViewTabs';
+import {
+  DocumentViewTabsWithSetting,
+  REVISION_TOGGLE_ID,
+} from '../../../test-utils/documentViewTabs';
 
 const fetchCurrentUser = vi.fn();
 const fetchDocumentOwnership = vi.fn();
@@ -65,7 +68,7 @@ describe('DocumentViewTabs の遅延読み込み', () => {
   const render = async () => {
     await act(async () => {
       root.render(
-        <DocumentViewTabs
+        <DocumentViewTabsWithSetting
           documentId="doc123456789"
           initialRevisionsEnabled
           bodyContainerId="document-body"
@@ -104,10 +107,10 @@ describe('DocumentViewTabs の遅延読み込み', () => {
     fetchCurrentUser.mockResolvedValue({ id: 'github:owner' });
     fetchDocumentOwnership.mockResolvedValue(true);
     await render();
-    const settings = [...container.querySelectorAll('button')].find((el) =>
-      el.textContent?.includes('履歴の保存: 有効'),
+    const settings = container.querySelector<HTMLButtonElement>(
+      `#${REVISION_TOGGLE_ID}`,
     );
-    expect(settings).toBeDefined();
+    expect(settings).not.toBeNull();
 
     act(() => {
       settings?.click();

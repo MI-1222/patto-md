@@ -15,6 +15,9 @@ import { getApiBaseUrl } from '../../../lib/api/client';
 import {
   DOCUMENT_ID,
   getVisibleLabel,
+  clickOperation,
+  findMenuTrigger,
+  openMenu,
 } from '../../../test-utils/documentActionBar';
 
 // 自分のフォルダの取得は、実際の API に接続させず、テストごとに決める。
@@ -83,7 +86,7 @@ describe('DocumentActionBar のダウンロード', () => {
         />,
       );
     });
-    // zip のボタンを出すかの判定は、解析のライブラリを読み込んでから非同期に決まる。決まるまで待つ。
+    // zip の項目を出すかの判定は、解析のライブラリを読み込んでから非同期に決まる。決まるまで待つ。
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
@@ -92,6 +95,17 @@ describe('DocumentActionBar のダウンロード', () => {
   /** `title` 属性でボタンを探す。 */
   const findButtonByTitle = (title: string): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>(`button[title="${title}"]`);
+
+  /** 「ダウンロード」のボタンを探す。 */
+  const findDownloadTrigger = () => findMenuTrigger(container, 'ダウンロード')!;
+
+  /** 「ダウンロード」のメニューを開き、`title` が一致する項目を押す。 */
+  const clickDownloadItem = async (title: string): Promise<void> => {
+    await openMenu(container, 'ダウンロード');
+    await act(async () => {
+      findButtonByTitle(title)?.click();
+    });
+  };
 
   const ARCHIVE_TITLE = '画像を同梱したzipを保存';
   const MARKDOWN_TITLE = 'Markdownだけを保存 (画像はhttpsのURLで参照)';
@@ -143,8 +157,9 @@ describe('DocumentActionBar のダウンロード', () => {
       .__PATTO_API_URL__;
   });
 
-  it('本文が参照する添付がある文書には、zip と .md の 2 つの保存のボタンを出す。', async () => {
+  it('本文が参照する添付がある文書の「ダウンロード」には、zip と .md の 2 つの保存の項目を出す。', async () => {
     await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
+    await openMenu(container, 'ダウンロード');
 
     expect(findButtonByTitle(ARCHIVE_TITLE)).not.toBeNull();
     expect(findButtonByTitle(MARKDOWN_TITLE)).not.toBeNull();
@@ -158,21 +173,20 @@ describe('DocumentActionBar のダウンロード', () => {
       attachments: ATTACHMENTS,
     },
   ])(
-    '$name文書には、zipのボタンを出さず、.mdの保存のボタンだけを出す。',
+    '$name文書には、zipの項目を出さず、.mdの保存の項目だけを出す。',
     async ({ markdown, attachments }) => {
       await renderBar(markdown, attachments);
+      await openMenu(container, 'ダウンロード');
 
       expect(findButtonByTitle(ARCHIVE_TITLE)).toBeNull();
       expect(findButtonByTitle(MARKDOWN_TITLE)).not.toBeNull();
     },
   );
 
-  it('zip のボタンを押すと、画像を同梱した zip を保存し、完了を通知する。', async () => {
+  it('zip の項目を選ぶと、画像を同梱した zip を保存し、完了を通知する。', async () => {
     await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
 
-    await act(async () => {
-      findButtonByTitle(ARCHIVE_TITLE)?.click();
-    });
+    await clickDownloadItem(ARCHIVE_TITLE);
     await waitForSave();
 
     expect(savedFileNames()).toEqual(['見出し.zip']);
@@ -182,14 +196,12 @@ describe('DocumentActionBar のダウンロード', () => {
     );
   });
 
-  it('.md のボタンを押すと、画像の参照を API の絶対 URL にした Markdown を保存し、完了を通知する。', async () => {
+  it('.md の項目を選ぶと、画像の参照を API の絶対 URL にした Markdown を保存し、完了を通知する。', async () => {
     (window as unknown as { __PATTO_API_URL__?: string }).__PATTO_API_URL__ =
       'https://api.example.test';
     await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
 
-    await act(async () => {
-      findButtonByTitle(MARKDOWN_TITLE)?.click();
-    });
+    await clickDownloadItem(MARKDOWN_TITLE);
     await waitForSave();
 
     expect(savedFileNames()).toEqual(['見出し.md']);
@@ -218,9 +230,7 @@ describe('DocumentActionBar のダウンロード', () => {
     );
     await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
 
-    await act(async () => {
-      findButtonByTitle(ARCHIVE_TITLE)?.click();
-    });
+    await clickDownloadItem(ARCHIVE_TITLE);
     await waitForSave();
 
     expect(savedFileNames()).toEqual(['見出し.zip']);
@@ -228,8 +238,8 @@ describe('DocumentActionBar のダウンロード', () => {
     expect(message).toContain('見出し.zip を保存しました。');
     expect(message).toContain('画像 1 件を取得できませんでした');
     expect(message).toContain('元のまま残しています');
-    // 失敗を含む通知では、ボタンを「保存完了」の表示にしない。
-    expect(getVisibleLabel(findButtonByTitle(ARCHIVE_TITLE))).toBe('zip保存');
+    // 作成が終わると、「ダウンロード」のボタンは元の文言に戻る。
+    expect(getVisibleLabel(findDownloadTrigger())).toBe('ダウンロード');
   });
 
   it('画像をすべて取得できなかった場合は、Markdown だけを保存したことを通知する。', async () => {
@@ -243,9 +253,7 @@ describe('DocumentActionBar のダウンロード', () => {
     );
     await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
 
-    await act(async () => {
-      findButtonByTitle(ARCHIVE_TITLE)?.click();
-    });
+    await clickDownloadItem(ARCHIVE_TITLE);
     await waitForSave();
 
     expect(savedFileNames()).toEqual(['見出し.md']);
@@ -263,26 +271,22 @@ describe('DocumentActionBar のダウンロード', () => {
     {
       name: 'zip',
       title: ARCHIVE_TITLE,
-      label: 'zip保存',
       message: 'zipのダウンロードに失敗しました',
     },
     {
       name: '.md',
       title: MARKDOWN_TITLE,
-      label: '.md保存',
       message: 'Markdownのダウンロードに失敗しました',
     },
   ])(
-    '$nameの保存に失敗した場合は、失敗を通知し、ボタンを「保存完了」の表示にせず、再び押せるようにする。',
-    async ({ title, label, message }) => {
+    '$nameの保存に失敗した場合は、失敗を通知し、再び選べるようにする。',
+    async ({ title, message }) => {
       vi.mocked(URL.createObjectURL).mockImplementation(() => {
         throw new Error('failed');
       });
       await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
 
-      await act(async () => {
-        findButtonByTitle(title)?.click();
-      });
+      await clickDownloadItem(title);
       await act(async () => {
         await vi.waitFor(() =>
           expect(
@@ -292,13 +296,14 @@ describe('DocumentActionBar のダウンロード', () => {
       });
 
       expect(savedFileNames()).toEqual([]);
-      expect(getVisibleLabel(findButtonByTitle(title))).toBe(label);
+      expect(findDownloadTrigger().getAttribute('aria-busy')).toBe('false');
+      await openMenu(container, 'ダウンロード');
       expect(findButtonByTitle(ARCHIVE_TITLE)?.disabled).toBe(false);
       expect(findButtonByTitle(MARKDOWN_TITLE)?.disabled).toBe(false);
     },
   );
 
-  it('保存の実行中は、どちらの保存のボタンも押せず、zip のボタンに作成中を示す。', async () => {
+  it('zip の作成中は、どちらの保存の項目も選べず、「ダウンロード」のボタンに作成中を示す。', async () => {
     let releaseFetch: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       releaseFetch = resolve;
@@ -315,16 +320,19 @@ describe('DocumentActionBar のダウンロード', () => {
     );
     await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
 
-    await act(async () => {
-      findButtonByTitle(ARCHIVE_TITLE)?.click();
-    });
+    await clickDownloadItem(ARCHIVE_TITLE);
 
+    const trigger = findDownloadTrigger();
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    expect(getVisibleLabel(trigger)).toBe('作成中...');
+    // 狭い画面では文言を隠して行の幅を保ち、作成中は通知の領域に示す。
+    expect(trigger.querySelector('span')?.classList).toContain('max-sm:hidden');
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'zipを作成中...',
+    );
+    await openMenu(container, 'ダウンロード');
     expect(findButtonByTitle(ARCHIVE_TITLE)?.disabled).toBe(true);
     expect(findButtonByTitle(MARKDOWN_TITLE)?.disabled).toBe(true);
-    expect(findButtonByTitle(ARCHIVE_TITLE)?.getAttribute('aria-busy')).toBe(
-      'true',
-    );
-    expect(getVisibleLabel(findButtonByTitle(ARCHIVE_TITLE))).toBe('作成中...');
 
     releaseFetch();
     await waitForSave();
@@ -333,19 +341,21 @@ describe('DocumentActionBar のダウンロード', () => {
     expect(findButtonByTitle(MARKDOWN_TITLE)?.disabled).toBe(false);
   });
 
-  it('.md の保存の実行中も、どちらの保存のボタンも押せず、.md のボタンに実行中を示す。', async () => {
+  it('.md の保存の実行中も、どちらの保存の項目も選べず、「ダウンロード」のボタンに実行中を示す。', async () => {
     await renderBar(MARKDOWN_WITH_IMAGES, ATTACHMENTS);
+    await openMenu(container, 'ダウンロード');
 
     // 同期の act にして、動的 import の完了前の状態を観測する。
     act(() => {
       findButtonByTitle(MARKDOWN_TITLE)?.click();
     });
+    act(() => {
+      findDownloadTrigger().click();
+    });
 
+    expect(findDownloadTrigger().getAttribute('aria-busy')).toBe('true');
     expect(findButtonByTitle(ARCHIVE_TITLE)?.disabled).toBe(true);
     expect(findButtonByTitle(MARKDOWN_TITLE)?.disabled).toBe(true);
-    expect(findButtonByTitle(MARKDOWN_TITLE)?.getAttribute('aria-busy')).toBe(
-      'true',
-    );
 
     await waitForSave();
 
@@ -396,11 +406,8 @@ describe('DocumentActionBar の印刷', () => {
     });
   }
 
-  /** 印刷のボタンを探す。 */
-  const findPrintButton = (): HTMLButtonElement | null =>
-    container.querySelector<HTMLButtonElement>(
-      'button[title="印刷、またはPDFとして保存"]',
-    );
+  /** 「ダウンロード」のメニューから印刷を選ぶ。 */
+  const selectPrint = () => clickOperation(container, '印刷 / PDF');
 
   it('「印刷 / PDF」を押すと、ページの題名を文書の題名にして印刷を開く。', async () => {
     const titlesDuringPrint: string[] = [];
@@ -410,9 +417,7 @@ describe('DocumentActionBar の印刷', () => {
     vi.stubGlobal('print', print);
     await renderBar();
 
-    const button = findPrintButton();
-    expect(button).not.toBeNull();
-    await act(async () => button?.click());
+    await selectPrint();
 
     expect(print).toHaveBeenCalledTimes(1);
     expect(titlesDuringPrint).toEqual(['設計メモ']);
@@ -421,7 +426,9 @@ describe('DocumentActionBar の印刷', () => {
   it('操作のバーは、印刷の紙面には出さない。', async () => {
     await renderBar();
 
-    const bar = findPrintButton()?.closest('.print\\:hidden');
+    const bar = findMenuTrigger(container, 'ダウンロード')?.closest(
+      '.print\\:hidden',
+    );
     expect(bar).not.toBeNull();
   });
 
@@ -434,7 +441,7 @@ describe('DocumentActionBar の印刷', () => {
     );
     await renderBar();
 
-    await act(async () => findPrintButton()?.click());
+    await selectPrint();
 
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       '印刷を開けませんでした。',

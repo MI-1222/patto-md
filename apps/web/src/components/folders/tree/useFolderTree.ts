@@ -44,7 +44,7 @@ export interface UseFolderTreeOptions {
   tag: string;
   /**
    * ツリーで閉じていても、中身を読み込むフォルダの ID。
-   * 表に出している、選択中のフォルダを指定する。
+   * 一覧に出している、選択中のフォルダを指定する。
    */
   alwaysLoadId?: string;
 }

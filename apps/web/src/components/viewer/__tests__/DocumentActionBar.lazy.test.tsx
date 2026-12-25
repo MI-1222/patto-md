@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { DocumentActionBar } from '../DocumentActionBar';
 import { saveDocumentTokens } from '../../../lib/storage';
+import { clickOperation } from '../../../test-utils/documentActionBar';
 
 // モーダルの読み込みを終わらせず、読み込み中の表示を確かめる。
 vi.mock(
@@ -29,19 +30,6 @@ vi.mock('../../../lib/api/folderAdmin', () => ({
 
 const DOCUMENT_ID = 'doc123456789';
 const EDIT_TOKEN = `pt_edt_${'x'.repeat(43)}`;
-
-/**
- * ボタンの中で、見えている文言を取り出す。
- *
- * @param element - 対象のボタン。
- * @returns 見えている文言。
- */
-function getVisibleLabel(element: Element): string {
-  return Array.from(element.querySelectorAll('span'))
-    .filter((span) => span.children.length === 0 && !span.closest('.invisible'))
-    .map((span) => span.textContent ?? '')
-    .join('');
-}
 
 describe('DocumentActionBar のモーダルの遅延読み込み', () => {
   let container: HTMLDivElement;
@@ -91,12 +79,8 @@ describe('DocumentActionBar のモーダルの遅延読み込み', () => {
           />,
         );
       });
-      const button = Array.from(container.querySelectorAll('button')).find(
-        (candidate) => getVisibleLabel(candidate) === label,
-      );
-      expect(button).toBeDefined();
 
-      await act(async () => button?.click());
+      await clickOperation(container, label);
 
       const loading = Array.from(
         document.body.querySelectorAll('[role="status"]'),

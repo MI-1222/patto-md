@@ -8,7 +8,7 @@ const PREVIEW_DEBOUNCE_MS = 150;
 
 /** プレビューの本文の要素の、見た目のクラス。編集画面と同時編集で共有する。 */
 export const PREVIEW_ARTICLE_CLASS =
-  'prose max-w-none text-neutral-200 prose-invert prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-table:overflow-x-auto prose-img:rounded-lg [&>h1[data-title-heading]]:hidden';
+  'markdown-typography prose max-w-none text-neutral-200 prose-invert prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-neutral-100 prose-a:text-blue-400 prose-a:underline prose-code:rounded prose-code:bg-neutral-800 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-sm prose-code:text-neutral-200 prose-pre:border prose-pre:border-neutral-800 prose-pre:bg-neutral-950/80 prose-table:overflow-x-auto prose-img:rounded-lg [&>h1[data-title-heading]]:hidden';
 
 /** `useMarkdownPreview` の設定。 */
 export interface MarkdownPreviewOptions {

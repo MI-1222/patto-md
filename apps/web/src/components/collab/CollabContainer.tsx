@@ -327,7 +327,7 @@ export function CollabContainer({
               </p>
             )}
             <p className="mt-1 text-xs text-fg-subtle">
-              この端末に保存します。ログインすると、マイページで表示名を保存できます。
+              この端末に保存します。ログインすると、設定で表示名を保存できます。
             </p>
           </div>
         ))}

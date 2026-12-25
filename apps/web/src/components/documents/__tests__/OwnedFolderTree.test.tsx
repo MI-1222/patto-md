@@ -54,6 +54,7 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
           rows={[]}
           status="loaded"
           selectedSlug=""
+          selectedTitle=""
           onSelect={onSelect}
           onToggle={onToggle}
           onRetry={onRetry}
@@ -65,9 +66,26 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
   };
 
   const button = (label: string) =>
-    Array.from(container.querySelectorAll('button')).find((b) =>
+    Array.from(container.querySelectorAll('nav button')).find((b) =>
       (b.getAttribute('aria-label') ?? b.textContent ?? '').includes(label),
-    );
+    ) as HTMLButtonElement | undefined;
+
+  /** 狭い画面でツリーを開閉するボタン。 */
+  const opener = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-controls]')!;
+
+  const click = async (target: HTMLButtonElement | undefined) => {
+    await act(async () => {
+      target?.click();
+    });
+  };
+
+  /** 開閉する枠。 */
+  const panel = () =>
+    document.getElementById(opener().getAttribute('aria-controls')!)!;
+
+  /** ツリーが、狭い画面で隠れているか。 */
+  const isHiddenWhenNarrow = () => panel().classList.contains('hidden');
 
   it('フォルダが無いときは、その旨と「すべての自分の文書」を出す。', async () => {
     await render();
@@ -166,5 +184,76 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
 
     await render({ status: 'error' });
     expect(button('新しいフォルダ')).toBeDefined();
+  });
+
+  it('狭い画面では閉じた状態で出し、ボタンで開閉する。広い画面では常に表示する。', async () => {
+    await render({ rows: [row()] });
+
+    expect(opener().getAttribute('aria-expanded')).toBe('false');
+    expect(panel().querySelector('nav')).not.toBeNull();
+    expect(opener().classList.contains('min-[900px]:hidden')).toBe(true);
+    expect(panel().classList.contains('min-[900px]:block')).toBe(true);
+    expect(isHiddenWhenNarrow()).toBe(true);
+
+    await click(opener());
+    expect(opener().getAttribute('aria-expanded')).toBe('true');
+    expect(isHiddenWhenNarrow()).toBe(false);
+    expect(panel().classList.contains('max-h-72')).toBe(true);
+    expect(panel().classList.contains('overflow-y-auto')).toBe(true);
+
+    await click(opener());
+    expect(isHiddenWhenNarrow()).toBe(true);
+  });
+
+  it.each([
+    ['', '', 'フォルダ: すべての自分の文書'],
+    ['notes', 'メモ', 'フォルダ: メモ'],
+  ])(
+    '開閉のボタンに、選んでいるフォルダ (slug=%s) を出す。',
+    async (selectedSlug, selectedTitle, label) => {
+      await render({ rows: [row()], selectedSlug, selectedTitle });
+
+      expect(opener().textContent).toBe(label);
+    },
+  );
+
+  it('読み込みに失敗したときは、閉じていても分かるようにする。', async () => {
+    await render({ status: 'error' });
+
+    expect(opener().textContent).toContain('読み込み失敗');
+  });
+
+  it.each(['メモ', 'すべての自分の文書'])(
+    '開いたツリーで「%s」を選ぶと、閉じて開閉のボタンへフォーカスを移す。',
+    async (label) => {
+      await render({ rows: [row()] });
+      await click(opener());
+
+      await click(button(label));
+
+      expect(onSelect).toHaveBeenCalledWith(label === 'メモ' ? 'notes' : '');
+      expect(isHiddenWhenNarrow()).toBe(true);
+      expect(document.activeElement).toBe(opener());
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('閉じたまま選んだとき (広い画面) は、フォーカスを移さない。', async () => {
+    await render({ rows: [row()] });
+
+    await click(button('メモ'));
+
+    expect(onSelect).toHaveBeenCalledWith('notes');
+    expect(document.activeElement).not.toBe(opener());
+  });
+
+  it('子フォルダの開閉では、ツリーを閉じない。', async () => {
+    await render({ rows: [row({ hasChildren: true })] });
+    await click(opener());
+
+    await click(button('メモを開く'));
+
+    expect(onToggle).toHaveBeenCalledWith('f1');
+    expect(isHiddenWhenNarrow()).toBe(false);
   });
 });

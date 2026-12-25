@@ -75,17 +75,12 @@ describe('弱い文字の色', () => {
     // アイコンの色は、地との比が 3:1 を超えればよいため、ファイルごとの数を許可する。
     // ここに足してよいのは、アイコンの色だけである。
     const iconUses: Record<string, number> = {
-      'components/common/Header.astro': 1,
       'components/documents/DocumentListContainer.tsx': 1,
-      'components/documents/DocumentRow.tsx': 2,
       'components/documents/FolderScopeBar.tsx': 1,
       'components/documents/OwnedFolderTree.tsx': 1,
       'components/documents/bulk/BulkActionBar.tsx': 1,
-      'components/folders/list/FolderContentsTable.tsx': 1,
       'components/folders/tree/FolderTree.tsx': 1,
       'components/revisions/RevisionHistoryPanel.tsx': 2,
-      'components/viewer/DocumentViewer.tsx': 1,
-      'pages/p/[id]/index.astro': 1,
     };
     const found = Object.fromEntries(
       sourceFiles.flatMap((path) => {
@@ -141,27 +136,37 @@ describe('戻せない操作のボタンの色', () => {
 });
 
 describe('主要ボタンの地の色', () => {
-  it.each([
-    ['404.astro', 1],
-    ['500.astro', 1],
-    ['migrate.astro', 2],
-  ])('%s の主要ボタンは、青の地と白の文字にする。', (name, count) => {
-    const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
-    // 形が同じ要素を主要ボタンとみなし、要素ごとに色の指定を確かめる。
-    const buttons = Array.from(
-      page.matchAll(/class="(inline-flex [^"]*)"/g),
-      (match) => match[1].split(' '),
-    );
-
-    expect(buttons).toHaveLength(count);
-    for (const classes of buttons) {
-      expect(classes).toEqual(
-        expect.arrayContaining([
-          'bg-primary',
-          'text-white',
-          'hover:bg-primary-hover',
-        ]),
+  it.each([['migrate.astro', 2]])(
+    '%s の主要ボタンは、青の地と白の文字にする。',
+    (name, count) => {
+      const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
+      // 形が同じ要素を主要ボタンとみなし、要素ごとに色の指定を確かめる。
+      const buttons = Array.from(
+        page.matchAll(/class="(inline-flex [^"]*)"/g),
+        (match) => match[1].split(' '),
       );
-    }
-  });
+
+      expect(buttons).toHaveLength(count);
+      for (const classes of buttons) {
+        expect(classes).toEqual(
+          expect.arrayContaining([
+            'bg-primary',
+            'text-white',
+            'hover:bg-primary-hover',
+          ]),
+        );
+      }
+    },
+  );
+
+  it.each(['404.astro', '500.astro'])(
+    '%s の主要ボタンは、共通の主要ボタンの見た目を使う。',
+    (name) => {
+      const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
+
+      expect(page).toContain(
+        `<a href="/" class:list={buttonClass('primary')}>`,
+      );
+    },
+  );
 });

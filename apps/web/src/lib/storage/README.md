@@ -1,6 +1,6 @@
 # lib/storage
 
-ブラウザに保存する情報 (トークン、公開した文書の ID、通報の記録) と、アップロード前の画像の処理を置くディレクトリです。R2 などのサーバー側のストレージは扱いません。
+ブラウザに保存する情報 (トークン、公開した文書の ID、通報の記録、目次の開閉) と、アップロード前の画像の処理を置くディレクトリです。R2 などのサーバー側のストレージは扱いません。
 
 ## ファイル
 
@@ -12,6 +12,7 @@
 | `passcodeViewTokens.ts` | パスコードの照合後の閲覧トークンの、Cookie と `localStorage` への保存 |
 | `myDocuments.ts`        | このブラウザで公開した文書の ID の一覧                                |
 | `reports.ts`            | 通報した文書の ID の一覧                                              |
+| `outlinePreference.ts`  | 閲覧ページの横の目次を閉じたかの保存                                  |
 | `migration.ts`          | 保存した情報を、別のオリジンへ URL のフラグメントで移す処理           |
 | `compress.ts`           | 画像の縮小と WebP への変換                                            |
 | `compressPolicy.ts`     | 圧縮の定数、見積り、スキップの判定、寸法とファイル名の決定            |
@@ -30,6 +31,7 @@ flowchart LR
   view["passcodeViewTokens.ts"]
   my["myDocuments.ts"]
   reports["reports.ts"]
+  outline["outlinePreference.ts"]
   compress["compress.ts"]
   policy["compressPolicy.ts"]
   meta["imageMetadata.ts"]
@@ -50,6 +52,7 @@ flowchart LR
   compress --> policy
   compress --> meta
   doc -.-> local
+  outline -.-> local
   my -.-> local
   reports -.-> local
   view -.-> cookie

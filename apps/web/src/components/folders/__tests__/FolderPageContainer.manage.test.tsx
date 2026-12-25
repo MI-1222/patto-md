@@ -86,6 +86,9 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         jsonResponse({ user: { provider: 'github', providerUserId: '42' } });
       await render({ initialDetail: ownedDetail() });
       expect(manageLabels()).toEqual(['子フォルダを作成', '移動']);
+      expect(
+        container.querySelector('a[href="/documents?mine=1"]')?.textContent,
+      ).toBe('自分のフォルダの一覧へ戻る');
     });
 
     it('所有者ではないユーザーと、未ログインのときは、ボタンを出さない。', async () => {
@@ -98,6 +101,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         `${API}/api/auth/me`,
       );
       expect(manageLabels()).toEqual([]);
+      expect(container.querySelector('a[href="/documents?mine=1"]')).toBeNull();
 
       act(() => root.unmount());
       root = createRoot(container);
@@ -348,7 +352,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         jsonResponse({ items: [], page: 1, limit: 50, hasNext: false });
     }
 
-    it('設定でタグを削除したら、設定を離れたときに再読み込みして、表のタグを合わせる。', async () => {
+    it('設定でタグを削除したら、設定を離れたときに再読み込みして、一覧のタグを合わせる。', async () => {
       routeForSettings();
       routes['/api/tags?folder=r&descendants=true&limit=100'] = () =>
         jsonResponse({ items: [{ tag: 'rust', count: 3 }], basis: 'all' });
@@ -677,6 +681,25 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
             ?.value,
         ).toBe('書き換え中');
       });
+
+      it.each([
+        [false, 'true'],
+        [true, 'false'],
+      ])(
+        '狭い画面向けにツリーを開いて別のフォルダを選ぶと、確認の答えが %s のとき、開閉は aria-expanded=%s になる。',
+        async (answer, expanded) => {
+          await openDirtySettingsWithChild();
+          stubConfirm(answer);
+          const opener = container.querySelector<HTMLButtonElement>(
+            'button[aria-controls]:not([role])',
+          )!;
+          await act(async () => opener.click());
+
+          await selectChildInTree();
+
+          expect(opener.getAttribute('aria-expanded')).toBe(expanded);
+        },
+      );
 
       it('確認で破棄を選ぶと、別のフォルダへ移る。', async () => {
         await openDirtySettingsWithChild();
