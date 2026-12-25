@@ -16,7 +16,7 @@ Web アプリの画面を組み立てるコンポーネントと、画面の状�
 | [`folders/`](folders/README.md)                 | フォルダのページ                                     |
 | [`mcpClients/`](mcpClients/README.md)           | MCP の OAuth クライアントの発行と管理                |
 | [`mermaid/`](mermaid/README.md)                 | Mermaid の図を描画する React コンポーネント          |
-| [`my/`](my/README.md)                           | 設定 (アカウント、API トークン、表示名、ログアウト)  |
+| [`my/`](my/README.md)                           | 設定 (アカウント、接続の管理、表示名、ログアウト)    |
 | [`revisions/`](revisions/README.md)             | 変更履歴の一覧、差分、保存の設定                     |
 | [`svg/`](svg/README.md)                         | アイコンとロゴ                                       |
 | [`tags/`](tags/README.md)                       | タグの絞り込み、入力候補、削除の確認                 |
@@ -52,10 +52,11 @@ flowchart LR
   destination --> folders
   destination --> tags
   my --> tokens["tokens"]
+  my --> mcpClients["mcpClients"]
 
   classDef sub fill:#e6efe3,stroke:#6a8a5f,stroke-width:1px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class common,dropzone,documents,editor,collab,viewer,folders,my,destination,documentActions,revisions,tags,tokens sub
+  class common,dropzone,documents,editor,collab,viewer,folders,my,destination,documentActions,revisions,tags,tokens,mcpClients sub
   class Pages ext
 ```
 
