@@ -58,7 +58,7 @@ describe('MCP エンドポイント認証および HTTP レベル検証', () => 
 
     assert.strictEqual(res.status, 401);
     const body = (await res.json()) as { error: { message: string } };
-    assert.strictEqual(body.error.message.includes('PATトークン'), true);
+    assert.strictEqual(body.error.message.includes('認証トークン'), true);
   });
 
   test('無効なトークンでの `POST` で 401 Unauthorized を返却すること。', async () => {

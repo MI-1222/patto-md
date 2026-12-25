@@ -12,6 +12,7 @@ import {
   hashToken,
 } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { createMcpAccessToken } from '../../src/lib/auth/mcp-oauth-token.ts';
 import { hashPasscode } from '../../src/lib/auth/passcode.ts';
 import { mcpRouter } from '../../src/routes/mcp.ts';
 import type { AppEnv } from '../../src/types.ts';
@@ -121,6 +122,50 @@ export function createMcpApi(envOverrides: Record<string, unknown> = {}) {
     return pat;
   };
 
+  /**
+   * OAuth のクライアントと許可を登録し、アクセストークンを返す。
+   * PAT と同じく `call` へ渡せる。許可の行は、返す ID で操作できる。
+   */
+  const issueAccessToken = async (
+    userId: string,
+    scopes: string[] = [
+      'documents:read',
+      'documents:write',
+      'documents:delete',
+    ],
+  ) => {
+    const clientId = `pmd_oci_${crypto.randomUUID()}`;
+    const grantId = crypto.randomUUID();
+    sqlite
+      .prepare(
+        `INSERT INTO oauth_clients
+           (id, user_id, name, secret_hash, redirect_uri)
+         VALUES (?, ?, 'Gemini', 'hash', 'https://example.test/r/x')`,
+      )
+      .run(clientId, userId);
+    sqlite
+      .prepare(
+        `INSERT INTO oauth_grants
+           (id, client_id, user_id, scopes, refresh_token_hash,
+            authorization_code_hash, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        grantId,
+        clientId,
+        userId,
+        JSON.stringify(scopes),
+        `refresh-${grantId}`,
+        `code-${grantId}`,
+        daysFromNow(90),
+      );
+    const token = await createMcpAccessToken(
+      { userId, clientId, grantId },
+      env.JWT_SECRET as string,
+    );
+    return { token, clientId, grantId };
+  };
+
   /** フォルダを登録する。`slug` は ID から決める。 */
   const seedFolder = async (
     id: string,
@@ -218,7 +263,18 @@ export function createMcpApi(envOverrides: Record<string, unknown> = {}) {
     }
   };
 
-  return { call, issuePat, seedFolder, seedDocument, sqlite, bucket, hooks };
+  return {
+    app,
+    env,
+    call,
+    issuePat,
+    issueAccessToken,
+    seedFolder,
+    seedDocument,
+    sqlite,
+    bucket,
+    hooks,
+  };
 }
 
 /** 一覧の応答から、指定の ID の項目の文面を取り出す。 */

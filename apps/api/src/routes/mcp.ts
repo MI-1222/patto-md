@@ -5,7 +5,7 @@
  * `WebStandardStreamableHTTPServerTransport` を利用し、Cloudflare Workers 上で、
  * 完全ステートレスに動作する Remote MCP サーバーを提供する。
  *
- * 全リクエストに対してパーソナルアクセストークン(PAT)による認証を必須とし、
+ * 全リクエストに対して、パーソナルアクセストークン(PAT)か OAuth のアクセストークンによる認証を必須とし、
  * ドキュメントの新規公開(`publish_document`)、更新(`update_document`)、
  * 取得(`get_document`)、文書の一覧(`list_documents`)、タグの一覧(`list_tags`)、フォルダの一覧(`list_folders`)、フォルダの作成と変更(`manage_folder`)、フォルダのタグの削除(`remove_folder_tag`)、削除(`delete_document`)、および認証情報確認(`whoami`)のツールを公開する。
  *
@@ -40,14 +40,15 @@ import { registerListFoldersTool } from '../lib/mcp/tools/list-folders.ts';
 import { registerListTagsTool } from '../lib/mcp/tools/list-tags.ts';
 import { registerWhoamiTool } from '../lib/mcp/tools/whoami.ts';
 import { MCP_SERVER_INSTRUCTIONS } from '../lib/mcp/mcp-guidance.ts';
-import { createPatAuthMiddleware } from '../middlewares/pat-auth.ts';
+import { createMcpAuthMiddleware } from '../middlewares/mcp-auth.ts';
 import { createRateLimitMiddleware } from '../middlewares/rate-limit.ts';
 import type { AppEnv } from '../types.ts';
 
 /**
  * MCP 関連エンドポイントのサブルーター (`/api/mcp` と `/mcp`)。
  *
- * 全リクエストに PAT の認証を必須とし、要求の回数は利用者単位で制限する。
+ * 全リクエストに PAT かアクセストークンの認証を必須とし、要求の回数は利用者単位で制限する。
+ * 認証できない要求の 401 には、保護されたリソースのメタデータの URL を `WWW-Authenticate` で示す。
  *
  * ### `GET`
  *
@@ -62,9 +63,9 @@ import type { AppEnv } from '../types.ts';
  */
 export const mcpRouter = new Hono<AppEnv>();
 
-mcpRouter.use('*', createPatAuthMiddleware({ required: true }));
+mcpRouter.use('*', createMcpAuthMiddleware());
 
-// PAT を発行し直して回避できないように、トークンではなく利用者の単位で数える。
+// トークンを発行し直して回避できないように、トークンではなく利用者の単位で数える。
 mcpRouter.use(
   '*',
   createRateLimitMiddleware<AppEnv>({
@@ -168,7 +169,7 @@ mcpRouter.post('/', async (c) => {
     return c.json(
       {
         error: {
-          message: 'PAT認可情報が解決されていません。',
+          message: '認可情報が解決されていません。',
         },
       },
       401,

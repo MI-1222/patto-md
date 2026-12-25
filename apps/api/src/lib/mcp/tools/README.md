@@ -66,7 +66,7 @@ flowchart TD
 ## 担当しない範囲
 
 - ツールが共有する確認と文面: [`lib/mcp`](../README.md)
-- エンドポイントと PAT の認証: [`routes/`](../../../routes/README.md) の `mcp.ts`
+- エンドポイントの認証 (PAT とアクセストークン): [`routes/`](../../../routes/README.md) の `mcp.ts`
 - 入力のスキーマ: [`packages/shared`](../../../../../../packages/shared/README.md)
 
 ## 注意

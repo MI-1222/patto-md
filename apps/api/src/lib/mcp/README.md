@@ -63,7 +63,7 @@ flowchart TD
 
 ## 担当しない範囲
 
-- HTTP のエンドポイント、PAT の認証、要求全体の回数の制限: [`routes/`](../../routes/README.md) の `mcp.ts`
+- HTTP のエンドポイント、PAT とアクセストークンの認証、要求全体の回数の制限: [`routes/`](../../routes/README.md) の `mcp.ts`
 - 権限、容量、フォルダの判定そのもの: [`lib/folders`](../folders/README.md)、[`lib/policy`](../policy/README.md)、[`lib/storage`](../storage/README.md)
 - ツールの入力のスキーマ: [`packages/shared`](../../../../../packages/shared/README.md)
 
