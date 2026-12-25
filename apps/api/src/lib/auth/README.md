@@ -7,7 +7,7 @@
 | ファイル          | 内容                                                                         |
 | :---------------- | :--------------------------------------------------------------------------- |
 | `bearer.ts`       | `Authorization` ヘッダーからの Bearer トークンの取り出し                     |
-| `mcp-oauth.ts`    | MCP の OAuth 認可で使う秘密の値の生成                                        |
+| `mcp-oauth.ts`    | MCP の OAuth 認可のエンドポイントのパスと、秘密の値の生成                    |
 | `ownership.ts`    | 文書やフォルダの行の所有者が、指定の利用者かの判定                           |
 | `passcode.ts`     | パスコードの `PBKDF2` ハッシュの生成と照合                                   |
 | `pat.ts`          | PAT の D1 との照合と、利用者 ID (`provider:providerUserId`) の組み立てと分解 |

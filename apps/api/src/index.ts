@@ -12,6 +12,7 @@ import { userProfileRouter } from './routes/user-profile.ts';
 import { userTokensRouter } from './routes/user-tokens.ts';
 import { userOAuthClientsRouter } from './routes/user-oauth-clients.ts';
 import { mcpRouter } from './routes/mcp.ts';
+import { oauthMetadataRouter } from './routes/oauth-metadata.ts';
 import { configRouter } from './routes/config.ts';
 import { resolveAllowedOrigin } from './lib/http/cors.ts';
 import { createRequestLogger } from './middlewares/request-logger.ts';
@@ -129,6 +130,9 @@ app.route('/api/user/oauth-clients', userOAuthClientsRouter);
 
 /** ユーザーのプロフィール (表示名) 関連APIサブルーターのマウント。 */
 app.route('/api/user/profile', userProfileRouter);
+
+/** MCP の OAuth 認可のメタデータのマウント。 */
+app.route('/.well-known', oauthMetadataRouter);
 
 /** Model Context Protocol (MCP) エンドポイントのマウント。 */
 app.route('/api/mcp', mcpRouter);

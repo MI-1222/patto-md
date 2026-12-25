@@ -16,6 +16,7 @@ API の URL ごとのハンドラーです。各ファイルがサブルータ�
 | `user-oauth-clients.ts` | MCP の OAuth クライアントの発行、一覧、削除 (`/api/user/oauth-clients`)               |
 | `user-profile.ts`       | 同時編集で見せる表示名 (`/api/user/profile`)                                          |
 | `mcp.ts`                | Remote MCP の Streamable HTTP エンドポイント (`/api/mcp`、`/mcp`)                     |
+| `oauth-metadata.ts`     | MCP の OAuth 認可のメタデータ (`/.well-known/`)                                       |
 | `config.ts`             | 画面の出し分けに使うサイト設定 (`GET /api/config`)                                    |
 
 ## ディレクトリ
@@ -41,6 +42,7 @@ flowchart TD
     auth["auth.ts"]
     user["user-profile.ts<br>user-tokens.ts<br>user-oauth-clients.ts"]
     mcp["mcp.ts"]
+    oauth["oauth-metadata.ts"]
     config["config.ts"]
   end
   middlewares["middlewares/"]
@@ -59,7 +61,7 @@ flowchart TD
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef sub fill:#e6efe3,stroke:#6a8a5f,stroke-width:1px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class collab,folders,upload,assets,tags,auth,user,mcp,config own
+  class collab,folders,upload,assets,tags,auth,user,mcp,oauth,config own
   class documents sub
   class index,middlewares,lib,room,tools ext
 ```
