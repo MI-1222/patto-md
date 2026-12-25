@@ -20,6 +20,7 @@ import {
   createOwnedAnonymousFolder,
   bearer,
 } from './helpers/folders-api.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 describe('POST /api/folders', () => {
   test('匿名でランダムな URL のフォルダの作成に成功。管理用トークンを返す。', async () => {
@@ -317,7 +318,8 @@ describe('POST /api/folders', () => {
     assert.equal(response.status, 409);
   });
 
-  test('同じ IP からの作成は、上限を超えると 429 になる。', async () => {
+  test('同じ IP からの作成は、上限を超えると 429 になる。', async (t) => {
+    freezeDateNow(t);
     const api = createApi();
     const ip = '203.0.113.201';
     for (let i = 0; i < RATE_LIMIT_FOLDER_CREATE_LIMIT; i += 1) {

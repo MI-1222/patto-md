@@ -21,6 +21,7 @@ import { uploadRouter } from '../src/routes/upload.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { nextClientIp } from './helpers/request.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 /**
  * 全マイグレーションを適用した SQLite を D1 の形で包み、API を呼ぶ手段を返す。
@@ -157,7 +158,8 @@ describe('PAT の利用者ごとの回数の制限', () => {
       { tags: [] },
     ],
   ] as const) {
-    test(`同じ PAT の利用者の${name}は、IP を変えても上限を超えると 429。`, async () => {
+    test(`同じ PAT の利用者の${name}は、IP を変えても上限を超えると 429。`, async (t) => {
+      freezeDateNow(t);
       mock.method(console, 'error', () => {});
       const api = createApi();
       const token = await api.issuePat(`github:${name}-user`);

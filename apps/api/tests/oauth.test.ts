@@ -22,6 +22,7 @@ import {
 } from '../src/middlewares/session.ts';
 import { authRouter } from '../src/routes/auth.ts';
 import type { AppBindings, AppEnv } from '../src/types.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 describe('OAuth state および リダイレクト安全性検証 (session.ts)', () => {
   test('generateOAuthState が 64 文字の 16 進数文字列を一意に生成すること。', () => {
@@ -456,7 +457,8 @@ describe('OAuth2 認証サブルーター (routes/auth.ts)', () => {
     assert.ok(setCookie?.includes('Max-Age=0'));
   });
 
-  test('認可開始エンドポイントで10回を超過するリクエストに対して 429 を返却すること。', async () => {
+  test('認可開始エンドポイントで10回を超過するリクエストに対して 429 を返却すること。', async (t) => {
+    freezeDateNow(t);
     const app = new Hono<AppEnv>();
     app.route('/api/auth', authRouter);
 

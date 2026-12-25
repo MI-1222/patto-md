@@ -11,6 +11,7 @@ import { createViewToken } from '../src/lib/auth/view-token.ts';
 import { defaultCacheStore } from '../src/lib/http/rate-limit.ts';
 import app from '../src/index.ts';
 import { createMcpApi } from './helpers/mcp-curation-api.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 beforeEach(() => {
   defaultCacheStore.clear();
@@ -331,7 +332,8 @@ describe('アクセストークンでのツールの実行', () => {
     assert.doesNotMatch(text, /トークン名/);
   });
 
-  test('要求の回数は、PAT とアクセストークンで、利用者ごとにまとめて計数。', async () => {
+  test('要求の回数は、PAT とアクセストークンで、利用者ごとにまとめて計数。', async (t) => {
+    freezeDateNow(t);
     const api = createMcpApi();
     const pat = await api.issuePat(USER);
     const { token } = await api.issueAccessToken(USER);

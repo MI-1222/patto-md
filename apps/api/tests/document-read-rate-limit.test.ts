@@ -15,6 +15,7 @@ import { Hono } from 'hono';
 import { documentsRouter } from '../src/routes/documents/index.ts';
 import { tagsRouter } from '../src/routes/tags.ts';
 import type { AppEnv } from '../src/types.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 /** 形式が正しく、存在しない文書の ID。 */
 const MISSING_ID = 'AbCdEf123456';
@@ -61,7 +62,8 @@ describe('文書の閲覧と一覧のレート制限', () => {
     mock.restoreAll();
   });
 
-  test('閲覧は、上限までは通し、超えた要求を 429 で拒否。', async () => {
+  test('閲覧は、上限までは通し、超えた要求を 429 で拒否。', async (t) => {
+    freezeDateNow(t);
     const { get } = createClient();
 
     for (let count = 0; count < RATE_LIMIT_DOCUMENT_VIEW_LIMIT; count++) {
@@ -74,7 +76,8 @@ describe('文書の閲覧と一覧のレート制限', () => {
     assert.ok(rejected.headers.get('Retry-After'));
   });
 
-  test('一覧は、上限までは通し、超えた要求を 429 で拒否。', async () => {
+  test('一覧は、上限までは通し、超えた要求を 429 で拒否。', async (t) => {
+    freezeDateNow(t);
     mock.method(console, 'error', () => {});
     const { get } = createClient();
 
@@ -147,7 +150,8 @@ describe('タグの件数のレート制限', () => {
     return { request, ip };
   }
 
-  test('上限までは通し、超えた要求を 429 で拒否。', async () => {
+  test('上限までは通し、超えた要求を 429 で拒否。', async (t) => {
+    freezeDateNow(t);
     mock.method(console, 'error', () => {});
     const { request } = createTagClient();
 

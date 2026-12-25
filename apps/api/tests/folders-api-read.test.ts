@@ -21,6 +21,7 @@ import {
   createOwnedFolder,
   bearer,
 } from './helpers/folders-api.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 describe('GET /api/folders', () => {
   test('公開のフォルダだけを返す。限定公開と保護は含めない。', async () => {
@@ -284,7 +285,8 @@ describe('GET /api/folders/:slug/resolve', () => {
     assert.equal(canonical.isAlias, false);
   });
 
-  test('同じ IP からの解決は、上限を超えると 429 になる。', async () => {
+  test('同じ IP からの解決は、上限を超えると 429 になる。', async (t) => {
+    freezeDateNow(t);
     const api = createApi();
     const ip = '203.0.113.202';
     for (let i = 0; i < RATE_LIMIT_DOCUMENT_VIEW_LIMIT; i += 1) {

@@ -54,7 +54,7 @@ export function createRateLimitMiddleware<E extends Env = Env>(
     windowSeconds = 60,
     action,
     store = defaultCacheStore,
-    now = Date.now,
+    now,
     keyGenerator = getRateLimitIpKey,
     skip,
   } = options;

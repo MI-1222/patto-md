@@ -21,6 +21,7 @@ import {
   createOwnedFolder,
   bearer,
 } from './helpers/folders-api.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 describe('POST /api/folders/:slug/verify-passcode', () => {
   /** 保護のフォルダを作る。 */
@@ -203,7 +204,8 @@ describe('POST /api/folders/:slug/verify-passcode', () => {
     assert.equal(response.status, 401);
   });
 
-  test('同じ IP と URL からの照合は、上限を超えると 429 になる。', async () => {
+  test('同じ IP と URL からの照合は、上限を超えると 429 になる。', async (t) => {
+    freezeDateNow(t);
     const api = createApi();
     await createProtected(api);
     const ip = '203.0.113.203';
@@ -213,7 +215,8 @@ describe('POST /api/folders/:slug/verify-passcode', () => {
     assert.equal((await verify(api, 'abcd1234', { ip })).status, 429);
   });
 
-  test('slug の表記や別名を変えても、照合の試行の枠は共有する。', async () => {
+  test('slug の表記や別名を変えても、照合の試行の枠は共有する。', async (t) => {
+    freezeDateNow(t);
     const api = createApi();
     const created = await createProtected(api);
     await api.send(
@@ -434,7 +437,8 @@ describe('階層のフォルダでの保護の継承', () => {
     assert.deepEqual(slugs, ['child-open', 'open-folder']);
   });
 
-  test('パスコードの照合の試行回数は、同じ境界の子孫で共有する。', async () => {
+  test('パスコードの照合の試行回数は、同じ境界の子孫で共有する。', async (t) => {
+    freezeDateNow(t);
     const api = createApi();
     await createOwnedFolder(api, {
       visibility: 'protected',
