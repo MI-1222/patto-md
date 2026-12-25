@@ -100,7 +100,7 @@ async function authorizeRevisionView(c: Context<AppEnv>): Promise<
   const notFound = () => {
     c.header('Cache-Control', 'no-store');
     return {
-      response: c.json(errorBody('ドキュメントが見つかりません。'), 404),
+      response: c.json(errorBody('文書が見つかりません。'), 404),
     };
   };
 
@@ -156,9 +156,7 @@ async function authorizeRevisionView(c: Context<AppEnv>): Promise<
       c.header('Cache-Control', 'private, no-cache, no-store');
       return {
         response: c.json(
-          errorBody(
-            'このドキュメントはパスコードで保護されたフォルダにあります。',
-          ),
+          errorBody('この文書はパスコードで保護されたフォルダにあります。'),
           401,
         ),
       };
@@ -166,7 +164,7 @@ async function authorizeRevisionView(c: Context<AppEnv>): Promise<
       c.header('Cache-Control', 'private, no-cache, no-store');
       return {
         response: c.json(
-          errorBody('このドキュメントはパスコードで保護されています。'),
+          errorBody('この文書はパスコードで保護されています。'),
           401,
         ),
       };

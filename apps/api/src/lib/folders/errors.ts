@@ -107,7 +107,7 @@ export class FolderHasChildrenError extends Error {
 /** 自分の部分木 (自分、子孫) の下へ移そうとした場合のエラー。 */
 export class FolderCycleError extends Error {
   constructor(
-    message = 'フォルダを、自分自身や自分の子孫の下へは移動できません。',
+    message = 'フォルダを、自分自身や自分の下の階層へは移動できません。',
   ) {
     super(message);
     this.name = 'FolderCycleError';

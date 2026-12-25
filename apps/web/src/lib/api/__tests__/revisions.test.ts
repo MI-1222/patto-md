@@ -61,17 +61,14 @@ describe('履歴の API クライアント(`revisions`)', () => {
 
     it('API が失敗した場合は、API の理由を持つ ApiError の送出に成功。', async () => {
       fetchMock.mockResolvedValue(
-        jsonResponse(
-          { error: { message: 'ドキュメントが見つかりません。' } },
-          404,
-        ),
+        jsonResponse({ error: { message: '文書が見つかりません。' } }, 404),
       );
 
       await expect(
         fetchRevisionList('doc123456789', BASE),
       ).rejects.toMatchObject({
         status: 404,
-        message: 'ドキュメントが見つかりません。',
+        message: '文書が見つかりません。',
       });
     });
 

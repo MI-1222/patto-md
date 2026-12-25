@@ -177,7 +177,7 @@ detailRouter.get('/:id', async (c) => {
   // Slug形式の事前検証(不正リクエストによるD1クォータ消費を防止)。
   if (!id || !SLUG_PATTERN.test(id)) {
     c.header('Cache-Control', 'no-store');
-    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+    return c.json(errorBody('文書が見つかりません。'), 404);
   }
 
   const now = new Date();
@@ -228,7 +228,7 @@ detailRouter.get('/:id', async (c) => {
   // レコードが存在しない、または期限切れの場合は404を返却する。
   if (!doc) {
     c.header('Cache-Control', 'no-store');
-    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+    return c.json(errorBody('文書が見つかりません。'), 404);
   }
 
   // 有効期限、フォルダの保護の継承、文書自身の保護の順に、閲覧できる要求かを確かめる。
@@ -238,7 +238,7 @@ detailRouter.get('/:id', async (c) => {
   }
   if (access.status === 'not-found') {
     c.header('Cache-Control', 'no-store');
-    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+    return c.json(errorBody('文書が見つかりません。'), 404);
   }
   if (access.status === 'folder-protected') {
     const { folder } = access;
@@ -246,8 +246,7 @@ detailRouter.get('/:id', async (c) => {
     return c.json(
       {
         error: {
-          message:
-            'このドキュメントはパスコードで保護されたフォルダにあります。',
+          message: 'この文書はパスコードで保護されたフォルダにあります。',
         },
         document: {
           id: doc.id,
@@ -279,7 +278,7 @@ detailRouter.get('/:id', async (c) => {
     return c.json(
       {
         error: {
-          message: 'このドキュメントはパスコードで保護されています。',
+          message: 'この文書はパスコードで保護されています。',
         },
         document: {
           id: doc.id,
@@ -347,15 +346,12 @@ detailRouter.get('/:id', async (c) => {
   if (!metaOnly) {
     if (contentOutcome && !contentOutcome.ok) {
       console.error('R2ドキュメント本文読み込みエラー:', contentOutcome.error);
-      return c.json(
-        errorBody('ドキュメント本文の読み込みに失敗しました。'),
-        500,
-      );
+      return c.json(errorBody('文書の本文の読み込みに失敗しました。'), 500);
     }
     const text = contentOutcome?.value ?? null;
     if (text === null) {
       console.error(`R2オブジェクト欠落エラー: ${doc.content_r2_key}`);
-      return c.json(errorBody('ドキュメント本文が見つかりません。'), 500);
+      return c.json(errorBody('文書の本文が見つかりません。'), 500);
     }
     content = text;
   } else if (needsExcerpt && contentOutcome) {

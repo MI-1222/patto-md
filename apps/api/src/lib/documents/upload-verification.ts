@@ -38,7 +38,7 @@ export const UPLOAD_KEY_MESSAGES = {
   invalidContentKey: '不正な本文ストレージキーが指定されました。',
   /** 本文のキーが有効期限のプレフィックスと一致しない場合。 */
   contentPrefixMismatch:
-    '本文ストレージキーが、ドキュメントの有効期限のプレフィックスと一致しません。',
+    '本文ストレージキーが、文書の有効期限のプレフィックスと一致しません。',
   /** 添付のキーの形式が不正な場合。 */
   invalidAttachmentKey: (fileName: string) =>
     `添付ファイル「${fileName}」のストレージキーが不正です。`,

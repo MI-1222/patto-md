@@ -95,7 +95,7 @@ describe('文書の詳細の取得の並行', () => {
 
     assert.strictEqual(res.status, 500);
     assert.deepStrictEqual(await res.json(), {
-      error: { message: 'ドキュメント本文の読み込みに失敗しました。' },
+      error: { message: '文書の本文の読み込みに失敗しました。' },
     });
   });
 

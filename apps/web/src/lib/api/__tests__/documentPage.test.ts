@@ -5,13 +5,13 @@ import { resolveDocumentFetchErrorStatus } from '../documentPage';
 describe('文書のページの取得の失敗の扱い(src/lib/api/documentPage.ts)', () => {
   describe('resolveDocumentFetchErrorStatus', () => {
     it('API が 500 を返した場合は、404 ではなく 500 を返す。', () => {
-      const error = new ApiError('ドキュメント本文が見つかりません。', 500);
+      const error = new ApiError('文書の本文が見つかりません。', 500);
 
       expect(resolveDocumentFetchErrorStatus(error)).toBe(500);
     });
 
     it('API が 404 を返した場合は、404 を返す。', () => {
-      const error = new ApiError('ドキュメントが見つかりません。', 404);
+      const error = new ApiError('文書が見つかりません。', 404);
 
       expect(resolveDocumentFetchErrorStatus(error)).toBe(404);
     });

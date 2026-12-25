@@ -65,7 +65,7 @@ deleteRouter.delete(
             409,
           );
         }
-        return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+        return c.json(errorBody('文書が見つかりません。'), 404);
       }
     } catch (error) {
       console.error('D1ドキュメント削除エラー:', error);

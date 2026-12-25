@@ -47,7 +47,7 @@ ownershipRouter.get('/:id/ownership', async (c) => {
   c.header('Cache-Control', 'private, no-cache, no-store');
   const id = c.req.param('id');
   if (!id || !SLUG_PATTERN.test(id)) {
-    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+    return c.json(errorBody('文書が見つかりません。'), 404);
   }
 
   const sessionUser = await resolveSessionUser(c);
@@ -73,7 +73,7 @@ ownershipRouter.get('/:id/ownership', async (c) => {
   }
 
   if (!doc || doc.status === 'deleted') {
-    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+    return c.json(errorBody('文書が見つかりません。'), 404);
   }
 
   const body: DocumentOwnershipResponse = {

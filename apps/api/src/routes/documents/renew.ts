@@ -93,20 +93,20 @@ renewRouter.post(
     switch (outcome.kind) {
       case 'source-missing':
         return c.json(
-          errorBody('再公開に必要なファイルがストレージに存在しません。'),
+          errorBody('延長に必要なファイルがストレージに存在しません。'),
           410,
         );
       case 'conflict':
         return c.json(
           errorBody(
-            '他の操作と競合したため、再公開を中止しました。再度お試しください。',
+            '他の操作と競合したため、延長を中止しました。再度お試しください。',
           ),
           409,
         );
       case 'content-too-large':
         return c.json(
           errorBody(
-            `本文が上限 (${MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB}MB) を超えるため、再公開できません。`,
+            `本文が上限 (${MAX_SINGLE_FILE_SIZE / BYTES_PER_MIB}MB) を超えるため、延長できません。`,
           ),
           413,
         );

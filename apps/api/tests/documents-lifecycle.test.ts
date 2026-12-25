@@ -520,7 +520,7 @@ describe('ドキュメント更新・削除・再公開ライフサイクルAPI 
           const body = (await res.json()) as { error: { message: string } };
           assert.strictEqual(
             body.error.message,
-            'このドキュメントは有効期限切れです。',
+            'この文書は有効期限切れです。',
           );
           assert.strictEqual(getBatchStatements().length, 0);
         });

@@ -240,7 +240,7 @@ describe('documentProtectedResponseSchema 保護された文書の 401 の応答
   it('パスコード保護のフォルダが原因の応答は、フォルダの要約を持ち、文書の公開範囲が protected でなくても検証に成功。', () => {
     const result = documentProtectedResponseSchema.parse({
       error: {
-        message: 'このドキュメントはパスコードで保護されたフォルダにあります。',
+        message: 'この文書はパスコードで保護されたフォルダにあります。',
       },
       document: maskedDocument,
       folder: { id: 'folder-1', slug: 'secret', title: '秘密の場所' },
@@ -254,7 +254,7 @@ describe('documentProtectedResponseSchema 保護された文書の 401 の応答
 
   it('文書自身の保護が原因の応答は、フォルダを持たなくても検証に成功。', () => {
     const result = documentProtectedResponseSchema.parse({
-      error: { message: 'このドキュメントはパスコードで保護されています。' },
+      error: { message: 'この文書はパスコードで保護されています。' },
       document: { ...maskedDocument, visibility: 'protected', title: '資料' },
     });
     expect(result.folder).toBeUndefined();

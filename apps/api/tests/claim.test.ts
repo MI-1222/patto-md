@@ -215,7 +215,7 @@ describe('ドキュメント所有権移譲(Claim)およびマイリストAPI', 
       const json = (await res.json()) as { error: { message: string } };
       assert.match(
         json.error.message,
-        /ドキュメントの所有権を移譲するにはログインが必要です/,
+        /文書の所有権を移譲するにはログインが必要です/,
       );
     });
 
@@ -235,7 +235,7 @@ describe('ドキュメント所有権移譲(Claim)およびマイリストAPI', 
 
       assert.equal(res.status, 400);
       const json = (await res.json()) as { error: { message: string } };
-      assert.match(json.error.message, /無効なドキュメント識別子です/);
+      assert.match(json.error.message, /無効な文書識別子です/);
     });
 
     test('editToken が未指定または形式不正の場合は 400 を返却すること。', async () => {
@@ -255,7 +255,7 @@ describe('ドキュメント所有権移譲(Claim)およびマイリストAPI', 
 
       assert.equal(res.status, 400);
       const json = (await res.json()) as { error: { message: string } };
-      assert.match(json.error.message, /有効な特権管理トークン/);
+      assert.match(json.error.message, /有効な編集用トークン/);
     });
 
     test('存在しないドキュメントIDを指定した場合は 404 を返却すること。', async () => {
@@ -274,7 +274,7 @@ describe('ドキュメント所有権移譲(Claim)およびマイリストAPI', 
 
       assert.equal(res.status, 404);
       const json = (await res.json()) as { error: { message: string } };
-      assert.match(json.error.message, /ドキュメントが見つかりません/);
+      assert.match(json.error.message, /文書が見つかりません/);
     });
 
     test('論理削除済み(status = deleted)のドキュメントは 404 を返却すること。', async () => {

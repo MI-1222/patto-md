@@ -171,7 +171,7 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     const body = (await res.json()) as {
       error: { message: string; details?: unknown };
     };
-    assert.strictEqual(body.error.message, '無効なドキュメント識別子です。');
+    assert.strictEqual(body.error.message, '無効な文書識別子です。');
   });
 
   test('ドキュメントが存在しない場合は 404 を返却すること。', async () => {
@@ -190,7 +190,7 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     const body = (await res.json()) as {
       error: { message: string; details?: unknown };
     };
-    assert.strictEqual(body.error.message, 'ドキュメントが見つかりません。');
+    assert.strictEqual(body.error.message, '文書が見つかりません。');
   });
 
   test('論理削除されたドキュメントへのアクセスは 404 を返却すること。', async () => {
@@ -209,7 +209,7 @@ describe('ドキュメント認可ミドルウェア (`createDocumentAuthMiddlew
     const body = (await res.json()) as {
       error: { message: string; details?: unknown };
     };
-    assert.strictEqual(body.error.message, 'ドキュメントが見つかりません。');
+    assert.strictEqual(body.error.message, '文書が見つかりません。');
   });
 
   test('DB側のハッシュが未設定のレコードに対する操作は 403 で拒絶すること。', async () => {

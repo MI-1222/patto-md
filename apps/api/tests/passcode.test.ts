@@ -228,7 +228,7 @@ describe('パスコード保護ドキュメントAPIエンドポイント (`docu
     };
     assert.equal(
       body.error.message,
-      'このドキュメントはパスコードで保護されています。',
+      'この文書はパスコードで保護されています。',
     );
     assert.equal(body.document.id, protectedSlug);
     assert.equal(body.document.isProtected, true);

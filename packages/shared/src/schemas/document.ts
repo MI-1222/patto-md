@@ -815,7 +815,7 @@ export const documentClaimRequestSchema = z.object({
   /** ドキュメントの特権管理トークン(`edit_token`)。 */
   editToken: z
     .string()
-    .regex(EDIT_TOKEN_PATTERN, '無効な管理トークン形式です。'),
+    .regex(EDIT_TOKEN_PATTERN, '無効な編集用トークン形式です。'),
 });
 
 /**

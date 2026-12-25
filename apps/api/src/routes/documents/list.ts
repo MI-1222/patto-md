@@ -137,7 +137,7 @@ listRouter.get('/', async (c) => {
   if (filter.q && !isMine && !filter.folder) {
     // 題名の検索は、範囲を絞らないと全件の走査になるため、フォルダか自分の文書の指定を必須にする。
     return c.json(
-      errorBody('題名の検索には、folder か mine の指定が必要です。'),
+      errorBody('タイトルの検索には、folder か mine の指定が必要です。'),
       400,
     );
   }
@@ -174,7 +174,7 @@ listRouter.get('/', async (c) => {
     if (targetIds.length > MAX_DOCUMENT_LIST_IDS) {
       return c.json(
         errorBody(
-          `一度に指定できるドキュメントIDは${MAX_DOCUMENT_LIST_IDS}件までです。`,
+          `一度に指定できる文書IDは${MAX_DOCUMENT_LIST_IDS}件までです。`,
         ),
         400,
       );
@@ -382,6 +382,6 @@ listRouter.get('/', async (c) => {
     return c.json(responsePayload, 200);
   } catch (error) {
     console.error('D1ドキュメント一覧取得エラー:', error);
-    return c.json(errorBody('ドキュメント一覧の取得に失敗しました。'), 500);
+    return c.json(errorBody('文書一覧の取得に失敗しました。'), 500);
   }
 });

@@ -153,7 +153,7 @@ collabRouter.post(
       return respondDatabaseError(c);
     }
     if (access.status === 'not-found') {
-      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+      return c.json(errorBody('文書が見つかりません。'), 404);
     }
     if (access.status !== 'granted') {
       return c.json(errorBody('閲覧の認証が必要です。'), 403);
@@ -423,7 +423,7 @@ collabRouter.get('/:id/collab', async (c) => {
     return respondDatabaseError(c);
   }
   if (!doc || !isCollaborative(doc, new Date())) {
-    return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+    return c.json(errorBody('文書が見つかりません。'), 404);
   }
 
   try {

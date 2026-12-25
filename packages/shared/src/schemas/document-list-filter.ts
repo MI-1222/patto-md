@@ -85,12 +85,12 @@ export const documentListFilterInputSchema = z.object({
           .string()
           .max(
             MAX_DOCUMENT_TITLE_QUERY_LENGTH,
-            `題名の検索語は ${MAX_DOCUMENT_TITLE_QUERY_LENGTH} 文字までです。`,
+            `タイトルの検索語は ${MAX_DOCUMENT_TITLE_QUERY_LENGTH} 文字までです。`,
           ),
       )
       .transform((value) => (value === '' ? undefined : value))
       .optional()
-      .describe('題名に含まれる文字列で絞る (部分一致)。'),
+      .describe('タイトルに含まれる文字列で絞る (部分一致)。'),
   ),
 
   /**
@@ -116,7 +116,7 @@ export const documentListFilterInputSchema = z.object({
     emptyToUndefined,
     booleanQuerySchema
       .optional()
-      .describe('`folder` の子孫のフォルダの文書も含める。'),
+      .describe('`folder` の下の階層の文書も含める。'),
   ),
 });
 

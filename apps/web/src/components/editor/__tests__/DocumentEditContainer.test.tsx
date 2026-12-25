@@ -1034,7 +1034,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
         status: 404,
         headers: new Headers(),
         json: async () => ({
-          error: { message: 'ドキュメントが見つかりません。' },
+          error: { message: '文書が見つかりません。' },
         }),
       } as unknown as Response),
     );
@@ -1051,7 +1051,7 @@ describe('DocumentEditContainer 保護文書の編集', () => {
     });
 
     expect(container.querySelector('#markdown-editor-textarea')).toBeNull();
-    expect(container.textContent).toContain('ドキュメントが見つかりません。');
+    expect(container.textContent).toContain('文書が見つかりません。');
   });
 
   it('トークンを手動入力して適用した後に、再取得した本文と添付で編集画面を開く。', async () => {

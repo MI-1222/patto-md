@@ -137,7 +137,7 @@ export const uploadSignRequestSchema = z.object({
    * `Authorization: Bearer` の能力トークン (`pt_edt_` か `pt_mod_`) とともに指定する。
    * それ以外の要求では使われない。値が無いときは、キーごと省く。
    */
-  documentId: documentSlugSchema('無効なドキュメント識別子です。').optional(),
+  documentId: documentSlugSchema('無効な文書識別子です。').optional(),
 });
 
 /**

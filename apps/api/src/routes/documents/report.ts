@@ -52,7 +52,7 @@ reportRouter.post(
     // Slug形式の事前検証。
     if (!id || !SLUG_PATTERN.test(id)) {
       c.header('Cache-Control', 'no-store');
-      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+      return c.json(errorBody('文書が見つかりません。'), 404);
     }
 
     // リクエストボディのパース。
@@ -97,7 +97,7 @@ reportRouter.post(
 
     if (!doc || doc.status === 'deleted') {
       c.header('Cache-Control', 'no-store');
-      return c.json(errorBody('ドキュメントが見つかりません。'), 404);
+      return c.json(errorBody('文書が見つかりません。'), 404);
     }
 
     // 既に凍結済みの場合は不要な書き込みを避け、200 OKを返却する。
