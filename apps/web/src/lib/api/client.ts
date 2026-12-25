@@ -585,6 +585,8 @@ export interface FetchDocumentsParams {
   baseUrl?: string;
   /** リクエスト送信に使用するカスタム fetch 関数(Service Binding 等)。 */
   customFetch?: typeof fetch;
+  /** ブラウザの HTTP キャッシュの扱い。省略すると、応答の `Cache-Control` に従う。 */
+  cache?: RequestCache;
 }
 
 /** ドキュメント一覧取得結果の型定義。 */
@@ -617,6 +619,7 @@ export async function fetchDocuments(
     q,
     baseUrl = getApiBaseUrl(),
     customFetch = fetch,
+    cache,
   } = params;
 
   const query = new URLSearchParams();
@@ -662,6 +665,9 @@ export async function fetchDocuments(
     // 自分の文書と、パスコード保護のフォルダの閲覧には、Cookie が要る。
     if (mine || folder) {
       fetchOptions.credentials = 'include';
+    }
+    if (cache) {
+      fetchOptions.cache = cache;
     }
     response = await customFetch(url, fetchOptions);
   } catch (error) {

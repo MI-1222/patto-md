@@ -18,7 +18,7 @@ export interface OwnedFoldersResult {
   status: OwnedFoldersStatus;
   /** 読み込みに失敗したときの例外。失敗していなければ `null`。 */
   error: unknown;
-  /** 読み込みに失敗したときに、もう一度読み込む。 */
+  /** もう一度読み込む。失敗の再試行と、件数が変わる操作の後の取り直しに使う。 */
   retry: () => void;
 }
 

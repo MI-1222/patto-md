@@ -57,6 +57,7 @@ export type ListDataEvent =
       data: DocumentListResponse;
     }
   | { type: 'unclaimedFound'; documents: DocumentListItem[] }
+  | { type: 'invalidated' }
   | { type: 'failed'; message: string }
   | { type: 'finished' };
 
@@ -123,6 +124,18 @@ export function listDataReducer(
       };
     case 'unclaimedFound':
       return { ...state, unclaimedDocs: event.documents };
+    case 'invalidated': {
+      // どの絞り込みの鍵とも一致しない空文字にして、古い結果にする。
+      const outdate = (result: ListResult | null) =>
+        result && { ...result, key: '' };
+      return {
+        ...state,
+        results: {
+          all: outdate(state.results.all),
+          mine: outdate(state.results.mine),
+        },
+      };
+    }
     case 'failed':
       return { ...state, errorMessage: event.message };
     case 'finished':

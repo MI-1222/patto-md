@@ -168,9 +168,15 @@ export function useDocumentList({
    * @param target - 取得する対象、ページ、絞り込み。
    * @param targetIds - このブラウザの記録にある文書の ID。
    * @param user - ログイン中のユーザー。省略すると取得する。
+   * @param cache - ブラウザの HTTP キャッシュの扱い。
    */
   const loadDocuments = useCallback(
-    async (target: ListView, targetIds: string[], user?: AuthUser | null) => {
+    async (
+      target: ListView,
+      targetIds: string[],
+      user?: AuthUser | null,
+      cache?: RequestCache,
+    ) => {
       const { tab, page, scope } = target;
       const tag = tagFilterToQuery(target.tagFilter);
       // 後から始めた取得があれば、この取得の結果は捨てる (応答が追い越されても、新しい絞り込みの結果を残す)。
@@ -209,6 +215,7 @@ export function useDocumentList({
               descendants: scope.descendants,
               expiry: scope.expiry || undefined,
               baseUrl: apiBaseUrl,
+              cache,
             });
             if (!isLatest()) return;
             storeMine(mineResult.data);
@@ -220,6 +227,7 @@ export function useDocumentList({
                   limit: 100,
                   mine: true,
                   baseUrl: apiBaseUrl,
+                  cache,
                 });
                 const ownedIdSet = new Set(
                   allMineResult.data.items.map((item) => item.id),
@@ -234,6 +242,7 @@ export function useDocumentList({
                     limit: 50,
                     ids: unclaimedIds,
                     baseUrl: apiBaseUrl,
+                    cache,
                   });
                   if (!isLatest()) return;
                   dispatch({
@@ -262,6 +271,7 @@ export function useDocumentList({
               ids: targetIds,
               tag,
               baseUrl: apiBaseUrl,
+              cache,
             });
             if (!isLatest()) return;
             storeMine(result.data);
@@ -273,6 +283,7 @@ export function useDocumentList({
             limit: 12,
             tag,
             baseUrl: apiBaseUrl,
+            cache,
           });
           if (!isLatest()) return;
           dispatch({
@@ -401,15 +412,37 @@ export function useDocumentList({
   /**
    * いまの状態で、一覧を取り直す。非同期の処理の完了後に呼んでも、呼んだ時点の状態を使う。
    *
+   * このブラウザの文書の記録は、読み直してから使う (削除した文書を含めないため)。
+   * ブラウザが保存した応答は、使う前に API へ確かめる。公開の一覧の応答は短時間保存されるため、
+   * そのまま使うと、直前の変更が反映されない。
+   *
    * @param user - ログイン中のユーザー。省略すると取得する。
+   * @param move - 移るページ `page` と、移る元の状態 `from`。一覧の状態が `from` のままの場合だけ移る。
+   *   移る場合は、履歴を増やさずに URL を置き換える。
    */
-  const reload = (user?: AuthUser | null) => {
-    loadDocuments(viewRef.current, myDocumentIds, user);
+  const reload = (
+    user?: AuthUser | null,
+    move?: { from: ListView; page: number },
+  ) => {
+    const ids = getMyDocumentIds();
+    setMyDocumentIds(ids);
+    let target = viewRef.current;
+    if (move && target === move.from) {
+      target = { ...target, page: move.page };
+      setView(target);
+      syncUrlState(target, 'replace');
+    }
+    loadDocuments(target, ids, user, 'no-cache');
   };
 
-  /** 再読み込みの前に、URL のページ番号だけを置き換える。 */
-  const replaceUrlPage = (page: number) => {
-    syncUrlState({ ...view, page }, 'replace');
+  /**
+   * 取得済みの一覧を、古い結果にする。文書を変更した後に呼ぶ。
+   *
+   * 取り直しに失敗した場合に、変更前の行を表示して操作させないためである。
+   * 続けて `reload` を呼ぶと、取り直した結果で表示が戻る。
+   */
+  const invalidate = () => {
+    dispatch({ type: 'invalidated' });
   };
 
   const result = results[view.tab];
@@ -441,6 +474,6 @@ export function useDocumentList({
     applyTagFilter,
     applyScope,
     reload,
-    replaceUrlPage,
+    invalidate,
   };
 }
