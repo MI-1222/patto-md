@@ -14,6 +14,7 @@ Web アプリの画面を組み立てるコンポーネントと、画面の状�
 | [`dropzone/`](dropzone/README.md)               | ファイルを受け付けて公開する画面                     |
 | [`editor/`](editor/README.md)                   | 文書の編集画面                                       |
 | [`folders/`](folders/README.md)                 | フォルダのページ                                     |
+| [`mcpClients/`](mcpClients/README.md)           | MCP の OAuth クライアントの発行と管理                |
 | [`mermaid/`](mermaid/README.md)                 | Mermaid の図を描画する React コンポーネント          |
 | [`my/`](my/README.md)                           | 設定 (アカウント、API トークン、表示名、ログアウト)  |
 | [`revisions/`](revisions/README.md)             | 変更履歴の一覧、差分、保存の設定                     |
