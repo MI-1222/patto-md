@@ -4,16 +4,17 @@
 
 ## ファイル
 
-| ファイル          | 内容                                                                         |
-| :---------------- | :--------------------------------------------------------------------------- |
-| `bearer.ts`       | `Authorization` ヘッダーからの Bearer トークンの取り出し                     |
-| `mcp-oauth.ts`    | MCP の OAuth 認可のエンドポイントのパスと、秘密の値の生成                    |
-| `ownership.ts`    | 文書やフォルダの行の所有者が、指定の利用者かの判定                           |
-| `passcode.ts`     | パスコードの `PBKDF2` ハッシュの生成と照合                                   |
-| `pat.ts`          | PAT の D1 との照合と、利用者 ID (`provider:providerUserId`) の組み立てと分解 |
-| `request-user.ts` | 要求の利用者をセッションか PAT から解決し、Hono のコンテキストに保存         |
-| `session.ts`      | セッション JWT の生成と検証、OAuth の `state` の生成、復帰先 URL の検査      |
-| `view-token.ts`   | パスコード照合後の閲覧トークンと Cookie、署名用の秘密鍵の解決                |
+| ファイル               | 内容                                                                         |
+| :--------------------- | :--------------------------------------------------------------------------- |
+| `bearer.ts`            | `Authorization` ヘッダーからの Bearer トークンの取り出し                     |
+| `mcp-oauth.ts`         | MCP の OAuth 認可のエンドポイントのパス、`resource` の照合、秘密の値の生成   |
+| `mcp-oauth-request.ts` | MCP の OAuth の認可の要求の検査と、接続元への戻り先の組み立て                |
+| `ownership.ts`         | 文書やフォルダの行の所有者が、指定の利用者かの判定                           |
+| `passcode.ts`          | パスコードの `PBKDF2` ハッシュの生成と照合                                   |
+| `pat.ts`               | PAT の D1 との照合と、利用者 ID (`provider:providerUserId`) の組み立てと分解 |
+| `request-user.ts`      | 要求の利用者をセッションか PAT から解決し、Hono のコンテキストに保存         |
+| `session.ts`           | セッション JWT の生成と検証、OAuth の `state` の生成、復帰先 URL の検査      |
+| `view-token.ts`        | パスコード照合後の閲覧トークンと Cookie、署名用の秘密鍵の解決                |
 
 ## 関係図
 
@@ -30,12 +31,15 @@ flowchart LR
   Passcode["passcode.ts"]:::own
   Ownership["ownership.ts"]:::own
   McpOAuth["mcp-oauth.ts"]:::own
+  McpOAuthRequest["mcp-oauth-request.ts"]:::own
 
   Callers --> RequestUser
   Callers --> ViewToken
   Callers --> Passcode
   Callers --> Ownership
   Callers --> McpOAuth
+  Callers --> McpOAuthRequest
+  McpOAuthRequest --> McpOAuth
   RequestUser --> Bearer
   RequestUser --> Pat
   RequestUser --> Session

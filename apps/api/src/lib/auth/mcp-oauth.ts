@@ -22,6 +22,23 @@ export const MCP_OAUTH_REVOCATION_PATH = '/api/oauth/revoke';
 export const MCP_RESOURCE_PATHS = ['/api/mcp', '/mcp'] as const;
 
 /**
+ * 認可とトークンの要求の `resource` (RFC 8707) が、このサーバーの MCP を指すかを判定する。
+ *
+ * @param resources - 指定されたすべての `resource`。指定が無い場合は空の配列。
+ * @param apiOrigin - 要求を受けた API のオリジン。
+ * @returns 指定が無いか、すべてが MCP の URL の場合は `true`。
+ */
+export function areAllowedMcpResources(
+  resources: readonly string[],
+  apiOrigin: string,
+): boolean {
+  const allowed: string[] = MCP_RESOURCE_PATHS.map(
+    (path) => `${apiOrigin}${path}`,
+  );
+  return resources.every((resource) => allowed.includes(resource));
+}
+
+/**
  * 接頭辞を付けた、推測できないランダムな値を生成する。
  *
  * 本体は 256 ビットの暗号論的乱数を URL セーフな Base64 にした 43 文字。

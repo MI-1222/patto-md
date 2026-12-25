@@ -4,20 +4,21 @@ API の URL ごとのハンドラーです。各ファイルがサブルータ�
 
 ## ファイル
 
-| ファイル                | 内容                                                                                  |
-| :---------------------- | :------------------------------------------------------------------------------------ |
-| `upload.ts`             | R2 へ直接アップロードする署名付き URL の発行 (`POST /api/upload/sign`)                |
-| `assets.ts`             | 添付と OGP 画像の配信 (`GET /api/assets/:key`)                                        |
-| `collab.ts`             | 同時編集のチケットの発行、添付の登録、WebSocket の接続 (`/api/documents/:id/collab`)  |
-| `folders.ts`            | フォルダの作成、一覧、更新、移動、削除、パスコードの照合、別名とタグ (`/api/folders`) |
-| `tags.ts`               | タグの件数の一覧 (`GET /api/tags`)                                                    |
-| `auth.ts`               | GitHub と Discord の OAuth ログインとセッション (`/api/auth`)                         |
-| `user-tokens.ts`        | PAT の発行、一覧、失効 (`/api/user/tokens`)                                           |
-| `user-oauth-clients.ts` | MCP の OAuth クライアントの発行、一覧、削除 (`/api/user/oauth-clients`)               |
-| `user-profile.ts`       | 同時編集で見せる表示名 (`/api/user/profile`)                                          |
-| `mcp.ts`                | Remote MCP の Streamable HTTP エンドポイント (`/api/mcp`、`/mcp`)                     |
-| `oauth-metadata.ts`     | MCP の OAuth 認可のメタデータ (`/.well-known/`)                                       |
-| `config.ts`             | 画面の出し分けに使うサイト設定 (`GET /api/config`)                                    |
+| ファイル                 | 内容                                                                                  |
+| :----------------------- | :------------------------------------------------------------------------------------ |
+| `upload.ts`              | R2 へ直接アップロードする署名付き URL の発行 (`POST /api/upload/sign`)                |
+| `assets.ts`              | 添付と OGP 画像の配信 (`GET /api/assets/:key`)                                        |
+| `collab.ts`              | 同時編集のチケットの発行、添付の登録、WebSocket の接続 (`/api/documents/:id/collab`)  |
+| `folders.ts`             | フォルダの作成、一覧、更新、移動、削除、パスコードの照合、別名とタグ (`/api/folders`) |
+| `tags.ts`                | タグの件数の一覧 (`GET /api/tags`)                                                    |
+| `auth.ts`                | GitHub と Discord の OAuth ログインとセッション (`/api/auth`)                         |
+| `user-tokens.ts`         | PAT の発行、一覧、失効 (`/api/user/tokens`)                                           |
+| `user-oauth-clients.ts`  | MCP の OAuth クライアントの発行、一覧、削除 (`/api/user/oauth-clients`)               |
+| `user-profile.ts`        | 同時編集で見せる表示名 (`/api/user/profile`)                                          |
+| `mcp.ts`                 | Remote MCP の Streamable HTTP エンドポイント (`/api/mcp`、`/mcp`)                     |
+| `oauth-metadata.ts`      | MCP の OAuth 認可のメタデータ (`/.well-known/`)                                       |
+| `oauth-authorization.ts` | MCP の OAuth の同意の画面の内容と、許可と拒否 (`/api/oauth/authorize`)                |
+| `config.ts`              | 画面の出し分けに使うサイト設定 (`GET /api/config`)                                    |
 
 ## ディレクトリ
 
@@ -42,7 +43,7 @@ flowchart TD
     auth["auth.ts"]
     user["user-profile.ts<br>user-tokens.ts<br>user-oauth-clients.ts"]
     mcp["mcp.ts"]
-    oauth["oauth-metadata.ts"]
+    oauth["oauth-authorization.ts<br>oauth-metadata.ts"]
     config["config.ts"]
   end
   middlewares["middlewares/"]
