@@ -176,7 +176,10 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       instructions,
       /manage_folder でできるのは、作成\(parentId で子フォルダも作れます\)と、名前と説明の変更だけ/,
     );
-    assert.match(instructions, /作成と変更の前に、名前、説明、公開範囲/);
+    assert.match(
+      instructions,
+      /作成と変更の前に、名前、説明、公開範囲\(public にすると、中の全体公開の文書が公開文書の一覧に載り/,
+    );
     assert.match(instructions, /更新案の元にした取得の「更新日時」/);
     assert.match(instructions, /expectedUpdatedAt に指定/);
     assert.match(instructions, /手元の原稿から更新する場合/);
@@ -244,7 +247,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     );
     assert.match(
       descriptionOf('manage_folder'),
-      /名前、説明、公開範囲\(public は公開の一覧に載り、MCP からは戻せません\)を人間に確認/,
+      /名前、説明、公開範囲\(public にすると、中の全体公開の文書が公開文書の一覧に載り、MCP からは戻せません\)を人間に確認/,
     );
     assert.match(descriptionOf('delete_document'), /元に戻せません/);
     assert.match(descriptionOf('delete_document'), /confirm に true/);

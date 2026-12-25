@@ -642,7 +642,7 @@ export const mcpManageFolderBaseSchema = z.object({
     })
     .optional()
     .describe(
-      '作成するフォルダの公開範囲(create のみ。public: 公開の一覧に載る、unlisted: URL を知る人だけが見られる。既定値: unlisted)。作成の後は、MCP から変更できない',
+      '作成するフォルダの公開範囲(create のみ。public: 中の全体公開の文書が公開文書の一覧に載る、unlisted: URL を知る人だけが見られる。既定値: unlisted)。作成の後は、MCP から変更できない',
     ),
 });
 
