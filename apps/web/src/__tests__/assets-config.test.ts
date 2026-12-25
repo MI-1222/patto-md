@@ -31,6 +31,24 @@ function matchesPattern(pattern: string, pathname: string): boolean {
   return new RegExp(`^${source}$`).test(pathname);
 }
 
+/** `public/_headers` から、パスに当たる指定のヘッダーの行を集める。 */
+function readAssetHeaders(pathname: string): string[] {
+  const lines = readFileSync(join(WEB_ROOT, 'public', '_headers'), 'utf-8')
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('#'));
+  const headers: string[] = [];
+  let matched = false;
+  for (const line of lines) {
+    // 字下げの無い行はパスのパターン、ある行はヘッダー。
+    if (!/^\s/.test(line)) {
+      matched = matchesPattern(line.trim(), pathname);
+    } else if (matched) {
+      headers.push(line.trim());
+    }
+  }
+  return headers;
+}
+
 /** ページのファイルの一覧を、再帰して集める。テストのディレクトリは除く。 */
 function listPageFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -91,5 +109,27 @@ describe('資産の配信の設定 (`wrangler.jsonc`)', () => {
     expect(FOLDER_SHELL_ASSET_PATH).toBe('/folder-shell');
     const source = readFileSync(join(WEB_ROOT, 'astro.config.mjs'), 'utf-8');
     expect(source).toMatch(/build:\s*\{\s*format:\s*'file'\s*\}/);
+  });
+});
+
+describe('静的な資産の応答ヘッダー (`public/_headers`)', () => {
+  it('同意の画面を、ほかのサイトの枠内に表示させない指定の確認に成功。', () => {
+    // 静的なページは Worker を通らないため、枠の制限は資産の配信の設定で付ける。
+    // ページを移すか、静的でなくすると指定が効かなくなるため、ページの側も確かめる。
+    expect(
+      readFileSync(join(PAGES_DIR, 'oauth', 'authorize.astro'), 'utf-8'),
+    ).toMatch(/export const prerender = true;/);
+    expect(readAssetHeaders('/oauth/authorize')).toEqual([
+      "Content-Security-Policy: frame-ancestors 'none'",
+      'X-Frame-Options: DENY',
+    ]);
+  });
+
+  it('同意の画面の指定が、ほかのページに及ばないことに成功。', () => {
+    const restricted = listPageFiles(PAGES_DIR)
+      .map(toSamplePathname)
+      .filter((pathname) => readAssetHeaders(pathname).length > 0);
+
+    expect(restricted).toEqual(['/oauth/authorize']);
   });
 });

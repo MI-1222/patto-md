@@ -1,0 +1,4 @@
+# 静的な資産の応答ヘッダー。同意の画面は、ほかのサイトの枠内に表示させない (クリックジャッキングの防止)。
+/oauth/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
