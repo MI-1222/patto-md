@@ -22,7 +22,6 @@ import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /**
  * レート制限のウィンドウをまたがないように固定する現在時刻 (ウィンドウ開始の 1 秒後)。
- * ミドルウェアは生成時の `Date.now` を保持するため、ルーターの読み込み前に差し替える。
  */
 const FIXED_NOW_MS = Math.floor(Date.now() / 60_000) * 60_000 + 1_000;
 mock.method(Date, 'now', () => FIXED_NOW_MS);

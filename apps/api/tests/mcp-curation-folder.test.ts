@@ -17,6 +17,7 @@ import {
   createMcpApi,
   blockOf,
 } from './helpers/mcp-curation-api.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 beforeEach(() => {
   defaultCacheStore.clear();
@@ -213,7 +214,8 @@ describe('MCP manage_folder ツール', () => {
   });
 
   describe('回数制限と上限の境界', () => {
-    test('作成の回数を、利用者ごとに制限する。', async () => {
+    test('作成の回数を、利用者ごとに制限する。', async (t) => {
+      freezeDateNow(t);
       const api = createMcpApi();
       const pat = await api.issuePat('github:user-a');
       const results: ToolResult[] = [];
@@ -280,7 +282,8 @@ describe('MCP manage_folder ツール', () => {
       assert.strictEqual(created.isError, false);
     });
 
-    test('他の利用者が回数を使い切っても、自分の作成と変更は妨げられない。', async () => {
+    test('他の利用者が回数を使い切っても、自分の作成と変更は妨げられない。', async (t) => {
+      freezeDateNow(t);
       const api = createMcpApi();
       const exhausted = await api.issuePat('github:user-b');
       const pat = await api.issuePat('github:user-a');
@@ -318,7 +321,8 @@ describe('MCP manage_folder ツール', () => {
       assert.strictEqual(updated.isError, false);
     });
 
-    test('変更の回数を、利用者ごとに制限し、制限の後は変えない。', async () => {
+    test('変更の回数を、利用者ごとに制限し、制限の後は変えない。', async (t) => {
+      freezeDateNow(t);
       const api = createMcpApi();
       const pat = await api.issuePat('github:user-a');
       await api.seedFolder('folder-1');

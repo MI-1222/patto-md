@@ -15,7 +15,6 @@ import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 
 /**
  * 現在時刻。レート制限のウィンドウをまたがないように、ウィンドウ開始の 1 秒後に固定する。
- * ミドルウェアは生成時の `Date.now` を保持するため、アプリの読み込み前に差し替える。
  */
 let nowMs = Math.floor(Date.now() / 60_000) * 60_000 + 1_000;
 mock.method(Date, 'now', () => nowMs);

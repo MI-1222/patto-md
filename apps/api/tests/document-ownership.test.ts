@@ -16,6 +16,7 @@ import { Hono } from 'hono';
 import { createSessionToken } from '../src/lib/auth/session.ts';
 import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 /** 存在する文書の ID。 */
 const DOCUMENT_ID = 'AbCdEf123456';
@@ -162,7 +163,8 @@ describe('文書の所有者の照会', () => {
     assert.strictEqual(queries.length, 0);
   });
 
-  test('上限を超えた要求を 429 で拒否。', async () => {
+  test('上限を超えた要求を 429 で拒否。', async (t) => {
+    freezeDateNow(t);
     const { get } = createClient(OWNED_ROW);
 
     for (let count = 0; count < RATE_LIMIT_DOCUMENT_VIEW_LIMIT; count++) {

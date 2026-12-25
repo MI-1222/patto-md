@@ -14,6 +14,7 @@ import {
   type ToolResult,
   createMcpApi,
 } from './helpers/mcp-curation-api.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 beforeEach(() => {
   defaultCacheStore.clear();
@@ -514,7 +515,8 @@ describe('MCP delete_document ツール', () => {
     assert.strictEqual(statusOf(api, 'docdeleteoth'), 'deleted');
   });
 
-  test('削除の回数を、利用者ごとに制限する。', async () => {
+  test('削除の回数を、利用者ごとに制限する。', async (t) => {
+    freezeDateNow(t);
     const api = createMcpApi();
     const pat = await api.issuePat('github:user-a');
     for (let index = 0; index <= RATE_LIMIT_DOCUMENT_DELETE_LIMIT; index++) {

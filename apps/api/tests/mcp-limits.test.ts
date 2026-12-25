@@ -27,7 +27,6 @@ import type { AppEnv, AuthenticatedDocument } from '../src/types.ts';
 /** 固定ウィンドウの境界をまたがないように固定する現在時刻(ミリ秒)。 */
 const FIXED_NOW_MS = Date.UTC(2030, 0, 1, 0, 0, 10);
 
-// レート制限のミドルウェアは生成時の `Date.now` を保持するため、ルーターの読み込みより先に固定する。
 Date.now = () => FIXED_NOW_MS;
 const { mcpRouter } = await import('../src/routes/mcp.ts');
 

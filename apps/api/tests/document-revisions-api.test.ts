@@ -30,6 +30,7 @@ import type { AppEnv } from '../src/types.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { createSessionCookie } from './helpers/session.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 afterEach(() => {
   mock.restoreAll();
@@ -595,7 +596,8 @@ describe('リビジョンの取得のレート制限', () => {
   /** 試験ごとに IP が重ならないようにするための連番。 */
   let testNumber = 0;
 
-  test('上限までは通し、超えた要求を 429 で拒否。', async () => {
+  test('上限までは通し、超えた要求を 429 で拒否。', async (t) => {
+    freezeDateNow(t);
     const api = createApi();
     await api.seedDocument({ id: 'docRevRate01' });
     api.seedRevision('docRevRate01', 1);

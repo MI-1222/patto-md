@@ -13,6 +13,7 @@ import {
   InMemoryRateLimitStore,
 } from '../src/lib/http/rate-limit.ts';
 import { createRateLimitMiddleware } from '../src/middlewares/rate-limit.ts';
+import { freezeDateNow } from './helpers/clock.ts';
 
 describe('IP アドレス抽出処理 (getClientIp)', () => {
   test('cf-connecting-ip ヘッダーを最優先で取得すること。', () => {
@@ -409,7 +410,8 @@ describe('Hono レートリミットミドルウェア (createRateLimitMiddlewar
     assert.strictEqual(postRes.headers.get('X-RateLimit-Remaining'), '1');
   });
 
-  test('上限回数までは 200 OK と適切な残存ヘッダーが返却されること。', async () => {
+  test('上限回数までは 200 OK と適切な残存ヘッダーが返却されること。', async (t) => {
+    freezeDateNow(t);
     const { app } = createTestApp({
       limit: 3,
       action: 'limit-headers-test',
@@ -439,7 +441,8 @@ describe('Hono レートリミットミドルウェア (createRateLimitMiddlewar
     assert.strictEqual(res3.headers.get('X-RateLimit-Remaining'), '0');
   });
 
-  test('上限超過時に 429 Too Many Requests と Retry-After ヘッダーを返却すること。', async () => {
+  test('上限超過時に 429 Too Many Requests と Retry-After ヘッダーを返却すること。', async (t) => {
+    freezeDateNow(t);
     const { app } = createTestApp({
       limit: 2,
       action: 'exceeded-test',
@@ -541,7 +544,8 @@ describe('Hono レートリミットミドルウェア (createRateLimitMiddlewar
     assert.strictEqual(RATE_LIMIT_DOCUMENT_COMMIT_LIMIT, 3);
   });
 
-  test('レートリミット超過時は後続の処理(Turnstile 等)を呼び出さずに即時遮断すること。', async () => {
+  test('レートリミット超過時は後続の処理(Turnstile 等)を呼び出さずに即時遮断すること。', async (t) => {
+    freezeDateNow(t);
     const app = new Hono();
     const store = new InMemoryRateLimitStore();
     let downstreamCalled = 0;
