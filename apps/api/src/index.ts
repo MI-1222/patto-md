@@ -14,6 +14,7 @@ import { userOAuthClientsRouter } from './routes/user-oauth-clients.ts';
 import { mcpRouter } from './routes/mcp.ts';
 import { oauthAuthorizationRouter } from './routes/oauth-authorization.ts';
 import { oauthMetadataRouter } from './routes/oauth-metadata.ts';
+import { oauthRevocationRouter } from './routes/oauth-revocation.ts';
 import { oauthTokenRouter } from './routes/oauth-token.ts';
 import { configRouter } from './routes/config.ts';
 import { resolveAllowedOrigin } from './lib/http/cors.ts';
@@ -138,6 +139,9 @@ app.route('/api/oauth/authorize', oauthAuthorizationRouter);
 
 /** MCP の OAuth のトークンのエンドポイントのマウント。 */
 app.route('/api/oauth/token', oauthTokenRouter);
+
+/** MCP の OAuth の失効のエンドポイントのマウント。 */
+app.route('/api/oauth/revoke', oauthRevocationRouter);
 
 /** MCP の OAuth 認可のメタデータのマウント。 */
 app.route('/.well-known', oauthMetadataRouter);

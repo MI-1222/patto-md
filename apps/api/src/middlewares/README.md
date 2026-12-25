@@ -13,7 +13,7 @@
 | `origin.ts`            | 自分のフロントエンドからの要求に限るガード                                           |
 | `turnstile.ts`         | Turnstile によるボット検証                                                           |
 | `rate-limit.ts`        | 回数の制限と、制限の応答ヘッダー                                                     |
-| `oauth-client-auth.ts` | MCP の OAuth のトークンのエンドポイントの、フォームの読み取りとクライアント認証      |
+| `oauth-client-auth.ts` | MCP の OAuth のトークンと失効のエンドポイントの、フォーム読み取りとクライアント認証  |
 | `request-logger.ts`    | メソッド、パス、ステータス、所要時間の 1 行のログ                                    |
 
 ## 関係図

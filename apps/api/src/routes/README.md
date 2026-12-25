@@ -19,6 +19,7 @@ API の URL ごとのハンドラーです。各ファイルがサブルータ�
 | `oauth-metadata.ts`      | MCP の OAuth 認可のメタデータ (`/.well-known/`)                                       |
 | `oauth-authorization.ts` | MCP の OAuth の同意の画面の内容と、許可と拒否 (`/api/oauth/authorize`)                |
 | `oauth-token.ts`         | MCP の OAuth のトークンのエンドポイント (`/api/oauth/token`)                          |
+| `oauth-revocation.ts`    | MCP の OAuth の失効のエンドポイント (`/api/oauth/revoke`)                             |
 | `config.ts`              | 画面の出し分けに使うサイト設定 (`GET /api/config`)                                    |
 
 ## ディレクトリ
@@ -44,7 +45,7 @@ flowchart TD
     auth["auth.ts"]
     user["user-profile.ts<br>user-tokens.ts<br>user-oauth-clients.ts"]
     mcp["mcp.ts"]
-    oauth["oauth-authorization.ts<br>oauth-metadata.ts<br>oauth-token.ts"]
+    oauth["oauth-authorization.ts<br>oauth-metadata.ts<br>oauth-token.ts<br>oauth-revocation.ts"]
     config["config.ts"]
   end
   middlewares["middlewares/"]
