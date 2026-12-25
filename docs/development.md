@@ -22,7 +22,7 @@ flowchart LR
   Web -->|Service Binding| API
   Browser -->|署名・登録・更新| API
   CLI -->|PAT| API
-  Agent -->|Streamable HTTP（PAT）| API
+  Agent -->|Streamable HTTP（PAT か OAuth）| API
   Browser -->|署名付きURLでアップロード| R2
   CLI -->|署名付きURLでアップロード| R2
   API --> D1
@@ -31,12 +31,12 @@ flowchart LR
   API --> Turnstile
 ```
 
-| パッケージ        | 内容                                                                                           | テスト      |
-| :---------------- | :--------------------------------------------------------------------------------------------- | :---------- |
-| `apps/api`        | HonoのAPI。D1のマイグレーション(`migrations/`), OAuth, PAT, Remote MCP                         | `node:test` |
-| `apps/web`        | Astro(`@astrojs/cloudflare`)のサーバー描画とReactのIsland, Tailwind CSS v4                     | Vitest      |
-| `packages/cli`    | CLI(`patto-md`)。tsupで依存ごと1つのファイルにまとめる                                         | Vitest      |
-| `packages/shared` | zodのスキーマ, 定数, モデル, ユーティリティ。Markdownの解析(`@patto-md/shared/markdown`)も含む | Vitest      |
+| パッケージ        | 内容                                                                                                | テスト      |
+| :---------------- | :-------------------------------------------------------------------------------------------------- | :---------- |
+| `apps/api`        | HonoのAPI。D1のマイグレーション(`migrations/`), ログイン(OAuth), PAT, MCPの認可サーバー, Remote MCP | `node:test` |
+| `apps/web`        | Astro(`@astrojs/cloudflare`)のサーバー描画とReactのIsland, Tailwind CSS v4                          | Vitest      |
+| `packages/cli`    | CLI(`patto-md`)。tsupで依存ごと1つのファイルにまとめる                                              | Vitest      |
+| `packages/shared` | zodのスキーマ, 定数, モデル, ユーティリティ。Markdownの解析(`@patto-md/shared/markdown`)も含む      | Vitest      |
 
 依存の向きは`packages/shared`から`apps/api`, `apps/web`, `packages/cli` への一方向で、アプリどうしは参照しない。
 
@@ -52,16 +52,19 @@ flowchart LR
 
 ### D1
 
-| テーブル             | 内容                                                                                                         |
-| :------------------- | :----------------------------------------------------------------------------------------------------------- |
-| `documents`          | 文書のメタデータ。公開範囲, 有効期限, トークンとパスコードのハッシュ, 所有者, 所属フォルダ, OGP用の画像      |
-| `attachments`        | 文書の添付                                                                                                   |
-| `document_tags`      | 文書のタグ                                                                                                   |
-| `document_revisions` | 履歴の版。更新で置き換えられた版の タイトル, 本文のキー, 実行した人 を持つ。履歴を保存する文書だけに行が入る |
-| `folders`            | フォルダ。親子の関係, 経路, 深さ, 実効の公開範囲                                                             |
-| `folder_aliases`     | フォルダの別名                                                                                               |
-| `user_api_tokens`    | PATのハッシュ, 末尾の4文字, 権限                                                                             |
-| `abuse_reports`      | 通報。通報した人のIPアドレスは、ハッシュにして保存する                                                       |
+| テーブル                    | 内容                                                                                                         |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| `documents`                 | 文書のメタデータ。公開範囲, 有効期限, トークンとパスコードのハッシュ, 所有者, 所属フォルダ, OGP用の画像      |
+| `attachments`               | 文書の添付                                                                                                   |
+| `document_tags`             | 文書のタグ                                                                                                   |
+| `document_revisions`        | 履歴の版。更新で置き換えられた版の タイトル, 本文のキー, 実行した人 を持つ。履歴を保存する文書だけに行が入る |
+| `folders`                   | フォルダ。親子の関係, 経路, 深さ, 実効の公開範囲                                                             |
+| `folder_aliases`            | フォルダの別名                                                                                               |
+| `user_api_tokens`           | PATのハッシュ, 末尾の4文字, 権限                                                                             |
+| `oauth_clients`             | MCPのOAuthクライアント。Client Secret のハッシュ, リダイレクトURI                                            |
+| `oauth_authorization_codes` | 認可コードのハッシュ, 権限, PKCE の値                                                                        |
+| `oauth_grants`              | 利用者の許可。権限, リフレッシュトークンのハッシュ                                                           |
+| `abuse_reports`             | 通報。通報した人のIPアドレスは、ハッシュにして保存する                                                       |
 
 - 利用者のテーブルは無い。文書とフォルダは、所有者をOAuthの 提供元, 利用者ID の2列で持つ。PATは`<提供元>:<利用者ID>`の1列で持つ
 - トークンとパスコードは、ハッシュだけを保存する
@@ -117,15 +120,15 @@ pnpm --filter @patto-md/api db:migrate:local
 
 `apps/api/.dev.vars`に値を入れる。キーの意味は`.dev.vars.example`のコメントにある。
 
-| キー                                                                                     | 用途                                                                             |
-| :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
-| `ENVIRONMENT`                                                                            | ローカルでは`development`にする                                                  |
-| `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`    | R2の署名付きURLの発行                                                            |
-| `FRONTEND_ORIGIN`                                                                        | Webのオリジン。CORS, ログイン後の転送先, MCPが返す公開URL                        |
-| `TURNSTILE_SECRET_KEY`                                                                   | Turnstileの検証(ローカルはCloudflareの試験用のキー)                              |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | OAuth                                                                            |
-| `AUTH_REDIRECT_BASE_URL`                                                                 | OAuthのコールバックのオリジン(任意)                                              |
-| `JWT_SECRET`                                                                             | ログインのセッションと閲覧の許可の署名。通報した人のIPアドレスのハッシュにも使う |
+| キー                                                                                     | 用途                                                                                                     |
+| :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `ENVIRONMENT`                                                                            | ローカルでは`development`にする                                                                          |
+| `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`    | R2の署名付きURLの発行                                                                                    |
+| `FRONTEND_ORIGIN`                                                                        | Webのオリジン。CORS, ログイン後の転送先, MCPが返す公開URL                                                |
+| `TURNSTILE_SECRET_KEY`                                                                   | Turnstileの検証(ローカルはCloudflareの試験用のキー)                                                      |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | OAuth                                                                                                    |
+| `AUTH_REDIRECT_BASE_URL`                                                                 | OAuthのコールバックのオリジン(任意)                                                                      |
+| `JWT_SECRET`                                                                             | ログインのセッション, 閲覧の許可, MCPのアクセストークン の署名。通報した人のIPアドレスのハッシュにも使う |
 
 `apps/web/.env`には`PUBLIC_API_URL`と`PUBLIC_TURNSTILE_SITE_KEY`を書く。
 

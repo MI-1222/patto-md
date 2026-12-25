@@ -38,6 +38,20 @@
 - 文書の数と容量は、所有者ごとに数える。所有者のいない文書は数えない。アカウントに保存(claim)した文書は数えるが、保存の時点では上限を確かめない
 - 上限を確かめるのは、公開, 更新, 期限の延長 のときである。確かめることと書き込むことを別々に行うため、同時に要求すると上限をわずかに超えることがある
 
+### OAuth(Remote MCP)
+
+| 項目                       | 上限と期限           |
+| :------------------------- | :------------------- |
+| OAuthクライアントの数      | 1人10個              |
+| クライアントの名前         | 1〜50文字            |
+| リダイレクトURI            | 512文字              |
+| 認可コードの有効期限       | 5分(1回だけ使える)   |
+| アクセストークンの有効期限 | 15分                 |
+| リフレッシュトークンの期限 | 最後の利用から約90日 |
+
+- 登録できるリダイレクトURIは、`https`で、ホストが`oauth-redirect.googleusercontent.com`(`-sandbox`と`-test`も可)、パスが`/r/`か`/a/`で始まるものに限る
+- リフレッシュトークンの期限の延長は1日に1回まで書き込むため、実際の期限は89〜90日である
+
 ### 有効期限
 
 | 有効期限 | 値       | ファイルの実体の削除(アップロードから) |
@@ -112,11 +126,16 @@
 | フォルダの 更新, 削除, 移動, 別名, タグの削除 (合わせて数える) | 10   | はい                      |
 | ログインの開始, ログインのコールバック                         | 各10 |                           |
 | PATの発行(利用者ごと)                                          | 5    |                           |
-| MCPの要求(利用者ごと)                                          | 60   |                           |
+| MCPの要求(利用者ごと。PATとOAuthを合わせて数える)              | 60   |                           |
+| OAuthクライアントの発行(利用者ごと)                            | 5    |                           |
+| OAuthの同意の送信(利用者ごと)                                  | 10   |                           |
+| OAuthのトークン, 失効(クライアントごと。それぞれ別に数える)    | 各30 |                           |
 
 - 上限を超えると`429`を返し、`Retry-After`ヘッダーで待つ秒数を示す。応答には`RateLimit-*`と`X-RateLimit-*`のヘッダーも付ける
 - 文書の取得, 履歴の取得, 一覧 の制限は、APIを直接呼ぶ要求だけに当てる。Webのページの表示に伴う要求は数えない。所有者かどうかの照会は、ブラウザからの要求も数える
 - 回数はCloudflareの Cache API に記録する。拠点ごとに数え、同時の要求を厳密には数えないため、上限は目安である
+
+OAuthのトークンと失効は、クライアントの認証に成功した要求を数える。
 
 MCPのツールには利用者ごとの制限もある。超えたときは`429`ではなく、ツールのエラーとして返す。
 
@@ -141,6 +160,8 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 | フォルダの管理用トークン | `Authorization: Bearer pt_edt_...`                                                                         | フォルダの管理。フォルダの作成時に発行される |
 | 閲覧の許可               | Cookie(文書は`patto_doc_auth_<ID>`、フォルダは`patto_doc_auth_folder_<ID>`)、または`Authorization: Bearer` | パスコードの照合で得る。24時間有効           |
 | PAT                      | `Authorization: Bearer pmd_pat_...`                                                                        | CLIとMCP。権限で操作を制限する               |
+| OAuthのアクセストークン  | `Authorization: Bearer pmd_oat_...`                                                                        | MCPだけ。REST APIでは使えない                |
+| OAuthクライアントの認証  | `client_id`と`client_secret`(フォームの項目か Basic認証)                                                   | トークンの交換と失効                         |
 | Turnstile                | `x-turnstile-token`(または`cf-turnstile-response`)ヘッダー                                                 | PATを使わない署名の発行と、通報              |
 
 「フォルダの管理者」は、フォルダの所有者(セッション, PAT)と、フォルダの管理用トークンの持ち主を指す。
@@ -156,7 +177,8 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 - `details`は無い場合があり、形も場合によって異なる
 - 一部の応答は`error`の外に項目を足す(フォルダの移動の`409`の`requiresConfirm`, パスコード保護のフォルダの`401`の`folder`, ...)
 - 存在しないパス(`404`)と予期しないエラー(`500`)は、英語の文言で返す
-- MCPのエンドポイントはJSON-RPCの形でエラーを返す
+- MCPのエンドポイントはJSON-RPCの形でエラーを返す。認証の失敗(`401`)は上の形で返す
+- `/api/oauth/token`と`/api/oauth/revoke`は、OAuthの形(`{ "error": "invalid_grant" }`など)でエラーを返す。レート制限の`429`は上の形で返す
 
 ### 文書
 
@@ -212,9 +234,25 @@ APIのオリジン(例: `https://api.patto-md.mi-1222.com`)からの相対パス
 | `POST`        | `/api/auth/logout`             | なし                                      | ログアウトする                                                                  |
 | `GET`, `POST` | `/api/user/tokens`             | セッション                                | PATの一覧, 発行。発行はWebのオリジンからの要求に限る                            |
 | `DELETE`      | `/api/user/tokens/:id`         | セッション                                | PATの失効                                                                       |
-| `POST`        | `/api/mcp`, `/mcp`             | PAT                                       | Remote MCP([CLIと Remote MCP](cli-and-mcp.md))                                  |
+| `POST`        | `/api/mcp`, `/mcp`             | PATかOAuthのアクセストークン              | Remote MCP([CLIと Remote MCP](cli-and-mcp.md))                                  |
 | `GET`         | `/api/health`, `/health`       | なし                                      | 稼働の確認                                                                      |
 | `GET`         | `/api/config`                  | なし                                      | サイト設定(`allowAnonymousUpload`, `editProtectedFolders`)                      |
+
+### OAuth
+
+Remote MCP の接続のために、patto-md が認可サーバーになる。クライアントは利用者が画面で発行し、動的クライアント登録(DCR)には対応しない。認可コードの交換には PKCE(`S256`)が要る。
+
+| メソッド      | パス                                      | 認証                             | 内容                                                           |
+| :------------ | :---------------------------------------- | :------------------------------- | :------------------------------------------------------------- |
+| `GET`, `POST` | `/api/user/oauth-clients`                 | セッション                       | クライアントの一覧, 発行。発行はWebのオリジンからの要求に限る  |
+| `DELETE`      | `/api/user/oauth-clients/:id`             | セッション                       | クライアントと、その許可の削除。Webのオリジンからの要求に限る  |
+| `GET`, `POST` | `/api/oauth/authorize`                    | セッション(クライアントの発行者) | 同意の画面の内容, 許可と拒否。`POST`はWebのオリジンからに限る  |
+| `POST`        | `/api/oauth/token`                        | クライアント認証                 | 認可コードの交換, アクセストークンの再取得(フォーム形式)       |
+| `POST`        | `/api/oauth/revoke`                       | クライアント認証                 | 許可の失効(フォーム形式)                                       |
+| `GET`         | `/.well-known/oauth-authorization-server` | なし                             | 認可サーバーのメタデータ                                       |
+| `GET`         | `/.well-known/oauth-protected-resource`   | なし                             | 保護されたリソースのメタデータ(後ろに`/api/mcp`, `/mcp`も付く) |
+
+認可の画面は、Webの`/oauth/authorize`である。
 
 ### 一覧のページ送り
 

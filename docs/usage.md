@@ -150,7 +150,7 @@ CLIとMCPから公開した文書には、1の画像は作られない。パス�
 
 - 所有者はトークンなしで文書を管理できる
 - 無期限の文書を公開するには、ログインが要る
-- PATの発行(`/my?tab=tokens`)にはログインが要る。PATはCLIとMCPで使う([CLIと Remote MCP](cli-and-mcp.md))
+- PATの発行(`/my?tab=tokens`)にはログインが要る。PATはCLIとMCPで使う。同じ画面で、Gemini との連携に使うクライアントも発行する([CLIと Remote MCP](cli-and-mcp.md))
 
 ## 有効期限と削除
 
