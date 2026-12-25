@@ -18,6 +18,7 @@ API の URL ごとのハンドラーです。各ファイルがサブルータ�
 | `mcp.ts`                 | Remote MCP の Streamable HTTP エンドポイント (`/api/mcp`、`/mcp`)                     |
 | `oauth-metadata.ts`      | MCP の OAuth 認可のメタデータ (`/.well-known/`)                                       |
 | `oauth-authorization.ts` | MCP の OAuth の同意の画面の内容と、許可と拒否 (`/api/oauth/authorize`)                |
+| `oauth-token.ts`         | MCP の OAuth のトークンのエンドポイント (`/api/oauth/token`)                          |
 | `config.ts`              | 画面の出し分けに使うサイト設定 (`GET /api/config`)                                    |
 
 ## ディレクトリ
@@ -43,7 +44,7 @@ flowchart TD
     auth["auth.ts"]
     user["user-profile.ts<br>user-tokens.ts<br>user-oauth-clients.ts"]
     mcp["mcp.ts"]
-    oauth["oauth-authorization.ts<br>oauth-metadata.ts"]
+    oauth["oauth-authorization.ts<br>oauth-metadata.ts<br>oauth-token.ts"]
     config["config.ts"]
   end
   middlewares["middlewares/"]

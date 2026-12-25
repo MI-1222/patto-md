@@ -9,6 +9,7 @@
 | `bearer.ts`            | `Authorization` ヘッダーからの Bearer トークンの取り出し                     |
 | `mcp-oauth.ts`         | MCP の OAuth 認可のエンドポイントのパス、`resource` の照合、秘密の値の生成   |
 | `mcp-oauth-request.ts` | MCP の OAuth の認可の要求の検査と、接続元への戻り先の組み立て                |
+| `mcp-oauth-token.ts`   | MCP の OAuth のアクセストークンの発行と検証、PKCE の照合                     |
 | `ownership.ts`         | 文書やフォルダの行の所有者が、指定の利用者かの判定                           |
 | `passcode.ts`          | パスコードの `PBKDF2` ハッシュの生成と照合                                   |
 | `pat.ts`               | PAT の D1 との照合と、利用者 ID (`provider:providerUserId`) の組み立てと分解 |
@@ -32,6 +33,7 @@ flowchart LR
   Ownership["ownership.ts"]:::own
   McpOAuth["mcp-oauth.ts"]:::own
   McpOAuthRequest["mcp-oauth-request.ts"]:::own
+  McpOAuthToken["mcp-oauth-token.ts"]:::own
 
   Callers --> RequestUser
   Callers --> ViewToken
@@ -39,6 +41,7 @@ flowchart LR
   Callers --> Ownership
   Callers --> McpOAuth
   Callers --> McpOAuthRequest
+  Callers --> McpOAuthToken
   McpOAuthRequest --> McpOAuth
   RequestUser --> Bearer
   RequestUser --> Pat

@@ -136,5 +136,7 @@ export type AppEnv = {
     patUser?: PatAuthContext | null;
     /** パスコード照合の前段で解決された、対象のフォルダ。 */
     verifyTargetFolder?: FolderRecord;
+    /** OAuth のクライアント認証ミドルウェアが解決した、クライアントと要求のフォーム。 */
+    oauthClient?: { clientId: string; form: URLSearchParams };
   };
 };

@@ -4,16 +4,17 @@ HTTP の要求と応答に関する共通処理を置くディレクトリです
 
 ## ファイル
 
-| ファイル        | 内容                                                         |
-| :-------------- | :----------------------------------------------------------- |
-| `cache.ts`      | 有効期限に合わせた、文書とアセットの `Cache-Control` の算出  |
-| `client-ip.ts`  | クライアントの IP の取得と、レートリミットの集計単位への変換 |
-| `cors.ts`       | 要求元のオリジンを許可するかの判定                           |
-| `ip-hash.ts`    | クライアントの IP の、秘密値を加えた SHA-256 ハッシュ化      |
-| `origin.ts`     | フロントエンドのオリジンの解決                               |
-| `rate-limit.ts` | 固定ウィンドウのレートリミットの判定と、カウンタの保持       |
-| `responses.ts`  | JSON のエラー応答と、リクエストボディの読み取りと検証        |
-| `turnstile.ts`  | Turnstile のトークンの検証                                   |
+| ファイル             | 内容                                                         |
+| :------------------- | :----------------------------------------------------------- |
+| `cache.ts`           | 有効期限に合わせた、文書とアセットの `Cache-Control` の算出  |
+| `client-ip.ts`       | クライアントの IP の取得と、レートリミットの集計単位への変換 |
+| `cors.ts`            | 要求元のオリジンを許可するかの判定                           |
+| `ip-hash.ts`         | クライアントの IP の、秘密値を加えた SHA-256 ハッシュ化      |
+| `oauth-responses.ts` | OAuth の認可サーバーのエラー応答 (`{ error }`)               |
+| `origin.ts`          | フロントエンドのオリジンの解決                               |
+| `rate-limit.ts`      | 固定ウィンドウのレートリミットの判定と、カウンタの保持       |
+| `responses.ts`       | JSON のエラー応答と、リクエストボディの読み取りと検証        |
+| `turnstile.ts`       | Turnstile のトークンの検証                                   |
 
 ## 関係図
 
@@ -32,6 +33,7 @@ flowchart LR
   IpHash["ip-hash.ts"]:::own
   Cache["cache.ts"]:::own
   Responses["responses.ts"]:::own
+  OAuthResponses["oauth-responses.ts"]:::own
   Turnstile["turnstile.ts"]:::own
 
   Siteverify["Turnstile の<br>Siteverify API"]:::ext
@@ -45,6 +47,8 @@ flowchart LR
   Middlewares --> Turnstile
   Middlewares --> Responses
   Routes --> Responses
+  Routes --> OAuthResponses
+  Middlewares --> OAuthResponses
   Routes --> Cache
   Routes --> ClientIp
   Routes --> IpHash
@@ -59,7 +63,7 @@ flowchart LR
 ## 担当する範囲
 
 - オリジン、IP、キャッシュ、レートリミット、ボット検証の判定
-- `responses.ts` が返すエラー応答の形 (`{ error: { message, details? } }`)
+- `responses.ts` が返すエラー応答の形 (`{ error: { message, details? } }`) と、OAuth のエンドポイントの形 (`{ error }`)
 
 ## 担当しない範囲
 
