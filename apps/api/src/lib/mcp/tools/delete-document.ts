@@ -79,7 +79,7 @@ export function registerDeleteDocumentTool(
             collab_until: string | null;
           }>();
         if (!doc || doc.status === 'deleted') {
-          return toolError('ドキュメントが見つかりません。');
+          return toolError('文書が見つかりません。');
         }
 
         // 文書の所有者か、文書が所属するフォルダの所有者だけが削除できる。
@@ -91,7 +91,7 @@ export function registerDeleteDocumentTool(
         }
         if (!isAuthorized) {
           return toolError(
-            'このドキュメントの削除権限がありません(文書の所有者でもフォルダの所有者でもありません)。',
+            'この文書の削除権限がありません(文書の所有者でもフォルダの所有者でもありません)。',
           );
         }
 
@@ -120,7 +120,7 @@ export function registerDeleteDocumentTool(
           return toolError(
             current
               ? '他の操作と競合したため、削除を中止しました。内容を確認して、再度お試しください。'
-              : 'ドキュメントが見つかりません。',
+              : '文書が見つかりません。',
           );
         }
 
@@ -129,17 +129,17 @@ export function registerDeleteDocumentTool(
 
         return toolText(
           [
-            'ドキュメントを削除しました。',
+            '文書を削除しました。',
             '',
             `- タイトル: ${toSingleLine(doc.title)}`,
-            `- ドキュメントID: ${doc.id}`,
+            `- 文書ID: ${doc.id}`,
             '',
             '公開URLでは閲覧できなくなりました。この操作は元に戻せません。',
           ].join('\n'),
         );
       } catch (error) {
         console.error('MCP 文書の削除エラー:', error);
-        return toolError('ドキュメントの削除に失敗しました。');
+        return toolError('文書の削除に失敗しました。');
       }
     },
   );

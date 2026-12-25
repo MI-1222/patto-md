@@ -23,7 +23,7 @@ export function registerWhoamiTool(
     'whoami',
     {
       description:
-        '現在設定されているPATトークンの所有者情報および認可スコープ一覧を取得します。',
+        '現在設定されているPATトークンの所有者情報および権限の一覧を取得します。',
       inputSchema: {},
     },
     async () => {
@@ -33,7 +33,7 @@ export function registerWhoamiTool(
           `ユーザーID: ${patUser.userId}`,
           `トークン名: ${patUser.name}`,
           parsedUser ? `認証プロバイダ: ${parsedUser.provider}` : null,
-          `認可スコープ: ${patUser.scopes.join(', ')}`,
+          `権限: ${patUser.scopes.join(', ')}`,
         ]
           .filter(Boolean)
           .join('\n'),

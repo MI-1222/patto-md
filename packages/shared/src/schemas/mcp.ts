@@ -47,7 +47,7 @@ const MCP_TITLE_MESSAGES = {
 };
 
 /** ドキュメント ID (Slug) の形式が合わないときの文言。 */
-const MCP_DOCUMENT_ID_MESSAGE = '無効なドキュメントID形式です。';
+const MCP_DOCUMENT_ID_MESSAGE = '無効な文書ID形式です。';
 
 /** タグの指定の説明に共通する、件数と長さの制限。 */
 const TAG_LIMIT_DESCRIPTION = `最大${MAX_TAGS_PER_DOCUMENT}件、1 件${MAX_TAG_LENGTH}文字以内。空白、カンマ、見えない文字は使えない。正規化して重複を除く`;
@@ -118,9 +118,10 @@ export type McpImageItem = z.infer<typeof mcpImageItemSchema>;
 /** ドキュメント公開ツール(`publish_document`)の入力オブジェクトスキーマ。 */
 export const mcpPublishDocumentBaseSchema = z.object({
   /** ドキュメントのタイトル。 */
-  title: documentTitleSchema(MCP_TITLE_MESSAGES).describe(
-    'ドキュメントのタイトル(1〜100文字)',
-  ),
+  title:
+    documentTitleSchema(MCP_TITLE_MESSAGES).describe(
+      '文書のタイトル(1〜100文字)',
+    ),
 
   /** Markdown 本文。 */
   content: mcpContentSchema.describe(
@@ -135,9 +136,7 @@ export const mcpPublishDocumentBaseSchema = z.object({
       `要約は最大${MAX_DESCRIPTION_LENGTH}文字までです。`,
     )
     .optional()
-    .describe(
-      `ドキュメントの要約・抜粋(任意、最大${MAX_DESCRIPTION_LENGTH}文字)`,
-    ),
+    .describe(`文書の要約・抜粋(任意、最大${MAX_DESCRIPTION_LENGTH}文字)`),
 
   /** 有効期限プリセット(既定値: `'7days'`)。 */
   expiration: z
@@ -242,7 +241,7 @@ export type McpPublishDocumentInput = z.infer<typeof mcpPublishDocumentSchema>;
 export const mcpUpdateDocumentBaseSchema = z.object({
   /** 対象ドキュメントの Slug(12文字)。 */
   id: documentSlugSchema(MCP_DOCUMENT_ID_MESSAGE).describe(
-    '更新対象ドキュメントのID(Slug 12文字)',
+    '更新対象文書のID(Slug 12文字)',
   ),
 
   /**
@@ -356,7 +355,7 @@ export type McpUpdateDocumentInput = z.infer<typeof mcpUpdateDocumentSchema>;
 export const mcpGetDocumentSchema = z.object({
   /** 取得対象ドキュメントの Slug(12文字)。 */
   id: documentSlugSchema(MCP_DOCUMENT_ID_MESSAGE).describe(
-    '取得対象ドキュメントのID(Slug 12文字)',
+    '取得対象文書のID(Slug 12文字)',
   ),
 
   /**
@@ -372,7 +371,7 @@ export const mcpGetDocumentSchema = z.object({
     )
     .optional()
     .describe(
-      'パスコード保護ドキュメント、またはパスコード保護のフォルダ内のドキュメントの閲覧時の暗証番号(任意)。所有者は不要。フォルダとドキュメントの両方が保護されている場合は、同じ値が両方に一致する必要がある',
+      'パスコード保護の文書、またはパスコード保護のフォルダ内の文書の閲覧時の暗証番号(任意)。所有者は不要。フォルダと文書の両方が保護されている場合は、同じ値が両方に一致する必要がある',
     ),
 });
 
@@ -429,7 +428,7 @@ export const mcpListDocumentsBaseSchema = z.object({
 
   /** `folder` の子孫のフォルダの文書も含める。 */
   descendants: documentListFilterInputSchema.shape.descendants.describe(
-    'true を指定すると、folder の子フォルダ以下(子孫のフォルダ)の文書も含める。folder を指定した場合だけ有効',
+    'true を指定すると、folder の下の階層のフォルダの文書も含める。folder を指定した場合だけ有効',
   ),
 
   /** タグの式 (構文解析は `mcpListDocumentsSchema` で行う)。 */
@@ -481,7 +480,7 @@ export const mcpListTagsSchema = z.object({
 
   /** `folder` の子孫のフォルダの文書のタグも数える。 */
   descendants: documentListFilterInputSchema.shape.descendants.describe(
-    'true を指定すると、folder の子フォルダ以下(子孫のフォルダ)の文書のタグも数える。folder を指定した場合だけ有効',
+    'true を指定すると、folder の下の階層のフォルダの文書のタグも数える。folder を指定した場合だけ有効',
   ),
 
   /** タグの先頭の文字列 (前方一致)。 */
@@ -525,7 +524,7 @@ export type McpListFoldersInput = z.infer<typeof mcpListFoldersSchema>;
 export const mcpDeleteDocumentSchema = z.object({
   /** 削除対象ドキュメントの Slug(12文字)。 */
   id: documentSlugSchema(MCP_DOCUMENT_ID_MESSAGE).describe(
-    '削除対象ドキュメントのID(Slug 12文字)',
+    '削除対象文書のID(Slug 12文字)',
   ),
 
   /** 削除の意思の確認。`true` のみ受け付ける。 */

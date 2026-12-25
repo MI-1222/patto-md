@@ -43,7 +43,7 @@ export function requireScope(
 ): CallToolResult | null {
   return patUser.scopes.includes(scope)
     ? null
-    : toolError(`操作に必要な権限(スコープ: ${scope})がありません。`);
+    : toolError(`操作に必要な権限(${scope})がありません。`);
 }
 
 /**

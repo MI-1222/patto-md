@@ -138,26 +138,22 @@ async function loadUpdatableDocument(
     .first<AuthenticatedDocument>();
 
   if (!doc || doc.status === 'deleted') {
-    return stageError('ドキュメントが見つかりません。');
+    return stageError('文書が見つかりません。');
   }
 
   if (doc.status === 'suspended') {
-    return stageError(
-      'このドキュメントは規約違反または通報により凍結されています。',
-    );
+    return stageError('この文書は規約違反または通報により凍結されています。');
   }
 
   // 有効期限を過ぎた文書は、猶予の期間内でも更新できない。日時が不正な文書も、安全側で拒否する。
   const expiryState = resolveExpiryState(doc.expires_at, new Date());
   if (expiryState !== 'permanent' && expiryState !== 'active') {
-    return stageError('このドキュメントは有効期限切れです。');
+    return stageError('この文書は有効期限切れです。');
   }
 
   const parsedUser = parseUserId(patUser.userId);
   if (!parsedUser || !isOwnedBy(doc, parsedUser)) {
-    return stageError(
-      'このドキュメントの更新権限がありません(所有者が一致しません)。',
-    );
+    return stageError('この文書の更新権限がありません(所有者が一致しません)。');
   }
 
   // 編集を保護フォルダに限る設定では、保護フォルダの外の文書は更新できない。
@@ -174,7 +170,7 @@ async function loadUpdatableDocument(
   // 取得の後に他の更新があった場合は、保存より前に断る。現在の更新日時は返さず、取得し直させる。
   if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== doc.updated_at) {
     return stageError(
-      'ドキュメントが、取得の後に更新されています。get_document で最新の内容を取得し直し、他の更新を反映してから更新してください。',
+      '文書が、取得の後に更新されています。get_document で最新の内容を取得し直し、他の更新を反映してから更新してください。',
     );
   }
 
@@ -689,7 +685,7 @@ async function commitUpdate(
       if (isFolderTagLimitError(error)) {
         return toolError(FOLDER_TAG_LIMIT_MESSAGE);
       }
-      return toolError('ドキュメント情報の更新に失敗しました。');
+      return toolError('文書情報の更新に失敗しました。');
     }
   }
 
@@ -806,7 +802,7 @@ export function registerUpdateDocumentTool(
   server.registerTool(
     'update_document',
     {
-      description: `既存のドキュメントの Markdown 本文やタイトル、メタデータを更新します。folderId でフォルダを移し、tags でタグを置き換えられます。自分が所有するドキュメントのみ更新可能です。${UPDATE_GUIDANCE}`,
+      description: `既存の文書の Markdown 本文やタイトル、メタデータを更新します。folderId でフォルダを移し、tags でタグを置き換えられます。自分が所有する文書のみ更新可能です。${UPDATE_GUIDANCE}`,
       inputSchema: mcpUpdateDocumentBaseSchema.shape,
     },
     async (params) => {
@@ -991,7 +987,7 @@ export function registerUpdateDocumentTool(
 
       return toolText(
         [
-          'ドキュメントを正常に更新しました。',
+          '文書を正常に更新しました。',
           '',
           `- タイトル: ${nextTitle}`,
           `- 公開URL: ${publicUrl}`,

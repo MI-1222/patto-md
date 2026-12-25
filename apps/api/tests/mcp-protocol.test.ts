@@ -197,7 +197,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       instructions,
       /他の利用者のフォルダの ID は、その利用者から受け取ります/,
     );
-    assert.match(instructions, /期限の延長\(再公開\)は、MCP にはありません/);
+    assert.match(instructions, /期限の延長は、MCP にはありません/);
   });
 
   test('`tools/list` の説明に、運用規律が含まれること。', async () => {
@@ -232,10 +232,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
       descriptionOf('update_document'),
       /拒否されたら、取得し直して他の更新を反映し/,
     );
-    assert.match(
-      descriptionOf('update_document'),
-      /自分が所有するドキュメントのみ/,
-    );
+    assert.match(descriptionOf('update_document'), /自分が所有する文書のみ/);
     assert.match(
       descriptionOf('update_document'),
       /同時編集中の文書は、本文を更新できず/,
@@ -284,7 +281,7 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(toolNames.includes('whoami'), true);
   });
 
-  test('`whoami` ツールを呼び出してユーザーID、トークン名、認可スコープが返却されること。', async () => {
+  test('`whoami` ツールを呼び出してユーザーID、トークン名、権限が返却されること。', async () => {
     const res = await app.request('/api/mcp', {
       method: 'POST',
       headers: {
@@ -316,5 +313,6 @@ describe('MCP プロトコル・ハンドシェイクおよびツール一覧検
     assert.strictEqual(text.includes('Cursor IDE'), true);
     assert.strictEqual(text.includes('documents:read'), true);
     assert.strictEqual(text.includes('documents:write'), true);
+    assert.match(text, /^権限: /m);
   });
 });

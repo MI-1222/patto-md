@@ -85,7 +85,7 @@ export function registerRemoveFolderTagTool(
         );
         return toolText(
           [
-            `タグ「${tag}」を、フォルダ「${toSingleLine(folder.title)}」と子孫のフォルダの文書から外しました。`,
+            `タグ「${tag}」を、フォルダ「${toSingleLine(folder.title)}」と下の階層のフォルダの文書から外しました。`,
             '',
             `- 外した文書の件数: ${removedCount}`,
             '',

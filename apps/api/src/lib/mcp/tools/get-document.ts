@@ -40,7 +40,7 @@ export function registerGetDocumentTool(
     'get_document',
     {
       description:
-        '指定されたドキュメントの Markdown 本文原本およびメタデータ、添付ファイル一覧を取得します。',
+        '指定された文書の Markdown 本文原本およびメタデータ、添付ファイル一覧を取得します。',
       inputSchema: mcpGetDocumentSchema.shape,
     },
     async (params) => {
@@ -56,19 +56,19 @@ export function registerGetDocumentTool(
         .first<AuthenticatedDocument>();
 
       if (!doc || doc.status === 'deleted') {
-        return toolError('ドキュメントが見つかりません。');
+        return toolError('文書が見つかりません。');
       }
 
       if (doc.status === 'suspended') {
         return toolError(
-          'このドキュメントは規約違反または通報により凍結されています。',
+          'この文書は規約違反または通報により凍結されています。',
         );
       }
 
       // 有効期限を過ぎた文書は、猶予の期間内に限り、所有者とフォルダのオーナーだけが取得できる。
       const expiryState = resolveExpiryState(doc.expires_at, new Date());
       if (expiryState === 'purged') {
-        return toolError('このドキュメントは有効期限切れです。');
+        return toolError('この文書は有効期限切れです。');
       }
       if (expiryState === 'grace') {
         const graceUser = parseUserId(patUser.userId);
@@ -80,7 +80,7 @@ export function registerGetDocumentTool(
             graceFolder !== null && isOwnedBy(graceFolder, graceUser);
         }
         if (!isGraceOwner && !isGraceFolderOwner) {
-          return toolError('このドキュメントは有効期限切れです。');
+          return toolError('この文書は有効期限切れです。');
         }
       }
 
@@ -92,7 +92,7 @@ export function registerGetDocumentTool(
       if (doc.folder_id) {
         const folder = await findFolderById(c.env.DB, doc.folder_id);
         if (!folder) {
-          return toolError('ドキュメントが見つかりません。');
+          return toolError('文書が見つかりません。');
         }
         const folderUser = parseUserId(patUser.userId);
         const isDocumentOwner = folderUser && isOwnedBy(doc, folderUser);
@@ -110,7 +110,7 @@ export function registerGetDocumentTool(
           if (!isDocumentOwner && !isFolderOwner) {
             if (!passcode) {
               return toolError(
-                'このドキュメントはパスコードで保護されたフォルダにあります。フォルダのパスコードを指定してください。',
+                'この文書はパスコードで保護されたフォルダにあります。フォルダのパスコードを指定してください。',
               );
             }
             const { allowed } = await checkRateLimit({
@@ -140,7 +140,7 @@ export function registerGetDocumentTool(
         if (!isOwner) {
           if (!passcode) {
             return toolError(
-              'このドキュメントはパスコードで保護されています。パスコードを指定してください。',
+              'この文書はパスコードで保護されています。パスコードを指定してください。',
             );
           }
 
@@ -182,11 +182,11 @@ export function registerGetDocumentTool(
       }
 
       if (markdownText === undefined) {
-        return toolError('ドキュメントの本文の読み込みに失敗しました。');
+        return toolError('文書の本文の読み込みに失敗しました。');
       }
 
       if (markdownText === null) {
-        return toolError('ドキュメントの本文データが見つかりません。');
+        return toolError('文書の本文データが見つかりません。');
       }
 
       const attachments = await c.env.DB.prepare(
@@ -228,7 +228,7 @@ export function registerGetDocumentTool(
         [
           `# ${toSingleLine(doc.title)}`,
           '',
-          `- ドキュメントID: ${doc.id}`,
+          `- 文書ID: ${doc.id}`,
           `- 公開URL: ${publicUrl}`,
           `- 公開範囲: ${doc.visibility}`,
           `- 作成日時: ${doc.created_at}`,
@@ -237,7 +237,7 @@ export function registerGetDocumentTool(
             ? `- 有効期限: ${doc.expires_at}`
             : '- 有効期限: 無期限',
           expiryState === 'grace' && doc.expires_at
-            ? `- 猶予期間: 有効期限切れのため一般には公開されていません。${calculateGraceEndsAt(doc.expires_at)} までに再公開しないと、実体が削除されます`
+            ? `- 猶予期間: 有効期限切れのため一般には公開されていません。${calculateGraceEndsAt(doc.expires_at)} までに延長しないと、実体が削除されます`
             : null,
           revealedFolder
             ? `- フォルダ: ${toSingleLine(revealedFolder.title)} (slug: ${revealedFolder.slug}, ID: ${revealedFolder.id})`

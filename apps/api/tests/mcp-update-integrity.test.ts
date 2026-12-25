@@ -162,7 +162,7 @@ describe('MCP update_document の失敗時に公開中の本文を保つ', () =>
     });
 
     assert.equal(result.isError, true, result.text);
-    assert.match(result.text, /ドキュメント情報の更新に失敗/);
+    assert.match(result.text, /文書情報の更新に失敗/);
     await assertUnchanged(context);
   });
 

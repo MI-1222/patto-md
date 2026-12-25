@@ -263,7 +263,7 @@ describe('MCP get_document の本文の読み込み', () => {
     });
 
     assert.equal(result.isError, true);
-    assert.equal(result.text, 'ドキュメントの本文の読み込みに失敗しました。');
+    assert.equal(result.text, '文書の本文の読み込みに失敗しました。');
   });
 });
 
