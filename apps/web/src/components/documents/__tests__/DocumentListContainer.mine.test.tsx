@@ -74,7 +74,7 @@ describe('自分の文書の一覧 (`DocumentListContainer`)', () => {
     });
   };
 
-  it('ページの中には、公開一覧と自分の文書の切り替えを置かない。', async () => {
+  it('ページの中には、公開文書と自分の文書の切り替えを置かない。', async () => {
     await renderList();
 
     expect(container.textContent).not.toContain('すべての公開ドキュメント');

@@ -12,7 +12,7 @@ describe('ヘッダーの現在のページの印 (`headerNav`)', () => {
   beforeEach(() => {
     root = document.createElement('div');
     root.innerHTML = `
-      <a data-header-nav="all-documents" class="nav" aria-current="page">公開一覧</a>
+      <a data-header-nav="all-documents" class="nav" aria-current="page">公開文書</a>
       <a data-header-nav="my-documents" class="nav">マイ文書</a>`;
     document.body.appendChild(root);
   });
@@ -21,7 +21,7 @@ describe('ヘッダーの現在のページの印 (`headerNav`)', () => {
     root.remove();
   });
 
-  it('mine=1 なら「マイ文書」に印を付け、「公開一覧」の印を外す。', () => {
+  it('mine=1 なら「マイ文書」に印を付け、「公開文書」の印を外す。', () => {
     syncHeaderDocumentsNav(root, '/documents', '?mine=1');
 
     expect(isCurrent(mine())).toBe(true);
@@ -29,7 +29,7 @@ describe('ヘッダーの現在のページの印 (`headerNav`)', () => {
     expect(all().getAttribute('class')).toBe('nav');
   });
 
-  it('mine でなければ「公開一覧」に印を付ける。', () => {
+  it('mine でなければ「公開文書」に印を付ける。', () => {
     syncHeaderDocumentsNav(root, '/documents', '?mine=1');
     syncHeaderDocumentsNav(root, '/documents', '');
 

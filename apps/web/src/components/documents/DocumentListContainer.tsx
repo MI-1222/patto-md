@@ -677,7 +677,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   <DocumentRow
                     key={doc.id}
                     document={doc}
-                    // 「あなたの投稿」は、公開一覧だけに添える (マイ文書は、全て自分の文書)。
+                    // 「あなたの投稿」は、公開文書の一覧だけに添える (マイ文書は、全て自分の文書)。
                     isMine={
                       activeTab === 'all' && myDocumentIds.includes(doc.id)
                     }
