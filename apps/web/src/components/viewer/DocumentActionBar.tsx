@@ -524,7 +524,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               {
                 key: 'renew',
                 label: '延長',
-                description: '文書の有効期限を延長',
+                description: '今の時刻から有効期限を数え直す',
                 icon: <RenewIcon className="size-4 text-fg-muted" />,
                 onSelect: handleRenew,
               },

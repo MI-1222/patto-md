@@ -32,7 +32,7 @@ describe('BulkPaceNotice', () => {
     act(() =>
       root.render(
         <BulkPaceNotice
-          operation="再公開"
+          operation="延長"
           count={5}
           limit={5}
           windowSeconds={60}

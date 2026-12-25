@@ -789,7 +789,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
     expect(trigger().parentElement?.classList.contains('z-10')).toBe(true);
   });
 
-  it('コールバックを渡さなければ、整理、再公開、削除の項目を出さない。', async () => {
+  it('コールバックを渡さなければ、整理、延長、削除の項目を出さない。', async () => {
     await act(async () => {
       root.render(<DocumentRow document={sampleDocument} />);
     });
@@ -802,7 +802,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
     ]);
   });
 
-  it('コールバックを渡すと、整理、再公開を先頭に、削除を末尾に、区切り線を挟んで出す。', async () => {
+  it('コールバックを渡すと、整理、延長を先頭に、削除を末尾に、区切り線を挟んで出す。', async () => {
     await act(async () => {
       root.render(
         <DocumentRow
@@ -817,7 +817,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
 
     expect(items().map((element) => element.textContent)).toEqual([
       '整理',
-      '再公開',
+      '延長',
       'URLをコピー',
       'Markdownをコピー',
       'Markdownをダウンロード',
@@ -837,7 +837,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
 
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
     expect(trigger().getAttribute('aria-controls')).toBe(menu()?.id);
-    expect(document.activeElement).toBe(item('再公開'));
+    expect(document.activeElement).toBe(item('延長'));
     expect(trigger().parentElement?.classList.contains('z-30')).toBe(true);
   });
 
@@ -851,7 +851,7 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
     });
     await openMenu();
 
-    await act(async () => item('再公開')!.click());
+    await act(async () => item('延長')!.click());
 
     expect(onRenew).toHaveBeenCalledTimes(1);
     expect(focusedAtSelect).toBe(trigger());

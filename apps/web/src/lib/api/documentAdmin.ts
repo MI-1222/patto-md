@@ -73,7 +73,7 @@ export function renewDocument(
     body: { expiration },
     token,
     baseUrl,
-    operation: '文書の再公開',
+    operation: '文書の有効期限の延長',
   });
 }
 

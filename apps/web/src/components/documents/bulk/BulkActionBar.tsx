@@ -138,7 +138,7 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
               onOrganize,
             )}
             {manageButton(
-              '再公開',
+              '延長',
               <RenewIcon className="size-3.5 text-neutral-400" />,
               onRenew,
             )}

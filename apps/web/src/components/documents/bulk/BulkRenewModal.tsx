@@ -83,7 +83,7 @@ export const BulkRenewModal: FC<BulkRenewModalProps> = ({
 
   return (
     <DocumentActionModal
-      title={`${documents.length} 件の文書を再公開`}
+      title={`${documents.length} 件の文書の期限を延長`}
       titleId="bulk-renew-title"
       isBusy={bulk.isRunning}
       onClose={handleClose}
@@ -92,9 +92,9 @@ export const BulkRenewModal: FC<BulkRenewModalProps> = ({
       submitLabel={
         bulk.failures.length > 0
           ? `失敗した ${bulk.remaining.length} 件をやり直す`
-          : `${documents.length} 件を再公開する`
+          : `${documents.length} 件を延長する`
       }
-      busyLabel="再公開しています..."
+      busyLabel="延長しています..."
       initialFocusSelector="input[type='radio']:checked"
     >
       <p className="text-sm text-neutral-400">
@@ -129,7 +129,7 @@ export const BulkRenewModal: FC<BulkRenewModalProps> = ({
         </p>
       )}
       <BulkPaceNotice
-        operation="再公開"
+        operation="延長"
         count={documents.length}
         limit={RATE_LIMIT_DOCUMENT_RENEW_LIMIT}
         windowSeconds={RATE_LIMIT_DOCUMENT_RENEW_WINDOW_SECONDS}

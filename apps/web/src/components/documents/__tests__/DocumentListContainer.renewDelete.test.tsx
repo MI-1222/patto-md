@@ -48,7 +48,7 @@ function item(id: string, overrides: Partial<DocumentListItem> = {}) {
   } as DocumentListItem;
 }
 
-describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)', () => {
+describe('文書の一覧からの延長と削除 (`DocumentListContainer`)', () => {
   let container: HTMLDivElement;
   let root: Root;
   /** 再公開と削除の要求。 */
@@ -151,14 +151,14 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       (button) => button.textContent === label,
     ) as HTMLButtonElement;
 
-  it('編集用トークンを持つ文書だけに、「再公開」と「削除」を出す。', async () => {
+  it('編集用トークンを持つ文書だけに、「延長」と「削除」を出す。', async () => {
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678'), item('other1234567')]);
 
-    expect(await rowItems('再公開')).toHaveLength(1);
+    expect(await rowItems('延長')).toHaveLength(1);
     expect(await rowItems('削除')).toHaveLength(1);
     expect(
-      (await rowItems('再公開'))[0].closest('article')?.textContent,
+      (await rowItems('延長'))[0].closest('article')?.textContent,
     ).toContain('文書 mine12345678');
   });
 
@@ -169,7 +169,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
 
     // 一覧の取得に失敗して空になったのではなく、行は描画されている。
     expect(container.querySelectorAll('article')).toHaveLength(1);
-    expect(await rowItems('再公開')).toHaveLength(0);
+    expect(await rowItems('延長')).toHaveLength(0);
     expect(await rowItems('削除')).toHaveLength(0);
   });
 
@@ -177,22 +177,22 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a'), item('b', { tags: undefined })]);
 
-    expect(await rowItems('再公開')).toHaveLength(2);
+    expect(await rowItems('延長')).toHaveLength(2);
     expect(await rowItems('削除')).toHaveLength(2);
   });
 
-  it('「再公開」を押すと、その文書の再公開のモーダルを開き、確定すると再公開して再読み込みする。', async () => {
+  it('「延長」を押すと、その文書の延長のモーダルを開き、確定すると延長して再読み込みする。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     const reload = vi
       .spyOn(window.location, 'reload')
       .mockImplementation(() => {});
     await renderList([item('a'), item('b')]);
 
-    await clickRowItem('再公開', 1);
+    await clickRowItem('延長', 1);
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
-      '「文書 b」を再公開',
+      '「文書 b」の期限を延長',
     );
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
 
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe('http://localhost:8787/api/documents/b/renew');
@@ -332,10 +332,10 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     expect(requests).toHaveLength(0);
   });
 
-  it('再公開の確認を取り消すと、再公開せずに閉じる。', async () => {
+  it('延長の確認を取り消すと、延長せずに閉じる。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a')]);
-    await clickRowItem('再公開', 0);
+    await clickRowItem('延長', 0);
 
     await act(async () => modalButton('キャンセル').click());
 
@@ -343,7 +343,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     expect(requests).toHaveLength(0);
   });
 
-  it('再公開の初期の選択は、その文書の今の有効期限を縮めない期間にする。', async () => {
+  it('延長の初期の選択は、その文書の今の有効期限を縮めない期間にする。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     const inDays = (days: number) =>
       new Date(Date.now() + days * 86400000).toISOString();
@@ -352,14 +352,14 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
       item('b', { expiresAt: inDays(2) }),
     ]);
 
-    await clickRowItem('再公開', 0);
+    await clickRowItem('延長', 0);
     expect(
       container.querySelector<HTMLInputElement>('input[value="30days"]')
         ?.checked,
     ).toBe(true);
     await act(async () => modalButton('キャンセル').click());
 
-    await clickRowItem('再公開', 1);
+    await clickRowItem('延長', 1);
     expect(
       container.querySelector<HTMLInputElement>('input[value="7days"]')
         ?.checked,
@@ -370,7 +370,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678')]);
 
-    await clickRowItem('再公開', 0);
+    await clickRowItem('延長', 0);
 
     expect(
       container.querySelector<HTMLInputElement>('input[value="30days"]')
@@ -378,16 +378,16 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     ).toBe(true);
   });
 
-  it('再公開に失敗したら、モーダルを残して理由を示し、再読み込みしない。', async () => {
+  it('延長に失敗したら、モーダルを残して理由を示し、再読み込みしない。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     adminStatus = 403;
     const reload = vi
       .spyOn(window.location, 'reload')
       .mockImplementation(() => {});
     await renderList([item('a')]);
-    await clickRowItem('再公開', 0);
+    await clickRowItem('延長', 0);
 
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
 
     expect(
       container.querySelector('[role="dialog"] [role="alert"]')?.textContent,
@@ -414,10 +414,10 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     expect(getMyDocumentIds()).toContain('mine12345678');
   });
 
-  it('ログイン中の自分の文書の一覧の再公開では「無期限」を選べる。トークンだけで開く一覧では選べない。', async () => {
+  it('ログイン中の自分の文書の一覧の延長では「無期限」を選べる。トークンだけで開く一覧では選べない。', async () => {
     window.history.replaceState(null, '', '/documents?mine=1');
     await renderList([item('a')]);
-    await clickRowItem('再公開', 0);
+    await clickRowItem('延長', 0);
     expect(container.querySelector('input[value="never"]')).not.toBeNull();
     await act(async () => modalButton('キャンセル').click());
     await act(async () => root.render(<div />));
@@ -425,7 +425,7 @@ describe('文書の一覧からの再公開と削除 (`DocumentListContainer`)',
     window.history.replaceState(null, '', '/documents');
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678')]);
-    await clickRowItem('再公開', 0);
+    await clickRowItem('延長', 0);
     expect(container.querySelector('input[value="never"]')).toBeNull();
   });
 

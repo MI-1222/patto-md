@@ -249,7 +249,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     expect(bar().textContent).toContain('2 件を選択中');
   });
 
-  it('管理できない文書を含む選択では、整理、再公開、削除を押せず、ダウンロードは押せる。', async () => {
+  it('管理できない文書を含む選択では、整理、延長、削除を押せず、ダウンロードは押せる。', async () => {
     window.history.replaceState(null, '', '/documents');
     saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
     await renderList([item('mine12345678'), item('other1234567')], null);
@@ -262,7 +262,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       '管理できない文書が含まれているため',
     );
     expect(buttonByText('整理', bar())!.disabled).toBe(true);
-    expect(buttonByText('再公開', bar())!.disabled).toBe(true);
+    expect(buttonByText('延長', bar())!.disabled).toBe(true);
     expect(buttonByText('削除', bar())!.disabled).toBe(true);
     expect(buttonByText('ダウンロード (zip)', bar())!.disabled).toBe(false);
   });
@@ -402,17 +402,15 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
     });
   });
 
-  describe('再公開', () => {
-    it('選んだ文書すべてを、同じ期間で再公開する。', async () => {
+  describe('延長', () => {
+    it('選んだ文書すべてを、同じ期間で延長する。', async () => {
       await renderList([item('a'), item('b')]);
       await toggle('a');
       await toggle('b');
 
-      await act(async () => buttonByText('再公開', bar())!.click());
-      expect(dialog().textContent).toContain('2 件の文書を再公開');
-      await act(async () =>
-        buttonByText('2 件を再公開する', dialog())!.click(),
-      );
+      await act(async () => buttonByText('延長', bar())!.click());
+      expect(dialog().textContent).toContain('2 件の文書の期限を延長');
+      await act(async () => buttonByText('2 件を延長する', dialog())!.click());
 
       expect(requestedIds().sort()).toEqual(['a', 'b']);
       for (const request of requests) {
@@ -430,7 +428,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       saveDocumentTokens('mine12345678', { editToken: EDIT_TOKEN });
       await renderList([item('mine12345678')], null);
       await toggle('mine12345678');
-      await act(async () => buttonByText('再公開', bar())!.click());
+      await act(async () => buttonByText('延長', bar())!.click());
 
       expect(dialog().querySelector('input[value="never"]')).toBeNull();
       // 無期限の文書を縮めないため、選べる最も長い 30 日間が既定になる。
@@ -445,7 +443,7 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       await renderList([item('a', { expiresAt: farFuture }), item('b')]);
       await toggle('a');
       await toggle('b');
-      await act(async () => buttonByText('再公開', bar())!.click());
+      await act(async () => buttonByText('延長', bar())!.click());
 
       const sevenDays = dialog().querySelector<HTMLInputElement>(
         'input[value="7days"]',

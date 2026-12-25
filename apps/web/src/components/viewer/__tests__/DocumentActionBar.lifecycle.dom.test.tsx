@@ -136,7 +136,7 @@ describe('DocumentActionBar 期限切れの後の猶予の表示', () => {
   });
 });
 
-describe('DocumentActionBar の再公開と削除', () => {
+describe('DocumentActionBar の延長と削除', () => {
   let container: HTMLDivElement;
   let root: Root;
   /** `fetch` に届いた、再公開と削除の要求。 */
@@ -266,7 +266,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     }
   });
 
-  it('所属先のフォルダの管理者には、「整理」と「削除」を出す。再公開と編集はできない。', async () => {
+  it('所属先のフォルダの管理者には、「整理」と「削除」を出す。延長と編集はできない。', async () => {
     stubApi({ user: USER, isOwner: false });
     fetchOwnedFolders.mockResolvedValue([{ id: 'folder-1' }]);
     await renderBar();
@@ -279,7 +279,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     }
   });
 
-  it('「延長」を押すと、再公開のモーダルを開き、選んだ期間で再公開して、再読み込みする。', async () => {
+  it('「延長」を押すと、延長のモーダルを開き、選んだ期間で延長して、再読み込みする。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     const reload = vi
@@ -291,19 +291,19 @@ describe('DocumentActionBar の再公開と削除', () => {
     const dialog = document.body.querySelector('[role="dialog"]');
     // バーの重なりの順の影響を避けるため、バーの外 (`document.body`) へ描画される。
     expect(container.contains(dialog)).toBe(false);
-    expect(dialog?.textContent).toContain('「見出し」を再公開');
+    expect(dialog?.textContent).toContain('「見出し」の期限を延長');
     // 開いたら、選ばれている (既定の) 選択肢へフォーカスを移す。
     expect(document.activeElement).toBe(
       document.body.querySelector('input[value="7days"]'),
     );
     expect(dialog?.textContent).toContain(
-      '期限を過ぎた文書も、再公開すると閲覧できる状態に戻ります。',
+      '期限を過ぎた文書も、延長すると閲覧できる状態に戻ります。',
     );
     const radio = document.body.querySelector<HTMLInputElement>(
       'input[value="30days"]',
     )!;
     await act(async () => radio.click());
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
 
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe(
@@ -319,14 +319,14 @@ describe('DocumentActionBar の再公開と削除', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('選択を変えずに確定すると、既定の 7 日間で再公開する。', async () => {
+  it('選択を変えずに確定すると、既定の 7 日間で延長する。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     vi.spyOn(window.location, 'reload').mockImplementation(() => {});
     await renderBar();
     await clickOperation(container, '延長');
 
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
 
     expect(requests[0].init.body).toBe(JSON.stringify({ expiration: '7days' }));
   });
@@ -368,7 +368,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     ).not.toContain('期限を過ぎた文書も');
   });
 
-  it('再公開に失敗したら、理由を示し、モーダルを残して、再読み込みしない。', async () => {
+  it('延長に失敗したら、理由を示し、モーダルを残して、再読み込みしない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     adminResponse = Response.json(
@@ -381,7 +381,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     await renderBar();
     await clickOperation(container, '延長');
 
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
 
     expect(
       document.body.querySelector('[role="dialog"] [role="alert"]')
@@ -522,7 +522,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     ).toContain('今の有効期限より短くなります。');
   });
 
-  it('再公開の応答を待つ間は、二重に送らず、モーダルも閉じない。', async () => {
+  it('延長の応答を待つ間は、二重に送らず、モーダルも閉じない。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     vi.spyOn(window.location, 'reload').mockImplementation(() => {});
@@ -533,10 +533,10 @@ describe('DocumentActionBar の再公開と削除', () => {
     await renderBar();
     await clickOperation(container, '延長');
 
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
     // 送信中は、確定ボタンの文言が変わり、押せなくなる。
-    expect(modalButton('再公開する')).toBeUndefined();
-    expect(modalButton('再公開しています...').disabled).toBe(true);
+    expect(modalButton('延長する')).toBeUndefined();
+    expect(modalButton('延長しています...').disabled).toBe(true);
     // ボタンを介さない送信 (Enter キーなど) でも、二重に送らない。
     await act(async () => {
       document.body
@@ -587,7 +587,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     await act(async () => release());
   });
 
-  it('再公開に失敗した後は、再び確定して再試行できる。', async () => {
+  it('延長に失敗した後は、再び確定して再試行できる。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     const reload = vi
@@ -599,17 +599,17 @@ describe('DocumentActionBar の再公開と削除', () => {
     );
     await renderBar();
     await clickOperation(container, '延長');
-    await act(async () => modalButton('再公開する').click());
-    expect(modalButton('再公開する').disabled).toBe(false);
+    await act(async () => modalButton('延長する').click());
+    expect(modalButton('延長する').disabled).toBe(false);
 
     adminResponse = Response.json({ ok: true });
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
 
     expect(requests).toHaveLength(2);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('有効期限が無い文書でも、延長のモーダルを開いて再公開できる。', async () => {
+  it('有効期限が無い文書でも、延長のモーダルを開いて延長できる。', async () => {
     saveDocumentTokens(DOCUMENT_ID, { editToken: EDIT_TOKEN });
     stubApi({ user: null });
     const reload = vi
@@ -621,7 +621,7 @@ describe('DocumentActionBar の再公開と削除', () => {
     expect(
       document.body.querySelector('[role="dialog"]')?.textContent,
     ).not.toContain('期限を過ぎた文書も');
-    await act(async () => modalButton('再公開する').click());
+    await act(async () => modalButton('延長する').click());
 
     expect(requests[0].init.body).toBe(
       JSON.stringify({ expiration: '30days' }),

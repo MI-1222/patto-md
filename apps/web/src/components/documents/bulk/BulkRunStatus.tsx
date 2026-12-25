@@ -53,7 +53,7 @@ const RateLimitWaitNotice: FC<{
 
 /** `BulkPaceNotice` の `props` 定義。 */
 export interface BulkPaceNoticeProps {
-  /** 操作の名前 (「再公開」「削除」)。 */
+  /** 操作の名前 (「延長」「削除」)。 */
   operation: string;
   /** 対象の件数。 */
   count: number;

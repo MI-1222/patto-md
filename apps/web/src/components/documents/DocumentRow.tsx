@@ -43,7 +43,7 @@ export interface DocumentRowProps {
    */
   onOrganize?: () => void;
   /**
-   * 「再公開」を選んだときのコールバック。
+   * 「延長」を選んだときのコールバック。
    * 渡した場合だけ、有効期限を数え直す項目をメニューに出す。
    */
   onRenew?: () => void;
@@ -159,8 +159,8 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
       ? [
           {
             key: 'renew',
-            label: '再公開',
-            description: '有効期限を数え直して再公開',
+            label: '延長',
+            description: '今の時刻から有効期限を数え直す',
             icon: <RenewIcon className="size-4 text-neutral-400" />,
             onSelect: onRenew,
           },

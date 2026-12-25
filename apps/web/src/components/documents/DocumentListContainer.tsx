@@ -121,7 +121,7 @@ const EXPIRY_OPTIONS: ReadonlyArray<{
   {
     value: 'grace',
     label: '猶予中',
-    hint: `有効期限を過ぎて ${EXPIRATION_GRACE_PERIOD_DAYS} 日以内の文書。再公開すると回収できます。`,
+    hint: `有効期限を過ぎて ${EXPIRATION_GRACE_PERIOD_DAYS} 日以内の文書。延長すると回収できます。`,
   },
 ];
 
@@ -598,7 +598,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 selectedCount={selectedDocs.length}
                 visibleCount={filteredItems.length}
                 canManage={canManageSelected}
-                manageDisabledReason="管理できない文書が含まれているため、整理、再公開、削除はできません。"
+                manageDisabledReason="管理できない文書が含まれているため、整理、延長、削除はできません。"
                 downloadProgress={downloadProgress}
                 notice={bulkNotice}
                 onToggleAll={handleToggleSelectAll}
