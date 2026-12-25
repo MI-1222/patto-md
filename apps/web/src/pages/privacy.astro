@@ -1,0 +1,46 @@
+---
+/**
+ * 情報の取り扱い (プライバシーポリシー) のページ。
+ *
+ * 保存する情報、外部のサービス、削除の動作を変える場合は、この本文も直す。
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { CONTACT_FORM_URL } from '../components/common/contact';
+
+/** 静的な HTML にする。 */
+export const prerender = true;
+---
+
+<BaseLayout
+  title="情報の取り扱い - patto-md"
+  description="patto-mdが保存する情報と、その扱いの説明です。"
+>
+  <!-- 和文の途中の改行は画面で空白になるため、本文は整形の対象外にする。 -->
+  <!-- prettier-ignore -->
+  <article class="markdown-typography prose mx-auto max-w-3xl px-4 py-12 prose-invert sm:px-6">
+    <h1>情報の取り扱い</h1>
+    <p class="text-sm text-neutral-400">制定日: 2026年12月26日</p>
+
+    <h2>取得する情報</h2>
+    <ul>
+      <li>投稿された文書、画像、設定</li>
+      <li>ログインした場合の、GitHubまたはDiscordの名前とID (メールアドレスは取得しません)</li>
+      <li>通報の内容と、通報者のIPアドレスから生成したハッシュ値</li>
+      <li>アクセスの記録 (閲覧されたURLなど。保存期間は最大7日間)</li>
+    </ul>
+    <p>取得した情報は、本サービスの提供と不正利用の防止に使用します。広告やアクセス解析のスクリプトは使用していません。ログイン状態や編集用トークンは、Cookieなどを使ってブラウザに保存します。</p>
+
+    <h2>外部サービスの利用</h2>
+    <p>サーバーとデータの保管にCloudflare (米国) を利用するため、データが日本国外に保存されることがあります。ボット対策には<a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">Cloudflare Turnstile</a>、ログインにはGitHubとDiscordを利用します。お問い合わせフォームにはGoogleフォームを利用しており、入力内容はGoogleに保存されます。AIサービスの接続を許可した場合は、許可した範囲の文書がそのサービスに送信されます。</p>
+
+    <h2>ご利用上の注意</h2>
+    <ul>
+      <li>文書は暗号化していないため、秘密情報は掲載しないでください</li>
+      <li>CLIやAIから公開した画像には、撮影場所などの情報が残ります</li>
+      <li>文書を削除すると公開は停止しますが、データの一部は残ります。無期限の文書は、ファイルも残ります</li>
+    </ul>
+
+    <h2>お問い合わせ</h2>
+    <p>削除や開示のご依頼、苦情は、<a href={CONTACT_FORM_URL} target="_blank" rel="noopener noreferrer">お問い合わせフォーム</a>で受け付けます。</p>
+  </article>
+</BaseLayout>
