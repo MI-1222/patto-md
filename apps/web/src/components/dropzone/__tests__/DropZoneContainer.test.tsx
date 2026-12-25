@@ -255,9 +255,7 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
       '本文未参照・除外',
     );
     // ボット検証は差し替えているため、ファイルの準備が済むと検証の待ちの表示になる。
-    expect(container.textContent).toContain(
-      'ボット検証(認証)を行っています...',
-    );
+    expect(container.textContent).toContain('ボット検証を行っています...');
   });
 
   it('「外す」で添付を一覧から外し、参照されていた画像は未解決に戻る。', async () => {
@@ -774,9 +772,7 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
       container.querySelector('[data-hosted-asset-urls]')?.textContent,
     ).toContain('/api/assets/doc/h.png');
     expect(container.textContent).not.toContain('未解決の画像が');
-    expect(container.textContent).toContain(
-      'ボット検証(認証)を行っています...',
-    );
+    expect(container.textContent).toContain('ボット検証を行っています...');
 
     // プレビューでは、公開済みの画像を未解決とせずに表示する。
     await clickButton((button) => button.textContent === 'プレビュー');

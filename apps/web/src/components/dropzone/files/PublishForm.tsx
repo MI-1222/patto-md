@@ -143,7 +143,7 @@ export interface PublishFormProps extends PublishFormOptions {
  *   Files -- 該当しない --> Settings(["公開の設定の不足"])
  *   Settings -- 該当 --> M3["次の順で最初の 1 つ<br>パスコードの長さ<br>必須のフォルダが未選択<br>投稿先が確認中か不正"]
  *   Settings -- 該当しない --> Turnstile(["ファイルが揃い、<br>ボット検証のトークンが無い"])
- *   Turnstile -- 該当 --> M4["認証中か、認証の失敗"]
+ *   Turnstile -- 該当 --> M4["検証中か、検証の失敗"]
  *   Turnstile -- 該当しない --> M5["ファイルを解決中"]
  * ```
  *
@@ -427,7 +427,7 @@ export function PublishForm({
               <>
                 {isTurnstileFailed
                   ? 'ボット検証に失敗しました。上の欄から再試行してください。'
-                  : 'ボット検証(認証)を行っています...'}
+                  : 'ボット検証を行っています...'}
                 {turnstileShortcut}
               </>
             ) : (
@@ -459,11 +459,11 @@ export function PublishForm({
             <span>公開中...</span>
           </>
         ) : isFilesReady && !turnstileToken && isTurnstileFailed ? (
-          <span>認証できません</span>
+          <span>検証できません</span>
         ) : isFilesReady && !turnstileToken ? (
           <>
             <SpinnerSvg className="size-4 animate-spin text-fg-muted" />
-            <span>認証中...</span>
+            <span>検証中...</span>
           </>
         ) : (
           <>

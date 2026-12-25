@@ -614,14 +614,14 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                   <span>保存中...</span>
                 </>
               ) : isAwaitingVerification && isTurnstileFailed ? (
-                <span>認証できません</span>
+                <span>検証できません</span>
               ) : isAwaitingVerification ? (
                 <>
                   <div
                     aria-hidden="true"
                     className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white"
                   />
-                  <span>認証中...</span>
+                  <span>検証中...</span>
                 </>
               ) : (
                 <>

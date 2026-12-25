@@ -115,7 +115,7 @@ describe('公開の画面の配置 (`PublishForm`)', () => {
 
   const publishButton = () =>
     Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.match(/公開|認証/),
+      button.textContent?.match(/公開|検証中|検証できません/),
     )!;
 
   const click = (selector: string) =>
