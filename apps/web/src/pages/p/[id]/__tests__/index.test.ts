@@ -136,7 +136,7 @@ describe('文書の閲覧ページ (/p/:id) の保護された文書の解錠画
       jsonResponse(
         {
           error: {
-            message: 'このドキュメントはパスコードで保護されています。',
+            message: 'この文書はパスコードで保護されています。',
           },
           document: {
             ...MASKED_DOCUMENT,
@@ -301,7 +301,7 @@ describe('文書の閲覧ページ (/p/:id) の本文の描画の置き場所', 
       jsonResponse(
         {
           error: {
-            message: 'このドキュメントはパスコードで保護されています。',
+            message: 'この文書はパスコードで保護されています。',
           },
           document: {
             ...MASKED_DOCUMENT,

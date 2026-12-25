@@ -45,19 +45,19 @@ function describeEmptyList({
   isSignedIn,
 }: DocumentListEmptyStateProps): string {
   if (isTagActive) {
-    return 'タグの条件に一致するドキュメントはありません。';
+    return 'タグの条件に一致する文書はありません。';
   }
   if (activeExpiry === 'approaching') {
-    return '期限が近いドキュメントはありません。';
+    return '期限が近い文書はありません。';
   }
   if (activeExpiry === 'grace') {
-    return '猶予期間中のドキュメントはありません。';
+    return '猶予期間中の文書はありません。';
   }
   if (isFolderActive) {
-    return 'このフォルダには、表示できるドキュメントがありません。';
+    return 'このフォルダには、表示できる文書がありません。';
   }
   if (!isMine) {
-    return '現在公開されているドキュメントはありません。';
+    return '現在公開されている文書はありません。';
   }
   return isSignedIn
     ? 'あなたの文書はありません。'
@@ -112,7 +112,7 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
         <p className="mt-1 text-xs text-fg-subtle">
           {isMine
             ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
-            : 'Markdownファイルをドロップして最初のドキュメントを公開できます。'}
+            : 'Markdownファイルをドロップして最初の文書を公開できます。'}
         </p>
       )}
       {isMine && !isFolderActive && !isExpiryActive && (
@@ -134,7 +134,7 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
           href="/"
           className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
         >
-          ドキュメントを公開する
+          文書を公開
         </a>
       )}
     </div>

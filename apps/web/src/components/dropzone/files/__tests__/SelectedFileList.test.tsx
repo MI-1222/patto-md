@@ -143,7 +143,7 @@ describe('公開の操作部 (`SelectedFileList`)', () => {
         element.textContent === 'Markdownファイルをドロップしてください。',
     )!;
     const publishButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('Web公開する'),
+      (button) => button.textContent?.includes('公開する'),
     )!;
 
     // 見た目の順と記述の順が同じになるように、設定、理由、ボタンの順に置く。
@@ -456,7 +456,7 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
     expect(selectedTab().textContent).toBe('ファイル構成');
     expect(panel().getAttribute('aria-labelledby')).toBe(selectedTab().id);
     expect(selectedTab().getAttribute('aria-controls')).toBe(panel().id);
-    expect(panel().textContent).toContain('Markdownドキュメント');
+    expect(panel().textContent).toContain('Markdown文書');
 
     await clickTab('プレビュー');
     expect(panel().textContent).toContain('見出し');
@@ -612,7 +612,7 @@ describe('公開前のプレビューと添付の一覧 (照合の結果での�
       '非対応の形式またはサイズ超過のファイルが 1 件ありますが、本文から参照されていないため公開から除外します。',
     );
     expect(container.textContent).toContain(
-      'ドキュメント内で参照されている画像が見つかりません。',
+      '文書内で参照されている画像が見つかりません。',
     );
     const badge = Array.from(container.querySelectorAll('span')).find(
       (span) => span.textContent === '非対応形式',

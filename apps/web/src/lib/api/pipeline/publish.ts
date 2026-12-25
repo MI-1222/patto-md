@@ -237,7 +237,7 @@ export async function executePublishPipeline(
     stage: 'committing',
     current: totalUploads,
     total: totalUploads,
-    message: 'ドキュメントを保存中...',
+    message: '文書を保存中...',
     percent: 85,
   });
 
@@ -270,7 +270,7 @@ export async function executePublishPipeline(
     stage: 'committing',
     current: totalUploads,
     total: totalUploads,
-    message: 'ドキュメントの公開に成功。',
+    message: '文書の公開に成功。',
     percent: 100,
   });
 

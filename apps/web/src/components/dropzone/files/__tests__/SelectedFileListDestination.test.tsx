@@ -140,7 +140,7 @@ describe('公開の操作部の投稿先の欄 (`SelectedFileList`)', () => {
   /** 公開のボタンを返す。 */
   function findPublishButton(): HTMLButtonElement | undefined {
     return Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Web公開する'),
+      button.textContent?.includes('公開する'),
     );
   }
 

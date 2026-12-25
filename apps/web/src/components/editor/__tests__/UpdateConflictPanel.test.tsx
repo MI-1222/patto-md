@@ -130,12 +130,12 @@ describe('UpdateConflictPanel 更新の競合の統合パネル', () => {
 
   it('題名の案内と、添付に無い画像のキーがある場合は、示すことに成功。', async () => {
     await render({
-      titleNotice: '題名は、自分の編集を残しました。',
+      titleNotice: 'タイトルは、自分の編集を残しました。',
       danglingAssetKeys: ['exp-7d/uploads/zzz/one.png'],
     });
 
     expect(container.querySelector('[data-title-notice]')?.textContent).toBe(
-      '題名は、自分の編集を残しました。',
+      'タイトルは、自分の編集を残しました。',
     );
     expect(
       container.querySelector('[data-dangling-assets]')?.textContent,

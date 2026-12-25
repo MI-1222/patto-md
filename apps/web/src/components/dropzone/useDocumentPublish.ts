@@ -149,7 +149,7 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
         isSendingRef.current = false;
         setStatus('completed');
         setProgressPercent(100);
-        setProgressMessage('ドキュメントの公開に成功。');
+        setProgressMessage('文書の公開に成功。');
 
         saveDocumentTokens(commitResponse.id, {
           editToken: commitResponse.editToken,

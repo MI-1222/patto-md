@@ -273,7 +273,7 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
       window.history.replaceState(null, '', '/documents?mine=1&tag=rust');
       await renderList(null);
       expect(container.textContent).toContain(
-        'タグの条件に一致するドキュメントはありません。',
+        'タグの条件に一致する文書はありません。',
       );
       expect(container.textContent).toContain('GitHubでログイン');
     });
@@ -284,14 +284,14 @@ describe('一覧のタグの絞り込み(`DocumentListContainer`)', () => {
       window.history.replaceState(null, '', '/documents?tag=rust');
       await renderList();
       expect(container.textContent).toContain(
-        'タグの条件に一致するドキュメントはありません。',
+        'タグの条件に一致する文書はありません。',
       );
     });
 
     it('絞り込んでいないときは、従来の文言を出す。', async () => {
       await renderList();
       expect(container.textContent).toContain(
-        '現在公開されているドキュメントはありません。',
+        '現在公開されている文書はありません。',
       );
     });
   });

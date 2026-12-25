@@ -524,7 +524,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               {
                 key: 'renew',
                 label: '延長',
-                description: 'ドキュメントの有効期限を延長',
+                description: '文書の有効期限を延長',
                 icon: <RenewIcon className="size-4 text-fg-muted" />,
                 onSelect: handleRenew,
               },
@@ -546,7 +546,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               {
                 key: 'claim',
                 label: isClaiming ? '保存中...' : 'アカウントに保存',
-                description: 'このドキュメントをアカウントの管理下に保存',
+                description: 'この文書をアカウントの管理下に保存',
                 icon: <UserCheckIcon className="size-4 text-fg-muted" />,
                 isDisabled: isClaiming,
                 onSelect: () => void handleClaim(),
@@ -577,7 +577,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               {
                 key: 'delete',
                 label: '削除',
-                description: 'ドキュメントを削除',
+                description: '文書を削除',
                 icon: <TrashIcon className="size-4 text-red-300" />,
                 isDestructive: true,
                 onSelect: handleDelete,
@@ -682,7 +682,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                   type="button"
                   onClick={handleEdit}
                   className={buttonClass('secondary', 'max-sm:px-3')}
-                  title="ドキュメント本文を編集"
+                  title="文書の本文を編集"
                 >
                   <EditIcon className="size-4" />
                   <span className="max-[375px]:sr-only">編集</span>

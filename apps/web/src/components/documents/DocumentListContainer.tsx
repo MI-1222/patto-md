@@ -165,9 +165,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   // ブラウザのタブに出る題名を、一覧の対象に合わせる。
   useEffect(() => {
     document.title =
-      activeTab === 'mine'
-        ? 'マイ文書 - patto-md'
-        : '公開ドキュメント一覧 - patto-md';
+      activeTab === 'mine' ? 'マイ文書 - patto-md' : '公開文書 - patto-md';
   }, [activeTab]);
 
   /** 開いているモーダル。開いていなければ `null`。 */
@@ -402,7 +400,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
-            {activeTab === 'mine' ? 'マイ文書' : '公開ドキュメント一覧'}
+            {activeTab === 'mine' ? 'マイ文書' : '公開文書'}
           </h1>
         </div>
 
@@ -410,7 +408,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           href="/"
           className="inline-flex items-center justify-center self-start rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none"
         >
-          ＋ 新規ドキュメントを公開
+          ＋ 文書を公開
         </a>
       </div>
 

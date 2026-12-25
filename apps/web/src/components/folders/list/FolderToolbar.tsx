@@ -94,8 +94,8 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             maxLength={MAX_DOCUMENT_TITLE_QUERY_LENGTH}
-            aria-label="題名で検索"
-            placeholder="題名で検索"
+            aria-label="タイトルで検索"
+            placeholder="タイトルで検索"
             className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500/60 focus:outline-none"
           />
           <button
@@ -135,10 +135,10 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
           <button
             type="button"
             onClick={() => onSubmitSearch('')}
-            aria-label={`題名「${searchQuery}」の検索を解除`}
+            aria-label={`タイトル「${searchQuery}」の検索を解除`}
             className="max-w-full truncate rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
           >
-            題名: {searchQuery} ✕
+            タイトル: {searchQuery} ✕
           </button>
         </div>
       )}

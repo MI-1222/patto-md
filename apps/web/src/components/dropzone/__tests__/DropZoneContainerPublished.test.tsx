@@ -79,7 +79,7 @@ describe('DropZoneContainer 公開に成功した後', () => {
   /** 公開のボタンを返す。表示していなければ `undefined`。 */
   const findPublishButton = () =>
     Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Web公開する'),
+      button.textContent?.includes('公開する'),
     );
 
   /** Markdown を 1 つ選び、公開のボタンが押せるまで待つ。 */
@@ -133,9 +133,9 @@ describe('DropZoneContainer 公開に成功した後', () => {
       container.querySelectorAll('button'),
     ).filter((button) => !button.disabled);
     expect(enabledButtons.map((button) => button.textContent)).not.toContain(
-      'Web公開する',
+      '公開する',
     );
-    expect(container.textContent).toContain('ドキュメントの公開に成功。');
+    expect(container.textContent).toContain('文書の公開に成功。');
 
     // 成功の後の遷移では、離脱の確認を出さない。
     const leave = new Event('beforeunload', { cancelable: true });

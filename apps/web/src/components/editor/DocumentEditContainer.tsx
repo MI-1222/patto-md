@@ -584,7 +584,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             onChange={(e) => setTitle(e.target.value)}
             readOnly={isEditingLocked}
             maxLength={MAX_TITLE_LENGTH}
-            placeholder="ドキュメントのタイトルを入力..."
+            placeholder="文書のタイトルを入力..."
             className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-xl font-bold text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -877,7 +877,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             className="min-h-125 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6 outline-focus backdrop-blur-sm focus-visible:outline-2 md:h-(--editor-height,31.25rem) md:min-h-0 md:overflow-y-auto print:h-auto print:overflow-visible"
           >
             <h1 className="mb-6 border-b border-neutral-800 pb-4 text-2xl font-bold tracking-tight text-neutral-100">
-              {title || '無題のドキュメント'}
+              {title || '無題の文書'}
             </h1>
             <article
               className={PREVIEW_ARTICLE_CLASS}

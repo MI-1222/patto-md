@@ -218,7 +218,7 @@ export function CollabWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-4">
         <div className="min-w-0 flex-[1_1_20rem]">
           <label htmlFor="collab-title" className="sr-only">
-            題名
+            タイトル
           </label>
           <input
             id="collab-title"
@@ -229,7 +229,7 @@ export function CollabWorkspace({
               changeTitle(event.target.value);
             }}
             placeholder={
-              initialTitle === '' ? '題名 (変えるときだけ入力)' : undefined
+              initialTitle === '' ? 'タイトル (変えるときだけ入力)' : undefined
             }
             aria-invalid={titleInvalid}
             aria-describedby={titleInvalid ? 'collab-title-hint' : undefined}
@@ -237,8 +237,8 @@ export function CollabWorkspace({
           />
           {titleInvalid && (
             <p id="collab-title-hint" className="mt-1 text-xs text-amber-400">
-              題名は 1〜{MAX_TITLE_LENGTH}{' '}
-              文字で入力してください。この題名は、部屋へ送られません。
+              タイトルは 1〜{MAX_TITLE_LENGTH}{' '}
+              文字で入力してください。このタイトルは、部屋へ送られません。
             </p>
           )}
         </div>

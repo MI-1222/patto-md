@@ -281,7 +281,7 @@ export async function commitDocument(
   }
 
   if (!response.ok) {
-    let errorMessage = 'ドキュメントの保存に失敗しました。';
+    let errorMessage = '文書の保存に失敗しました。';
     let details: unknown;
     try {
       const errorJson = (await response.json()) as {
@@ -341,14 +341,11 @@ export async function updateDocument(
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(
-      `ドキュメント更新APIへの接続に失敗しました: ${detail}`,
-      0,
-    );
+    throw new ApiError(`文書更新APIへの接続に失敗しました: ${detail}`, 0);
   }
 
   if (!response.ok) {
-    let errorMessage = 'ドキュメントの更新に失敗しました。';
+    let errorMessage = '文書の更新に失敗しました。';
     let details: unknown;
     try {
       const errorJson = (await response.json()) as {
@@ -437,14 +434,11 @@ export async function fetchDocument(
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(
-      `ドキュメント取得APIへの接続に失敗しました: ${detail}`,
-      0,
-    );
+    throw new ApiError(`文書取得APIへの接続に失敗しました: ${detail}`, 0);
   }
 
   if (!response.ok) {
-    let errorMessage = 'ドキュメントの取得に失敗しました。';
+    let errorMessage = '文書の取得に失敗しました。';
     let details: unknown;
     let maskedDocument: DocumentResponse | undefined;
     let protectedFolder: DocumentFolderSummary | undefined;
@@ -672,14 +666,11 @@ export async function fetchDocuments(
     response = await customFetch(url, fetchOptions);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiError(
-      `ドキュメント一覧取得APIへの接続に失敗しました: ${detail}`,
-      0,
-    );
+    throw new ApiError(`文書一覧取得APIへの接続に失敗しました: ${detail}`, 0);
   }
 
   if (!response.ok) {
-    let errorMessage = 'ドキュメント一覧の取得に失敗しました。';
+    let errorMessage = '文書一覧の取得に失敗しました。';
     let details: unknown;
     try {
       const errorJson = (await response.json()) as {

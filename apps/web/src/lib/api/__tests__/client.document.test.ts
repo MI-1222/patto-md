@@ -221,7 +221,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           headers: new Headers(),
           json: async () => ({
             error: {
-              message: 'このドキュメントはパスコードで保護されています。',
+              message: 'この文書はパスコードで保護されています。',
             },
             document: { id: 'ProtDoc12345', content: '', isProtected: true },
           }),
@@ -261,7 +261,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           headers: new Headers(),
           json: async () => ({
             error: {
-              message: 'このドキュメントはパスコードで保護されています。',
+              message: 'この文書はパスコードで保護されています。',
             },
             document: protectedDoc,
           }),
@@ -338,7 +338,7 @@ describe('APIクライアント(src/lib/api/client.ts)', () => {
           headers: new Headers(),
           json: async () => ({
             error: {
-              message: 'このドキュメントはパスコードで保護されています。',
+              message: 'この文書はパスコードで保護されています。',
             },
             document: { id: 'ProtDoc12345', content: '', isProtected: true },
           }),

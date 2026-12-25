@@ -250,7 +250,7 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     await click(folderButton('議事録'));
 
     expect(container.textContent).toContain(
-      'このフォルダには、表示できるドキュメントがありません。',
+      'このフォルダには、表示できる文書がありません。',
     );
     expect(container.textContent).toContain('「子孫のフォルダも含める」');
     expect(container.textContent).not.toContain('あなたの文書はありません。');

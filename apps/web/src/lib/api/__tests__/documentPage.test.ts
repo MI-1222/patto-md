@@ -18,7 +18,7 @@ describe('文書のページの取得の失敗の扱い(src/lib/api/documentPage
 
     it('API への接続に失敗した場合 (status が 0) は、500 を返す。', () => {
       const error = new ApiError(
-        'ドキュメント取得APIへの接続に失敗しました: fetch failed',
+        '文書取得APIへの接続に失敗しました: fetch failed',
         0,
       );
 
@@ -28,10 +28,7 @@ describe('文書のページの取得の失敗の扱い(src/lib/api/documentPage
     it.each([400, 401, 403, 410, 429, 502, 503])(
       'API が 404 以外の %i を返した場合は、500 を返す。',
       (status) => {
-        const error = new ApiError(
-          'ドキュメントの取得に失敗しました。',
-          status,
-        );
+        const error = new ApiError('文書の取得に失敗しました。', status);
 
         expect(resolveDocumentFetchErrorStatus(error)).toBe(500);
       },

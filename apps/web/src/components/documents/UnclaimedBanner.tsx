@@ -39,7 +39,7 @@ export function UnclaimedBanner({
           </div>
           <div className="space-y-1">
             <h2 className="text-sm font-semibold text-neutral-100">
-              この端末で作成された未保存のドキュメント（
+              この端末で作成された未保存の文書（
               {documents.length}件）
             </h2>
             <p className="text-xs text-neutral-400">

@@ -132,9 +132,9 @@ function mergeWithLatest(
   const isLatestTitleChanged = latest.title !== base.title;
   let titleNotice: string | null = null;
   if (isMineTitleChanged && isLatestTitleChanged && title !== latest.title) {
-    titleNotice = `題名は、自分の編集を残します。最新の題名は「${latest.title}」です。`;
+    titleNotice = `タイトルは、自分の編集を残します。最新のタイトルは「${latest.title}」です。`;
   } else if (!isMineTitleChanged && isLatestTitleChanged) {
-    titleNotice = '題名は、最新の題名に更新します。';
+    titleNotice = 'タイトルは、最新のタイトルに更新します。';
   }
 
   return {

@@ -203,7 +203,7 @@ describe('閲覧ページの殻の応答', () => {
         jsonResponse(
           {
             error: {
-              message: 'このドキュメントはパスコードで保護されています。',
+              message: 'この文書はパスコードで保護されています。',
             },
             document: createMeta({
               visibility: 'protected',

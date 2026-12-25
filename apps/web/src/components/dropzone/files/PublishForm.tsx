@@ -463,8 +463,8 @@ export function PublishForm({
             <PublishSvg className="size-4" />
             <span>
               {missingCount > 0 && allowIncompletePublish
-                ? '未解決画像を残してWeb公開する'
-                : 'Web公開する'}
+                ? '未解決画像を残して公開する'
+                : '公開する'}
             </span>
           </>
         )}

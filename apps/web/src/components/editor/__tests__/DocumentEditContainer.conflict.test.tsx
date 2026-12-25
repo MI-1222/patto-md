@@ -385,7 +385,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await rejectFirstSaveAsModified();
     expect(
       container.querySelector('[data-title-notice]')?.textContent,
-    ).toContain('最新の題名に更新');
+    ).toContain('最新のタイトルに更新');
 
     await clickButton('統合した本文を編集欄へ取り込む');
 

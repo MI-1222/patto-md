@@ -80,10 +80,8 @@ describe('自分の文書の一覧 (`DocumentListContainer`)', () => {
     expect(container.textContent).not.toContain('すべての公開ドキュメント');
     expect(container.textContent).not.toContain('自分の投稿');
     expect(container.textContent).not.toContain('自分の文書のみ');
-    expect(container.querySelector('h1')?.textContent).toBe(
-      '公開ドキュメント一覧',
-    );
-    expect(document.title).toBe('公開ドキュメント一覧 - patto-md');
+    expect(container.querySelector('h1')?.textContent).toBe('公開文書');
+    expect(document.title).toBe('公開文書 - patto-md');
   });
 
   it.each([
@@ -250,9 +248,7 @@ describe('自分の文書の一覧 (`DocumentListContainer`)', () => {
 
     expect(documentUrls()).toHaveLength(1);
     expect(documentUrls()[0].searchParams.get('mine')).toBeNull();
-    expect(container.querySelector('h1')?.textContent).toBe(
-      '公開ドキュメント一覧',
-    );
+    expect(container.querySelector('h1')?.textContent).toBe('公開文書');
   });
 
   it('initialMine を渡すと、サーバー側の描画から自分の文書の見出しと読み込み中の表示にする。', () => {
@@ -267,7 +263,7 @@ describe('自分の文書の一覧 (`DocumentListContainer`)', () => {
 
     expect(html).toContain('マイ文書');
     expect(html).toContain('animate-pulse');
-    expect(html).not.toContain('現在公開されているドキュメントはありません。');
+    expect(html).not.toContain('現在公開されている文書はありません。');
   });
 
   it('旧形式の tab=mine の URL も自分の文書として開き、URL を mine=1 へ書き換える。', async () => {

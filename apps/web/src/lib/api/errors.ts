@@ -131,7 +131,7 @@ export class ProtectedDocumentError extends ApiError {
 
   constructor(
     document: DocumentResponse,
-    message: string = 'このドキュメントはパスコードで保護されています。',
+    message: string = 'この文書はパスコードで保護されています。',
     folder?: DocumentFolderSummary,
   ) {
     super(message, 401);

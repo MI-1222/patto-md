@@ -111,7 +111,7 @@ describe('フォルダの中身のツールバー(`FolderToolbar`)', () => {
     /** 検索欄へ文字を入力する。 */
     function type(value: string) {
       const input = container.querySelector<HTMLInputElement>(
-        'input[aria-label="題名で検索"]',
+        'input[aria-label="タイトルで検索"]',
       );
       if (!input) throw new Error('検索欄が見つかりません。');
       const setter = Object.getOwnPropertyDescriptor(
@@ -159,28 +159,28 @@ describe('フォルダの中身のツールバー(`FolderToolbar`)', () => {
     it('入力欄に、文字数の上限を付ける。', () => {
       render();
       const input = container.querySelector<HTMLInputElement>(
-        'input[aria-label="題名で検索"]',
+        'input[aria-label="タイトルで検索"]',
       );
       expect(input?.maxLength).toBe(100);
     });
 
     it('検索中は、検索語のチップを出し、押すと解除として空文字を渡す。', () => {
       render({ searchQuery: '設計' });
-      expect(container.textContent).toContain('題名: 設計');
-      act(() => button('題名「設計」の検索を解除').click());
+      expect(container.textContent).toContain('タイトル: 設計');
+      act(() => button('タイトル「設計」の検索を解除').click());
       expect(props.onSubmitSearch).toHaveBeenLastCalledWith('');
     });
 
     it('検索していないときは、検索語のチップを出さない。', () => {
       render();
-      expect(container.textContent).not.toContain('題名:');
+      expect(container.textContent).not.toContain('タイトル:');
     });
 
     it('実行中の検索語が外から変わったら、入力欄も合わせる。', () => {
       render({ searchQuery: '設計' });
       const input = () =>
         container.querySelector<HTMLInputElement>(
-          'input[aria-label="題名で検索"]',
+          'input[aria-label="タイトルで検索"]',
         );
       expect(input()?.value).toBe('設計');
       render({ searchQuery: '' });
@@ -191,7 +191,7 @@ describe('フォルダの中身のツールバー(`FolderToolbar`)', () => {
       render({ searchQuery: '設計' });
       const input = () =>
         container.querySelector<HTMLInputElement>(
-          'input[aria-label="題名で検索"]',
+          'input[aria-label="タイトルで検索"]',
         );
       type('入力中');
       // 検索語が変わらない再描画では、入力を保つ。

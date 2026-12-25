@@ -77,7 +77,7 @@ export function useBatchClaim({
     if (successCount > 0) {
       setNotice({
         type: 'success',
-        message: `${successCount}件のドキュメントをアカウントに保存しました。${
+        message: `${successCount}件の文書をアカウントに保存しました。${
           failCount > 0 ? `(${failCount}件は保存に失敗)` : ''
         }`,
       });
@@ -85,7 +85,7 @@ export function useBatchClaim({
     } else {
       setNotice({
         type: 'error',
-        message: 'ドキュメントのアカウント保存に失敗しました。',
+        message: '文書のアカウント保存に失敗しました。',
       });
     }
   };

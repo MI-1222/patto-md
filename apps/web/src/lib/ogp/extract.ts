@@ -19,18 +19,18 @@ import type {
 export const DEFAULT_OGP_IMAGE_PATH = '/ogp.jpeg';
 
 /** パスコード保護ドキュメント用の固定タイトル。 */
-export const MASKED_OGP_TITLE = 'パスコード保護されたドキュメント - patto-md';
+export const MASKED_OGP_TITLE = 'パスコード保護された文書 - patto-md';
 
 /** パスコード保護ドキュメント用の固定説明文。 */
 export const MASKED_OGP_DESCRIPTION =
-  'このドキュメントを閲覧するにはパスコードが必要です。';
+  'この文書を閲覧するにはパスコードが必要です。';
 
 /** 本文抜粋および説明文の最大文字数。 */
 export const MAX_DESCRIPTION_LENGTH = 120;
 
 /** デフォルトのドキュメント説明文フォールバック。 */
 export const DEFAULT_DOCUMENT_DESCRIPTION =
-  'patto-mdで共有されたMarkdownドキュメント。';
+  'patto-mdで共有されたMarkdown文書。';
 
 /** SVGフォーマットを判定する正規表現。 */
 const SVG_PATTERN = /\.svg(?:[?#]|$)/i;

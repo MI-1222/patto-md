@@ -290,7 +290,7 @@ export function useDocumentList({
           message:
             error instanceof Error
               ? error.message
-              : 'ドキュメント一覧の取得に失敗しました。',
+              : '文書一覧の取得に失敗しました。',
         });
       } finally {
         if (isLatest()) dispatch({ type: 'finished' });

@@ -35,7 +35,7 @@ export function MarkdownFilesSection({
   return (
     <div className="space-y-2">
       <span className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
-        Markdownドキュメント
+        Markdown文書
       </span>
       {markdownFile ? (
         <div className="flex items-center justify-between rounded-xl border border-blue-500/30 bg-blue-950/10 p-3.5 sm:p-4">

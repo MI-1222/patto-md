@@ -226,8 +226,8 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
   });
 
   it.each([
-    ['approaching', '期限が近いドキュメントはありません。'],
-    ['grace', '猶予期間中のドキュメントはありません。'],
+    ['approaching', '期限が近い文書はありません。'],
+    ['grace', '猶予期間中の文書はありません。'],
   ] as const)(
     '%s で該当が無いときは、その旨と解除の導線を出し、投稿を促す案内は出さない。',
     async (expiry, message) => {
@@ -252,7 +252,12 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
       expect(container.textContent).not.toContain(
         'アカウントに保存した文書が表示されます。',
       );
-      expect(container.textContent).not.toContain('ドキュメントを公開する');
+      // ヘッダーの「＋ 文書を公開」は残り、空の表示の投稿を促すリンクは出ない。
+      expect(
+        [...container.querySelectorAll('a[href="/"]')].map(
+          (link) => link.textContent,
+        ),
+      ).toEqual(['＋ 文書を公開']);
       await click(button('絞り込みを解除'));
       expect(window.location.search).toBe('?mine=1');
     },

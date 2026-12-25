@@ -148,7 +148,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
           type="button"
           onClick={handleOpen}
           className="group inline-flex items-center gap-1.5 text-xs text-fg-subtle transition-colors hover:text-neutral-300"
-          title="このドキュメントの規約違反を通報する"
+          title="この文書の規約違反を通報する"
         >
           <FlagIcon className="size-3.5 text-fg-subtle transition-colors group-hover:text-neutral-300" />
           規約違反を通報
@@ -175,7 +175,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                   id={REPORT_MODAL_TITLE_ID}
                   className="text-base font-semibold text-neutral-100"
                 >
-                  ドキュメントの通報
+                  文書の通報
                 </h2>
               </div>
               <button
@@ -204,7 +204,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <p className="text-xs text-neutral-400">
-                  利用規約に違反するコンテンツや不適切なドキュメントを発見された場合は通報してください。
+                  利用規約に違反するコンテンツや不適切な文書を発見された場合は通報してください。
                 </p>
 
                 <fieldset className="space-y-2">

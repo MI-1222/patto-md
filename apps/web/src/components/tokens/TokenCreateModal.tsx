@@ -27,15 +27,15 @@ const SCOPE_DESCRIPTIONS: Record<
 > = {
   'documents:read': {
     label: 'documents:read',
-    description: '所有ドキュメントの一覧取得および本文の読み取り。',
+    description: '所有する文書の一覧取得および本文の読み取り。',
   },
   'documents:write': {
     label: 'documents:write',
-    description: '新規ドキュメント作成・本文更新・画像アップロード。',
+    description: '新しい文書の作成・本文更新・画像アップロード。',
   },
   'documents:delete': {
     label: 'documents:delete',
-    description: '所有ドキュメントの完全削除。',
+    description: '所有する文書の完全削除。',
   },
 };
 

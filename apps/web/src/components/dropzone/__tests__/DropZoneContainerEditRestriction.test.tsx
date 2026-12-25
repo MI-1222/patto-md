@@ -89,7 +89,7 @@ describe('DropZoneContainer 公開を指定のフォルダに限るサイトの�
   /** 公開のボタンを返す。 */
   const findPublishButton = () =>
     Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
-      (button) => button.textContent?.includes('Web公開する'),
+      (button) => button.textContent?.includes('公開する'),
     );
 
   const renderContainer = async () => {

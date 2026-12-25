@@ -141,7 +141,7 @@ export function ManualTokenGate({
       </div>
 
       <p className="mt-4 text-sm leading-relaxed text-neutral-300">
-        このドキュメントを編集するには、編集権限（<code>edit</code> または{' '}
+        この文書を編集するには、編集権限（<code>edit</code> または{' '}
         <code>modify</code> トークン）が必要です。
         別のブラウザで公開した場合は、発行された管理URLからアクセスするか、トークンを手動で入力してください。
       </p>

@@ -118,7 +118,7 @@ export const TokenList: React.FC<TokenListProps> = ({
           パーソナルアクセストークンは未発行です。
         </h3>
         <p className="mt-1 max-w-md text-xs text-neutral-400">
-          CLIツールや外部スクリプト、AIエージェントからTurnstileボット認証なしでドキュメントを公開・更新するためのトークンを発行できます。
+          CLIツールや外部スクリプト、AIエージェントからTurnstileボット認証なしで文書を公開・更新するためのトークンを発行できます。
         </p>
       </div>
     );

@@ -272,7 +272,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     /** 検索欄に入力する。送信はしない。 */
     async function type(value: string) {
       const input = container.querySelector<HTMLInputElement>(
-        'input[aria-label="題名で検索"]',
+        'input[aria-label="タイトルで検索"]',
       );
       if (!input) throw new Error('検索欄が見つかりません。');
       const setter = Object.getOwnPropertyDescriptor(
@@ -357,7 +357,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await submit();
       const before = documentUrls().length;
 
-      await act(async () => button('題名「設計」の検索を解除').click());
+      await act(async () => button('タイトル「設計」の検索を解除').click());
       await act(async () => {
         await Promise.resolve();
       });
@@ -365,7 +365,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         expect.stringContaining('子 a'),
         expect.stringContaining('文書 d1'),
       ]);
-      expect(container.textContent).not.toContain('題名: 設計');
+      expect(container.textContent).not.toContain('タイトル: 設計');
       expect(documentUrls()).toHaveLength(before);
     });
 
@@ -407,7 +407,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         await Promise.resolve();
       });
       expect(contentRows()).toEqual([expect.stringContaining('文書 hitA')]);
-      expect(container.textContent).toContain('題名: 設計');
+      expect(container.textContent).toContain('タイトル: 設計');
     });
 
     it('タグの絞り込みと併用すると、両方の条件を付けて取得する。', async () => {

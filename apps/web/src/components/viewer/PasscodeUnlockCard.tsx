@@ -70,7 +70,7 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
           </h1>
 
           <p className="mt-2 text-xs leading-relaxed text-neutral-400">
-            このドキュメントはパスコードで保護されています。閲覧するにはパスコードを入力してください。
+            この文書はパスコードで保護されています。閲覧するにはパスコードを入力してください。
           </p>
         </div>
 
