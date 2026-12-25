@@ -1267,6 +1267,18 @@ describe('文書の行の選択 (`DocumentRow`)', () => {
     expect(target.classList.contains('pointer-coarse:size-11')).toBe(true);
   });
 
+  it('読み込み中の表示の明滅は、動きを減らす設定では止める。', async () => {
+    await act(async () => {
+      root.render(<DocumentListSkeleton rows={1} />);
+    });
+    const classes = Array.from(container.querySelectorAll('*')).flatMap(
+      (element) => Array.from(element.classList),
+    );
+
+    expect(classes).toContain('motion-safe:animate-pulse');
+    expect(classes).not.toContain('animate-pulse');
+  });
+
   it('行と読み込み中の表示は、先頭の列の幅をそろえる。', async () => {
     await act(async () => {
       root.render(

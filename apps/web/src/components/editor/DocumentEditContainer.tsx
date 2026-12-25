@@ -727,9 +727,16 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         <div className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-900/80 p-4">
           <div className="flex justify-between text-xs text-neutral-400">
             <span>{progressMessage}</span>
-            <span>{progressPercent}%</span>
+            <span aria-hidden="true">{progressPercent}%</span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-800">
+          <div
+            role="progressbar"
+            aria-label="更新の進捗"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPercent}
+            className="h-2 w-full overflow-hidden rounded-full bg-neutral-800"
+          >
             <div
               className="size-full origin-left bg-blue-500 transition-transform duration-300 ease-out"
               style={getProgressBarFillStyle(progressPercent)}

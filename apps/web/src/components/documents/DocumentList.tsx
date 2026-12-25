@@ -29,10 +29,10 @@ export const DocumentListSkeleton: FC<DocumentListSkeletonProps> = ({
         key={index}
         className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] gap-2 border-b border-line px-1 py-3 max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:px-3 pointer-coarse:grid-cols-[2.75rem_minmax(0,1fr)_auto]"
       >
-        <div className="size-4 animate-pulse justify-self-center rounded bg-surface-strong" />
-        <div className="h-4 w-3/5 animate-pulse rounded bg-surface-strong" />
-        <div className="size-7 animate-pulse rounded-lg bg-surface" />
-        <div className="col-start-2 h-3 w-2/5 animate-pulse rounded bg-surface" />
+        <div className="size-4 justify-self-center rounded bg-surface-strong motion-safe:animate-pulse" />
+        <div className="h-4 w-3/5 rounded bg-surface-strong motion-safe:animate-pulse" />
+        <div className="size-7 rounded-lg bg-surface motion-safe:animate-pulse" />
+        <div className="col-start-2 h-3 w-2/5 rounded bg-surface motion-safe:animate-pulse" />
       </div>
     ))}
   </div>

@@ -971,6 +971,13 @@ describe('DocumentEditContainer 保護文書の編集', () => {
       container.querySelectorAll<HTMLElement>('div'),
     ).find((element) => element.style.transform.startsWith('scaleX('));
     expect(progressFill).toBeDefined();
+    const bar = progressFill!.closest('[role="progressbar"]');
+    expect(bar?.getAttribute('aria-label')).toBe('更新の進捗');
+    expect(bar?.getAttribute('aria-valuemin')).toBe('0');
+    expect(bar?.getAttribute('aria-valuemax')).toBe('100');
+    expect(progressFill!.style.transform).toBe(
+      `scaleX(${Number(bar?.getAttribute('aria-valuenow')) / 100})`,
+    );
     expect(Array.from(progressFill!.classList)).toEqual(
       expect.arrayContaining([
         'transition-transform',

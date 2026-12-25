@@ -389,7 +389,14 @@ export function PublishForm({
                 {progressPercent}%
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-strong">
+            <div
+              role="progressbar"
+              aria-label="公開の進捗"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPercent}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-surface-strong"
+            >
               <div
                 className="size-full origin-left bg-focus transition-transform duration-300 ease-out"
                 style={getProgressBarFillStyle(progressPercent)}
