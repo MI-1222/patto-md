@@ -39,6 +39,30 @@ describe('CLI の実行 (run)', () => {
     expect(options?.tag).toBe('0x1F');
   });
 
+  it.each([
+    ['短い形', ['-t', '2026', '-p', '00001234']],
+    ['長い形', ['--title', '2026', '--passcode=00001234']],
+  ])(
+    '数値に読めるタイトルとパスコードを、%sでも書かれたとおりの文字列で渡す。',
+    async (_name, args) => {
+      await run(['node', 'patto-md', 'doc.md', ...args]);
+
+      const options = vi.mocked(runPublish).mock.calls[0][1];
+      expect(options?.title).toBe('2026');
+      expect(options?.passcode).toBe('00001234');
+    },
+  );
+
+  it.each(['-t', '-p'])(
+    '値の無い %s は、これまでどおり解析器のエラーにする。',
+    async (flag) => {
+      await expect(run(['node', 'patto-md', 'doc.md', flag])).rejects.toThrow(
+        'value is missing',
+      );
+      expect(runPublish).not.toHaveBeenCalled();
+    },
+  );
+
   it('他のオプションの値は、これまでどおり解析の結果を使う。', async () => {
     await run(['node', 'patto-md', 'publish', 'doc.md', '--title', 'メモ']);
 

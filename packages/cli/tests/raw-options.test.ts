@@ -127,10 +127,10 @@ describe('数値に変換された指定の復元(`restoreRawStringOptions`)', (
   });
 
   it('指定の無いオプションには触れない。', () => {
-    const { after } = parseAndRestore('a.md', '--title', '2026');
+    const { after } = parseAndRestore('a.md', '--expiration', '2026');
 
     expect('folder' in after).toBe(false);
     expect('tag' in after).toBe(false);
-    expect(after.title).toBe(2026);
+    expect(after.expiration).toBe(2026);
   });
 });

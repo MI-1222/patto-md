@@ -67,10 +67,19 @@ export function collectRawOptionValues(
 }
 
 /**
+ * 値の無い指定を、解析の結果の真偽値のまま残すオプション。
+ *
+ * 残すと、解析器が「値が無い」というエラーにする。空文字列に戻すと、`--title` は本文から抽出した
+ * タイトルで公開が進んでしまうためである。
+ */
+const KEEP_MISSING_VALUE: ReadonlySet<string> = new Set(['title', 'passcode']);
+
+/**
  * 引数の解析器が数値に変えた文字列のオプションを、書かれたとおりの文字列に戻す。
  *
  * `--tag 007` や `--folder 1e3` は、解析の結果では `7` や `1000` になる。
  * 投稿先の指定は、別の値になると別のフォルダやタグに化けるため、生の引数から読み直す。
+ * タイトルとパスコードも、数値のままでは文字列として扱えず、先頭の 0 も失われるため、同じように読み直す。
  * 繰り返した指定は配列、1 回だけの指定は文字列にする。
  *
  * @param options - 解析済みのオプション。値を書き換える。
@@ -83,8 +92,13 @@ export function restoreRawStringOptions(
   const raw = collectRawOptionValues(argv, {
     folder: ['--folder', '-f'],
     tag: ['--tag'],
+    title: ['--title', '-t'],
+    passcode: ['--passcode', '-p'],
   });
   for (const [name, values] of Object.entries(raw)) {
+    if (options[name] === true && KEEP_MISSING_VALUE.has(name)) {
+      continue;
+    }
     options[name] = values.length === 1 ? values[0] : values;
   }
 }
