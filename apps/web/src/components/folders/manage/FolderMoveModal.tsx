@@ -17,6 +17,7 @@ import {
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
 } from '../../ui/classes';
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
+import { CloseSvg } from '../../svg';
 
 /** フォルダの移動モーダルの `props` 定義。 */
 export interface FolderMoveModalProps {
@@ -166,9 +167,9 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="閉じる"
-            className="text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 

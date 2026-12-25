@@ -6,6 +6,7 @@ import {
   RenewIcon,
   TrashIcon,
 } from '../../svg/ActionIcons';
+import { CloseSvg } from '../../svg';
 
 /** 一括の操作のバーの `props` 定義。 */
 export interface BulkActionBarProps {
@@ -166,9 +167,9 @@ export const BulkActionBar: FC<BulkActionBarProps> = ({
             type="button"
             onClick={onDismissNotice}
             aria-label="案内を閉じる"
-            className="inline-flex shrink-0 items-center justify-center text-amber-300/70 hover:text-amber-200 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            className="-my-1 inline-flex shrink-0 items-center justify-center p-1 text-amber-300/70 hover:text-amber-200 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
-            ✕
+            <CloseSvg />
           </button>
         </p>
       )}

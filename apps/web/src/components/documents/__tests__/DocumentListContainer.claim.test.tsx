@@ -226,7 +226,11 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
     expect(findButton('すべてアカウントに保存')).toBeDefined();
 
     await act(async () => {
-      findButton('✕')!.click();
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="アカウント保存の結果を閉じる"]',
+        )!
+        .click();
     });
     expect(container.textContent).not.toContain(
       '文書のアカウント保存に失敗しました。',

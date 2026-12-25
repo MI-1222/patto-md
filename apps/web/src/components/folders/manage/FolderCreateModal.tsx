@@ -28,6 +28,7 @@ import {
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
 } from '../../ui/classes';
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
+import { CloseSvg } from '../../svg';
 
 /** フォルダの作成モーダルの `props` 定義。 */
 export interface FolderCreateModalProps {
@@ -167,9 +168,9 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="閉じる"
-            className="text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 

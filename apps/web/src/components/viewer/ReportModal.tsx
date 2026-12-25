@@ -20,6 +20,7 @@ import {
 } from '../../lib/ui/elementIds';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 import { useNativeDialog } from '../../lib/ui/useNativeDialog';
+import { CloseSvg } from '../svg';
 
 /** `ReportModal` コンポーネントのプロパティ定義。 */
 export interface ReportModalProps {
@@ -182,10 +183,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                 type="button"
                 onClick={handleClose}
                 disabled={isSubmitting}
-                className="rounded p-1 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-50"
+                className="rounded p-2 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-50"
                 aria-label="閉じる"
               >
-                ✕
+                <CloseSvg />
               </button>
             </div>
 

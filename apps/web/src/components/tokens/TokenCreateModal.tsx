@@ -9,6 +9,7 @@ import {
 } from '@patto-md/shared';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 import { ModalShell } from '../ui/ModalShell';
+import { CloseSvg } from '../svg';
 
 /** トークン新規発行モーダルの `props` 定義。 */
 export interface TokenCreateModalProps {
@@ -141,10 +142,10 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
             type="button"
             onClick={handleClose}
             disabled={isSubmitting}
-            className="text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
             aria-label="閉じる"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 

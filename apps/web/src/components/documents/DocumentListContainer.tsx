@@ -63,6 +63,7 @@ import {
   DocumentListEmptyState,
   NoSearchMatch,
 } from './DocumentListEmptyState';
+import { CloseSvg } from '../svg';
 
 /** 一括の操作のモーダルの種類と、対象の文書。 */
 type BulkAction =
@@ -554,9 +555,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               <button
                 type="button"
                 onClick={dismissClaimNotice}
-                className="text-neutral-400 transition-colors hover:text-neutral-200"
+                aria-label="アカウント保存の結果を閉じる"
+                className="-my-1 p-1 text-neutral-400 transition-colors hover:text-neutral-200"
               >
-                ✕
+                <CloseSvg />
               </button>
             </div>
           )}

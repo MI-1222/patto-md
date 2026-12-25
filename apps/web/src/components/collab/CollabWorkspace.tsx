@@ -53,7 +53,12 @@ import { InviteModal } from './InviteModal';
 import { LeaveConfirmModal } from './LeaveConfirmModal';
 import { useDebouncedTitleSync } from './useDebouncedTitleSync';
 import { useLeaveFlow } from './useLeaveFlow';
-import { PersonAddIcon, SaveIcon, SyncDisabledIcon } from '../svg';
+import {
+  PersonAddIcon,
+  SaveIcon,
+  SyncDisabledIcon,
+  ChevronRightIcon,
+} from '../svg';
 import { TurnstileWidget } from '../turnstile';
 import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { useCollabImageUpload } from './useCollabImageUpload';
@@ -205,9 +210,13 @@ export function CollabWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <a
           href={`/p/${documentId}`}
-          className="text-sm text-neutral-400 hover:text-neutral-200"
+          className="inline-flex items-center gap-1 text-sm text-neutral-400 hover:text-neutral-200"
         >
-          ← 文書のページへ戻る
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-3.5 rotate-180"
+          />
+          文書のページへ戻る
         </a>
         <div className="flex flex-wrap items-center gap-2">
           <StatusChipView chip={connectionChip} />

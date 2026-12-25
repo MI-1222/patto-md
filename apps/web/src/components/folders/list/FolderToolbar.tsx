@@ -6,6 +6,7 @@ import {
 } from '../../../lib/documents/tagFilter';
 import { TagFilterChips } from '../../tags/TagFilterChips';
 import { FilterIcon, SearchIcon } from '../../svg/ActionIcons';
+import { CloseSvg } from '../../svg';
 
 /** フォルダの中身のツールバーの `props` 定義。 */
 export interface FolderToolbarProps {
@@ -136,9 +137,10 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
             type="button"
             onClick={() => onSubmitSearch('')}
             aria-label={`タイトル「${searchQuery}」の検索を解除`}
-            className="max-w-full truncate rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+            className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
           >
-            タイトル: {searchQuery} ✕
+            <span className="truncate">タイトル: {searchQuery}</span>
+            <CloseSvg className="size-3 shrink-0" />
           </button>
         </div>
       )}

@@ -23,6 +23,7 @@ import {
   getDocumentTokens,
 } from '../../lib/storage/tokens';
 import { CollabWorkspace } from './CollabWorkspace';
+import { ChevronRightIcon } from '../svg';
 
 /** `CollabContainer` の `props`。 */
 export interface CollabContainerProps {
@@ -192,9 +193,10 @@ export function CollabContainer({
   const backLink = (
     <a
       href={`/p/${documentId}`}
-      className="block w-fit text-sm text-neutral-400 hover:text-neutral-200"
+      className="flex w-fit items-center gap-1 text-sm text-neutral-400 hover:text-neutral-200"
     >
-      ← 文書のページへ戻る
+      <ChevronRightIcon aria-hidden="true" className="size-3.5 rotate-180" />
+      文書のページへ戻る
     </a>
   );
 

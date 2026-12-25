@@ -167,9 +167,13 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
       });
     });
 
-    it('選んだタグは、チップの × で外せる。', async () => {
+    it('選んだタグは、チップの解除ボタンで外せる。', async () => {
       await renderModal({ chips: ['rust', 'go'], expression: '' });
-      await click(findButton('rust ✕'));
+      await click(
+        container.querySelector<HTMLButtonElement>(
+          'button[aria-label="rust を外す"]',
+        )!,
+      );
       await click(findButton('適用'));
       expect(onApply).toHaveBeenCalledWith({ chips: ['go'], expression: '' });
     });
@@ -181,7 +185,11 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
 
     it('絞り込み中は、選んだタグをすべて外しても適用でき、絞り込みを解除する。', async () => {
       await renderModal({ chips: ['rust'], expression: '' });
-      await click(findButton('rust ✕'));
+      await click(
+        container.querySelector<HTMLButtonElement>(
+          'button[aria-label="rust を外す"]',
+        )!,
+      );
       expect(findButton('適用').disabled).toBe(false);
       await click(findButton('適用'));
       expect(onApply).toHaveBeenCalledWith(EMPTY_TAG_FILTER);
@@ -338,7 +346,11 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
       await click(findButton('式で絞り込む'));
       await click(findButton('選んで絞り込む'));
       await click(findCandidate('astro'));
-      await click(findButton('rust ✕'));
+      await click(
+        container.querySelector<HTMLButtonElement>(
+          'button[aria-label="rust を外す"]',
+        )!,
+      );
       await click(findButton('式で絞り込む'));
       const input = container.querySelector(
         '#tag-filter-expression',
@@ -436,9 +448,13 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
       expect(onApply).not.toHaveBeenCalled();
     });
 
-    it('✕ ボタンと、背景の押下から始まったクリックで閉じる。', async () => {
+    it('閉じるボタンと、背景の押下から始まったクリックで閉じる。', async () => {
       await renderModal();
-      await click(findButton('✕'));
+      await click(
+        container.querySelector<HTMLButtonElement>(
+          'button[aria-label="閉じる"]',
+        )!,
+      );
       expect(onClose).toHaveBeenCalledTimes(1);
 
       onClose.mockClear();

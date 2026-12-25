@@ -7,6 +7,7 @@ import { PublishDestinationFields } from '../destination/PublishDestinationField
 import { usePublishDestination } from '../destination/usePublishDestination';
 import { ModalShell } from '../ui/ModalShell';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
+import { CloseSvg } from '../svg';
 
 /** 整理の対象の文書。 */
 export interface OrganizeTargetDocument {
@@ -128,9 +129,9 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="閉じる"
-            className="text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 

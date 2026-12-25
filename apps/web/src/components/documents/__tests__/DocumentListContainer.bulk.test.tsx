@@ -649,9 +649,21 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
         'pointer-coarse:min-h-11',
         'pointer-coarse:min-w-11',
       ]) {
-        expect(buttonByText('✕')!.classList.contains(name)).toBe(true);
+        expect(
+          container
+            .querySelector<HTMLButtonElement>(
+              'button[aria-label="案内を閉じる"]',
+            )!
+            .classList.contains(name),
+        ).toBe(true);
       }
-      await act(async () => buttonByText('✕')!.click());
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="案内を閉じる"]',
+          )!
+          .click(),
+      );
       expect(container.querySelector('[role="alert"]')).toBeNull();
     });
   });

@@ -160,7 +160,9 @@ describe('文書の操作のモーダルの外枠 (`DocumentActionModal`)', () =
 
   it('Tab は、最後の要素から最初の要素へ、Shift+Tab は、最初の要素から最後の要素へ巡回する。', async () => {
     await renderModal();
-    const closeButton = button('✕');
+    const closeButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="閉じる"]',
+    )!;
     const submitButton = button('実行する');
 
     submitButton.focus();
@@ -192,7 +194,11 @@ describe('文書の操作のモーダルの外枠 (`DocumentActionModal`)', () =
     const event = await pressTab();
 
     expect(event.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(button('✕'));
+    expect(document.activeElement).toBe(
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="閉じる"]',
+      )!,
+    );
   });
 
   it('送信中で操作できる要素が無いときも、フォーカスをモーダルの外へ出さない。', async () => {
@@ -295,7 +301,7 @@ describe('文書の操作のモーダルの外枠 (`DocumentActionModal`)', () =
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('送信中は、Escape、背景、✕、キャンセル、確定のすべてを無効にする。', async () => {
+  it('送信中は、Escape、背景、閉じる、キャンセル、確定のすべてを無効にする。', async () => {
     await renderModal({ isBusy: true });
     const backdrop = dialog() as HTMLElement;
 
@@ -306,7 +312,10 @@ describe('文書の操作のモーダルの外枠 (`DocumentActionModal`)', () =
     });
 
     expect(onClose).not.toHaveBeenCalled();
-    expect(button('✕').disabled).toBe(true);
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!
+        .disabled,
+    ).toBe(true);
     expect(button('キャンセル').disabled).toBe(true);
     expect(button('実行しています...').disabled).toBe(true);
   });

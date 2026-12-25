@@ -395,7 +395,10 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     });
     await clickBackdrop();
     expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(button('✕').disabled).toBe(true);
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!
+        .disabled,
+    ).toBe(true);
   });
 
   it('移動に失敗すると、理由を出し、移動先を保って、もう一度実行できる。', async () => {

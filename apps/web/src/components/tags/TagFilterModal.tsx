@@ -38,6 +38,7 @@ import {
 import { useNativeDialog } from '../../lib/ui/useNativeDialog';
 import { Tabs } from '../ui/Tabs';
 import { TagRemovalConfirm } from './TagRemovalConfirm';
+import { CloseSvg } from '../svg';
 
 /** タグの絞り込みのモーダルの `props` 定義。 */
 export interface TagFilterModalProps {
@@ -240,10 +241,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
             type="button"
             onClick={() => dialogRef.current?.close()}
             disabled={isRemoving}
-            className="pb-3 text-neutral-400 hover:text-neutral-200 disabled:opacity-40"
+            className="px-1 pt-1 pb-4 text-neutral-400 hover:text-neutral-200 disabled:opacity-40"
             aria-label="閉じる"
           >
-            ✕
+            <CloseSvg />
           </button>
         </div>
 
@@ -293,9 +294,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                           dispatch({ type: 'chipToggled', tag: chip })
                         }
                         aria-label={`${chip} を外す`}
-                        className="rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+                        className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
                       >
-                        {chip} ✕
+                        {chip}
+                        <CloseSvg className="size-3 shrink-0" />
                       </button>
                     </li>
                   ))}

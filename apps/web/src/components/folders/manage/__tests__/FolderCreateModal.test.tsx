@@ -329,7 +329,10 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
       backdrop.click();
     });
     expect(props.onClose).not.toHaveBeenCalled();
-    expect(button('✕').disabled).toBe(true);
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!
+        .disabled,
+    ).toBe(true);
   });
 
   it('一覧を取得できなくても、最上位になら作れる。', async () => {

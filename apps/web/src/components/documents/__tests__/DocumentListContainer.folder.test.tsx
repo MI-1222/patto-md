@@ -300,7 +300,7 @@ describe('自分の文書のフォルダでの絞り込み(`DocumentListContaine
     );
   });
 
-  it('チップの ✕ と「すべての自分の文書」で、フォルダの絞り込みを外す。', async () => {
+  it('チップの解除ボタンと「すべての自分の文書」で、フォルダの絞り込みを外す。', async () => {
     await renderList();
     await click(folderButton('その他'));
     await click(button('フォルダの絞り込みを解除'));
