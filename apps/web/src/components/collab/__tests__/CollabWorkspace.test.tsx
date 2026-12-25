@@ -15,6 +15,9 @@ import { createCollabUser } from '../../../lib/collab/identity';
 import { uploadCollabImages } from '../../../lib/collab/imageUpload';
 import { encodeAwarenessMessage } from '../../../lib/collab/messages';
 import { CollabWorkspace } from '../CollabWorkspace';
+// 本文の入力欄は `React.lazy` で読み込まれる。読み込みの時間は実行環境で大きく変わるため、
+// テストの前に済ませて、`settle` の固定の待ちに含めない。
+import '../CollabEditor';
 
 vi.mock('../../../lib/collab/imageUpload', async (importOriginal) => {
   const actual =
