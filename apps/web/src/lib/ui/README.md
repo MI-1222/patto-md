@@ -15,6 +15,7 @@
 | `useMediaQuery.ts`        | メディアクエリの一致の購読                             |
 | `useNativeDialog.ts`      | ネイティブの `<dialog>` をモーダルとして開くフック     |
 | `modalFocus.ts`           | 自前のモーダルのフォーカスの閉じ込めと復帰             |
+| `scrollLock.ts`           | モーダルを開いている間の、背後のスクロールの停止       |
 | `tabKeys.ts`              | タブのキー操作の移動先                                 |
 | `useMarkdownPreview.ts`   | Markdown のプレビューの変換と、図と数式の描画          |
 | `printEvents.ts`          | 印刷の前後の通知の登録                                 |
