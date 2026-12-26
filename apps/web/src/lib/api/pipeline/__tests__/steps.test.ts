@@ -596,6 +596,30 @@ describe('公開と更新に共通の工程(src/lib/api/pipeline/steps.ts)', () 
       );
     });
 
+    it('1 件のアップロードが失敗した後は、残りが完了しても進捗を通知しない。', async () => {
+      let finishRemaining!: () => void;
+      vi.mocked(uploadToR2).mockImplementation((url) =>
+        String(url).endsWith('a.png')
+          ? Promise.reject(new Error('アップロード失敗'))
+          : new Promise<void>((resolve) => {
+              finishRemaining = resolve;
+            }),
+      );
+      const events: PipelineProgressInfo[] = [];
+
+      await expect(
+        signAndUpload({
+          ...(await buildParams()),
+          onProgress: (progress) => events.push(progress),
+        }),
+      ).rejects.toThrow('アップロード失敗');
+      const eventsAtFailure = [...events];
+      finishRemaining();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(events).toEqual(eventsAtFailure);
+    });
+
     it('署名の発行が失敗した場合は、アップロードせずにその例外を送出。', async () => {
       vi.mocked(requestUploadSign).mockRejectedValue(new Error('署名失敗'));
 
