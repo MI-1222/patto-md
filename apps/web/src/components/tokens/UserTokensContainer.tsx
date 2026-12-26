@@ -14,6 +14,9 @@ import {
 } from '../../lib/api';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
 import { isUnauthorizedError } from '../../lib/api/errors';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
+import { Button } from '../ui/Button';
+import { buttonClass } from '../ui/classes';
 import { TokenCreateModal } from './TokenCreateModal';
 import { TokenList } from './TokenList';
 import { TokenLoginPrompt } from './TokenLoginPrompt';
@@ -27,7 +30,13 @@ export interface UserTokensContainerProps {
   apiBaseUrl?: string;
   /** 呼び出し側が取得済みの認証中ユーザー(任意)。 */
   initialUser?: AuthUser | null;
+  /** 最初の読み込みが、成否を問わず終わった後に呼ぶ。描画をまたいで同じ関数を渡す。 */
+  onSettled?: () => void;
 }
+
+/** セッションが切れた場合の文言。 */
+const SESSION_EXPIRED_MESSAGE =
+  'セッションの有効期限が切れました。再度ログインしてください。';
 
 /**
  * パーソナルアクセストークン(PAT)の管理を行うメインReact Islandコンポーネント。
@@ -37,6 +46,7 @@ export interface UserTokensContainerProps {
 export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
   apiBaseUrl = getApiBaseUrl(),
   initialUser,
+  onSettled,
 }) => {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(
     initialUser ?? null,
@@ -64,6 +74,11 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
     null,
   );
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const loginLinkRef = useRef<HTMLAnchorElement>(null);
+  const requestFocus = useFocusRequest();
 
   /**
    * トークン一覧を API から取得する。
@@ -98,9 +113,7 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
       if (isAuthError) {
         setIsSessionExpired(true);
-        setErrorMessage(
-          'セッションの有効期限が切れました。再度ログインしてください。',
-        );
+        setErrorMessage(SESSION_EXPIRED_MESSAGE);
       } else {
         setErrorMessage(
           error instanceof Error
@@ -117,6 +130,12 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
   useEffect(() => {
     loadTokens();
   }, [loadTokens]);
+
+  useEffect(() => {
+    if (isSettled) {
+      onSettled?.();
+    }
+  }, [isSettled, onSettled]);
 
   /**
    * 新規トークン発行ハンドラー。
@@ -135,42 +154,46 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
         lastUsedAt: null,
         createdAt: newPat.createdAt,
       };
-      setTokens((prev) => [newItem, ...prev]);
+      if (hasTokenList) {
+        setTokens((prev) => [newItem, ...prev]);
+      } else {
+        // 一覧が無いまま 1 件だけを足すと、ほかのトークンが無いように見えるため、取り直す。
+        void loadTokens();
+      }
 
       setIsCreateOpen(false);
       setCreatedToken(newPat);
     } catch (error) {
-      const isAuthError = isUnauthorizedError(error);
-      if (isAuthError) {
+      if (isUnauthorizedError(error)) {
+        // モーダルを閉じた後も、発行できない理由と再ログインを欄に残す。
         setIsSessionExpired(true);
+        setErrorMessage(SESSION_EXPIRED_MESSAGE);
       }
       throw error;
     }
   };
 
-  /** トークン失効ハンドラー。 */
+  /**
+   * トークン失効ハンドラー。
+   *
+   * 失敗は例外で返し、`TokenList` が対象の行に理由を出す。セッション切れの案内だけは、この欄に出す。
+   */
   const handleDeleteToken = async (tokenId: string) => {
     setIsDeletingId(tokenId);
+    // 文言を消すときは、セッション切れの状態も戻す。理由を示さないまま発行のボタンが無効になるのを避ける。
     setErrorMessage(null);
+    setIsSessionExpired(false);
 
     try {
       await deleteUserToken(tokenId, apiBaseUrl);
       setTokens((prev) => prev.filter((t) => t.id !== tokenId));
     } catch (error) {
       console.error('トークン失効エラー。', error);
-      const isAuthError = isUnauthorizedError(error);
-      if (isAuthError) {
+      if (isUnauthorizedError(error)) {
         setIsSessionExpired(true);
-        setErrorMessage(
-          'セッションの有効期限が切れました。再度ログインしてください。',
-        );
-      } else {
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : 'トークンの失効に失敗しました。',
-        );
+        setErrorMessage(SESSION_EXPIRED_MESSAGE);
       }
+      throw error;
     } finally {
       setIsDeletingId(null);
     }
@@ -191,7 +214,11 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-neutral-100 sm:text-xl">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-lg font-bold tracking-tight text-heading outline-none sm:text-xl"
+          >
             APIトークン設定 (PAT)
           </h2>
           <p className="mt-1 text-xs text-neutral-400">
@@ -199,42 +226,47 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
+        <Button
+          ref={createButtonRef}
+          variant="primary"
           onClick={() => setIsCreateOpen(true)}
           disabled={isLoading || isSessionExpired || !currentUser}
-          className="inline-flex items-center justify-center self-start rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
+          className="self-start"
         >
           ＋ 新規トークンを発行
-        </button>
+        </Button>
       </div>
 
       {errorMessage && (
-        <div className="flex flex-col gap-2 rounded-xl border border-danger/40 bg-danger/10 p-4 text-xs text-red-300 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2 rounded-surface border border-danger/40 bg-danger/10 p-4 text-xs text-danger sm:flex-row sm:items-center sm:justify-between"
+        >
           <span>{errorMessage}</span>
-          <div className="flex items-center gap-2">
-            {isSessionExpired && currentUser ? (
-              <a
-                // 別のアカウントに切り替わらないように、ログイン中だった認証の提供元へ向かう。
-                href={buildOAuthLoginUrl(
-                  apiBaseUrl,
-                  currentUser.provider,
-                  returnToUrl,
-                )}
-                className="rounded bg-red-500/20 px-3 py-1 font-semibold text-red-200 transition-colors hover:bg-red-500/30"
-              >
-                再ログイン
-              </a>
-            ) : (
-              <button
-                type="button"
-                onClick={loadTokens}
-                className="rounded bg-red-500/20 px-3 py-1 transition-colors hover:bg-red-500/30"
-              >
-                再試行
-              </button>
-            )}
-          </div>
+          {isSessionExpired && currentUser ? (
+            <a
+              ref={loginLinkRef}
+              // 別のアカウントに切り替わらないように、ログイン中だった認証の提供元へ向かう。
+              href={buildOAuthLoginUrl(
+                apiBaseUrl,
+                currentUser.provider,
+                returnToUrl,
+              )}
+              className={buttonClass('secondary')}
+            >
+              再ログイン
+            </a>
+          ) : (
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                await loadTokens();
+                requestFocus(() => headingRef.current);
+              }}
+            >
+              再試行
+            </Button>
+          )}
         </div>
       )}
 
@@ -245,13 +277,16 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
             トークン一覧を読み込み中...
           </p>
         </div>
-      ) : currentUser ? (
+      ) : !currentUser ? null : hasTokenList ? (
         <TokenList
           tokens={tokens}
           onDeleteToken={handleDeleteToken}
           isDeletingId={isDeletingId}
+          headingRef={headingRef}
         />
-      ) : null}
+      ) : (
+        <p className="text-xs text-fg-subtle">一覧を表示できません。</p>
+      )}
 
       {/*
         トークンが無いうちは手順を最後まで進めないため閉じておき、発行のボタンを目立たせる。
@@ -266,14 +301,21 @@ export const UserTokensContainer: React.FC<UserTokensContainerProps> = ({
 
       <TokenCreateModal
         isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
+        onClose={() => {
+          setIsCreateOpen(false);
+          // ログインが切れた後は、戻り先の発行のボタンが無効のため、再ログインへ移す。
+          requestFocus(() => loginLinkRef.current);
+        }}
         onCreateToken={handleCreateToken}
       />
 
       {createdToken && (
         <TokenRevealModal
           token={createdToken}
-          onClose={() => setCreatedToken(null)}
+          onClose={() => {
+            setCreatedToken(null);
+            requestFocus(() => createButtonRef.current);
+          }}
         />
       )}
     </div>

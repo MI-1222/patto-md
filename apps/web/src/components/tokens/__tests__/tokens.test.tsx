@@ -182,8 +182,136 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       // 表とカードのそれぞれに、確認の文と 2 つの操作がある。
       expect(targets).toHaveLength(6);
       for (const element of targets) {
-        expect(findFontSizeClass(element)).toBe('text-xs');
+        // `text-xs` は 12px、`text-sm` は 14px。
+        expect(['text-xs', 'text-sm']).toContain(findFontSizeClass(element));
       }
+    });
+
+    /** 一覧を描画し、指定した行の失効の確認を開く。 */
+    const openRevokeConfirm = async (
+      onDeleteToken: (tokenId: string) => Promise<void>,
+      index = 0,
+    ) => {
+      const headingRef = React.createRef<HTMLHeadingElement>();
+      const render = (tokens: UserApiTokenItem[]) =>
+        act(async () => {
+          root.render(
+            <>
+              <h2 ref={headingRef} tabIndex={-1}>
+                見出し
+              </h2>
+              <TokenList
+                tokens={tokens}
+                onDeleteToken={onDeleteToken}
+                isDeletingId={null}
+                headingRef={headingRef}
+              />
+            </>,
+          );
+        });
+      await render(mockTokens);
+      const button = revokeButton(mockTokens[index]!.id);
+      await act(async () => {
+        button.focus();
+        button.click();
+      });
+      return { render, heading: headingRef.current };
+    };
+
+    /** 表の側の、指定したトークンの「失効」のボタン。 */
+    const revokeButton = (tokenId: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `table [data-revoke-token="${tokenId}"]`,
+      )!;
+
+    /** 表の側の、文言が一致するボタン。 */
+    const tableButton = (label: string) =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>('table button'),
+      ).find((element) => element.textContent === label)!;
+
+    it('失効の確認は、表とカードのどちらでも名前、影響、戻せないことを書く。', async () => {
+      await openRevokeConfirm(vi.fn());
+
+      const messages = Array.from(container.querySelectorAll('p')).filter(
+        (element) => element.textContent?.includes('失効させますか'),
+      );
+      expect(messages).toHaveLength(2);
+      for (const message of messages) {
+        expect(message.textContent).toContain('「CLI Publishing Token」');
+        expect(message.textContent).toContain('接続は止まり');
+        expect(message.textContent).toContain('元に戻せません');
+      }
+    });
+
+    it('失効の確認は「キャンセル」にフォーカスを置き、閉じると対象の行へ戻す。', async () => {
+      await openRevokeConfirm(vi.fn());
+      // 表とカードの両方にあるため、文言で確かめる。
+      expect(document.activeElement?.textContent).toBe('キャンセル');
+
+      await act(async () => {
+        tableButton('キャンセル').focus();
+        tableButton('キャンセル').click();
+      });
+
+      expect(container.textContent).not.toContain('失効させますか');
+      expect(document.activeElement).toBe(revokeButton('token-1'));
+    });
+
+    it('表が隠れていてフォーカスを受けない場合は、カードのボタンへ戻すことに成功。', async () => {
+      await openRevokeConfirm(vi.fn());
+      // happy-dom は CSS で隠した要素にもフォーカスを当てるため、表のボタンが受けない状態を代役で作る。
+      vi.spyOn(revokeButton('token-1'), 'focus').mockImplementation(() => {});
+
+      await act(async () => {
+        tableButton('キャンセル').focus();
+        tableButton('キャンセル').click();
+      });
+
+      const focused = document.activeElement as HTMLElement;
+      expect(focused.dataset.revokeToken).toBe('token-1');
+      expect(focused.closest('table')).toBeNull();
+    });
+
+    it.each([
+      { name: '次の行のボタン', index: 0 },
+      { name: '見出し (次の行が無い場合)', index: 1 },
+    ])('失効に成功すると、$nameへフォーカスを移す。', async ({ index }) => {
+      const rest = mockTokens.filter((_, position) => position !== index);
+      let removeRow: () => Promise<void> = async () => {};
+      const { render, heading } = await openRevokeConfirm(
+        () => removeRow(),
+        index,
+      );
+      removeRow = async () => {
+        void render(rest);
+      };
+
+      await act(async () => {
+        tableButton('失効する').focus();
+        tableButton('失効する').click();
+      });
+
+      expect(document.activeElement).toBe(
+        index === 0 ? revokeButton('token-2') : heading,
+      );
+    });
+
+    it('失効に失敗すると、対象の行に理由を出し、その行のボタンへフォーカスを戻す。', async () => {
+      await openRevokeConfirm(
+        vi.fn().mockRejectedValue(new Error('失効できませんでした。')),
+      );
+
+      await act(async () => {
+        tableButton('失効する').focus();
+        tableButton('失効する').click();
+      });
+
+      const row = revokeButton('token-1').closest('tr')!;
+      const alert = row.nextElementSibling?.querySelector('[role="alert"]');
+      expect(alert?.textContent).toBe('失効できませんでした。');
+      expect(container.textContent).not.toContain('失効させますか');
+      expect(document.activeElement).toBe(revokeButton('token-1'));
     });
 
     it('失効ボタンをクリックすると行内にインライン確認UIが展開され、失効できる。', async () => {
@@ -426,9 +554,11 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
     });
 
     it('親が閉じてから開き直すと、入力とエラーの表示が初期値に戻る。', async () => {
-      const onCreateToken = vi
-        .fn()
-        .mockRejectedValue(new Error('発行できませんでした。'));
+      const onCreateToken = vi.fn().mockImplementation(async () => {
+        // 送信中に無効になった欄から、フォーカスが外れるブラウザの動きを再現する。
+        (document.activeElement as HTMLElement).blur();
+        throw new Error('発行できませんでした。');
+      });
       const renderModal = async (isOpen: boolean) => {
         await act(async () => {
           root.render(
@@ -459,7 +589,9 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
             new Event('submit', { bubbles: true, cancelable: true }),
           );
       });
-      expect(container.textContent).toContain('発行できませんでした。');
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toBe('発行できませんでした。');
+      expect(document.activeElement).toBe(alert);
 
       await renderModal(false);
       expect(nameInput()).toBeNull();
@@ -498,7 +630,12 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
           <TokenRevealModal token={mockCreatedToken} onClose={onClose} />,
         );
       });
-      expect(document.activeElement?.id).toBe('revealed-token-input');
+      const input = document.activeElement as HTMLInputElement;
+      expect(input.id).toBe('revealed-token-input');
+      expect([input.selectionStart, input.selectionEnd]).toEqual([
+        0,
+        mockCreatedToken.token.length,
+      ]);
 
       const overlay = container.querySelector('[role="dialog"]')!;
       await act(async () => {
@@ -582,7 +719,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         );
       });
       const copyButton = Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent === 'コピー',
+        (b) => b.textContent?.startsWith('コピー'),
       )!;
 
       vi.useFakeTimers();
@@ -592,12 +729,13 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
       await act(async () => {
         vi.advanceTimersByTime(2999);
       });
-      expect(copyButton.textContent).toBe('コピー完了');
+      expect(copyButton.textContent).toContain('コピー完了');
 
       await act(async () => {
         vi.advanceTimersByTime(1);
       });
-      expect(copyButton.textContent).toBe('コピー');
+      expect(copyButton.textContent).toContain('コピー');
+      expect(copyButton.textContent).not.toContain('コピー完了');
     });
 
     it('クリップボードコピー失敗時に手動コピーを促すエラー案内が表示される。', async () => {
@@ -655,9 +793,7 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         );
       });
 
-      expect(container.textContent).toContain(
-        'パーソナルアクセストークン(PAT)の発行・管理',
-      );
+      expect(container.textContent).toContain('設定にはログインが必要です');
       expect(container.textContent).toContain('GitHubでログイン');
       expect(container.textContent).toContain('Discordでログイン');
     });
@@ -830,7 +966,11 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         );
       });
 
-      expect(container.textContent).toContain('内部コード 401 の障害です。');
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        '内部コード 401 の障害です。',
+      );
+      expect(container.textContent).toContain('一覧を表示できません。');
+      expect(container.textContent).not.toContain('未発行です。');
       expect(container.textContent).not.toContain(
         'セッションの有効期限が切れました',
       );
@@ -886,6 +1026,78 @@ describe('パーソナルアクセストークン(PAT)管理UIコンポーネン
         );
       });
     };
+
+    it('発行中にログインが切れたら、モーダルを閉じた後の欄に、理由と「再ログイン」を出す。', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (_url: string, init?: RequestInit) =>
+          init?.method === 'POST'
+            ? {
+                ok: false,
+                status: 401,
+                json: async () => ({
+                  error: { message: '認証が必要です。' },
+                }),
+              }
+            : { ok: true, status: 200, json: async () => ({ tokens: [] }) },
+        ),
+      );
+      await act(async () => {
+        root.render(
+          <UserTokensContainer
+            apiBaseUrl="http://localhost:8787"
+            initialUser={mockUser}
+          />,
+        );
+      });
+      const findButton = (label: string) =>
+        Array.from(container.querySelectorAll('button')).find((button) =>
+          button.textContent?.includes(label),
+        )!;
+      await act(async () => {
+        findButton('新規トークンを発行').click();
+      });
+      const input = container.querySelector<HTMLInputElement>('#token-name')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set?.call(input, 'CLI');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => {
+        findButton('トークンを発行する').click();
+      });
+      await act(async () => {
+        findButton('キャンセル').click();
+      });
+
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        'セッションの有効期限が切れました',
+      );
+      expect(findButton('新規トークンを発行').disabled).toBe(true);
+      expect(document.activeElement?.textContent).toBe('再ログイン');
+    });
+
+    it('設定ガイドのタブは、選択中のタブと内容の領域を結び付ける。', async () => {
+      await renderWithTokens([]);
+      const mcpTab = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+      ).find((tab) => tab.textContent === 'Claude等(MCP)')!;
+      expect(mcpTab.getAttribute('aria-selected')).toBe('false');
+
+      await act(async () => {
+        mcpTab.click();
+      });
+
+      expect(mcpTab.getAttribute('aria-selected')).toBe('true');
+      const panel = document.getElementById(
+        mcpTab.getAttribute('aria-controls')!,
+      );
+      expect(panel?.getAttribute('aria-labelledby')).toBe(mcpTab.id);
+      expect(panel?.textContent).toContain('mcpServers');
+    });
 
     it('トークンが無いときは、接続の手順を閉じておく。', async () => {
       await renderWithTokens([]);

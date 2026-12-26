@@ -61,9 +61,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
     });
 
     expect(container.querySelector('h1')?.textContent).toBe('設定');
-    expect(container.textContent).toContain(
-      'パーソナルアクセストークン(PAT)の発行・管理',
-    );
+    expect(container.textContent).toContain('設定にはログインが必要です');
     expect(container.textContent).not.toContain('作成・投稿したドキュメント');
     expect(container.textContent).not.toContain('マイドキュメント');
   });
@@ -303,7 +301,7 @@ describe('MyPageContainer 画面コンテナの動作検証', () => {
       root.render(<MyPageContainer apiBaseUrl="http://localhost:8787" />);
     });
 
-    expect(headings()).toEqual(['パーソナルアクセストークン(PAT)の発行・管理']);
+    expect(headings()).toEqual(['設定にはログインが必要です']);
     const login = Array.from(container.querySelectorAll('a')).find(
       (a) => a.textContent === 'GitHubでログイン',
     );
