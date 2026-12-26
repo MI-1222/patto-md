@@ -6,17 +6,25 @@
  * @module
  */
 
+/**
+ * 押せる範囲の高さ。640px 未満とタッチ端末で 44px 以上にする。
+ *
+ * `Button` と `TextInput` には含まれる。`Button` に置き換えない小さなボタン、リンク、一覧の行に足す。
+ * 高さが効くよう、`inline` の要素には `inline-flex items-center` も付ける。
+ */
+export const TOUCH_TARGET_CLASS = 'max-sm:min-h-11 pointer-coarse:min-h-11';
+
 /** フォルダの作成と設定の入力欄。 */
 export const FOLDER_FORM_INPUT_CLASS =
-  'mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none';
+  'mt-1.5 w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-fg outline-focus placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 max-sm:min-h-11 pointer-coarse:min-h-11';
 
 /** フォームの確定のボタン。 */
 export const FOLDER_FORM_PRIMARY_BUTTON_CLASS =
-  'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50';
+  'rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11';
 
 /** フォームの取り消しのボタン。 */
 export const FOLDER_FORM_SECONDARY_BUTTON_CLASS =
-  'rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-50';
+  'rounded-control border border-line-strong px-4 py-2 text-sm text-fg hover:bg-surface-strong disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11';
 
 /** 共通のボタンの種類。 */
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'text';
