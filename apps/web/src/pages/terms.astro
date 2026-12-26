@@ -3,6 +3,7 @@
  * 利用規約のページ。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { VIEWER_WIDTH_CLASS } from '../lib/viewer/viewerLayout';
 
 /** 静的な HTML にする。 */
 export const prerender = true;
@@ -11,9 +12,9 @@ export const prerender = true;
 <BaseLayout title="利用規約 - patto-md" description="patto-mdの利用規約です。">
   <!-- 和文の途中の改行は画面で空白になるため、本文は整形の対象外にする。 -->
   <!-- prettier-ignore -->
-  <article class="markdown-typography prose mx-auto max-w-3xl px-4 py-12 prose-invert sm:px-6">
+  <article class:list={['markdown-typography prose mx-auto px-4 py-12 prose-invert sm:px-6', VIEWER_WIDTH_CLASS]}>
     <h1>利用規約</h1>
-    <p class="text-sm text-neutral-400">制定日: 2026年12月26日</p>
+    <p class="text-sm text-fg-muted">制定日: 2026年12月26日</p>
     <p>patto-md (以下「本サービス」) は、個人が無料で運営するベータ版のサービスです。本サービスを利用した場合は、本規約に同意したものとみなします。</p>
 
     <h2>禁止事項</h2>

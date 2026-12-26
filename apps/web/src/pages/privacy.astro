@@ -5,6 +5,7 @@
  * 保存する情報、外部のサービス、削除の動作を変える場合は、この本文も直す。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { VIEWER_WIDTH_CLASS } from '../lib/viewer/viewerLayout';
 import { CONTACT_FORM_URL } from '../components/common/contact';
 
 /** 静的な HTML にする。 */
@@ -17,9 +18,9 @@ export const prerender = true;
 >
   <!-- 和文の途中の改行は画面で空白になるため、本文は整形の対象外にする。 -->
   <!-- prettier-ignore -->
-  <article class="markdown-typography prose mx-auto max-w-3xl px-4 py-12 prose-invert sm:px-6">
+  <article class:list={['markdown-typography prose mx-auto px-4 py-12 prose-invert sm:px-6', VIEWER_WIDTH_CLASS]}>
     <h1>情報の取り扱い</h1>
-    <p class="text-sm text-neutral-400">制定日: 2026年12月26日</p>
+    <p class="text-sm text-fg-muted">制定日: 2026年12月26日</p>
 
     <h2>取得する情報</h2>
     <ul>
