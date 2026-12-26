@@ -86,9 +86,16 @@ export interface UseDocumentPublishReturn {
 /**
  * Direct Uploadおよびドキュメントのコミット処理を統合管理するカスタムフック。
  *
+ * 公開の要求の送信中と、選んだファイルを公開する前は、ページを離れるときに確認を出す。
+ * ファイルと公開の設定はメモリにだけ持ち、移動すると失われるためである。
+ *
+ * @param options - 画面の状態。
+ * @param options.hasSelectedFiles - 公開の対象のファイルを選んでいるか。省くと `false`。
  * @returns 公開状態および制御関数群。
  */
-export function useDocumentPublish(): UseDocumentPublishReturn {
+export function useDocumentPublish({
+  hasSelectedFiles = false,
+}: { hasSelectedFiles?: boolean } = {}): UseDocumentPublishReturn {
   const [status, setStatus] = useState<PublishStatus>('idle');
   const [progressMessage, setProgressMessage] = useState<string>('');
   const [progressPercent, setProgressPercent] = useState<number>(0);
@@ -104,10 +111,12 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
   // 成功の後も遷移を待つ間は操作を受け付けず、同じ文書を重ねて公開できないようにする。
   const isPublishing = isSending || status === 'completed';
 
-  /** 公開の成功後は、遷移の前に偽にして、離脱の確認を出さない。 */
-  const isSendingRef = useLatest(isSending);
+  /** ページを離れるときに確認を出すか。公開の成功後は、遷移の前に偽にする。 */
+  const shouldWarnOnLeaveRef = useLatest(
+    isSending || (hasSelectedFiles && status !== 'completed'),
+  );
 
-  useBeforeUnloadGuard(() => isSendingRef.current);
+  useBeforeUnloadGuard(() => shouldWarnOnLeaveRef.current);
 
   const resetPublishState = useCallback(() => {
     setStatus('idle');
@@ -146,7 +155,7 @@ export function useDocumentPublish(): UseDocumentPublishReturn {
           },
         });
 
-        isSendingRef.current = false;
+        shouldWarnOnLeaveRef.current = false;
         setStatus('completed');
         setProgressPercent(100);
         setProgressMessage('文書の公開に成功。');
