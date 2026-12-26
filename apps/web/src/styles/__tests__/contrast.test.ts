@@ -131,6 +131,19 @@ describe('戻せない操作のボタンの色', () => {
 });
 
 describe('主要ボタンの地の色', () => {
+  it.each([
+    ['404.astro', `<a href="/" class:list={buttonClass('primary')}>`],
+    ['500.astro', `<a href="" class:list={buttonClass('primary')} data-retry>`],
+  ])(
+    '%s の主要ボタンは、1 つだけで、共通の主要ボタンの見た目を使う。',
+    (name, button) => {
+      const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
+
+      expect(page).toContain(button);
+      expect(page.match(/buttonClass\('primary'\)/g)).toHaveLength(1);
+    },
+  );
+
   // 移行の画面は、以前のアドレスと新しいアドレスで出すボタンを 1 つずつ持つ。
   it('migrate.astro の 2 つの主要ボタンは、共通の主要ボタンの見た目を使う。', () => {
     const page = readFileSync(join(sourceRoot, 'pages/migrate.astro'), 'utf8');
@@ -140,17 +153,6 @@ describe('主要ボタンの地の色', () => {
     );
     expect(page).not.toContain('bg-primary');
   });
-
-  it.each(['404.astro', '500.astro'])(
-    '%s の主要ボタンは、共通の主要ボタンの見た目を使う。',
-    (name) => {
-      const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
-
-      expect(page).toContain(
-        `<a href="/" class:list={buttonClass('primary')}>`,
-      );
-    },
-  );
 });
 
 describe('併用しない色', () => {
