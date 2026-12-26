@@ -12,6 +12,7 @@ import {
 } from '../../../lib/documents/renewPreset';
 import { getDocumentTokens } from '../../../lib/storage/tokens';
 import { BulkPaceNotice, BulkRunStatus } from './BulkRunStatus';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 import { DocumentActionModal } from '../../documentActions/DocumentActionModal';
 import {
   RENEW_OPTIONS,
@@ -95,21 +96,23 @@ export const BulkRenewModal: FC<BulkRenewModalProps> = ({
           : `${documents.length} 件を延長する`
       }
       busyLabel="延長しています..."
+      cancelLabel={bulk.succeededCount > 0 ? '閉じる' : undefined}
       initialFocusSelector="input[type='radio']:checked"
     >
-      <p className="text-sm text-neutral-400">
+      <p className="text-sm text-fg-muted">
         選んだ文書すべてについて、今の時刻から、選んだ期間で有効期限を数え直します。
       </p>
-      <fieldset disabled={bulk.isRunning} className="space-y-2">
-        <legend className="text-sm font-medium text-neutral-200">
-          新しい有効期限
-        </legend>
+      <fieldset
+        disabled={bulk.isRunning}
+        className="space-y-2 max-sm:space-y-0 pointer-coarse:space-y-0"
+      >
+        <legend className="text-sm font-medium text-fg">新しい有効期限</legend>
         {RENEW_OPTIONS.filter(
           (option) => allowNever || option.value !== 'never',
         ).map((option) => (
           <label
             key={option.value}
-            className="flex cursor-pointer items-center gap-2 text-sm text-neutral-300"
+            className={`flex cursor-pointer items-center gap-2 text-sm text-fg ${TOUCH_TARGET_CLASS}`}
           >
             <input
               type="radio"
@@ -123,7 +126,7 @@ export const BulkRenewModal: FC<BulkRenewModalProps> = ({
         ))}
       </fieldset>
       {shorterCount > 0 && (
-        <p role="status" className="text-xs text-amber-300">
+        <p role="status" className="text-xs text-warning">
           {shorterCount}{' '}
           件は、今の有効期限より短くなります。選んだ期間を過ぎると、その文書は閲覧できなくなります。
         </p>

@@ -26,19 +26,20 @@ const BEFORE: ListDataState = {
 
 describe('makeListKey', () => {
   it('フォルダが無ければ、子孫を含めるかの違いを区別しないことに成功。', () => {
-    expect(makeListKey('rust', { ...NO_FOLDER_SCOPE, descendants: true })).toBe(
-      makeListKey('rust', NO_FOLDER_SCOPE),
-    );
+    expect(
+      makeListKey('rust', { ...NO_FOLDER_SCOPE, descendants: true }, 1),
+    ).toBe(makeListKey('rust', NO_FOLDER_SCOPE, 1));
   });
 
-  it('タグ、フォルダ、子孫、期限の状態の違いを、別の鍵にすることに成功。', () => {
+  it('タグ、フォルダ、子孫、期限の状態、ページの違いを、別の鍵にすることに成功。', () => {
     const folder = { folder: 'f', descendants: false, expiry: '' } as const;
     const keys = [
-      makeListKey('', NO_FOLDER_SCOPE),
-      makeListKey('rust', NO_FOLDER_SCOPE),
-      makeListKey('', folder),
-      makeListKey('', { ...folder, descendants: true }),
-      makeListKey('', { ...NO_FOLDER_SCOPE, expiry: 'grace' }),
+      makeListKey('', NO_FOLDER_SCOPE, 1),
+      makeListKey('rust', NO_FOLDER_SCOPE, 1),
+      makeListKey('', folder, 1),
+      makeListKey('', { ...folder, descendants: true }, 1),
+      makeListKey('', { ...NO_FOLDER_SCOPE, expiry: 'grace' }, 1),
+      makeListKey('', NO_FOLDER_SCOPE, 2),
     ];
 
     expect(new Set(keys).size).toBe(keys.length);
@@ -49,7 +50,7 @@ describe('createListDataState', () => {
   it('初期データがあれば、絞り込みの無い全体の一覧の結果にすることに成功。', () => {
     expect(createListDataState(PAGE_ONE, false)).toEqual({
       results: {
-        all: { key: makeListKey('', NO_FOLDER_SCOPE), data: PAGE_ONE },
+        all: { key: makeListKey('', NO_FOLDER_SCOPE, 1), data: PAGE_ONE },
         mine: null,
       },
       isLoading: false,
@@ -130,7 +131,7 @@ describe('listDataReducer', () => {
       all: { key: '', data: PAGE_ONE },
       mine: null,
     });
-    expect(makeListKey('', NO_FOLDER_SCOPE)).not.toBe('');
+    expect(makeListKey('', NO_FOLDER_SCOPE, 1)).not.toBe('');
   });
 
   it('失敗では、理由を持ち、前の結果を残すことに成功。', () => {

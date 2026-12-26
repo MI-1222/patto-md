@@ -75,10 +75,6 @@ describe('弱い文字の色', () => {
     // アイコンの色は、地との比が 3:1 を超えればよいため、ファイルごとの数を許可する。
     // ここに足してよいのは、アイコンの色だけである。
     const iconUses: Record<string, number> = {
-      'components/documents/DocumentListContainer.tsx': 1,
-      'components/documents/FolderScopeBar.tsx': 1,
-      'components/documents/OwnedFolderTree.tsx': 1,
-      'components/documents/bulk/BulkActionBar.tsx': 1,
       'components/folders/tree/FolderTree.tsx': 1,
       'components/revisions/RevisionHistoryPanel.tsx': 2,
     };

@@ -16,6 +16,7 @@
 | `UnclaimedBanner.tsx`        | このブラウザの記録にあり、アカウントに未保存と判定した文書の案内 |
 | `SignedOutNotice.tsx`        | 未ログインの自分の文書に添える、端末の注意とログインの案内       |
 | `SignInButtons.tsx`          | 案内に置く GitHub と Discord のログインのボタン                  |
+| `classes.ts`                 | 一覧の小さいボタンのクラス                                       |
 | `useDocumentList.ts`         | 一覧の取得と、対象・ページ・絞り込みの URL との同期              |
 | `useDocumentSelection.ts`    | 一括の操作のための選択                                           |
 | `useRowDocumentActions.ts`   | 行の URL コピー、Markdown のコピーとダウンロード                 |
@@ -72,4 +73,6 @@ flowchart LR
 
 - 読み込み中の表示 (`DocumentListSkeleton`) は `DocumentRow` の 2 段の形に合わせます。行の形を変えるときは両方を直します
 - 行の全面は閲覧ページへのリンクです。行の中に操作を足すときは、リンクより前面に置きます (`relative z-10`)
+- 一括の操作のバーは `flex flex-col` の枠の中で一覧の直前に置き、選択中の操作だけを画面の下端に固定します
+- 一覧を取り直す操作の後のフォーカスは、`DocumentListContainer` の `focusAfterLoadRef` に移動先を入れて予約します
 - テストは `__tests__/` にあります

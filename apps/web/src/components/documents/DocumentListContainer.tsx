@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react';
 import {
   EXPIRATION_APPROACHING_DAYS,
   EXPIRATION_GRACE_PERIOD_DAYS,
@@ -7,6 +13,7 @@ import {
   type DocumentListResponse,
 } from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api';
+import { formatGraceNote } from '../../lib/documents/expiry';
 import { removeMyDocumentId } from '../../lib/storage/myDocuments';
 import {
   getDocumentTokens,
@@ -26,6 +33,10 @@ import {
   buildOwnedFolderRows,
   findAncestorIds,
 } from '../../lib/folders/ownedFolders';
+import {
+  useFocusRequest,
+  type FocusTarget,
+} from '../../lib/ui/useFocusRequest';
 import { FilterIcon, SearchIcon } from '../svg/ActionIcons';
 import { FolderCreateModal } from '../folders/manage/FolderCreateModal';
 import { buildFolderPath } from '../../lib/folders/folderView';
@@ -62,9 +73,12 @@ import { UnclaimedBanner } from './UnclaimedBanner';
 import { DocumentListPagination } from './DocumentListPagination';
 import {
   DocumentListEmptyState,
+  NoPageItems,
   NoSearchMatch,
 } from './DocumentListEmptyState';
+import { compactButtonClass } from './classes';
 import { CloseSvg } from '../svg';
+import { buttonClass, TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** 一括の操作のモーダルの種類と、対象の文書。 */
 type BulkAction =
@@ -118,14 +132,33 @@ const EXPIRY_OPTIONS: ReadonlyArray<{
   {
     value: 'approaching',
     label: '期限が近い',
-    hint: `有効期限まで ${EXPIRATION_APPROACHING_DAYS} 日以内の文書`,
+    hint: `有効期限まで${EXPIRATION_APPROACHING_DAYS}日以内の文書です。`,
   },
   {
     value: 'grace',
-    label: '猶予中',
-    hint: `有効期限を過ぎて ${EXPIRATION_GRACE_PERIOD_DAYS} 日以内の文書。延長すると回収できます。`,
+    label: '猶予期間中',
+    hint: `有効期限を過ぎて${EXPIRATION_GRACE_PERIOD_DAYS}日以内の文書です。延長すると回収できます。`,
   },
 ];
+
+/** 一覧の案内を閉じるボタンのクラス。 */
+const NOTICE_CLOSE_CLASS =
+  '-my-1 inline-flex shrink-0 items-center justify-center p-1 text-fg-muted transition-colors hover:text-fg max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+
+/**
+ * 画面をスクロールさせずに、フォーカスを移す。
+ *
+ * 押した場所から離れた要素へ移すときに、見ていた位置を保つために使う。
+ *
+ * @param target - 移す先の要素を返す関数。
+ * @returns `useFocusRequest` の関数に渡す値。移動はこの中で済ませ、`null` を返す。
+ */
+function withoutScroll(target: FocusTarget): FocusTarget {
+  return () => {
+    target()?.focus({ preventScroll: true });
+    return null;
+  };
+}
 
 /**
  * ドキュメント一覧画面のメインインタラクティブコンポーネント。
@@ -156,7 +189,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     isLoading,
     errorMessage,
     unclaimedDocs,
-    changePage: handlePageChange,
+    changePage,
     applyScope,
   } = list;
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -164,6 +197,78 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(
     () => new Set(),
   );
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const tagFilterButtonRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const claimNoticeRef = useRef<HTMLSpanElement>(null);
+  const claimButtonRef = useRef<HTMLButtonElement>(null);
+  /** 一括の操作のバーと、一覧の行を持つ枠。 */
+  const listRef = useRef<HTMLDivElement>(null);
+  const toggleAllRef = useRef<HTMLButtonElement>(null);
+  /** 一覧に行が無い理由の文。 */
+  const reasonRef = useRef<HTMLParagraphElement>(null);
+
+  const requestFocus = useFocusRequest();
+  /** 一覧の取得が終わった後に、フォーカスを移す先。予約が無ければ `null`。 */
+  const focusAfterLoadRef = useRef<FocusTarget | null>(null);
+  /** いまの条件での一覧の取得が、成功か失敗で終わっているか。 */
+  const isListSettled = !isLoading && (!isDataStale || errorMessage !== null);
+  useEffect(() => {
+    const target = focusAfterLoadRef.current;
+    if (!isListSettled || !target) return;
+    focusAfterLoadRef.current = null;
+    requestFocus(target);
+  }, [isListSettled, currentData, errorMessage, requestFocus]);
+
+  /** 見出しへフォーカスを移す。 */
+  const focusHeading = () => requestFocus(() => headingRef.current);
+  /** 読み込み中に無効になる、いま押したボタンへ、一覧の取得が終わった後にフォーカスを戻す。 */
+  const keepFocusAfterLoad = () => {
+    const pressed = document.activeElement;
+    focusAfterLoadRef.current = () =>
+      pressed instanceof HTMLElement ? pressed : null;
+  };
+  /** 一覧に行が無い場合の移動先。無い理由か、取得に失敗したときの「再試行」。 */
+  const findReason = () => reasonRef.current ?? retryRef.current;
+  /**
+   * 操作した文書の「⋯」を移動先にする。文書が一覧から消えていれば、同じ位置に来た行の「⋯」にする。
+   *
+   * @param documentId - 操作した文書の ID。
+   */
+  const rowMenuTarget = (documentId: string): FocusTarget => {
+    const index = filteredItems.findIndex((doc) => doc.id === documentId);
+    return () => {
+      const triggers = Array.from(
+        listRef.current?.querySelectorAll<HTMLElement>(
+          '[data-document-id] [aria-haspopup="menu"]',
+        ) ?? [],
+      );
+      return (
+        triggers.find((trigger) =>
+          trigger.closest(`[data-document-id="${documentId}"]`),
+        ) ??
+        triggers[Math.min(index, triggers.length - 1)] ??
+        findReason()
+      );
+    };
+  };
+  /** 一括の操作がすべて済んだ後の移動先。 */
+  const toggleAllTarget: FocusTarget = () =>
+    toggleAllRef.current ?? findReason();
+  /**
+   * 一括の操作のボタンを移動先にする。選択が無くなって消えていれば、`toggleAllTarget` にする。
+   *
+   * @param action - ボタンの `data-bulk-action` の値。
+   */
+  const bulkActionTarget =
+    (action: BulkAction['kind'] | 'bulkDownload'): FocusTarget =>
+    () =>
+      listRef.current?.querySelector<HTMLElement>(
+        `[data-bulk-action="${action}"]`,
+      ) ?? toggleAllTarget();
+
   // ブラウザのタブに出る題名を、一覧の対象に合わせる。
   useEffect(() => {
     document.title =
@@ -189,8 +294,17 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     documents: unclaimedDocs,
     apiBaseUrl,
     // 統合の処理中に絞り込みが変わっていることがあるため、取り直しは、完了した時点の状態を使う。
-    onClaimed: () => list.reload(currentUser),
+    onClaimed: () => {
+      // 取り直しで、押したボタンのある案内が消えてから、結果へ移す。
+      focusAfterLoadRef.current = () => claimNoticeRef.current;
+      list.reload(currentUser);
+    },
   });
+  /** 未保存の文書を保存する。すべて失敗したら、押したボタンへフォーカスを戻す。 */
+  const handleClaimAll = async () => {
+    const outcome = await handleBatchClaim();
+    if (outcome === 'error') requestFocus(() => claimButtonRef.current);
+  };
 
   /**
    * タグの絞り込みを確定する。
@@ -281,9 +395,10 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   }, []);
 
   /** 絞り込み中のフォルダの名前。一覧に無ければ slug を使う。 */
-  const selectedFolderTitle =
-    ownedFolders.find((folder) => folder.slug === folderScope.folder)?.title ??
-    folderScope.folder;
+  const selectedFolder = ownedFolders.find(
+    (folder) => folder.slug === folderScope.folder,
+  );
+  const selectedFolderTitle = selectedFolder?.title ?? folderScope.folder;
   /** 左にフォルダのツリーを出すか。ログイン中の自分の文書のときだけ。 */
   const showFolderTree = activeTab === 'mine' && !!currentUser;
   /** フォルダで絞り込んでいるか。未ログインでは、フォルダを使わず取得するため絞り込みにならない。 */
@@ -317,6 +432,16 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     );
   }, [items, searchQuery]);
 
+  /** 「猶予期間中」などの意味の説明。絞り込み中か、猶予の期間中の行があるときに添える。 */
+  const expiryHint = !showFolderTree
+    ? undefined
+    : EXPIRY_OPTIONS.find((option) =>
+        folderScope.expiry
+          ? option.value === folderScope.expiry
+          : option.value === 'grace' &&
+            filteredItems.some((doc) => formatGraceNote(doc.expiresAt)),
+      );
+
   const {
     selectedIds,
     selectedDocs,
@@ -324,6 +449,13 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     toggleAll: handleToggleSelectAll,
     clear: clearSelection,
   } = useDocumentSelection(currentData, filteredItems);
+
+  /** ページを移る。選択は持ち越さず、画面の先頭の見出しへフォーカスを移す。 */
+  const handlePageChange = (page: number) => {
+    clearSelection();
+    changePage(page);
+    requestFocus(withoutScroll(() => headingRef.current));
+  };
   const {
     progress: downloadProgress,
     notice: bulkNotice,
@@ -378,13 +510,16 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
    *
    * ページは読み直さず、検索語、選択、絞り込みを保つ。一覧から外れた文書は、選択からも外れる。
    *
+   * @param focusTarget - 取り直した後に、フォーカスを移す先。
    * @param message - 完了の表示の文言。一部だけが済んだ場合は、省略して表示しない。
    * @param move - ページを移る場合の指定。
    */
   const refreshAfterChange = (
+    focusTarget: FocusTarget,
     message?: string,
     move?: Parameters<typeof list.reload>[1],
   ) => {
+    focusAfterLoadRef.current = focusTarget;
     setActiveModal(null);
     setCompletionNotice(message ?? null);
     if (message) announceRowAction(message);
@@ -401,10 +536,15 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
    * 2 ページ目以降で、いまのページの文書をすべて削除したときは、空のページに着かないよう、1 ページ前へ戻る。
    * 完了を待つ間に利用者が別のページや一覧へ移った場合は、移った先を保つ。
    *
+   * @param focusTarget - 取り直した後に、フォーカスを移す先。
    * @param removedCount - 削除した文書の数。
    * @param message - 完了の表示の文言。
    */
-  const refreshAfterRemoval = (removedCount: number, message: string) => {
+  const refreshAfterRemoval = (
+    focusTarget: FocusTarget,
+    removedCount: number,
+    message: string,
+  ) => {
     const nextPage = pageAfterRemoval(
       currentPage,
       items.length,
@@ -412,6 +552,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       hasNext,
     );
     refreshAfterChange(
+      focusTarget,
       message,
       nextPage === currentPage
         ? undefined
@@ -419,10 +560,15 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
     );
   };
 
-  /** 一括の操作のモーダルを閉じる。1 件以上の操作が済んでいる場合は、一覧を取り直す。 */
-  const closeBulkAction = (hasChanges: boolean) => {
+  /**
+   * 一括の操作のモーダルを閉じる。1 件以上の操作が済んでいる場合は、一覧を取り直し、押したボタンへフォーカスを戻す。
+   *
+   * @param kind - 操作の種類。
+   * @param hasChanges - 1 件以上の操作が済んでいるか。
+   */
+  const closeBulkAction = (kind: BulkAction['kind'], hasChanges: boolean) => {
     if (hasChanges) {
-      refreshAfterChange();
+      refreshAfterChange(bulkActionTarget(kind));
     } else {
       setActiveModal(null);
     }
@@ -438,21 +584,20 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
   const canFilterByTag = !(activeTab === 'mine' && !currentUser);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <p role="status" data-testid="row-action-status" className="sr-only">
         {rowActionMessage}
       </p>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
-            {activeTab === 'mine' ? 'マイ文書' : '公開文書'}
-          </h1>
-        </div>
-
-        <a
-          href="/"
-          className="inline-flex items-center justify-center self-start rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none"
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="scroll-mt-20 text-2xl font-bold tracking-tight text-heading outline-none sm:text-3xl"
         >
+          {activeTab === 'mine' ? 'マイ文書' : '公開文書'}
+        </h1>
+
+        <a href="/" className={buttonClass('secondary')}>
           ＋ 文書を公開
         </a>
       </div>
@@ -460,7 +605,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
       <div
         className={
           showFolderTree
-            ? 'grid gap-6 min-[900px]:grid-cols-[14rem_minmax(0,1fr)]'
+            ? 'grid gap-4 min-[900px]:grid-cols-[14rem_minmax(0,1fr)] min-[900px]:gap-6'
             : undefined
         }
       >
@@ -483,23 +628,24 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             />
           </aside>
         )}
-        <div className="min-w-0 space-y-6">
-          <div className="flex flex-col gap-3 border-b border-neutral-800 pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-4 sm:space-y-6">
+          <div className="flex flex-col gap-3 border-b border-line pb-3 sm:flex-row sm:items-center sm:justify-between">
             {showFolderTree && (
               <div className="flex items-center gap-2">
                 {EXPIRY_OPTIONS.map((option) => (
                   <button
                     key={option.value}
                     type="button"
-                    onClick={() => handleExpiryChange(option.value)}
+                    onClick={() => {
+                      keepFocusAfterLoad();
+                      handleExpiryChange(option.value);
+                    }}
                     disabled={isLoading}
                     aria-pressed={folderScope.expiry === option.value}
                     title={option.hint}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait ${
-                      folderScope.expiry === option.value
-                        ? 'border-amber-500/50 bg-amber-500/10 text-amber-300'
-                        : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
-                    }`}
+                    className={compactButtonClass(
+                      folderScope.expiry === option.value ? 'warning' : 'muted',
+                    )}
                   >
                     {option.label}
                   </button>
@@ -510,18 +656,20 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             <div className="flex flex-1 items-center gap-2 sm:ml-auto sm:max-w-sm">
               <div className="relative min-w-0 flex-1">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                  <SearchIcon className="size-3.5 text-neutral-500" />
+                  <SearchIcon className="size-3.5 text-fg-subtle" />
                 </div>
                 <input
+                  ref={searchRef}
                   type="search"
                   placeholder="このページ内を絞り込み..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-neutral-800 bg-neutral-900/60 py-1.5 pr-3 pl-8 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
+                  className={`w-full rounded-control border border-line-strong bg-surface py-1.5 pr-3 pl-8 text-xs text-fg outline-focus placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 ${TOUCH_TARGET_CLASS}`}
                 />
               </div>
               {canFilterByTag && (
                 <button
+                  ref={tagFilterButtonRef}
                   type="button"
                   onClick={() => setActiveModal({ kind: 'tagFilter' })}
                   aria-label={
@@ -530,11 +678,9 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                       : 'タグで絞り込む'
                   }
                   title="タグで絞り込む"
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
-                    isTagActive
-                      ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
-                      : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
-                  }`}
+                  className={compactButtonClass(
+                    isTagActive ? 'accent' : 'muted',
+                  )}
                 >
                   <FilterIcon className="size-4" />
                   {isTagActive && <span>{tagFilterCount}</span>}
@@ -543,14 +689,28 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             </div>
           </div>
 
-          <TagFilterChips filter={tagFilter} onChange={handleTagFilterApply} />
+          {expiryHint && (
+            <p className="text-xs text-fg-muted">
+              {expiryHint.label}: {expiryHint.hint}
+            </p>
+          )}
+
+          <TagFilterChips
+            filter={tagFilter}
+            onChange={handleTagFilterApply}
+            openerRef={tagFilterButtonRef}
+          />
 
           {isFolderActive && (
             <FolderScopeBar
               title={selectedFolderTitle}
               scope={folderScope}
               disabled={isLoading}
-              onChange={handleFolderScopeChange}
+              onChange={(next) => {
+                if (next.folder) keepFocusAfterLoad();
+                else focusHeading();
+                handleFolderScopeChange(next);
+              }}
             />
           )}
 
@@ -575,12 +735,20 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           )}
 
           {errorMessage && (
-            <div className="flex items-center justify-between rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm text-red-300">
-              <span>{errorMessage}</span>
+            <div className="flex items-center justify-between gap-3 rounded-surface border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
+              <span role="alert" className="min-w-0 wrap-anywhere">
+                {errorMessage}
+              </span>
               <button
+                ref={retryRef}
                 type="button"
-                onClick={() => list.reload()}
-                className="rounded bg-red-500/20 px-2.5 py-1 text-xs transition-colors hover:bg-red-500/30"
+                onClick={() => {
+                  // 失敗すれば「再試行」が残り、成功すれば無くなる。
+                  focusAfterLoadRef.current = () =>
+                    retryRef.current ?? headingRef.current;
+                  list.reload();
+                }}
+                className={compactButtonClass('default')}
               >
                 再試行
               </button>
@@ -589,18 +757,28 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
 
           {claimNotice && (
             <div
-              className={`flex items-center justify-between rounded-xl border p-4 text-xs ${
+              className={`flex items-center justify-between gap-3 rounded-surface border p-4 text-xs ${
                 claimNotice.type === 'success'
-                  ? 'border-success/40 bg-success/10 text-emerald-300'
-                  : 'border-danger/40 bg-danger/10 text-red-300'
+                  ? 'border-success/40 bg-success/10 text-success'
+                  : 'border-danger/40 bg-danger/10 text-danger'
               }`}
             >
-              <span>{claimNotice.message}</span>
+              <span
+                ref={claimNoticeRef}
+                role={claimNotice.type === 'success' ? 'status' : 'alert'}
+                tabIndex={-1}
+                className="outline-none"
+              >
+                {claimNotice.message}
+              </span>
               <button
                 type="button"
-                onClick={dismissClaimNotice}
+                onClick={() => {
+                  dismissClaimNotice();
+                  focusHeading();
+                }}
                 aria-label="アカウント保存の結果を閉じる"
-                className="-my-1 p-1 text-neutral-400 transition-colors hover:text-neutral-200"
+                className={NOTICE_CLOSE_CLASS}
               >
                 <CloseSvg />
               </button>
@@ -615,9 +793,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               <span className="min-w-0 wrap-anywhere">{completionNotice}</span>
               <button
                 type="button"
-                onClick={() => setCompletionNotice(null)}
+                onClick={() => {
+                  setCompletionNotice(null);
+                  focusHeading();
+                }}
                 aria-label="操作の結果を閉じる"
-                className="-my-1 inline-flex shrink-0 items-center justify-center p-1 text-fg-muted transition-colors hover:text-fg max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                className={NOTICE_CLOSE_CLASS}
               >
                 <CloseSvg />
               </button>
@@ -628,18 +809,24 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             <UnclaimedBanner
               documents={unclaimedDocs}
               isClaiming={isClaimingAll}
-              onClaimAll={handleBatchClaim}
+              onClaimAll={() => void handleClaimAll()}
+              buttonRef={claimButtonRef}
             />
           )}
 
           {activeTab === 'mine' &&
             !currentUser &&
-            !isDataStale &&
+            errorMessage === null &&
             items.length > 0 && <SignedOutNotice />}
 
-          {isLoading ? (
+          {!isListSettled ? (
             <DocumentListSkeleton />
-          ) : isDataStale ? null : items.length === 0 ? (
+          ) : isDataStale ? null : items.length === 0 && currentPage > 1 ? (
+            <NoPageItems
+              reasonRef={reasonRef}
+              onFirstPage={() => handlePageChange(1)}
+            />
+          ) : items.length === 0 ? (
             <DocumentListEmptyState
               isMine={activeTab === 'mine'}
               isSignedIn={currentUser !== null}
@@ -647,16 +834,30 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
               activeExpiry={isExpiryActive ? folderScope.expiry : ''}
               isFolderActive={isFolderActive}
               includesDescendants={folderScope.descendants}
-              onClearTagFilter={() => handleTagFilterApply(EMPTY_TAG_FILTER)}
-              onToggleExpiry={handleExpiryChange}
+              hasChildFolders={ownedFolders.some(
+                (folder) => folder.parentId === selectedFolder?.id,
+              )}
+              reasonRef={reasonRef}
+              onClearTagFilter={() => {
+                handleTagFilterApply(EMPTY_TAG_FILTER);
+                focusHeading();
+              }}
+              onToggleExpiry={(expiry) => {
+                handleExpiryChange(expiry);
+                focusHeading();
+              }}
             />
           ) : filteredItems.length === 0 ? (
             <NoSearchMatch
               query={searchQuery}
-              onClear={() => setSearchQuery('')}
+              reasonRef={reasonRef}
+              onClear={() => {
+                setSearchQuery('');
+                requestFocus(() => searchRef.current);
+              }}
             />
           ) : (
-            <>
+            <div ref={listRef} className="flex flex-col">
               <BulkActionBar
                 selectedCount={selectedDocs.length}
                 visibleCount={filteredItems.length}
@@ -665,12 +866,22 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                 downloadProgress={downloadProgress}
                 notice={bulkNotice}
                 onToggleAll={handleToggleSelectAll}
-                onClear={clearSelection}
-                onDownload={() => void downloadSelected(selectedDocs)}
+                onClear={() => {
+                  clearSelection();
+                  requestFocus(withoutScroll(() => toggleAllRef.current));
+                }}
+                onDownload={async () => {
+                  await downloadSelected(selectedDocs);
+                  requestFocus(bulkActionTarget('bulkDownload'));
+                }}
                 onOrganize={openBulkOrganize}
                 onRenew={openBulkRenew}
                 onDelete={openBulkDelete}
-                onDismissNotice={dismissBulkNotice}
+                onDismissNotice={() => {
+                  dismissBulkNotice();
+                  requestFocus(withoutScroll(() => toggleAllRef.current));
+                }}
+                toggleAllRef={toggleAllRef}
               />
               <DocumentList>
                 {filteredItems.map((doc) => (
@@ -707,7 +918,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
                   />
                 ))}
               </DocumentList>
-            </>
+            </div>
           )}
 
           {(currentPage > 1 || hasNext) && !isLoading && !isDataStale && (
@@ -747,6 +958,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           onClose={() => setActiveModal(null)}
           onRenewed={() =>
             refreshAfterChange(
+              rowMenuTarget(activeModal.document.id),
               `「${activeModal.document.title}」を延長しました。`,
             )
           }
@@ -767,6 +979,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             removeDocumentTokens(activeModal.document.id);
             removeMyDocumentId(activeModal.document.id);
             refreshAfterRemoval(
+              rowMenuTarget(activeModal.document.id),
               1,
               `「${activeModal.document.title}」を削除しました。`,
             );
@@ -778,9 +991,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           documents={activeModal.documents}
           isSignedIn={currentUser !== null}
           apiBaseUrl={apiBaseUrl}
-          onClose={closeBulkAction}
+          onClose={(hasChanges) =>
+            closeBulkAction(activeModal.kind, hasChanges)
+          }
           onCompleted={() =>
             refreshAfterChange(
+              toggleAllTarget,
               `${activeModal.documents.length} 件の文書を整理しました。`,
             )
           }
@@ -792,9 +1008,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
           // ログイン中の自分の文書の一覧の文書だけ、所有者がいると分かる。
           allowNever={activeTab === 'mine' && currentUser !== null}
           apiBaseUrl={apiBaseUrl}
-          onClose={closeBulkAction}
+          onClose={(hasChanges) =>
+            closeBulkAction(activeModal.kind, hasChanges)
+          }
           onCompleted={() =>
             refreshAfterChange(
+              toggleAllTarget,
               `${activeModal.documents.length} 件の文書を延長しました。`,
             )
           }
@@ -804,9 +1023,12 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
         <BulkDeleteModal
           documents={activeModal.documents}
           apiBaseUrl={apiBaseUrl}
-          onClose={closeBulkAction}
+          onClose={(hasChanges) =>
+            closeBulkAction(activeModal.kind, hasChanges)
+          }
           onCompleted={() =>
             refreshAfterRemoval(
+              toggleAllTarget,
               activeModal.documents.length,
               `${activeModal.documents.length} 件の文書を削除しました。`,
             )
@@ -830,6 +1052,7 @@ export const DocumentListContainer: React.FC<DocumentListContainerProps> = ({
             onClose={() => setActiveModal(null)}
             onOrganized={() =>
               refreshAfterChange(
+                rowMenuTarget(activeModal.document.id),
                 `「${activeModal.document.title}」を整理しました。`,
               )
             }

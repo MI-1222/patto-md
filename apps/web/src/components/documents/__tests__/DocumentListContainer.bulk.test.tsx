@@ -333,7 +333,8 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
       await toggle('b');
       await act(async () => buttonByText('削除', bar())!.click());
       await act(async () => buttonByText('2 件を削除する', dialog())!.click());
-      await act(async () => buttonByText('キャンセル', dialog())!.click());
+      // 済んだ分は戻らないため、取り消しとは書かない。
+      await act(async () => buttonByText('閉じる', dialog())!.click());
 
       expect(dialog()).toBeNull();
       expectRefreshed();
@@ -374,7 +375,8 @@ describe('文書の一覧の一括の操作 (`DocumentListContainer`)', () => {
 
       await act(async () => buttonByText('削除', bar())!.click());
       await act(async () => buttonByText('2 件を削除する', dialog())!.click());
-      await act(async () => buttonByText('キャンセル', dialog())!.click());
+      // 済んだ分は戻らないため、取り消しとは書かない。
+      await act(async () => buttonByText('閉じる', dialog())!.click());
 
       expect(container.textContent).toContain('取得失敗');
       expect(container.querySelectorAll('article')).toHaveLength(0);

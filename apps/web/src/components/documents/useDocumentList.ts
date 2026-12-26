@@ -190,7 +190,7 @@ export function useDocumentList({
         dispatch({
           type: 'loaded',
           tab: 'mine',
-          key: makeListKey(tag, scope),
+          key: makeListKey(tag, scope, page),
           data,
         });
       const clearUnclaimed = () =>
@@ -289,7 +289,7 @@ export function useDocumentList({
           dispatch({
             type: 'loaded',
             tab: 'all',
-            key: makeListKey(tag, NO_FOLDER_SCOPE),
+            key: makeListKey(tag, NO_FOLDER_SCOPE, page),
             data: result.data,
           });
         }
@@ -458,12 +458,16 @@ export function useDocumentList({
     /** 表示中の対象の、最後に取得した応答。無ければ `null`。 */
     data: result?.data ?? null,
     /**
-     * 表示中の結果が、いまの絞り込みで取得したものではないか。
-     * 絞り込みの取得に失敗したとき、絞り込み前の古い一覧を、絞り込み中の表示として残さないために使う。
+     * 表示中の結果が、いまの絞り込みとページで取得したものではないか。
+     * 取得に失敗したとき、前の絞り込みやページの一覧を、いまの表示として残さないために使う。
      */
     isDataStale:
       result?.key !==
-      makeListKey(tagQuery, view.tab === 'all' ? NO_FOLDER_SCOPE : view.scope),
+      makeListKey(
+        tagQuery,
+        view.tab === 'all' ? NO_FOLDER_SCOPE : view.scope,
+        view.page,
+      ),
     /** 一覧を取得中か。 */
     isLoading,
     /** 取得に失敗した場合のメッセージ。無ければ `null`。 */

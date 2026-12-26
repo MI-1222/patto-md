@@ -161,7 +161,7 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
     );
 
     expect(container.querySelector('h2')?.textContent).toBe(
-      'この端末で作成された未保存の文書（6件）',
+      'この端末で作成された未保存の文書 (6件)',
     );
     expect(container.querySelectorAll('a[target="_blank"]')).toHaveLength(5);
     expect(container.textContent).toContain('他 1 件');
@@ -299,7 +299,7 @@ describe('このブラウザの文書の、アカウントへの保存 (`Documen
     );
 
     await act(async () => {
-      findButton('フィルターをクリア')!.click();
+      findButton('絞り込みを解除')!.click();
     });
     expect(container.textContent).toContain('題名-a');
   });

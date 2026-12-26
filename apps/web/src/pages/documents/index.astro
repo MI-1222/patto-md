@@ -19,7 +19,7 @@ const description = 'patto-mdで公開されているMarkdown文書の一覧で�
 ---
 
 <BaseLayout title={pageTitle} description={description}>
-  <div class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+  <div class="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-12">
     <DocumentListContainer client:only="react" apiBaseUrl={getApiBaseUrl()} />
   </div>
 </BaseLayout>

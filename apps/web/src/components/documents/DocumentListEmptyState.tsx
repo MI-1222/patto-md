@@ -4,15 +4,45 @@
  * @module
  */
 
+import type { ReactNode, Ref } from 'react';
 import type { DocumentListExpiry } from '../../lib/documents/listUrl';
+import { buttonClass, TOUCH_TARGET_CLASS } from '../ui/classes';
 import { SignInButtons } from './SignInButtons';
 
-/** 空の一覧の枠のクラス。 */
-const EMPTY_BOX_CLASS =
-  'flex flex-col items-center justify-center rounded-xl border border-dashed border-neutral-800 bg-neutral-900/20 p-12 text-center';
+/** 枠の中の、絞り込みの解除などのボタンのクラス。 */
+const EMPTY_ACTION_CLASS = `mt-3 inline-flex items-center px-2 text-xs text-accent hover:underline ${TOUCH_TARGET_CLASS}`;
+
+/** 枠の中の補足のクラス。 */
+const EMPTY_NOTE_CLASS = 'mt-1 text-xs text-balance text-fg-subtle';
+
+/** 空の一覧の理由の要素を、呼び出し側へ渡す `props`。 */
+interface ReasonRefProps {
+  /** 理由の文の参照。操作の後に行が残らない場合に、フォーカスを移すために使う。 */
+  reasonRef?: Ref<HTMLParagraphElement>;
+}
+
+/** 空の一覧の枠。理由の文の下に、補足と操作を並べる。 */
+function EmptyBox({
+  reason,
+  reasonRef,
+  children,
+}: ReasonRefProps & { reason: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-surface border border-dashed border-line px-4 py-10 text-center sm:p-12">
+      <p
+        ref={reasonRef}
+        tabIndex={-1}
+        className="text-sm font-medium text-balance text-fg outline-none"
+      >
+        {reason}
+      </p>
+      {children}
+    </div>
+  );
+}
 
 /** `DocumentListEmptyState` の `props`。 */
-export interface DocumentListEmptyStateProps {
+export interface DocumentListEmptyStateProps extends ReasonRefProps {
   /** 自分の文書のみの一覧か。 */
   isMine: boolean;
   /** ログインしているか。 */
@@ -25,6 +55,8 @@ export interface DocumentListEmptyStateProps {
   isFolderActive: boolean;
   /** 子孫のフォルダも含めているか。 */
   includesDescendants: boolean;
+  /** 絞り込み中のフォルダに、子フォルダがあるか。 */
+  hasChildFolders: boolean;
   /** タグの絞り込みを解除する。 */
   onClearTagFilter: () => void;
   /** 有効期限の状態の絞り込みを切り替える。選択中の状態を渡すと解除する。 */
@@ -77,20 +109,19 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
     activeExpiry,
     isFolderActive,
     includesDescendants,
+    hasChildFolders,
+    reasonRef,
     onClearTagFilter,
     onToggleExpiry,
   } = props;
   const isExpiryActive = activeExpiry !== '';
   return (
-    <div className={EMPTY_BOX_CLASS}>
-      <p className="text-sm font-medium text-neutral-300">
-        {describeEmptyList(props)}
-      </p>
+    <EmptyBox reason={describeEmptyList(props)} reasonRef={reasonRef}>
       {isTagActive ? (
         <button
           type="button"
           onClick={onClearTagFilter}
-          className="mt-3 text-xs text-blue-400 hover:underline"
+          className={EMPTY_ACTION_CLASS}
         >
           絞り込みを解除
         </button>
@@ -98,18 +129,20 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
         <button
           type="button"
           onClick={() => onToggleExpiry(activeExpiry)}
-          className="mt-3 text-xs text-blue-400 hover:underline"
+          className={EMPTY_ACTION_CLASS}
         >
           絞り込みを解除
         </button>
       ) : isFolderActive ? (
-        <p className="mt-1 text-xs text-fg-subtle">
-          {includesDescendants
-            ? 'このフォルダにも、下の階層にも、文書がありません。'
-            : '子フォルダの文書は、「下の階層も含める」で表示できます。'}
-        </p>
+        hasChildFolders && (
+          <p className={EMPTY_NOTE_CLASS}>
+            {includesDescendants
+              ? 'このフォルダにも、下の階層にも、文書がありません。'
+              : '子フォルダの文書は、「下の階層も含める」で表示できます。'}
+          </p>
+        )
       ) : (
-        <p className="mt-1 text-xs text-fg-subtle">
+        <p className={EMPTY_NOTE_CLASS}>
           {isMine
             ? 'トップページからMarkdownをドロップして公開すると、ここに履歴が表示されます。'
             : 'Markdownファイルをドロップして最初の文書を公開できます。'}
@@ -117,7 +150,7 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
       )}
       {isMine && !isFolderActive && !isExpiryActive && (
         <>
-          <p className="mt-1 text-xs text-fg-subtle">
+          <p className={EMPTY_NOTE_CLASS}>
             {isSignedIn
               ? 'アカウントに保存した文書が表示されます。'
               : '※ 投稿履歴はこのブラウザのローカルストレージに保存されます。端末やブラウザを変更すると表示されません。'}
@@ -130,19 +163,42 @@ export function DocumentListEmptyState(props: DocumentListEmptyStateProps) {
         </>
       )}
       {!isTagActive && !isFolderActive && !isExpiryActive && (
-        <a
-          href="/"
-          className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
-        >
+        <a href="/" className={buttonClass('secondary', 'mt-4')}>
           文書を公開
         </a>
       )}
-    </div>
+    </EmptyBox>
+  );
+}
+
+/** `NoPageItems` の `props`。 */
+export interface NoPageItemsProps extends ReasonRefProps {
+  /** 1 ページ目へ移る。 */
+  onFirstPage: () => void;
+}
+
+/**
+ * 2 ページ目以降に、表示する文書が無いことを示す。
+ * URL のページ番号が範囲を外れた場合などに出し、文書が 1 件も無い場合と区別する。
+ *
+ * @param props - 1 ページ目へ移る操作。
+ */
+export function NoPageItems({ reasonRef, onFirstPage }: NoPageItemsProps) {
+  return (
+    <EmptyBox reason="このページには、文書がありません。" reasonRef={reasonRef}>
+      <button
+        type="button"
+        onClick={onFirstPage}
+        className={EMPTY_ACTION_CLASS}
+      >
+        1ページ目へ戻る
+      </button>
+    </EmptyBox>
   );
 }
 
 /** `NoSearchMatch` の `props`。 */
-export interface NoSearchMatchProps {
+export interface NoSearchMatchProps extends ReasonRefProps {
   /** 検索欄の文字列。 */
   query: string;
   /** 検索欄を空にする。 */
@@ -155,22 +211,22 @@ export interface NoSearchMatchProps {
  *
  * @param props - 検索の文字列と、解除の操作。
  */
-export function NoSearchMatch({ query, onClear }: NoSearchMatchProps) {
+export function NoSearchMatch({
+  query,
+  reasonRef,
+  onClear,
+}: NoSearchMatchProps) {
   return (
-    <div className={EMPTY_BOX_CLASS}>
-      <p className="text-sm font-medium text-neutral-300">
-        このページには、一致する文書がありません。
-      </p>
-      <p className="mt-1 text-xs text-fg-subtle">
+    <EmptyBox
+      reason="このページには、一致する文書がありません。"
+      reasonRef={reasonRef}
+    >
+      <p className={EMPTY_NOTE_CLASS}>
         「{query}」の絞り込みは、表示中のページだけが対象です。
       </p>
-      <button
-        type="button"
-        onClick={onClear}
-        className="mt-3 text-xs text-blue-400 hover:underline"
-      >
-        フィルターをクリア
+      <button type="button" onClick={onClear} className={EMPTY_ACTION_CLASS}>
+        絞り込みを解除
       </button>
-    </div>
+    </EmptyBox>
   );
 }

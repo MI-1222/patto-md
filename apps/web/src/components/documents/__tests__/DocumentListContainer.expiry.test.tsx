@@ -139,11 +139,11 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     });
   };
 
-  it('ログイン中の自分の文書では、「期限が近い」と「猶予中」の選択肢を出す。', async () => {
+  it('ログイン中の自分の文書では、「期限が近い」と「猶予期間中」の選択肢を出す。', async () => {
     await renderList();
 
     expect(button('期限が近い')).toBeDefined();
-    expect(button('猶予中')).toBeDefined();
+    expect(button('猶予期間中')).toBeDefined();
   });
 
   it('全体の一覧と、未ログインの自分の文書では、選択肢を出さない。', async () => {
@@ -177,12 +177,12 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     await click(button('期限が近い'));
 
     expect(button('期限が近い')?.disabled).toBe(true);
-    expect(button('猶予中')?.disabled).toBe(true);
+    expect(button('猶予期間中')?.disabled).toBe(true);
 
     await act(async () => {
       release();
     });
-    expect(button('猶予中')?.disabled).toBe(false);
+    expect(button('猶予期間中')?.disabled).toBe(false);
   });
 
   it('「期限が近い」を選ぶと、expiry を付けて取り直し、URL に反映して、文書を出す。', async () => {
@@ -199,10 +199,10 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
 
   it('同じ選択肢をもう一度押すと、絞り込みを解除する。', async () => {
     await renderList();
-    await click(button('猶予中'));
+    await click(button('猶予期間中'));
     expect(documentUrls().at(-1)?.searchParams.get('expiry')).toBe('grace');
 
-    await click(button('猶予中'));
+    await click(button('猶予期間中'));
 
     expect(documentUrls().at(-1)?.searchParams.has('expiry')).toBe(false);
     expect(window.location.search).toBe('?mine=1');
@@ -211,7 +211,7 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
   it('別の選択肢へ切り替えると、expiry を置き換える。', async () => {
     await renderList();
     await click(button('期限が近い'));
-    await click(button('猶予中'));
+    await click(button('猶予期間中'));
 
     expect(documentUrls().at(-1)?.searchParams.get('expiry')).toBe('grace');
     expect(button('期限が近い')?.getAttribute('aria-pressed')).toBe('false');
@@ -222,7 +222,7 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     await renderList();
 
     expect(documentUrls().at(-1)?.searchParams.get('expiry')).toBe('grace');
-    expect(button('猶予中')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('猶予期間中')?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it.each([
@@ -267,20 +267,20 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     window.history.replaceState(null, '', '/documents?mine=1&expiry=grace');
     await renderList();
     await click(button('期限が近い'));
-    expect(button('猶予中')?.getAttribute('aria-pressed')).toBe('false');
+    expect(button('猶予期間中')?.getAttribute('aria-pressed')).toBe('false');
 
     await act(async () => {
       window.history.replaceState(null, '', '/documents?mine=1&expiry=grace');
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
 
-    expect(button('猶予中')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('猶予期間中')?.getAttribute('aria-pressed')).toBe('true');
     expect(documentUrls().at(-1)?.searchParams.get('expiry')).toBe('grace');
   });
 
   it('フォルダを選んでも、有効期限の絞り込みを引き継ぐ。フォルダの絞り込みを外しても同じ。', async () => {
     await renderList();
-    await click(button('猶予中'));
+    await click(button('猶予期間中'));
 
     await click(
       Array.from(container.querySelectorAll('nav button')).find(
@@ -315,7 +315,7 @@ describe('自分の文書の有効期限での絞り込み(`DocumentListContaine
     window.history.replaceState(null, '', '/documents?mine=1&page=3');
     await renderList();
 
-    await click(button('猶予中'));
+    await click(button('猶予期間中'));
 
     expect(window.location.search).toBe('?mine=1&expiry=grace');
     expect(documentUrls().at(-1)?.searchParams.get('page')).toBe('1');

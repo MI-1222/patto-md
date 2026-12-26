@@ -136,6 +136,7 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
           : '保存'
       }
       busyLabel="保存しています..."
+      cancelLabel={bulk.succeededCount > 0 ? '閉じる' : undefined}
       size="lg"
     >
       <PublishDestinationFields
@@ -150,11 +151,11 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
         apiBaseUrl={apiBaseUrl}
       />
 
-      <div className="space-y-1.5 rounded-lg border border-neutral-800 bg-neutral-900/40 p-3.5">
+      <div className="space-y-1.5 rounded-surface border border-line p-3.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           <label
             htmlFor="bulk-remove-tags-input"
-            className="text-xs text-neutral-400"
+            className="text-xs text-fg-muted"
           >
             外すタグ:
           </label>
@@ -179,7 +180,7 @@ export const BulkOrganizeModal: FC<BulkOrganizeModalProps> = ({
           }
           className={`text-xs ${
             removeResult.error || conflictingTags.length > 0
-              ? 'text-red-400'
+              ? 'text-danger'
               : 'text-fg-subtle'
           }`}
         >

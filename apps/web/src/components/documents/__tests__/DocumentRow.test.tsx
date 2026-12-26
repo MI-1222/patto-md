@@ -730,10 +730,15 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
           );
         });
 
-        const title = (await openMenuItem('Markdownをダウンロード')).title;
+        const descriptionId = (
+          await openMenuItem('Markdownをダウンロード')
+        ).getAttribute('aria-describedby');
 
-        expect(title.includes('zip')).toBe(expected !== '');
-        expect(title).toContain(expected);
+        expect(
+          (descriptionId &&
+            document.getElementById(descriptionId)?.textContent) ??
+            '',
+        ).toBe(expected);
       },
     );
 
