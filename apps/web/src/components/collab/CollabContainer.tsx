@@ -7,7 +7,7 @@
  * @module
  */
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { displayNameSchema } from '@patto-md/shared';
 import { checkDocumentOwnership } from '../../lib/session/checkDocumentOwnership';
 import {
@@ -24,6 +24,10 @@ import {
 } from '../../lib/storage/tokens';
 import { CollabWorkspace } from './CollabWorkspace';
 import { ChevronRightIcon } from '../svg';
+import { isFocusLost } from '../../lib/ui/useFocusRequest';
+import { Button } from '../ui/Button';
+import { buttonClass, TOUCH_TARGET_CLASS } from '../ui/classes';
+import { TextInput } from '../ui/TextInput';
 
 /** `CollabContainer` の `props`。 */
 export interface CollabContainerProps {
@@ -114,6 +118,9 @@ export function CollabContainer({
   const [nameError, setNameError] = useState<string | null>(null);
   /** 参加で使う表示名。始める操作で確定する。 */
   const [joinedName, setJoinedName] = useState('');
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // ゲストの名前の初期値は、端末の保存から読む (サーバーでの描画では読めないため、載せた後に決める)。
   useEffect(() => {
@@ -143,6 +150,13 @@ export function CollabContainer({
     };
   }, [documentId, apiBaseUrl, recheck]);
 
+  // 「再試行」は確認の間に消えるため、結果が出たら、もう一度押せるボタンか、結果の見出しへフォーカスを移す。
+  useEffect(() => {
+    if (recheck > 0 && access.phase !== 'checking' && isFocusLost()) {
+      (retryButtonRef.current ?? headingRef.current)?.focus();
+    }
+  }, [access, recheck]);
+
   const accountName = resolveDisplayName({
     profileName: identity.profileName,
     username: identity.username,
@@ -159,6 +173,7 @@ export function CollabContainer({
         setNameError(
           parsed.error.issues[0]?.message ?? '表示名を確認してください。',
         );
+        nameInputRef.current?.focus();
         return;
       }
       saveGuestName(parsed.data);
@@ -193,7 +208,7 @@ export function CollabContainer({
   const backLink = (
     <a
       href={`/p/${documentId}`}
-      className="flex w-fit items-center gap-1 text-sm text-neutral-400 hover:text-neutral-200"
+      className={`${TOUCH_TARGET_CLASS} flex w-fit items-center gap-1 text-sm text-fg-muted hover:text-fg`}
     >
       <ChevronRightIcon aria-hidden="true" className="size-3.5 rotate-180" />
       文書のページへ戻る
@@ -218,13 +233,13 @@ export function CollabContainer({
         >
           権限の確認に失敗しました。通信の状態を確かめて、もう一度お試しください。
         </p>
-        <button
-          type="button"
+        <Button
+          ref={retryButtonRef}
+          variant="secondary"
           onClick={() => setRecheck((value) => value + 1)}
-          className="min-h-9 rounded-lg border border-neutral-600 px-4 text-sm text-neutral-200 hover:bg-neutral-800"
         >
           再試行
-        </button>
+        </Button>
       </div>
     );
   }
@@ -233,17 +248,18 @@ export function CollabContainer({
     return (
       <div className="mx-auto max-w-xl space-y-4">
         {backLink}
-        <h1 className="text-lg font-bold text-neutral-100">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-lg font-bold text-heading outline-none"
+        >
           この文書を、同時に編集する権限がありません
         </h1>
         <p className="text-sm text-neutral-400">
           同時に編集できるのは、文書の所有者と、編集用または本文更新用のトークンを持つ人です。
           トークンをお持ちの場合は、編集画面で入力してから、もう一度開いてください。
         </p>
-        <a
-          href={`/p/${documentId}/edit`}
-          className="inline-flex min-h-9 items-center rounded-lg border border-neutral-600 px-4 text-sm text-neutral-200 hover:bg-neutral-800"
-        >
+        <a href={`/p/${documentId}/edit`} className={buttonClass('secondary')}>
           編集画面を開く
         </a>
       </div>
@@ -257,8 +273,10 @@ export function CollabContainer({
     >
       {backLink}
       <h1
+        ref={headingRef}
         id="collab-entry-title"
-        className="text-lg font-bold wrap-break-word text-neutral-100"
+        tabIndex={-1}
+        className="text-lg font-bold wrap-break-word text-heading outline-none"
       >
         {documentTitle === ''
           ? 'この文書を、同時に編集する'
@@ -302,7 +320,8 @@ export function CollabContainer({
             >
               他の参加者に見せる名前
             </label>
-            <input
+            <TextInput
+              ref={nameInputRef}
               id={nameInputId}
               type="text"
               value={guestName}
@@ -317,7 +336,7 @@ export function CollabContainer({
               }}
               aria-invalid={nameError !== null}
               aria-describedby={nameError ? nameErrorId : undefined}
-              className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className="mt-1.5"
             />
             {nameError && (
               <p
@@ -335,18 +354,14 @@ export function CollabContainer({
         ))}
 
       <div className="flex flex-wrap gap-2 pt-2">
-        <button
-          type="button"
+        <Button
+          variant="primary"
           disabled={!identity.ready}
           onClick={handleStart}
-          className="min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
           {viewOnlyDevice ? '閲覧のみで参加する' : '同時編集を始める'}
-        </button>
-        <a
-          href={`/p/${documentId}`}
-          className="inline-flex min-h-9 items-center rounded-lg border border-neutral-700 px-4 text-sm text-neutral-300 hover:bg-neutral-800"
-        >
+        </Button>
+        <a href={`/p/${documentId}`} className={buttonClass('secondary')}>
           戻る
         </a>
       </div>

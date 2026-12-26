@@ -2,6 +2,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
+  COLLAB_CLOSE_DOCUMENT_GONE,
   COLLAB_MESSAGE_META,
   COLLAB_MESSAGE_SAVE,
   COLLAB_MESSAGE_STATUS,
@@ -82,11 +83,18 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     }
   }
 
+  /**
+   * 画面本体を描画して、参加が落ち着くまで待つ。
+   *
+   * 参加の直後は本文へフォーカスが移る。happy-dom は、ブラウザと違って `selectionchange` を同期的に発火し、
+   * フォーカスのあるエディタの更新が入れ子になって失敗するため、`keepFocus` を指定しなければフォーカスを外す。
+   */
   async function mount(
     initialTitle = '週次ふりかえり',
     documentId = 'abc',
     revisionsEnabled: boolean | null = null,
     turnstileSiteKey = '',
+    keepFocus = false,
   ) {
     await act(async () => {
       root.render(
@@ -106,6 +114,9 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
       );
     });
     await settle();
+    if (!keepFocus && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   }
 
   it('接続して同期が済むと、本文と、自分の参加と、同期済みのチップを表示する。', async () => {
@@ -153,7 +164,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     const saveButton = [...container.querySelectorAll('button')].find(
       (button) => button.textContent === '保存',
     ) as HTMLButtonElement;
-    expect(saveButton.disabled).toBe(true);
+    expect(saveButton.getAttribute('aria-disabled')).toBe('true');
 
     await act(async () => {
       container
@@ -169,7 +180,7 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     });
 
     expect(container.textContent).toContain('未保存の編集があります');
-    expect(saveButton.disabled).toBe(false);
+    expect(saveButton.getAttribute('aria-disabled')).toBe('false');
   });
 
   it('タブで、編集、プレビュー、参加者を切り替えられ、矢印キーで移動する。', async () => {
@@ -961,11 +972,9 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     );
     expect([...aside.classList]).toEqual(
       expect.arrayContaining([
-        'md:order-last',
         'md:col-span-full',
         // 768px からは常に出し、1024px 以上は縦に並べる。
         'md:grid',
-        'lg:order-first',
         'lg:col-span-1',
         'lg:block',
       ]),
@@ -1042,5 +1051,189 @@ describe('同時編集の画面本体(`CollabWorkspace`)', () => {
     });
     expect(onRestart).toHaveBeenCalledTimes(1);
     expect(container.querySelector('a[href="/p/abc/edit"]')).not.toBeNull();
+  });
+
+  /** 画面の幅の条件 (`min-width` と `max-width`) を、指定の幅で判定させる。指での操作とはみなさない。 */
+  function stubViewportWidth(width: number): () => void {
+    return stubMatchMedia((query) => {
+      const min = /min-width: (\d+)px/.exec(query);
+      const max = /max-width: (\d+)px/.exec(query);
+      return (
+        !query.includes('pointer') &&
+        (!min || width >= Number(min[1])) &&
+        (!max || width <= Number(max[1])) &&
+        Boolean(min || max)
+      );
+    });
+  }
+
+  it('参加した直後は本文へ、参加できなければ理由の帯へフォーカスを移す。', async () => {
+    await mount('週次ふりかえり', 'abc', null, '', true);
+    expect(document.activeElement).toBe(container.querySelector('.cm-content'));
+
+    await act(async () => {
+      root.unmount();
+    });
+    root = createRoot(container);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 403 })),
+    );
+    await mount('週次ふりかえり', 'abc', null, '', true);
+
+    expect(document.activeElement?.textContent).toContain('権限を確認できない');
+  });
+
+  it('始められなかった場合は、空の入力欄とプレビューを出さない。', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 403 })),
+    );
+
+    await mount();
+
+    expect(container.querySelector('#collab-panel-edit')).toBeNull();
+    expect(container.querySelector('#collab-panel-preview')).toBeNull();
+    expect(container.textContent).not.toContain('0 文字');
+    expect(container.textContent).not.toContain('それまでの編集は');
+  });
+
+  it('再接続中の退出の確認では、未保存の編集を保存できず、失われうることを示す。', async () => {
+    await mount();
+    await editBody();
+    await act(async () => {
+      room.created[0].closeFromServer(1006);
+    });
+    expect(container.textContent).toContain('再接続中');
+
+    await act(async () => {
+      findButton('同時編集を終える').click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).not.toContain('未保存の編集はありません');
+    expect(dialog.textContent).toContain('いまは保存できません');
+    expect(
+      findButton('保存せずに終える', '[role="dialog"] button'),
+    ).toBeDefined();
+  });
+
+  it('編集中の「文書のページへ戻る」は、退出と同じ確認を出し、未保存の編集を保存してから離れる。', async () => {
+    await mount();
+    await editBody();
+    const link = [...container.querySelectorAll('a')].find((element) =>
+      element.textContent?.includes('文書のページへ戻る'),
+    )!;
+    const clickLink = async (init: MouseEventInit = {}) => {
+      const event = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      await act(async () => {
+        link.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    // 新しいタブで開く操作は、そのまま通す。
+    expect((await clickLink({ metaKey: true })).defaultPrevented).toBe(false);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    expect((await clickLink()).defaultPrevented).toBe(true);
+    await act(async () => {
+      findButton('保存して終える', '[role="dialog"] button').click();
+    });
+    expect(onLeave).not.toHaveBeenCalled();
+    await deliverSaved(false);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('「保存」を押して保存が済んだ後も、「保存」にフォーカスが残る。', async () => {
+    await mount();
+    await editBody();
+    const save = findButton('保存');
+    save.focus();
+    await act(async () => {
+      save.click();
+    });
+
+    await deliverSaved(false);
+
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(save);
+  });
+
+  it('タブで切り替える幅では、画像の挿入の失敗で参加者のタブを開き、閉じると本文へ戻る。', async () => {
+    const restore = stubViewportWidth(700);
+    vi.mocked(uploadCollabImages).mockResolvedValue([
+      { fileName: 'shot.png', message: '添付ファイルは20件までです。' },
+    ]);
+    try {
+      await mount();
+      const isHidden = (id: string) =>
+        container.querySelector(`#${id}`)!.classList.contains('hidden');
+      expect(isHidden('collab-panel-people')).toBe(true);
+
+      await pasteFiles([new File(['x'], 'shot.png', { type: 'image/png' })]);
+      await settle();
+
+      expect(isHidden('collab-panel-people')).toBe(false);
+      expect(isHidden('collab-panel-edit')).toBe(true);
+      expect(document.activeElement).toBe(findButton('閉じる'));
+
+      await act(async () => {
+        findButton('閉じる').click();
+      });
+
+      expect(isHidden('collab-panel-edit')).toBe(false);
+      expect(document.activeElement).toBe(
+        container.querySelector('.cm-content'),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it.each([
+    [1280, ['people', 'edit', 'preview']],
+    [900, ['edit', 'preview', 'people']],
+    [700, ['edit', 'preview', 'people']],
+  ])(
+    '幅 %ipx では、欄の並びと Tab の順を、見た目の順にそろえる。',
+    async (width, order) => {
+      const restore = stubViewportWidth(width);
+      try {
+        await mount();
+
+        expect(
+          [...container.querySelectorAll('[id^="collab-panel-"]')].map(
+            (panel) => panel.id.replace('collab-panel-', ''),
+          ),
+        ).toEqual(order);
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  it('切断した後は、ボット検証の欄を出さない。', async () => {
+    const remove = vi.fn();
+    vi.stubGlobal('turnstile', {
+      render: () => 'widget-id',
+      reset: vi.fn(),
+      remove,
+    });
+    await mount('週次ふりかえり', 'abc', null, 'site-key');
+    expect(remove).not.toHaveBeenCalled();
+
+    await act(async () => {
+      room.created[0].closeFromServer(COLLAB_CLOSE_DOCUMENT_GONE);
+    });
+    await settle();
+
+    expect(container.textContent).toContain('手元の本文をコピー');
+    expect(container.querySelector('.cm-content')).not.toBeNull();
+    expect(remove).toHaveBeenCalled();
   });
 });

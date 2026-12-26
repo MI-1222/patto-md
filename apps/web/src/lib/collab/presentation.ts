@@ -17,7 +17,7 @@ import {
   MAX_SINGLE_FILE_SIZE,
   type CollabSaveStatusPayload,
 } from '@patto-md/shared';
-import type { CollabSnapshot } from './connection';
+import type { CollabCloseReason, CollabSnapshot } from './connection';
 
 /** 接続の継続時間の上限を、バナーに出す時間 (時間単位) にしたもの。 */
 const SESSION_LIMIT_HOURS = Math.round(COLLAB_SESSION_LIMIT_MS / 3_600_000);
@@ -247,6 +247,70 @@ export function describeSaveDetail(
   }
 }
 
+/** 退出の確認で伝える、未保存の編集の扱い。 */
+export interface LeaveNotice {
+  /**
+   * 続けた場合の未保存の編集の扱い。
+   *
+   * - `none`: 未保存の編集は無い。
+   * - `saving`: 離れる前に保存する。
+   * - `room`: 離れた後に、部屋が保存する。
+   * - `unsaved`: 保存できず、失われることがある。
+   */
+  outcome: 'none' | 'saving' | 'room' | 'unsaved';
+  /** 確認に出す文。 */
+  text: string;
+}
+
+/** 切断の後に、部屋がそれまでの編集の保存を試みる終了の理由。 */
+const ROOM_SAVES_AFTER_CLOSE: ReadonlySet<CollabCloseReason | null> = new Set([
+  'idle',
+  'session-limit',
+  'daily-limit-closed',
+  'unauthorized',
+  'room-full',
+]);
+
+/**
+ * 退出の確認で伝える、未保存の編集の扱いを決める。
+ *
+ * @param snapshot - 接続のスナップショット。
+ * @param isDirty - 未保存の編集があるか。
+ * @param canSave - 部屋へ保存を要求できるか。
+ * @returns 未保存の編集の扱いと文。
+ */
+export function describeLeaveNotice(
+  snapshot: CollabSnapshot,
+  isDirty: boolean,
+  canSave: boolean,
+): LeaveNotice {
+  if (!isDirty) {
+    return { outcome: 'none', text: '未保存の編集はありません。' };
+  }
+  if (canSave) {
+    return { outcome: 'saving', text: '未保存の編集は、いま保存します。' };
+  }
+  if (snapshot.state === 'connected' && snapshot.synced) {
+    return {
+      outcome: 'room',
+      text: '未保存の編集は、この後に自動で保存されます。',
+    };
+  }
+  if (
+    snapshot.state === 'closed' &&
+    ROOM_SAVES_AFTER_CLOSE.has(snapshot.closeReason)
+  ) {
+    return {
+      outcome: 'room',
+      text: '未保存の編集は、部屋が保存を試みます。保存の結果は、文書のページで確かめてください。',
+    };
+  }
+  return {
+    outcome: 'unsaved',
+    text: '未保存の編集がありますが、いまは保存できません。このまま離れると、失われることがあります。残す場合は、キャンセルして本文をコピーしてください。',
+  };
+}
+
 /** 画面に出す帯 (バナー)。 */
 export interface BannerSpec {
   tone: 'info' | 'warn' | 'err';
@@ -263,11 +327,13 @@ export interface BannerSpec {
  *
  * @param snapshot - 接続のスナップショット。
  * @param viewOnlyDevice - この端末が閲覧のみ (スマートフォン) か。
+ * @param hasContent - 部屋の本文を一度でも受け取ったか。受け取る前の終了では、手元の本文に触れない。既定は `true`。
  * @returns 帯。出さない場合は `null`。
  */
 export function describeBanner(
   snapshot: CollabSnapshot,
   viewOnlyDevice: boolean,
+  hasContent = true,
 ): BannerSpec | null {
   if (snapshot.state === 'closed') {
     switch (snapshot.closeReason) {
@@ -275,7 +341,9 @@ export function describeBanner(
         return {
           tone: 'warn',
           title: '権限を確認できないため、接続が切れました。',
-          body: 'それまでの編集は、部屋が保存を試みます。再接続すると、権限を確かめ直します。',
+          body: hasContent
+            ? 'それまでの編集は、部屋が保存を試みます。再接続すると、権限を確かめ直します。'
+            : '再接続すると、権限を確かめ直します。',
           actions: ['restart', 'edit-page'],
         };
       case 'document-changed':
@@ -289,8 +357,8 @@ export function describeBanner(
         return {
           tone: 'err',
           title: 'この文書は、削除されたか、編集できない状態です。',
-          body: '手元の本文は、コピーして保存できます。',
-          actions: ['copy'],
+          body: hasContent ? '手元の本文は、コピーして保存できます。' : '',
+          actions: hasContent ? ['copy'] : [],
         };
       case 'room-full':
         return {
@@ -338,9 +406,13 @@ export function describeBanner(
       case 'connect-failed':
         return {
           tone: 'err',
-          title: '通信に失敗したため、接続を終了しました。',
-          body: '手元の本文は残っています。再接続を試せます。',
-          actions: ['copy', 'restart'],
+          title: hasContent
+            ? '通信に失敗したため、接続を終了しました。'
+            : '通信に失敗したため、同時編集を始められませんでした。',
+          body: hasContent
+            ? '手元の本文は残っています。再接続を試せます。'
+            : '通信の状態を確かめてから、再接続してください。',
+          actions: hasContent ? ['copy', 'restart'] : ['restart'],
         };
       default:
         return null;

@@ -12,7 +12,7 @@
 | `messages.ts`          | WebSocket のメッセージの符号化と復号                                          |
 | `identity.ts`          | 参加者の名前と色、申告された値の無害化、参加者の一覧                          |
 | `awarenessGate.ts`     | IME の変換中に、他の参加者のカーソルの更新通知を保留する awareness のラッパー |
-| `presentation.ts`      | 状態のチップとバナーの種類と文言、未保存の追跡                                |
+| `presentation.ts`      | 状態のチップ、バナー、退出の確認の文言、未保存の追跡                          |
 | `imageUpload.ts`       | 画像の圧縮、R2 への転送、添付の登録、本文の挿入位置の保持                     |
 | `leaveFlowState.ts`    | 退出の確認から保存待ちまでの状態遷移                                          |
 | `useCollabSession.ts`  | 参加、接続状態、参加者、保存状況を React から使うフック                       |

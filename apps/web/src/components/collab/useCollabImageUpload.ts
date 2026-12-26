@@ -25,6 +25,8 @@ export interface UseCollabImageUploadOptions {
   turnstileRequired: boolean;
   /** Turnstile の読み込みか検証に失敗しているか。 */
   turnstileFailed: boolean;
+  /** Turnstile の欄が出ていて、利用者の操作を待っているか。 */
+  turnstileNeedsInteraction: boolean;
   /** Turnstile のトークンを取り出す。トークンは 1 回しか使えないため、取り出した後は作り直させる。 */
   takeTurnstileToken: () => string;
 }
@@ -80,7 +82,9 @@ export function useCollabImageUpload(
       setErrors([
         current.turnstileFailed
           ? 'ボット検証に失敗しました。検証の欄を確認してから、もう一度貼り付けてください。'
-          : 'ボット検証が完了していません。数秒おいて、もう一度貼り付けてください。',
+          : current.turnstileNeedsInteraction
+            ? 'ボット検証の操作が必要です。検証の欄の操作を終えてから、もう一度貼り付けてください。'
+            : 'ボット検証が完了していません。数秒おいて、もう一度貼り付けてください。',
       ]);
       return;
     }

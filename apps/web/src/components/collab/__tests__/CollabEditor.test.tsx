@@ -84,6 +84,10 @@ describe('同時編集の本文のエディタ(`CollabEditor`)', () => {
     expect(
       container.querySelector('.cm-content')?.getAttribute('contenteditable'),
     ).toBe('false');
+    // 編集できない間も、フォーカスを受け取り、本文を読んでコピーできる。
+    expect(
+      container.querySelector('.cm-content')?.getAttribute('tabindex'),
+    ).toBe('0');
 
     await mount(true);
 
