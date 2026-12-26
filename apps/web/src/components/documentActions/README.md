@@ -10,6 +10,7 @@
 | `DocumentOrganizeModal.tsx` | 所属先のフォルダとタグの付け替え                       |
 | `DocumentRenewModal.tsx`    | 有効期限を選び直す延長                                 |
 | `DocumentDeleteModal.tsx`   | 削除の確認と実行                                       |
+| `SubmitFailure.tsx`         | 送信の失敗の理由。出したときにフォーカスを移す         |
 | `RowActionMenu.tsx`         | キーボードで操作できる、操作をまとめるメニュー         |
 | `visibilityDisplay.ts`      | 公開範囲の表示名とアイコン                             |
 | `DocumentMeta.tsx`          | 行の 2 段目の期限、公開範囲、タグ                      |
@@ -49,7 +50,7 @@ flowchart LR
 ## 担当する範囲
 
 - 1 件の文書への整理、延長、削除の入力、確認、送信
-- 操作のメニューの開閉、キーボード操作、画面の左右にはみ出さない位置の調整
+- 操作のメニューの開閉、キーボード操作、画面にはみ出さない位置の調整
 
 ## 担当しない範囲
 

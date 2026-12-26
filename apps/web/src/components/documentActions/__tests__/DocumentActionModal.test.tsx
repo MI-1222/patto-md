@@ -332,6 +332,6 @@ describe('文書の操作のモーダルの外枠 (`DocumentActionModal`)', () =
   it('取り返しのつかない操作では、確定のボタンを赤にする。', async () => {
     await renderModal({ isDestructive: true });
 
-    expect(button('実行する').className).toContain('bg-red-600');
+    expect(button('実行する').className).toContain('bg-danger-solid');
   });
 });

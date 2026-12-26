@@ -18,7 +18,7 @@ export interface RowActionMenuItem {
   key: string;
   /** 項目の表示名。 */
   label: string;
-  /** 項目の補足の説明。`title` に出す。 */
+  /** 項目の補足の説明。表示名の下と `title` に出し、項目の説明 (`aria-describedby`) にする。 */
   description?: string;
   /** 項目の先頭に置くアイコン。 */
   icon: ReactNode;
@@ -52,16 +52,27 @@ export interface RowActionMenuProps {
   triggerRef?: Ref<HTMLButtonElement>;
 }
 
-/** 開閉のボタンのクラス。 */
+/**
+ * 開閉のボタンのクラス。
+ *
+ * 640px 未満とタッチ端末では、見た目と行の高さを変えずに、押せる範囲だけを疑似要素で 44px に広げる。
+ */
 const TRIGGER_CLASS =
-  'flex size-7 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70 text-neutral-300 transition-colors hover:border-neutral-700 hover:bg-neutral-800 hover:text-neutral-100 aria-expanded:border-neutral-700 aria-expanded:bg-neutral-800';
+  'relative flex size-7 items-center justify-center rounded-control border border-line bg-canvas/70 text-fg-muted outline-focus transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 aria-expanded:border-line-strong aria-expanded:bg-surface-strong max-sm:after:absolute max-sm:after:-inset-2.25 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.25';
 
-/** 項目のクラス。640px 未満とタッチ端末では、押せる範囲を 44px 以上にする。 */
+/**
+ * 項目のクラス。640px 未満とタッチ端末では、押せる範囲を 44px 以上にする。
+ *
+ * 補足がある項目は、枠の 2 行に広げ、表示名を上の行に置く。補足は、下の行に重ねる。
+ */
 const ITEM_CLASS =
-  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors focus:outline-none max-sm:min-h-11 pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:text-fg-subtle';
+  'col-start-1 row-span-full row-start-1 flex w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left text-sm transition-colors focus:outline-none max-sm:min-h-11 pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:text-fg-subtle';
 
 /** メニューと画面の端の間に残す幅 (px)。 */
 const VIEWPORT_MARGIN_PX = 8;
+
+/** 画面の上端に固定するヘッダーの高さ (px)。上に開くメニューを、ヘッダーに隠さないために使う。 */
+const HEADER_HEIGHT_PX = 56;
 
 /**
  * 項目の状態に応じたクラスを返す。
@@ -70,10 +81,10 @@ const VIEWPORT_MARGIN_PX = 8;
  * @returns クラス名。
  */
 function itemClass(item: RowActionMenuItem): string {
-  return `${ITEM_CLASS} ${
+  return `${ITEM_CLASS} ${item.description ? 'flex-wrap content-start' : ''} ${
     item.isDestructive
-      ? 'text-red-300 hover:bg-red-500/10 focus:bg-red-500/10'
-      : 'text-neutral-200 hover:bg-neutral-800 focus:bg-neutral-800'
+      ? 'text-danger hover:bg-danger/10 focus:bg-danger/10'
+      : 'text-fg hover:bg-surface-strong focus:bg-surface-strong'
   }`;
 }
 
@@ -84,7 +95,7 @@ function itemClass(item: RowActionMenuItem): string {
  * 開くと最初の項目へフォーカスを移し、矢印キー (上下、Home、End) で項目を移動する。
  * Esc キー、項目の選択、メニューの外の押下で閉じる。Esc キーと項目の選択では、開閉のボタンへフォーカスを戻す。
  * Tab キーでは、開閉のボタンへフォーカスを戻してから閉じ、通常のフォーカス移動に任せる。
- * 開いたメニューが画面の左右にはみ出す場合は、内側へ寄せる。
+ * 開いたメニューが画面の左右にはみ出す場合は、内側へ寄せる。画面の下に収まらない場合は、上に開く。
  *
  * 呼び出し側の行が `relative` であれば、行の全面のリンクより前に出るよう、開いている間は `z-30` を持つ。
  */
@@ -136,7 +147,8 @@ export const RowActionMenu: FC<RowActionMenuProps> = ({
   }, [isOpen, getItemElements]);
 
   /**
-   * 描画の前に、メニューの左右の位置を決める。指定の端にそろえ、画面の左右にはみ出す場合は内側へ寄せる。
+   * 描画の前に、メニューの位置を決める。左右は指定の端にそろえ、画面にはみ出す場合は内側へ寄せる。
+   * 上下は、画面の下に収まらず、上に収まる場合だけ、上に開く。どちらにも収まらなければ、スクロールで届く下に開く。
    *
    * 位置を決める前のメニューは、開閉のボタンの右端にそろえて置く。左端にそろえて置くと、
    * 右にはみ出した幅がモバイルのブラウザの表示領域を広げ、寄せた後も戻らないためである。
@@ -147,14 +159,22 @@ export const RowActionMenu: FC<RowActionMenuProps> = ({
     if (!isOpen || !menu || !wrapper) return;
     menu.style.translate = '';
     const rect = menu.getBoundingClientRect();
-    const preferredLeft =
-      align === 'start' ? wrapper.getBoundingClientRect().left : rect.left;
+    const wrapperRect = wrapper.getBoundingClientRect();
+    const preferredLeft = align === 'start' ? wrapperRect.left : rect.left;
     const maxLeft =
       document.documentElement.clientWidth - VIEWPORT_MARGIN_PX - rect.width;
     // 両側にはみ出す場合は、左端を優先する。
     const left = Math.max(VIEWPORT_MARGIN_PX, Math.min(preferredLeft, maxLeft));
-    if (left !== rect.left) {
-      menu.style.translate = `${left - rect.left}px 0`;
+    /** 上に開く場合の上端。ボタンとの間隔は、下に開く場合とそろえる。 */
+    const topWhenAbove =
+      wrapperRect.top - (rect.top - wrapperRect.bottom) - rect.height;
+    const opensAbove =
+      rect.bottom > window.innerHeight - VIEWPORT_MARGIN_PX &&
+      topWhenAbove >= HEADER_HEIGHT_PX + VIEWPORT_MARGIN_PX;
+    if (left !== rect.left || opensAbove) {
+      menu.style.translate = `${left - rect.left}px ${
+        opensAbove ? `${topWhenAbove - rect.top}px` : '0'
+      }`;
     }
   }, [isOpen, items.length, align, isBusy]);
 
@@ -244,6 +264,10 @@ export const RowActionMenu: FC<RowActionMenuProps> = ({
     }
   };
 
+  /** 項目の補足の `id`。補足が無ければ `undefined`。 */
+  const descriptionId = (item: RowActionMenuItem) =>
+    item.description ? `${menuId}-${item.key}` : undefined;
+
   if (items.length === 0) return null;
 
   return (
@@ -271,46 +295,61 @@ export const RowActionMenu: FC<RowActionMenuProps> = ({
           role="menu"
           aria-label={label}
           onKeyDown={handleMenuKeyDown}
-          className="absolute top-full right-0 z-30 mt-1 w-max min-w-56 animate-fade-in rounded-lg border border-neutral-800 bg-neutral-900 p-1 shadow-xl"
+          className="absolute top-full right-0 z-30 mt-1 w-max max-w-[calc(100vw-1rem)] min-w-56 animate-fade-in rounded-surface border border-line bg-surface p-1 shadow-xl"
         >
           {items.map((item, index) => (
             <Fragment key={item.key}>
               {item.isDestructive && index > 0 && (
-                <div
-                  role="separator"
-                  className="my-1 border-t border-neutral-800"
-                />
+                <div role="separator" className="my-1 border-t border-line" />
               )}
-              {item.href !== undefined ? (
-                <a
-                  href={item.href}
-                  role="menuitem"
-                  tabIndex={-1}
-                  title={item.description}
-                  onClick={closeAndRestoreFocus}
-                  onKeyDown={handleLinkKeyDown}
-                  className={itemClass(item)}
-                >
-                  {item.icon}
-                  {item.label}
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabIndex={-1}
-                  title={item.description}
-                  disabled={item.isDisabled}
-                  onClick={() => {
-                    closeAndRestoreFocus();
-                    item.onSelect?.();
-                  }}
-                  className={itemClass(item)}
-                >
-                  {item.icon}
-                  {item.label}
-                </button>
-              )}
+              <div
+                role="none"
+                className={
+                  item.description ? 'grid grid-rows-[1.75rem_auto]' : undefined
+                }
+              >
+                {item.href !== undefined ? (
+                  <a
+                    href={item.href}
+                    role="menuitem"
+                    tabIndex={-1}
+                    title={item.description}
+                    aria-describedby={descriptionId(item)}
+                    onClick={closeAndRestoreFocus}
+                    onKeyDown={handleLinkKeyDown}
+                    className={itemClass(item)}
+                  >
+                    {item.icon}
+                    {item.label}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    title={item.description}
+                    aria-describedby={descriptionId(item)}
+                    disabled={item.isDisabled}
+                    onClick={() => {
+                      closeAndRestoreFocus();
+                      item.onSelect?.();
+                    }}
+                    className={itemClass(item)}
+                  >
+                    {item.icon}
+                    {item.label}
+                  </button>
+                )}
+                {item.description && (
+                  // 読み上げで表示名と説明を分けるため、項目の外に置いて重ねる。押すと、下の項目が受け取る。
+                  <span
+                    id={descriptionId(item)}
+                    className="pointer-events-none col-start-1 row-start-2 pr-2.5 pb-1.5 pl-9 text-xs text-fg-muted"
+                  >
+                    {item.description}
+                  </span>
+                )}
+              </div>
             </Fragment>
           ))}
         </div>

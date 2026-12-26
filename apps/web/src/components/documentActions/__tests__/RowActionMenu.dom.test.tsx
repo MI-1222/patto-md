@@ -230,6 +230,49 @@ describe('RowActionMenu', () => {
     expect(findMenu()?.style.translate).toBe('-40px 0');
   });
 
+  it.each([
+    ['下に収まれば、下に開く。', 100, ''],
+    ['下に収まらなければ、上に開く。', 600, '0px -236px'],
+  ])('%s', async (_label, triggerTop, expected) => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(
+      1280,
+    );
+    vi.stubGlobal('innerHeight', 768);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        const isMenu = this.getAttribute('role') === 'menu';
+        // ボタンは高さ 28px、メニューはその 4px 下に高さ 200px で開く。
+        const top = isMenu ? triggerTop + 32 : triggerTop;
+        const height = isMenu ? 200 : 28;
+        return {
+          left: 100,
+          width: 256,
+          top,
+          height,
+          bottom: top + height,
+        } as DOMRect;
+      },
+    );
+    await renderMenu([item('項目')]);
+    await openMenu(container, '操作');
+
+    expect(findMenu()?.style.translate).toBe(expected);
+    vi.unstubAllGlobals();
+  });
+
+  it('補足は、押す前に読めるように表示し、項目の説明にする。', async () => {
+    await renderMenu([item('整理', { description: 'フォルダへの移動' })]);
+
+    const [first] = await openMenu(container, '操作');
+
+    expect(first.textContent).toBe('整理');
+    expect(findMenu()?.textContent).toContain('フォルダへの移動');
+    expect(
+      document.getElementById(first.getAttribute('aria-describedby')!)
+        ?.textContent,
+    ).toBe('フォルダへの移動');
+  });
+
   it('項目は、狭い画面とタッチ端末で 44px 以上にする。', async () => {
     await renderMenu([item('項目')]);
 

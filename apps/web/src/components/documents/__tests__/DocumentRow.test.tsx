@@ -936,9 +936,11 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
       '削除',
     ]);
     expect(menu()?.querySelectorAll('[role="separator"]')).toHaveLength(1);
-    expect(items().at(-1)?.previousElementSibling?.getAttribute('role')).toBe(
-      'separator',
-    );
+    expect(
+      items()
+        .at(-1)
+        ?.parentElement?.previousElementSibling?.getAttribute('role'),
+    ).toBe('separator');
   });
 
   it('開くと、メニューの `aria-controls` と `aria-expanded` を更新し、最初の項目へフォーカスを移す。', async () => {
