@@ -822,15 +822,16 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
     }
   });
 
-  it('期限まで 24 時間未満の文書の期限の表示に、注意の色の枠を付ける。', async () => {
-    await renderWithExpiry(0.5);
+  it('期限まで 3 日以内の文書の期限の表示に、注意の色の枠を付ける。', async () => {
+    await renderWithExpiry(2.5);
 
+    expect(findExpiryBadge()?.textContent).toContain('残り 2日');
     expect(findExpiryBadge()?.className).toContain('border-warning/40');
     expect(findExpiryBadge()?.className).toContain('text-warning');
   });
 
-  it('期限まで 24 時間以上ある文書の期限の表示には、枠を付けない。', async () => {
-    await renderWithExpiry(2);
+  it('期限まで 3 日を超える文書の期限の表示には、枠を付けない。', async () => {
+    await renderWithExpiry(3.5);
 
     expect(findExpiryBadge()?.className).not.toContain('border');
   });

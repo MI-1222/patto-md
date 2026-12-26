@@ -5,10 +5,11 @@
  *
  * @module
  */
-import { calculateGraceEndsAt, resolveExpiryState } from '@patto-md/shared';
-
-/** 期限が近いとみなす残り時間(ミリ秒)。24 時間。 */
-export const EXPIRING_SOON_MS = 24 * 60 * 60 * 1000;
+import {
+  calculateGraceEndsAt,
+  EXPIRATION_APPROACHING_MS,
+  resolveExpiryState,
+} from '@patto-md/shared';
 
 /**
  * 有効期限までの残り時間を、表示用の文字列にする。
@@ -37,11 +38,11 @@ export function formatRemainingTime(
 }
 
 /**
- * 期限が 24 時間未満に迫っているか(期限切れは含まない)。
+ * 期限が近いか(期限切れは含まない)。範囲は、一覧の「期限が近い」の絞り込みと同じにする。
  *
  * @param expiresAt - 有効期限(ISO 8601 形式)。無期限は `null`。
  * @param now - 現在時刻(ミリ秒)。既定は現在。
- * @returns 24 時間未満で、まだ切れていなければ `true`。
+ * @returns 残りが `EXPIRATION_APPROACHING_DAYS` 日以内で、まだ切れていなければ `true`。
  */
 export function isExpiringSoon(
   expiresAt: string | null,
@@ -49,7 +50,7 @@ export function isExpiringSoon(
 ): boolean {
   if (!expiresAt) return false;
   const diffMs = new Date(expiresAt).getTime() - now;
-  return diffMs > 0 && diffMs < EXPIRING_SOON_MS;
+  return diffMs > 0 && diffMs <= EXPIRATION_APPROACHING_MS;
 }
 
 /**

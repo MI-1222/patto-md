@@ -152,8 +152,8 @@ describe('DocumentActionBar の描画', () => {
 
   it.each([
     { label: '無期限', hours: null, expected: null },
-    { label: '残り 24 時間以上', hours: 49, expected: null },
-    { label: '残り 24 時間未満', hours: 11.5, expected: 'text-warning' },
+    { label: '残り 4 日以上', hours: 97, expected: null },
+    { label: '残り 3 日以内', hours: 71, expected: 'text-warning' },
     { label: '期限切れ', hours: -1, expected: 'text-danger' },
   ])(
     '$label の期限は、注意が要る状態だけ枠を付けて表示。',
