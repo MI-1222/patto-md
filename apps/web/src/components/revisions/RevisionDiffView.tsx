@@ -16,6 +16,7 @@ import {
 } from '../../lib/revisions/diff';
 import { foldContextRows } from '../../lib/revisions/diffFold';
 import { observeVisibleOnce } from '../../lib/revisions/visibilityObserver';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** 差分の表示形式。 */
 export type DiffViewMode = 'unified' | 'split';
@@ -95,7 +96,7 @@ const FoldButton: FC<{ rows: DiffContextRow[]; onExpand: () => void }> = ({
     type="button"
     onClick={onExpand}
     aria-label={`変更のない ${rows.length} 行を表示 (比較先の ${rows[0].newLine} から ${rows[rows.length - 1].newLine} 行目)`}
-    className="w-full bg-neutral-900/60 py-1 text-center text-xs text-blue-300 hover:bg-neutral-800"
+    className={`w-full bg-surface py-1 text-center text-xs text-accent outline-focus hover:bg-surface-strong focus-visible:outline-2 focus-visible:-outline-offset-2 ${TOUCH_TARGET_CLASS}`}
   >
     変更のない {rows.length} 行を表示
   </button>

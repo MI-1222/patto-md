@@ -31,6 +31,8 @@ export interface CollabEditorProps {
    * 編集できない間は、呼ばない。
    */
   onImageFiles?: (files: File[], position: number) => void;
+  /** 編集できるようになったときに呼ぶ。`true` を返すと、本文へフォーカスを移す。 */
+  shouldTakeFocus?: () => boolean;
 }
 
 /** 変換の確定から、他の参加者のカーソルの通知の保留を解除するまでの待ち時間 (ミリ秒)。 */
@@ -86,6 +88,7 @@ export default function CollabEditor({
   editable,
   label,
   onImageFiles,
+  shouldTakeFocus,
 }: CollabEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -97,6 +100,8 @@ export default function CollabEditor({
   labelRef.current = label;
   const onImageFilesRef = useRef(onImageFiles);
   onImageFilesRef.current = onImageFiles;
+  const shouldTakeFocusRef = useRef(shouldTakeFocus);
+  shouldTakeFocusRef.current = shouldTakeFocus;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -204,6 +209,9 @@ export default function CollabEditor({
         editableExtensions(editable),
       ),
     });
+    if (editable && shouldTakeFocusRef.current?.()) {
+      viewRef.current?.focus();
+    }
   }, [editable]);
 
   return <div ref={hostRef} className="h-full min-h-0" data-collab-editor />;
@@ -225,7 +233,16 @@ function labelExtension(label: string) {
   });
 }
 
-/** 編集の可否に応じた拡張を返す。 */
+/**
+ * 編集の可否に応じた拡張を返す。
+ *
+ * 編集できない間も、Tab キーで止まれるようにする。書いている途中で接続が切れても、フォーカスと
+ * 選択が残り、手元の本文をキーボードで読んでコピーできる。
+ */
 function editableExtensions(editable: boolean) {
-  return [EditorState.readOnly.of(!editable), EditorView.editable.of(editable)];
+  return [
+    EditorState.readOnly.of(!editable),
+    EditorView.editable.of(editable),
+    editable ? [] : EditorView.contentAttributes.of({ tabindex: '0' }),
+  ];
 }

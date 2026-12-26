@@ -6,7 +6,7 @@
 
 | ファイル                | 内容                                           |
 | :---------------------- | :--------------------------------------------- |
-| `BulkActionBar.tsx`     | 一覧の上の、選択の件数と一括の操作のボタン     |
+| `BulkActionBar.tsx`     | 全件の選択と、選択の件数、一括の操作のボタン   |
 | `BulkOrganizeModal.tsx` | フォルダの移動と、タグの追加・削除             |
 | `BulkRenewModal.tsx`    | 同じ期間での延長                               |
 | `BulkDeleteModal.tsx`   | 削除の確認と実行                               |

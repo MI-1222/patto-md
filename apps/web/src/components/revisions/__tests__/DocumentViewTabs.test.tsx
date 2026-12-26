@@ -328,7 +328,7 @@ describe('DocumentViewTabs 本文と変更履歴のタブ', () => {
     });
     expect(body.hidden).toBe(true);
 
-    await changeSetting('履歴を削除して無効にする');
+    await changeSetting('削除して無効にする');
 
     expect(container.querySelector('[role="tab"]')).toBeNull();
     expect(container.querySelector('#document-history-panel')).toBeNull();

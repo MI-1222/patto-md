@@ -157,6 +157,9 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     await settle();
 
     expect(button('同時編集を始める')).toBeDefined();
+    expect(document.activeElement).toBe(
+      container.querySelector('#collab-entry-title'),
+    );
   });
 
   it('ゲストは、端末に保存された名前を初期値に、名前を決めて始める。名前は端末へ保存する。', async () => {
@@ -213,6 +216,7 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       '表示名を入力してください。',
     );
+    expect(document.activeElement).toBe(input);
     expect(container.querySelector('.cm-content')).toBeNull();
   });
 
@@ -330,5 +334,18 @@ describe('同時編集の入口(`CollabContainer`)', () => {
     expect(
       (ticketCall?.[1] as RequestInit).headers as Record<string, string>,
     ).toEqual({ Authorization: `Bearer ${MODIFY_TOKEN}` });
+  });
+
+  it('権限の照会のやり直しがまた失敗した場合は、「再試行」へフォーカスを戻す。', async () => {
+    routes[`/api/documents/${DOC_ID}/ownership`] = () => jsonResponse({}, 500);
+    await mount();
+    button('再試行').focus();
+
+    await act(async () => {
+      button('再試行').click();
+    });
+    await settle();
+
+    expect(document.activeElement).toBe(button('再試行'));
   });
 });

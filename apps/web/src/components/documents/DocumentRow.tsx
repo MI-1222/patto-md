@@ -93,7 +93,7 @@ const CompletionIcon: React.FC<CompletionIconProps> = ({
     <span
       className={`${ICON_LAYER_CLASS} ${isDone ? ICON_SHOWN_CLASS : ICON_HIDDEN_CLASS}`}
     >
-      <CheckIcon className="size-3.5 text-emerald-400" />
+      <CheckIcon className="size-3.5 text-success" />
     </span>
     <span
       className={`${ICON_LAYER_CLASS} ${isDone ? ICON_HIDDEN_CLASS : ICON_SHOWN_CLASS}`}
@@ -124,11 +124,9 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   onComplete,
 }) => {
   const documentUrl = `/p/${doc.id}`;
-  /** ダウンロードのボタンの説明。添付がある文書は、本文が参照する画像を zip に同梱することを示す。 */
-  const downloadTitle =
-    doc.attachmentCount > 0
-      ? 'Markdownをダウンロード (画像を参照する場合はzip)'
-      : 'Markdownをダウンロード';
+  /** ダウンロードの項目の補足。添付がある文書は、本文が参照する画像を zip に同梱することを示す。 */
+  const downloadDescription =
+    doc.attachmentCount > 0 ? '画像を参照する場合はzip' : undefined;
 
   const {
     completedAction,
@@ -156,7 +154,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
             key: 'organize',
             label: '整理',
             description: 'フォルダへの移動とタグの付け替え',
-            icon: <FolderIcon className="size-4 text-neutral-400" />,
+            icon: <FolderIcon className="size-4 text-fg-muted" />,
             onSelect: onOrganize,
           },
         ]
@@ -167,7 +165,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
             key: 'renew',
             label: '延長',
             description: '今の時刻から有効期限を数え直す',
-            icon: <RenewIcon className="size-4 text-neutral-400" />,
+            icon: <RenewIcon className="size-4 text-fg-muted" />,
             onSelect: onRenew,
           },
         ]
@@ -175,20 +173,20 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
     {
       key: 'copy-url',
       label: 'URLをコピー',
-      icon: <LinkIcon className="size-4 text-neutral-400" />,
+      icon: <LinkIcon className="size-4 text-fg-muted" />,
       onSelect: () => void copyUrl(),
     },
     {
       key: 'copy-markdown',
       label: 'Markdownをコピー',
-      icon: <MarkdownCopyIcon className="size-4 text-neutral-400" />,
+      icon: <MarkdownCopyIcon className="size-4 text-fg-muted" />,
       onSelect: () => void copyMarkdown(),
     },
     {
       key: 'download-markdown',
       label: 'Markdownをダウンロード',
-      description: downloadTitle,
-      icon: <DownloadIcon className="size-4 text-neutral-400" />,
+      description: downloadDescription,
+      icon: <DownloadIcon className="size-4 text-fg-muted" />,
       onSelect: () => void downloadMarkdown(),
     },
     ...(onDelete
@@ -196,8 +194,8 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
           {
             key: 'delete',
             label: '削除',
-            description: '文書を削除',
-            icon: <TrashIcon className="size-4 text-red-300/80" />,
+            description: '元に戻せません',
+            icon: <TrashIcon className="size-4" />,
             onSelect: onDelete,
             isDestructive: true,
           },
@@ -206,7 +204,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
   ];
 
   return (
-    <li>
+    <li data-document-id={doc.id}>
       <article
         className={`group relative grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-2 border-b border-line px-1 py-2.5 transition-colors max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] sm:px-3 pointer-coarse:grid-cols-[2.75rem_minmax(0,1fr)_auto] ${
           isSelected
@@ -217,7 +215,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         <div className="flex h-5 items-center justify-center">
           {onToggleSelect ? (
             // 押せる範囲は、狭い画面とタッチ端末で 44px にする。
-            <label className="relative z-10 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-surface-strong max-sm:size-11 pointer-coarse:size-11">
+            <label className="relative z-10 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-control hover:bg-surface-strong max-sm:size-11 pointer-coarse:size-11">
               <input
                 type="checkbox"
                 checked={isSelected}
@@ -243,7 +241,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
               </a>
             </h2>
             {isMine && (
-              <span className="inline-flex shrink-0 items-center rounded-md border border-accent/40 px-1.5 text-xs text-accent">
+              <span className="inline-flex shrink-0 items-center rounded-sm border border-accent/40 px-1.5 text-xs text-accent">
                 あなたの投稿
               </span>
             )}
@@ -281,10 +279,11 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         <div className="col-span-2 col-start-2 mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
           <DocumentMeta document={doc} />
           {doc.folder && (
+            // 押せる範囲は、行の高さを変えずに、疑似要素で上下に広げる。
             <a
               href={buildFolderPath(doc.folder.slug)}
               title={`フォルダ「${doc.folder.title}」のページを開く`}
-              className="relative z-10 inline-flex max-w-48 items-center gap-1 rounded hover:text-accent focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+              className="relative z-10 inline-flex max-w-48 items-center gap-1 rounded-sm outline-focus hover:text-accent focus-visible:outline-2 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3.5 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3.5"
             >
               <FolderIcon className="size-3 shrink-0" />
               <span className="truncate">{doc.folder.title}</span>
@@ -302,7 +301,7 @@ export const DocumentRow: React.FC<DocumentRowProps> = ({
         {fetchNotice && (
           <p
             role="alert"
-            className="relative z-10 col-span-2 col-start-2 mt-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs leading-relaxed text-warning"
+            className="relative z-10 col-span-2 col-start-2 mt-1.5 rounded-control border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs leading-relaxed text-warning"
           >
             {fetchNotice}
           </p>

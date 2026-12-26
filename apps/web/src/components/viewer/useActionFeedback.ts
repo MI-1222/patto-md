@@ -25,7 +25,7 @@ export type FeedbackTarget =
 /**
  * 操作の結果の通知を、一定時間だけ持つ。
  *
- * @returns 通知の対象のボタン `target` と文言 `message` (無ければ `null`)、通知する `notify`。
+ * @returns 通知の対象のボタン `target` と文言 `message` (無ければ `null`)、失敗か `isError`、通知する `notify`。
  *   `notify` は描画をまたいで同じ関数である。
  */
 export function useActionFeedback() {
@@ -36,6 +36,7 @@ export function useActionFeedback() {
   const [feedback, setFeedback] = useState<{
     target: FeedbackTarget;
     message: string | null;
+    isError: boolean;
   } | null>(null);
   /** 通知を消すタイマーと、同じ文言を入れ直すタイマーを兼ねる。予約は常に 1 つだけ持つ。 */
   const feedbackTimeout = useResettableTimeout();
@@ -54,21 +55,22 @@ export function useActionFeedback() {
    * 表示中の文言と同じ文言で呼ぶと、文言をいったん空にし、少し後に入れ直す。
    * 文言が変わらないとライブリージョンの変化にならず、スクリーンリーダーが読み上げ直さない場合があるためである。
    * 対象のボタンの完了の表示は、入れ直すまでの間も続ける。
+   * 失敗と、一部だけの成功は、`isError` を真にして、成功と見分けられるようにする。
    */
   const notify = useCallback(
-    (target: FeedbackTarget, message: string) => {
+    (target: FeedbackTarget, message: string, isError = false) => {
       const hideFeedback = () => {
         feedbackMessageRef.current = null;
         setFeedback(null);
       };
       const showMessage = () => {
         feedbackMessageRef.current = message;
-        setFeedback({ target, message });
+        setFeedback({ target, message, isError });
         feedbackTimeout.schedule(hideFeedback, FEEDBACK_DISPLAY_MS);
       };
 
       if (feedbackMessageRef.current === message) {
-        setFeedback({ target, message: null });
+        setFeedback({ target, message: null, isError });
         feedbackTimeout.schedule(showMessage, LIVE_REGION_REANNOUNCE_DELAY_MS);
         return;
       }
@@ -82,6 +84,8 @@ export function useActionFeedback() {
     target: feedback?.target ?? null,
     /** 表示中の通知の文言。通知が無い間と、同じ文言を入れ直すまでの間は `null`。 */
     message: feedback?.message ?? null,
+    /** 表示中の通知が失敗 (一部だけの成功を含む) か。 */
+    isError: feedback?.isError ?? false,
     notify,
   };
 }

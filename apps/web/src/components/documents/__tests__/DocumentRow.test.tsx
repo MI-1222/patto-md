@@ -730,10 +730,15 @@ describe('文書の行の Markdown の取得 (`DocumentRow`)', () => {
           );
         });
 
-        const title = (await openMenuItem('Markdownをダウンロード')).title;
+        const descriptionId = (
+          await openMenuItem('Markdownをダウンロード')
+        ).getAttribute('aria-describedby');
 
-        expect(title.includes('zip')).toBe(expected !== '');
-        expect(title).toContain(expected);
+        expect(
+          (descriptionId &&
+            document.getElementById(descriptionId)?.textContent) ??
+            '',
+        ).toBe(expected);
       },
     );
 
@@ -822,15 +827,16 @@ describe('文書の行の猶予期間の表示 (`DocumentRow`)', () => {
     }
   });
 
-  it('期限まで 24 時間未満の文書の期限の表示に、注意の色の枠を付ける。', async () => {
-    await renderWithExpiry(0.5);
+  it('期限まで 3 日以内の文書の期限の表示に、注意の色の枠を付ける。', async () => {
+    await renderWithExpiry(2.5);
 
+    expect(findExpiryBadge()?.textContent).toContain('残り 2日');
     expect(findExpiryBadge()?.className).toContain('border-warning/40');
     expect(findExpiryBadge()?.className).toContain('text-warning');
   });
 
-  it('期限まで 24 時間以上ある文書の期限の表示には、枠を付けない。', async () => {
-    await renderWithExpiry(2);
+  it('期限まで 3 日を超える文書の期限の表示には、枠を付けない。', async () => {
+    await renderWithExpiry(3.5);
 
     expect(findExpiryBadge()?.className).not.toContain('border');
   });
@@ -935,9 +941,11 @@ describe('文書の行のメニュー (`DocumentRow`、`RowActionMenu`)', () => 
       '削除',
     ]);
     expect(menu()?.querySelectorAll('[role="separator"]')).toHaveLength(1);
-    expect(items().at(-1)?.previousElementSibling?.getAttribute('role')).toBe(
-      'separator',
-    );
+    expect(
+      items()
+        .at(-1)
+        ?.parentElement?.previousElementSibling?.getAttribute('role'),
+    ).toBe('separator');
   });
 
   it('開くと、メニューの `aria-controls` と `aria-expanded` を更新し、最初の項目へフォーカスを移す。', async () => {

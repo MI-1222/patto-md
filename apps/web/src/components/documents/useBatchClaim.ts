@@ -44,10 +44,14 @@ export function useBatchClaim({
   const [isClaiming, setIsClaiming] = useState<boolean>(false);
   const [notice, setNotice] = useState<ClaimNotice | null>(null);
 
-  /** 編集トークンを持つ文書を保存し、結果を知らせる。 */
-  const claimAll = async () => {
+  /**
+   * 編集トークンを持つ文書を保存し、結果を知らせる。
+   *
+   * @returns 案内の種類。1 件以上を保存できれば `success`。始めなかった場合は `null`。
+   */
+  const claimAll = async (): Promise<ClaimNotice['type'] | null> => {
     if (!isSignedIn || documents.length === 0 || isClaiming) {
-      return;
+      return null;
     }
 
     setIsClaiming(true);
@@ -82,12 +86,13 @@ export function useBatchClaim({
         }`,
       });
       onClaimed();
-    } else {
-      setNotice({
-        type: 'error',
-        message: '文書のアカウント保存に失敗しました。',
-      });
+      return 'success';
     }
+    setNotice({
+      type: 'error',
+      message: '文書のアカウント保存に失敗しました。',
+    });
+    return 'error';
   };
 
   /** 案内を閉じる。 */

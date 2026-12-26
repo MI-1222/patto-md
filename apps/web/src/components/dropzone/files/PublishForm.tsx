@@ -1,4 +1,10 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   isValidPasscodeLength,
   MAX_PASSCODE_LENGTH,
@@ -18,11 +24,19 @@ import {
   describeGracePeriodSummary,
 } from '../../../lib/documents/gracePeriod';
 import { getProgressBarFillStyle } from '../../../lib/ui/progressBar';
+import { useFocusRequest } from '../../../lib/ui/useFocusRequest';
 import { useMediaQuery } from '../../../lib/ui/useMediaQuery';
-import { PublishSettingsFields } from './PublishSettingsFields';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
+import {
+  PublishSettingsFields,
+  PublishSettingsSummary,
+} from './PublishSettingsFields';
 
 /** 2 列にする画面の幅。これより狭い画面は 1 列にし、公開の操作を下端に置く。 */
 const WIDE_LAYOUT_QUERY = '(min-width: 900px)';
+
+/** 公開ボタンの近くに添える、公開の設定の要約の `id`。 */
+const SETTINGS_SUMMARY_ID = 'publish-settings-summary';
 
 /**
  * 下端に固定する欄の高さを測り、ページの下の余白 (global.css) に渡す。
@@ -70,6 +84,11 @@ export interface PublishFormOptions {
    * 真の間は、公開を止め、フォルダを選ぶことを示す。省略した場合は、偽として扱う。
    */
   isFolderRequiredToPublish?: boolean;
+  /**
+   * 公開が指定のフォルダの中に限られているか。フォルダを選んだ後も真のままで、投稿先の欄の見出しで必須と示す。
+   * 省略した場合は、偽として扱う。
+   */
+  isDestinationRequired?: boolean;
   /**
    * 公開の操作と同じ列に、悪質な文書を削除することがあるという注意書きを出すか。
    * 一般のアップロードを許可しているサイトで真にする。省略した場合は、偽として扱う。
@@ -128,7 +147,7 @@ export interface PublishFormProps extends PublishFormOptions {
  * - 900px 以上は 2 列にする。左は受け付けた内容 (`children`)、投稿先、追加の受付欄。
  *   右は公開の設定、ボット検証、公開の操作、注意書きで、スクロールしても見える位置に置く。
  * - 900px 未満は 1 列にし、左の列の内容、注意書き、公開の設定、ボット検証の順に並べ、
- *   公開できない理由と公開ボタンは下端に固定する。
+ *   公開できない理由、今の公開範囲と有効期限、公開ボタンは下端に固定する。
  *
  * 見た目の順、記述の順、Tab の順をそろえるため、並べ替えは描画で切り替える。
  * ボット検証の欄と受け付けた内容は、幅が変わっても作り直さない位置に置く。
@@ -143,7 +162,7 @@ export interface PublishFormProps extends PublishFormOptions {
  *   Files -- 該当しない --> Settings(["公開の設定の不足"])
  *   Settings -- 該当 --> M3["次の順で最初の 1 つ<br>パスコードの長さ<br>必須のフォルダが未選択<br>投稿先が確認中か不正"]
  *   Settings -- 該当しない --> Turnstile(["ファイルが揃い、<br>ボット検証のトークンが無い"])
- *   Turnstile -- 該当 --> M4["検証中か、検証の失敗"]
+ *   Turnstile -- 該当 --> M4["検証中、操作待ち、検証の失敗のどれか"]
  *   Turnstile -- 該当しない --> M5["ファイルを解決中"]
  * ```
  *
@@ -163,6 +182,7 @@ export function PublishForm({
   canSelectNeverExpiration,
   isLoginRequiredToPublish = false,
   isFolderRequiredToPublish = false,
+  isDestinationRequired = false,
   showAnonymousUploadWarning = false,
   destinationFields,
   destinationOpenReason = '',
@@ -209,9 +229,20 @@ export function PublishForm({
   const {
     token: turnstileToken,
     failed: isTurnstileFailed,
+    needsInteraction: isTurnstileInteractive,
     widgetProps: turnstileProps,
     take: takeTurnstileToken,
   } = useTurnstileToken();
+
+  const publishErrorRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
+  // 公開中は押したボタンが無効になり、フォーカスが失われる。失敗して終わったら、理由へ移す。
+  useEffect(() => {
+    if (!isPublishing) {
+      return undefined;
+    }
+    return () => requestFocus(() => publishErrorRef.current);
+  }, [isPublishing, requestFocus]);
 
   const missingCount = reconciliation?.missing.length || 0;
   if (
@@ -272,22 +303,26 @@ export function PublishForm({
     section?.focus({ preventScroll: true });
   };
 
-  /** 公開できない理由の文から、ボット検証の欄へ移るボタン (1 列の場合)。 */
-  const turnstileShortcut = !isWide && (
-    <button
-      type="button"
-      onClick={goToTurnstile}
-      className="ml-1 inline-flex min-h-11 items-center text-accent underline underline-offset-2 sm:min-h-6 pointer-coarse:min-h-11"
-    >
-      検証の欄へ
-    </button>
-  );
+  /**
+   * 公開できない理由の文から、ボット検証の欄へ移るボタン (1 列の場合)。
+   * 検証中は欄に何も出ないため、操作待ちと失敗のときだけ出す。
+   */
+  const turnstileShortcut = !isWide &&
+    (isTurnstileInteractive || isTurnstileFailed) && (
+      <button
+        type="button"
+        onClick={goToTurnstile}
+        className="ml-1 inline-flex min-h-11 items-center text-accent underline underline-offset-2 sm:min-h-6 pointer-coarse:min-h-11"
+      >
+        検証の欄へ
+      </button>
+    );
 
   /** 照合の途中は、前の結果で公開できる状態でも、公開を受け付けない。 */
   const isPublishable = canPublish && !isResolving;
 
   const consent = missingCount > 0 && !hasFileErrors && (
-    <div className="flex items-center gap-2.5 rounded-surface border border-line p-3 text-xs text-fg">
+    <div className="flex items-center gap-2.5 rounded-surface border border-line p-3 text-xs text-fg max-sm:py-0 pointer-coarse:py-0">
       <input
         id="allow-incomplete"
         type="checkbox"
@@ -302,7 +337,10 @@ export function PublishForm({
         }
         className="size-4 rounded border-line-strong bg-surface text-primary focus:ring-focus disabled:cursor-not-allowed disabled:opacity-50"
       />
-      <label htmlFor="allow-incomplete" className="cursor-pointer select-none">
+      <label
+        htmlFor="allow-incomplete"
+        className={`inline-flex cursor-pointer items-center select-none ${TOUCH_TARGET_CLASS}`}
+      >
         不足画像をリンク切れのまま公開することを許可する
       </label>
     </div>
@@ -315,7 +353,7 @@ export function PublishForm({
       className="border-y border-line"
     >
       <summary className="flex min-h-11 cursor-pointer items-center text-sm text-fg select-none">
-        投稿先とタグ (任意)
+        {isDestinationRequired ? '投稿先 (必須) とタグ' : '投稿先とタグ (任意)'}
       </summary>
       <div className="pb-3">{destinationFields}</div>
     </details>
@@ -371,8 +409,10 @@ export function PublishForm({
     <div className="space-y-3">
       {publishErrorMessage && (
         <div
+          ref={publishErrorRef}
+          tabIndex={-1}
           role="alert"
-          className="rounded-surface border border-danger/40 p-3 text-xs text-danger"
+          className="rounded-surface border border-danger/40 p-3 text-xs text-danger outline-none"
         >
           <p className="font-semibold">公開の処理でエラーが発生しました。</p>
           <p className="mt-1">{publishErrorMessage}</p>
@@ -427,7 +467,9 @@ export function PublishForm({
               <>
                 {isTurnstileFailed
                   ? 'ボット検証に失敗しました。上の欄から再試行してください。'
-                  : 'ボット検証を行っています...'}
+                  : isTurnstileInteractive
+                    ? '上の欄でボット検証を完了してください。'
+                    : 'ボット検証を行っています...'}
                 {turnstileShortcut}
               </>
             ) : (
@@ -438,13 +480,24 @@ export function PublishForm({
           <p className="text-xs text-success">
             {missingCount > 0
               ? `未解決画像が ${missingCount} 件ありますが、公開準備が整いました。`
-              : 'すべての画像が正常に解決されました。公開可能です。'}
+              : reconciliation !== null && reconciliation.resolved.size > 0
+                ? '画像はすべて見つかりました。公開できます。'
+                : '公開できます。'}
           </p>
         )}
       </div>
 
+      {!isWide && (
+        <PublishSettingsSummary
+          id={SETTINGS_SUMMARY_ID}
+          visibility={visibility}
+          expiration={expiration}
+        />
+      )}
+
       <button
         type="button"
+        aria-describedby={isWide ? undefined : SETTINGS_SUMMARY_ID}
         disabled={!isPublishable || isPublishing}
         onClick={handlePublish}
         className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-control px-5 py-2.5 text-sm font-semibold transition-[color,background-color,scale] ${
@@ -460,6 +513,8 @@ export function PublishForm({
           </>
         ) : isFilesReady && !turnstileToken && isTurnstileFailed ? (
           <span>検証できません</span>
+        ) : isFilesReady && !turnstileToken && isTurnstileInteractive ? (
+          <span>検証の操作待ち</span>
         ) : isFilesReady && !turnstileToken ? (
           <>
             <SpinnerSvg className="size-4 animate-spin text-fg-muted" />

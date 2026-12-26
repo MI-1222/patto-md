@@ -243,4 +243,47 @@ describe('フォルダの中身の一覧 (`FolderContentsList`)', () => {
     render({ status: 'loading', hasMore: true });
     expect(button('さらに読み込む')).toBeUndefined();
   });
+
+  describe('読み込みのボタンを押した後のフォーカス', () => {
+    /** ボタンにフォーカスを置いてから押す。 */
+    const press = (text: string) => {
+      const target = button(text)!;
+      target.focus();
+      act(() => target.click());
+    };
+
+    it('続きを読み込めたら、足した最初の行へ移す。', () => {
+      render({ documents: [doc('d1')], hasMore: true });
+      press('さらに読み込む');
+      render({ isLoadingMore: true });
+      render({
+        documents: [doc('d1'), doc('d2'), doc('d3')],
+        isLoadingMore: false,
+      });
+      expect(document.activeElement?.textContent).toBe('文書 d2');
+    });
+
+    it('最初のページの再試行に失敗したら「再試行」へ、成功したら最初の行へ移す。', () => {
+      render({ status: 'error', errorMessage: '取れません。' });
+      press('再試行');
+      render({ status: 'loading' });
+      render({ status: 'error' });
+      expect(document.activeElement).toBe(button('再試行'));
+
+      press('再試行');
+      render({ status: 'loading' });
+      render({ status: 'loaded', documents: [doc('d1')] });
+      expect(document.activeElement?.textContent).toBe('文書 d1');
+    });
+
+    it('待つ間に利用者が別の要素へ移っていれば、奪わない。', () => {
+      render({ documents: [doc('d1')], hasMore: true });
+      press('さらに読み込む');
+      render({ isLoadingMore: true });
+      const row = container.querySelector<HTMLElement>('li a')!;
+      row.focus();
+      render({ documents: [doc('d1'), doc('d2')], isLoadingMore: false });
+      expect(document.activeElement).toBe(row);
+    });
+  });
 });

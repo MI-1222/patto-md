@@ -6,7 +6,7 @@
  *
  * @module
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
   SLUG_PATTERN,
   type DocumentFolderSummary,
@@ -34,12 +34,15 @@ import {
 import { initRenderedArticle } from '../../lib/viewer/renderedArticle';
 import { VIEWER_ARTICLE_CLASS } from '../../lib/viewer/articleClass';
 import { DOCUMENT_AFTER_BODY_ID } from '../../lib/ui/elementIds';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import {
   DOCUMENT_BODY_CONTAINER_ID,
   VIEWER_BODY_CLASS,
   VIEWER_CONTAINER_CLASS,
   VIEWER_FOOTER_CLASS,
 } from '../../lib/viewer/viewerLayout';
+import { Button } from '../ui/Button';
+import { buttonClass } from '../ui/classes';
 import { DocumentControls, toDocumentControlsProps } from './DocumentControls';
 import { DocumentHeading } from './DocumentHeading';
 import { FolderUnlockCard } from './FolderUnlockCard';
@@ -186,19 +189,49 @@ function ReadyDocument({ document: doc }: { document: DocumentResponse }) {
   );
 }
 
+/** `Notice` の `props`。 */
+interface NoticeProps {
+  /** 状況の文。 */
+  message: string;
+  /** 状況の文の参照。再試行の後のフォーカスの移動先にする。 */
+  messageRef: Ref<HTMLParagraphElement>;
+  /** 取得をやり直す操作。渡した場合だけ「再試行」を出す。 */
+  onRetry?: () => void;
+  /** 「トップページへ戻る」を出すか。読み込み中は、待てば済むため出さない。 */
+  hasHomeLink?: boolean;
+}
+
 /** 閲覧できない場合の案内。 */
-function Notice({ message }: { message: string }) {
+function Notice({
+  message,
+  messageRef,
+  onRetry,
+  hasHomeLink = false,
+}: NoticeProps) {
   return (
     <div className="mx-auto max-w-4xl px-4 py-16 text-center sm:px-6">
-      <p role="status" className="text-neutral-300">
+      <p
+        ref={messageRef}
+        role="status"
+        tabIndex={-1}
+        className="text-fg outline-none"
+      >
         {message}
       </p>
-      <a
-        href="/"
-        className="mt-4 inline-block text-sm text-blue-400 hover:underline"
-      >
-        トップページへ戻る
-      </a>
+      {(onRetry || hasHomeLink) && (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          {onRetry && (
+            <Button variant="primary" onClick={onRetry}>
+              再試行
+            </Button>
+          )}
+          {hasHomeLink && (
+            <a href="/" className={buttonClass('secondary')}>
+              トップページへ戻る
+            </a>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -224,11 +257,23 @@ function Notice({ message }: { message: string }) {
  *   Loading --> Failed: そのほかの失敗
  *   Loading --> Locked: 保護で伏せられた
  *   Loading --> Ready: 本文を取得
+ *   Failed --> Loading: 再試行
  *   Locked --> Loading: 解錠して再読み込み
  * ```
  */
 export function DocumentViewer() {
   const [state, setState] = useState<ViewerState>({ kind: 'loading' });
+  /** 値を進めると、文書を取得し直す。 */
+  const [attempt, setAttempt] = useState(0);
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  const requestFocus = useFocusRequest();
+
+  /** 取得をやり直す。押したボタンが消えるため、フォーカスは状況の文へ移す。 */
+  const retry = () => {
+    setState({ kind: 'loading' });
+    setAttempt((current) => current + 1);
+    requestFocus(() => messageRef.current);
+  };
 
   useEffect(() => {
     const id = readDocumentId(window.location.pathname);
@@ -267,15 +312,30 @@ export function DocumentViewer() {
     return () => {
       isDisposed = true;
     };
-  }, []);
+  }, [attempt]);
 
   switch (state.kind) {
     case 'loading':
-      return <Notice message="文書を読み込んでいます。" />;
+      return (
+        <Notice message="文書を読み込んでいます。" messageRef={messageRef} />
+      );
     case 'not-found':
-      return <Notice message="文書が見つかりません。" />;
+      return (
+        <Notice
+          message="文書が見つかりません。"
+          messageRef={messageRef}
+          hasHomeLink
+        />
+      );
     case 'error':
-      return <Notice message="文書の取得に失敗しました。" />;
+      return (
+        <Notice
+          message="文書の取得に失敗しました。"
+          messageRef={messageRef}
+          onRetry={retry}
+          hasHomeLink
+        />
+      );
     case 'locked':
       return (
         <div>

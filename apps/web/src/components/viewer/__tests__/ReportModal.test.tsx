@@ -5,12 +5,19 @@ import { createRoot, type Root } from 'react-dom/client';
 import { ReportModal } from '../ReportModal';
 import { renderMarkdown } from '../../../lib/markdown';
 import { reportDocument } from '../../../lib/api/client';
+import type { TurnstileTokenWidgetProps } from '../../turnstile/useTurnstileToken';
 
 // 通報の送信を成功させるため、Turnstile の検証済みトークンと API の応答を差し替える。
+const turnstile = vi.hoisted(() => ({
+  autoSolve: true,
+  props: null as null | Omit<TurnstileTokenWidgetProps, 'ref'>,
+}));
 vi.mock('../../turnstile/TurnstileWidget', () => ({
-  TurnstileWidget: ({ onSuccess }: { onSuccess: (token: string) => void }) => {
+  TurnstileWidget: (props: TurnstileTokenWidgetProps) => {
+    const { onSuccess } = props;
+    turnstile.props = props;
     React.useEffect(() => {
-      onSuccess('test-token');
+      if (turnstile.autoSolve) onSuccess('test-token');
     }, [onSuccess]);
     return null;
   },
@@ -37,6 +44,7 @@ describe('ReportModal 通報モーダル', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    turnstile.autoSolve = true;
     window.localStorage.clear();
     article = document.createElement('article');
     document.body.appendChild(article);
@@ -312,6 +320,77 @@ describe('ReportModal 通報モーダル', () => {
 
       const alert = container.querySelector('dialog [role="alert"]');
       expect(alert?.textContent).toBe('通報の送信に失敗しました。');
+      expect(document.activeElement).toBe(alert);
+    });
+
+    it('送信に成功したら、受け付けた旨の文へフォーカスを移す。', async () => {
+      await openModal();
+      const form = container.querySelector('dialog form') as HTMLFormElement;
+
+      await act(async () => {
+        form.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+      });
+
+      expect(document.activeElement?.textContent).toContain(
+        '通報を受け付けました。',
+      );
+      expect(
+        container.querySelector('dialog')?.contains(document.activeElement),
+      ).toBe(true);
+    });
+  });
+
+  describe('ボット検証の案内', () => {
+    const status = () =>
+      container.querySelector('dialog [role="status"]')?.textContent;
+    const submitButton = () =>
+      container.querySelector<HTMLButtonElement>('dialog [type="submit"]');
+
+    beforeEach(() => {
+      turnstile.autoSolve = false;
+    });
+
+    it('検証中と操作待ちの理由を示し、検証が済むと消して送信できるようにする。', async () => {
+      await openModal();
+      expect(status()).toBe('ボット検証を行っています...');
+      expect(submitButton()?.disabled).toBe(true);
+
+      await act(async () => turnstile.props?.onInteractiveChange(true));
+      expect(status()).toBe('上の欄で、ボット検証を完了してください。');
+
+      await act(async () => turnstile.props?.onSuccess('test-token'));
+      expect(status()).toBe('');
+      expect(submitButton()?.disabled).toBe(false);
+    });
+
+    it('検証の失敗は、欄が理由を出すため重ねず、開き直すと検証中に戻す。', async () => {
+      const openButton = await openModal();
+      await act(async () => turnstile.props?.onError());
+      expect(status()).toBe('');
+      expect(submitButton()?.disabled).toBe(true);
+
+      await act(async () => container.querySelector('dialog')?.close());
+      await act(async () => openButton?.click());
+      expect(status()).toBe('ボット検証を行っています...');
+    });
+
+    it('送信に失敗したら、使い切ったトークンを捨てて検証し直す。', async () => {
+      vi.mocked(reportDocument).mockRejectedValueOnce(new Error('失敗。'));
+      await openModal();
+      await act(async () => turnstile.props?.onSuccess('test-token'));
+
+      await act(async () => {
+        container
+          .querySelector('dialog form')
+          ?.dispatchEvent(
+            new Event('submit', { bubbles: true, cancelable: true }),
+          );
+      });
+
+      expect(submitButton()?.disabled).toBe(true);
+      expect(status()).toBe('ボット検証を行っています...');
     });
   });
 });

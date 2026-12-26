@@ -4,6 +4,7 @@ import {
   INITIAL_SAVE_TRACKING,
   describeBanner,
   describeConnection,
+  describeLeaveNotice,
   describeRevisionNotes,
   describeSave,
   describeSaveDetail,
@@ -300,6 +301,23 @@ describe('同時編集の状態の表示(`presentation`)', () => {
       expect(banner?.actions).toEqual(['copy', 'edit-page']);
     });
 
+    it.each(['connect-failed', 'document-gone', 'unauthorized'] as const)(
+      '本文を受け取る前に %s で終了した場合は、手元の本文に触れない。',
+      (closeReason) => {
+        const closed = snapshot({
+          state: 'closed',
+          synced: false,
+          closeReason,
+        });
+
+        const banner = describeBanner(closed, false, false);
+
+        expect(banner?.body).not.toContain('手元の本文');
+        expect(banner?.body).not.toContain('それまでの編集');
+        expect(banner?.actions).not.toContain('copy');
+      },
+    );
+
     it('通常の接続では、帯を出さない。', () => {
       expect(describeBanner(snapshot(), false)).toBeNull();
     });
@@ -375,5 +393,41 @@ describe('履歴の保存についての案内(`describeRevisionNotes`)', () => 
     expect(notes.headline).toContain('履歴の保存が有効な文書では');
     expect(notes.headline).toContain('無効な文書では');
     expect(notes.caution).toContain('保存容量');
+  });
+
+  describe('describeLeaveNotice', () => {
+    const closed = (closeReason: CollabSnapshot['closeReason']) =>
+      snapshot({ state: 'closed', synced: false, closeReason });
+
+    it.each([
+      ['未保存の編集が無い', snapshot(), false, true, 'none'],
+      ['保存を要求できる', snapshot(), true, true, 'saving'],
+      ['閲覧のみで参加している', snapshot(), true, false, 'room'],
+      ['操作が無く切断した', closed('idle'), true, false, 'room'],
+      [
+        '再接続中',
+        snapshot({ state: 'reconnecting', synced: false }),
+        true,
+        false,
+        'unsaved',
+      ],
+      ['再接続後の同期中', snapshot({ synced: false }), true, false, 'unsaved'],
+      [
+        '別の経路で更新された',
+        closed('document-changed'),
+        true,
+        false,
+        'unsaved',
+      ],
+      ['通信に失敗した', closed('connect-failed'), true, false, 'unsaved'],
+    ] as const)(
+      '%s場合の、未保存の編集の扱いを決める。',
+      (_label, current, isDirty, canSave, outcome) => {
+        const notice = describeLeaveNotice(current, isDirty, canSave);
+
+        expect(notice.outcome).toBe(outcome);
+        expect(notice.text.includes('未保存の編集はありません')).toBe(!isDirty);
+      },
+    );
   });
 });

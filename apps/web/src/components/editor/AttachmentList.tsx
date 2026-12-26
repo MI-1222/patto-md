@@ -5,6 +5,7 @@
  */
 
 import { TrashIcon } from '../svg';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** 一覧の 1 件。 */
 export interface AttachmentListItem {
@@ -68,15 +69,16 @@ export function AttachmentList({
                 type="button"
                 onClick={item.onInsert}
                 disabled={disabled}
-                className="rounded bg-neutral-800 px-2 py-1 text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
+                className={`${TOUCH_TARGET_CLASS} rounded-control bg-surface-strong px-2 py-1 text-fg transition-colors hover:bg-neutral-700 disabled:opacity-50`}
               >
                 末尾に挿入
               </button>
               <button
                 type="button"
+                data-remove-image
                 onClick={item.onRemove}
                 disabled={disabled}
-                className="p-1 text-fg-subtle transition-colors hover:text-red-400 disabled:opacity-50"
+                className={`${TOUCH_TARGET_CLASS} inline-flex items-center justify-center p-1 text-fg-subtle transition-colors hover:text-danger disabled:opacity-50 max-sm:min-w-11 pointer-coarse:min-w-11`}
                 aria-label="削除"
               >
                 <TrashIcon className="size-4" />

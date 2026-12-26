@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   MAX_PAT_NAME_LENGTH,
   MIN_PAT_NAME_LENGTH,
@@ -7,8 +7,12 @@ import {
   type TokenExpirationPreset,
   type TokenScope,
 } from '@patto-md/shared';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
+import { Button } from '../ui/Button';
+import { TEXT_INPUT_CLASS } from '../ui/classes';
 import { ModalShell } from '../ui/ModalShell';
+import { TextInput } from '../ui/TextInput';
 import { CloseSvg } from '../svg';
 
 /** トークン新規発行モーダルの `props` 定義。 */
@@ -66,6 +70,8 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
     run,
     finish,
   } = useSubmitAction('トークンの発行に失敗しました。');
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const requestFocus = useFocusRequest();
 
   /** フォーム入力状態およびエラーメッセージを初期値にリセットする。 */
   const resetForm = () => {
@@ -118,7 +124,10 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
         expiration,
       }),
     );
-    if (!outcome) return;
+    if (!outcome) {
+      requestFocus(() => errorRef.current);
+      return;
+    }
     resetForm();
     finish();
   };
@@ -130,7 +139,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
       isBusy={isSubmitting}
       initialFocusSelectors={['#token-name']}
     >
-      <div className="w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
           <h2
             id="create-token-title"
@@ -142,7 +151,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
             type="button"
             onClick={handleClose}
             disabled={isSubmitting}
-            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="inline-flex items-center justify-center p-1 text-fg-muted hover:text-heading disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             aria-label="閉じる"
           >
             <CloseSvg />
@@ -155,9 +164,9 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
               htmlFor="token-name"
               className="block text-xs font-semibold text-neutral-300"
             >
-              トークン名 <span className="text-red-400">*</span>
+              トークン名 <span className="text-danger">*</span>
             </label>
-            <input
+            <TextInput
               id="token-name"
               type="text"
               placeholder="例: CLI-Publish-Token, Claude-Agent-Token"
@@ -165,16 +174,16 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
               onChange={(e) => setName(e.target.value)}
               maxLength={MAX_PAT_NAME_LENGTH}
               disabled={isSubmitting}
-              className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className="mt-1.5"
             />
-            <div className="mt-1 flex justify-between text-[11px] text-fg-subtle">
+            <div className="mt-1 flex justify-between text-xs text-fg-subtle">
               <span>用途やクライアントが分かる名前を推奨します。</span>
               <span>
                 {trimmedName.length} / {MAX_PAT_NAME_LENGTH}
               </span>
             </div>
             {name.length > 0 && !isNameValid && (
-              <p className="mt-1 text-[11px] text-red-400">
+              <p className="mt-1 text-xs text-danger">
                 トークン名は1〜{MAX_PAT_NAME_LENGTH}文字以内で入力してください。
               </p>
             )}
@@ -182,9 +191,9 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
 
           <div>
             <label className="block text-xs font-semibold text-neutral-300">
-              付与する権限 <span className="text-red-400">*</span>
+              付与する権限 <span className="text-danger">*</span>
             </label>
-            <p className="mt-0.5 text-[11px] text-fg-subtle">
+            <p className="mt-0.5 text-xs text-fg-subtle">
               セキュリティ向上のため、必要な最小限の権限を選択してください。
             </p>
 
@@ -213,7 +222,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
                       <div className="font-mono text-xs font-semibold text-neutral-200">
                         {info.label}
                       </div>
-                      <div className="text-[11px] text-neutral-400">
+                      <div className="text-xs text-neutral-400">
                         {info.description}
                       </div>
                     </div>
@@ -223,7 +232,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
             </div>
 
             {!isScopeValid && (
-              <p className="mt-1.5 text-[11px] text-red-400">
+              <p className="mt-1.5 text-xs text-danger">
                 少なくとも1つの権限を選択してください。
               </p>
             )}
@@ -243,7 +252,7 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
                 setExpiration(e.target.value as TokenExpirationPreset)
               }
               disabled={isSubmitting}
-              className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-xs text-neutral-100 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className={`${TEXT_INPUT_CLASS} mt-1.5`}
             >
               {EXPIRATION_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -254,27 +263,27 @@ const TokenCreateDialog: React.FC<Omit<TokenCreateModalProps, 'isOpen'>> = ({
           </div>
 
           {errorMessage && (
-            <div className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300">
+            <p
+              ref={errorRef}
+              role="alert"
+              tabIndex={-1}
+              className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-danger outline-none"
+            >
               {errorMessage}
-            </div>
+            </p>
           )}
 
-          <div className="flex items-center justify-end gap-3 border-t border-neutral-800 pt-4">
-            <button
-              type="button"
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-neutral-800 pt-4">
+            <Button
+              variant="secondary"
               onClick={handleClose}
               disabled={isSubmitting}
-              className="rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-2 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
             >
               キャンセル
-            </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
+            </Button>
+            <Button variant="primary" type="submit" disabled={!canSubmit}>
               {isSubmitting ? '発行中...' : 'トークンを発行する'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

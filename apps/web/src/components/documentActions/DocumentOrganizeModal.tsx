@@ -5,9 +5,11 @@ import { organizeDocument } from '../../lib/api/documentAdmin';
 import { KEEP_FOLDER_VALUE, planOrganize } from '../../lib/publish/destination';
 import { PublishDestinationFields } from '../destination/PublishDestinationFields';
 import { usePublishDestination } from '../destination/usePublishDestination';
+import { Button } from '../ui/Button';
 import { ModalShell } from '../ui/ModalShell';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 import { CloseSvg } from '../svg';
+import { SubmitFailure } from './SubmitFailure';
 
 /** 整理の対象の文書。 */
 export interface OrganizeTargetDocument {
@@ -116,11 +118,11 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
       isBusy={isSubmitting}
       initialFocusSelectors={['select, input', 'button']}
     >
-      <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
+      <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-surface border border-line bg-surface p-6 shadow-2xl">
+        <div className="flex items-center justify-between gap-2 border-b border-line pb-4">
           <h2
             id="document-organize-title"
-            className="text-lg font-bold text-neutral-100"
+            className="min-w-0 text-lg font-bold wrap-anywhere text-heading"
           >
             「{target.title}」を整理
           </h2>
@@ -129,7 +131,7 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="閉じる"
-            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center p-1 text-fg-muted hover:text-fg disabled:opacity-50 max-sm:-my-2 max-sm:-mr-3 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:-my-2 pointer-coarse:-mr-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             <CloseSvg />
           </button>
@@ -149,28 +151,19 @@ export const DocumentOrganizeModal: FC<DocumentOrganizeModalProps> = ({
           {plan.request === null && destination.isValid && (
             <p className="text-xs text-fg-subtle">変更はありません。</p>
           )}
-          {submitError !== null && (
-            <p role="alert" className="text-sm text-red-400">
-              {submitError}
-            </p>
-          )}
+          {submitError !== null && <SubmitFailure message={submitError} />}
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
               onClick={onClose}
               disabled={isSubmitting}
-              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
             >
               キャンセル
-            </button>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
+            </Button>
+            <Button variant="primary" type="submit" disabled={!canSubmit}>
               {isSubmitting ? '保存しています...' : '保存'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

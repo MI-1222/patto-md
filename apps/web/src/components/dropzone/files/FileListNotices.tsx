@@ -1,5 +1,6 @@
 import { NON_IMAGE_NOTATION_LABELS } from '@patto-md/shared/markdown';
 import { WarningSvg } from '../../svg/FileIcons';
+import { Button } from '../../ui/Button';
 import type {
   NonImageNotation,
   ReconciliationResult,
@@ -127,14 +128,13 @@ export function FileListNotices({
               </p>
             </div>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             disabled={isPublishing}
             onClick={onOpenMissingModal}
-            className="shrink-0 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50"
           >
             不足画像を追加する
-          </button>
+          </Button>
         </div>
       )}
 

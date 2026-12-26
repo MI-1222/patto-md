@@ -2,6 +2,7 @@ import type { FC } from 'react';
 import { MAX_TAGS_PER_DOCUMENT } from '@patto-md/shared';
 import { FolderSubmissionNotice } from './FolderSubmissionNotice';
 import { TagSuggestInput } from '../tags/TagSuggestInput';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 import { useTagCandidates } from '../tags/useTagCandidates';
 import type { PublishDestinationState } from './usePublishDestination';
 
@@ -33,8 +34,10 @@ export interface PublishDestinationFieldsProps {
 }
 
 /** 入力欄の共通のスタイル。 */
-const INPUT_CLASS =
-  'rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+const INPUT_CLASS = `rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-subtle focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${TOUCH_TARGET_CLASS}`;
+
+/** 入力欄の横のボタンの共通のスタイル。 */
+const BUTTON_CLASS = `rounded-control border border-line-strong px-2.5 py-1.5 text-xs text-fg transition-colors not-disabled:hover:bg-surface-strong disabled:cursor-not-allowed disabled:opacity-50 ${TOUCH_TARGET_CLASS}`;
 
 /**
  * 公開の画面の、投稿先 (フォルダとタグ) の入力欄。
@@ -129,7 +132,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           <button
             type="button"
             onClick={onCreateFolder}
-            className="rounded-lg border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className={BUTTON_CLASS}
           >
             ＋ 新しいフォルダ
           </button>
@@ -175,7 +178,7 @@ export const PublishDestinationFields: FC<PublishDestinationFieldsProps> = ({
           type="button"
           onClick={() => void addReference()}
           disabled={referenceInput.trim() === '' || isResolvingReference}
-          className="rounded-lg border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className={BUTTON_CLASS}
         >
           {isResolvingReference ? '確認中...' : '加える'}
         </button>

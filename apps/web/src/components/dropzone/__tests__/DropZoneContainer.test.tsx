@@ -116,6 +116,49 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
       createFile('notes/b/image.png', 'b', 'image/png'),
     ]);
 
+  /** 「受け付けた内容」の見出しにフォーカスがあることを確かめる。 */
+  const expectHeadingFocused = () =>
+    expect(document.activeElement?.textContent).toBe('受け付けた内容');
+
+  /** 指定の名前のボタンに、フォーカスを置いてから押す。 */
+  const focusAndClick = async (name: string) => {
+    const button = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button'),
+    ).find(
+      (candidate) =>
+        (candidate.getAttribute('aria-label') ?? candidate.textContent) ===
+        name,
+    )!;
+    button.focus();
+    await act(async () => button.click());
+  };
+
+  it('ファイルの選択、添付を外す操作、選び直しの後に、次に見せる要素へフォーカスを移す。', async () => {
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    await selectFiles([
+      createFile('notes/doc.md', '# 文書\n', 'text/markdown'),
+      createFile('notes/a.png', 'a', 'image/png'),
+      createFile('notes/b.png', 'b', 'image/png'),
+    ]);
+    expectHeadingFocused();
+
+    await focusAndClick('notes/a.png を外す');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'notes/b.png を外す',
+    );
+    await focusAndClick('notes/b.png を外す');
+    expectHeadingFocused();
+
+    await focusAndClick('選び直す');
+    expect(document.activeElement).toBe(
+      container.querySelector(
+        'input[aria-label="Markdownまたは添付ファイルを選択"]',
+      )!.parentElement,
+    );
+  });
+
   it('候補を選ぶと解決してモーダルを閉じ、一覧に選んだことを示し、選び直すと未解決に戻る。', async () => {
     await act(async () => {
       root.render(<DropZoneContainer />);
@@ -134,6 +177,8 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
     await waitForText('未解決の画像が 1 件あります。', false);
 
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+    // 開いたボタンも消えるため、見出しへ移す。
+    expectHeadingFocused();
     expect(
       findAssetRow('notes/b/image.png')?.querySelector('[data-match]')
         ?.textContent,
@@ -353,7 +398,7 @@ describe('DropZoneContainer 同名のファイルの候補の選択', () => {
     });
 
     expect(container.textContent).toContain(
-      '(フォルダは、ドロップすると中の画像も読み込みます)',
+      'フォルダは、ドロップすると中の画像も読み込みます',
     );
     expect(container.textContent).not.toContain(
       'フォルダ内の画像も同時に受け付けます',
@@ -973,11 +1018,16 @@ describe('DropZoneContainer 投稿先の欄の開閉と、ファイルの追加�
         element.querySelector('summary')?.textContent === '投稿先とタグ (任意)',
     )!;
 
-  it('投稿先の指定がないときは閉じ、ファイルを追加する受付欄を小さく出す。', async () => {
+  it('投稿先の指定がないときは閉じ、ファイルを追加する受付欄を控えめに出す。', async () => {
     await selectMarkdown();
 
     expect(destinationDetails().open).toBe(false);
     expect(container.textContent).toContain('ここにドロップもできます');
+    const appendArea = Array.from(
+      container.querySelectorAll('[role="button"]'),
+    ).find((element) => element.textContent?.includes('ファイルを追加'))!;
+    // マウスで操作する端末では、ドロップしやすい高さを残す。
+    expect(appendArea.classList).toContain('pointer-fine:min-h-36');
   });
 
   it('タグを入力してから選び直した場合は、次にファイルを選んだ後も開いておく。', async () => {

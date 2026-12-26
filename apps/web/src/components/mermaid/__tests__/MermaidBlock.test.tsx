@@ -101,4 +101,23 @@ describe('MermaidBlock', () => {
     });
     expect(copyButton.textContent).toBe('コピー');
   });
+
+  it('原本コードのコピーに失敗すると、失敗を表示する。', async () => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: vi.fn().mockRejectedValue(new Error('拒否。')) },
+    });
+    await act(async () => {
+      root.render(<MermaidBlock code={'flowchart TD\n  A --> B'} />);
+    });
+    await waitForZoomButton(container);
+    const copyButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'コピー',
+    )!;
+
+    await act(async () => copyButton.click());
+
+    expect(copyButton.textContent).toBe('コピー失敗');
+    expect(copyButton.classList.contains('text-danger')).toBe(true);
+  });
 });

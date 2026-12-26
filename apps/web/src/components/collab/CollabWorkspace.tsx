@@ -15,6 +15,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type MouseEvent,
 } from 'react';
 import * as Y from 'yjs';
 import { MAX_TITLE_LENGTH } from '@patto-md/shared';
@@ -27,6 +28,7 @@ import {
 import {
   describeBanner,
   describeConnection,
+  describeLeaveNotice,
   describeRevisionNotes,
   describeSave,
   describeSaveDetail,
@@ -59,12 +61,19 @@ import {
   SyncDisabledIcon,
   ChevronRightIcon,
 } from '../svg';
+import { isFocusLost, useFocusRequest } from '../../lib/ui/useFocusRequest';
+import { useMediaQuery } from '../../lib/ui/useMediaQuery';
+import { Button } from '../ui/Button';
+import { buttonClass, TOUCH_TARGET_CLASS } from '../ui/classes';
 import { TurnstileWidget } from '../turnstile';
 import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { useCollabImageUpload } from './useCollabImageUpload';
 
 /** CodeMirror は大きいため、同時編集の画面を開いたときだけ読み込む。 */
 const CollabEditor = lazy(() => import('./CollabEditor'));
+
+/** 参加者の欄を本文の左に出す幅。Tailwind の `lg` に合わせる。 */
+const WIDE_LAYOUT_QUERY = '(min-width: 1024px)';
 
 /** コピーの結果などの知らせを出しておく時間 (ミリ秒)。 */
 const NOTICE_VISIBLE_MS = 5_000;
@@ -124,6 +133,7 @@ export function CollabWorkspace({
   const tracking = useSaveTracking(session, snapshot);
   const viewOnlyDevice = useViewOnlyDevice();
   const narrowLayout = useNarrowLayout();
+  const isWideLayout = useMediaQuery(WIDE_LAYOUT_QUERY);
   const revisionNotes = describeRevisionNotes(revisionsEnabled);
 
   const [activeTab, setActiveTab] = useState<CollabTabId>('edit');
@@ -132,6 +142,15 @@ export function CollabWorkspace({
   const [notice, setNotice] = useState<string | null>(null);
   const markdown = useYTextValue(session?.ytext ?? null);
   const imageErrorRef = useRef<HTMLDivElement>(null);
+  const editPanelRef = useRef<HTMLElement>(null);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
+  /** 部屋の本文を一度でも受け取ったか。受け取る前に終了した場合は、空の本文を出さない。 */
+  const [hasSynced, setHasSynced] = useState(false);
+  if (snapshot.synced && !hasSynced) {
+    setHasSynced(true);
+  }
+  const hasFailedToStart = snapshot.state === 'closed' && !hasSynced;
 
   const editable =
     snapshot.state === 'connected' &&
@@ -150,13 +169,41 @@ export function CollabWorkspace({
     createdAt,
     turnstileRequired: turnstileSiteKey !== '',
     turnstileFailed: turnstile.failed,
+    turnstileNeedsInteraction: turnstile.needsInteraction,
     takeTurnstileToken: () => turnstile.take() ?? '',
   });
 
-  // 画像の挿入の失敗は、欄が下に回る幅では画面の外に出るため、起きるたびに見える位置まで移す。
+  // タブで切り替える幅では、画像の挿入の失敗が編集のタブから見えないため、起きるたびに参加者のタブを開く。
   useEffect(() => {
-    imageErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
+    if (imageUpload.errors.length > 0 && narrowLayout) {
+      setActiveTab('people');
+    }
   }, [imageUpload.errors]);
+
+  // 失敗の表示は、欄が下に回る幅では画面の外に出るため、見える位置まで移す。
+  // タブが替わって本文が隠れた場合は、残ったフォーカスを「閉じる」へ移す。
+  useEffect(() => {
+    const element = imageErrorRef.current;
+    element?.scrollIntoView?.({ block: 'nearest' });
+    if (
+      narrowLayout &&
+      activeTab === 'people' &&
+      (isFocusLost() || editPanelRef.current?.contains(document.activeElement))
+    ) {
+      element?.querySelector('button')?.focus({ preventScroll: true });
+    }
+  }, [imageUpload.errors, activeTab]);
+
+  /** 画像の挿入の失敗を閉じて、本文へ戻す。 */
+  const handleDismissImageErrors = () => {
+    imageUpload.dismissErrors();
+    if (narrowLayout) {
+      setActiveTab('edit');
+    }
+    requestFocus(() =>
+      editPanelRef.current?.querySelector<HTMLElement>('.cm-content'),
+    );
+  };
 
   const {
     title,
@@ -168,7 +215,25 @@ export function CollabWorkspace({
   const connectionChip = describeConnection(snapshot, peers.length || 1);
   const saveChip = describeSave(snapshot, tracking);
   const saveDetail = describeSaveDetail(snapshot, tracking);
-  const banner = describeBanner(snapshot, viewOnlyDevice);
+  const banner = describeBanner(snapshot, viewOnlyDevice, hasSynced);
+
+  /** 参加した直後のフォーカスの移動を済ませたか。 */
+  const hasTakenFocusRef = useRef(false);
+  /** 参加した直後の 1 回だけ、押したボタンが消えて失われたフォーカスを受け取ってよいかを返す。 */
+  const takeInitialFocus = useCallback(() => {
+    if (hasTakenFocusRef.current) {
+      return false;
+    }
+    hasTakenFocusRef.current = true;
+    return isFocusLost();
+  }, []);
+  const hasBanner = banner !== null;
+  // 参加の直後から編集できない場合は、本文の代わりに、理由の帯へ移す。
+  useEffect(() => {
+    if (hasBanner && takeInitialFocus()) {
+      bannerRef.current?.focus();
+    }
+  }, [hasBanner, takeInitialFocus]);
 
   const handleCopy = useCallback(async () => {
     try {
@@ -185,6 +250,9 @@ export function CollabWorkspace({
   const othersPresent =
     snapshot.state === 'connected' && peers.some((peer) => !peer.isSelf);
   const showSaveNow = editable && tracking.dirty;
+  // 再接続するまで画像を入れられない間は、ボット検証の欄を出さない。自動での再接続の間は、検証の結果を保つ。
+  const canInsertImages =
+    snapshot.state !== 'closed' && snapshot.readOnlyReason === null;
   const leaveFlow = useLeaveFlow({
     session,
     snapshot,
@@ -193,6 +261,14 @@ export function CollabWorkspace({
     onBeforeLeave: flushTitle,
     onLeave,
   });
+  /** 文書のページへのリンクでも、退出のボタンと同じ確認を出す。新しいタブで開く操作は、そのまま通す。 */
+  const handleBackClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    leaveFlow.open(othersPresent);
+  };
   // 見えていないプレビューは、変換と描画の負荷を避けるため、作らない。
   const showPreview = narrowLayout ? activeTab === 'preview' : previewVisible;
 
@@ -205,12 +281,87 @@ export function CollabWorkspace({
     return () => clearTimeout(timer);
   }, [notice]);
 
+  const peoplePanel = (
+    <aside
+      id={collabPanelId('people')}
+      {...tabPanelProps('people', narrowLayout)}
+      aria-label="参加者と文書の情報"
+      className={`space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 md:col-span-full md:grid md:grid-cols-3 md:gap-4 md:space-y-0 lg:col-span-1 lg:block lg:space-y-4 ${
+        activeTab === 'people' ? '' : 'hidden'
+      }`}
+    >
+      <section>
+        <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
+          参加者 ({peers.length})
+        </h2>
+        <PeerList peers={peers} />
+      </section>
+      {!viewOnlyDevice && (
+        <section>
+          <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
+            画像
+          </h2>
+          <p className="text-xs text-fg-subtle">
+            本文へ、画像の貼り付けやドロップで挿入できます。アップロードが済んでから、参照が入ります。
+          </p>
+          {imageUpload.pending > 0 && (
+            <p role="status" className="mt-2 text-xs font-medium text-blue-300">
+              画像をアップロード中です ({imageUpload.pending} 件)
+            </p>
+          )}
+          {imageUpload.errors.length > 0 && (
+            <div
+              ref={imageErrorRef}
+              role="alert"
+              className="mt-2 scroll-mt-16 rounded-lg border border-danger/40 bg-danger/10 p-2.5 text-xs text-neutral-200"
+            >
+              <p className="font-semibold">画像を挿入できませんでした。</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 wrap-break-word">
+                {imageUpload.errors.map((message, index) => (
+                  // 貼り付けた画像は同じ名前になりやすく、同じ文言が並ぶため、位置も含めて区別する。
+                  <li key={`${index}-${message}`}>{message}</li>
+                ))}
+              </ul>
+              <Button
+                variant="secondary"
+                onClick={handleDismissImageErrors}
+                className="mt-2"
+              >
+                閉じる
+              </Button>
+            </div>
+          )}
+          {turnstileSiteKey && canInsertImages && (
+            <div className="mt-2">
+              <TurnstileWidget
+                {...turnstile.widgetProps}
+                siteKey={turnstileSiteKey}
+                size="compact"
+              />
+            </div>
+          )}
+        </section>
+      )}
+      <section>
+        <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
+          この文書
+        </h2>
+        <ul className="list-disc space-y-1 pl-4 text-xs text-fg-subtle">
+          <li>内容は、編集の後に自動で保存されます</li>
+          <li>{revisionNotes.headline}</li>
+          <li>CLI や MCP からの更新は、この間は断られます</li>
+        </ul>
+      </section>
+    </aside>
+  );
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <a
           href={`/p/${documentId}`}
-          className="inline-flex items-center gap-1 text-sm text-neutral-400 hover:text-neutral-200"
+          onClick={handleBackClick}
+          className={`${TOUCH_TARGET_CLASS} inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg`}
         >
           <ChevronRightIcon
             aria-hidden="true"
@@ -253,18 +404,17 @@ export function CollabWorkspace({
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <PeerAvatars peers={peers} />
-          <button
-            type="button"
-            onClick={() => setInviteOpen(true)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800"
-          >
+          <Button variant="secondary" onClick={() => setInviteOpen(true)}>
             <PersonAddIcon className="size-4" />
             招待
-          </button>
-          <button
-            type="button"
-            disabled={!showSaveNow}
-            onClick={() => session?.connection.requestSave()}
+          </Button>
+          {/* 保存が済むと押せなくなるため、フォーカスを保てるよう、`disabled` ではなく `aria-disabled` にする。 */}
+          <Button
+            variant="secondary"
+            aria-disabled={!showSaveNow}
+            onClick={
+              showSaveNow ? () => session?.connection.requestSave() : undefined
+            }
             title={
               revisionsEnabled === true
                 ? 'いまの内容を保存し、履歴に版を加える'
@@ -272,19 +422,18 @@ export function CollabWorkspace({
                   ? 'いまの内容を、文書へ保存する'
                   : 'いまの内容を、文書へ保存する (履歴の保存が有効な文書では、版も加わる)'
             }
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <SaveIcon className="size-4" />
             保存
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="secondary"
             onClick={() => leaveFlow.open(othersPresent)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-3.5 text-sm text-neutral-300 hover:bg-neutral-800"
           >
             <SyncDisabledIcon className="size-4" />
             {othersPresent ? '退出する' : '同時編集を終える'}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -292,25 +441,26 @@ export function CollabWorkspace({
         <div className="space-y-3">
           {banner && (
             <BannerView
+              ref={bannerRef}
               banner={banner}
               renderAction={(action) => {
-                const className =
-                  'inline-flex min-h-8 items-center rounded-lg border border-neutral-600 px-3 text-xs text-neutral-200 hover:bg-neutral-800';
                 if (action === 'edit-page') {
                   return (
-                    <a href={`/p/${documentId}/edit`} className={className}>
+                    <a
+                      href={`/p/${documentId}/edit`}
+                      className={buttonClass('secondary')}
+                    >
                       {BANNER_ACTION_LABELS[action]}
                     </a>
                   );
                 }
                 return (
-                  <button
-                    type="button"
-                    className={className}
+                  <Button
+                    variant="secondary"
                     onClick={action === 'copy' ? handleCopy : onRestart}
                   >
                     {BANNER_ACTION_LABELS[action]}
-                  </button>
+                  </Button>
                 );
               }}
             />
@@ -331,155 +481,91 @@ export function CollabWorkspace({
         </div>
       )}
 
-      <CollabTabBar active={activeTab} onChange={setActiveTab} />
+      {!hasFailedToStart && (
+        <>
+          <CollabTabBar active={activeTab} onChange={setActiveTab} />
 
-      {/*
-        768px 付近で 3 列にするとプレビューが 200px 未満になるため、
-        1024px 未満は入力欄とプレビューの 2 列にして、参加者の欄は下に回す。
-      */}
-      <div
-        className={`grid grid-cols-1 gap-5 md:items-start ${
-          previewVisible
-            ? 'md:grid-cols-2 lg:grid-cols-[15rem_minmax(0,1fr)_minmax(0,0.8fr)]'
-            : 'lg:grid-cols-[15rem_minmax(0,1fr)]'
-        }`}
-      >
-        <aside
-          id={collabPanelId('people')}
-          {...tabPanelProps('people', narrowLayout)}
-          aria-label="参加者と文書の情報"
-          className={`space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/50 p-3.5 md:order-last md:col-span-full md:grid md:grid-cols-3 md:gap-4 md:space-y-0 lg:order-first lg:col-span-1 lg:block lg:space-y-4 ${
-            activeTab === 'people' ? '' : 'hidden'
-          }`}
-        >
-          <section>
-            <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
-              参加者 ({peers.length})
-            </h2>
-            <PeerList peers={peers} />
-          </section>
-          {!viewOnlyDevice && (
-            <section>
-              <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
-                画像
-              </h2>
-              <p className="text-xs text-fg-subtle">
-                本文へ、画像の貼り付けやドロップで挿入できます。アップロードが済んでから、参照が入ります。
-              </p>
-              {imageUpload.pending > 0 && (
-                <p
-                  role="status"
-                  className="mt-2 text-xs font-medium text-blue-300"
-                >
-                  画像をアップロード中です ({imageUpload.pending} 件)
-                </p>
-              )}
-              {imageUpload.errors.length > 0 && (
-                <div
-                  ref={imageErrorRef}
-                  role="alert"
-                  className="mt-2 scroll-mt-16 rounded-lg border border-danger/40 bg-danger/10 p-2.5 text-xs text-neutral-200"
-                >
-                  <p className="font-semibold">画像を挿入できませんでした。</p>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 wrap-break-word">
-                    {imageUpload.errors.map((message, index) => (
-                      // 貼り付けた画像は同じ名前になりやすく、同じ文言が並ぶため、位置も含めて区別する。
-                      <li key={`${index}-${message}`}>{message}</li>
-                    ))}
-                  </ul>
-                  <button
-                    type="button"
-                    onClick={imageUpload.dismissErrors}
-                    className="mt-2 min-h-8 rounded-lg border border-neutral-600 px-3 text-neutral-200 hover:bg-neutral-800"
+          {/*
+            768px 付近で 3 列にするとプレビューが 200px 未満になるため、
+            1024px 未満は入力欄とプレビューの 2 列にして、参加者の欄は下に回す。
+            見た目の順と Tab の順をそろえるため、参加者の欄の位置は CSS の `order` ではなく描画で切り替える。
+          */}
+          <div
+            className={`grid grid-cols-1 gap-5 md:items-start ${
+              previewVisible
+                ? 'md:grid-cols-2 lg:grid-cols-[15rem_minmax(0,1fr)_minmax(0,0.8fr)]'
+                : 'lg:grid-cols-[15rem_minmax(0,1fr)]'
+            }`}
+          >
+            {isWideLayout && peoplePanel}
+
+            <section
+              ref={editPanelRef}
+              id={collabPanelId('edit')}
+              {...tabPanelProps('edit', narrowLayout)}
+              aria-label="編集"
+              className={activeTab === 'edit' ? '' : 'hidden md:block'}
+            >
+              <div className="mb-2 flex items-center justify-between text-sm text-neutral-400">
+                <span>Markdown本文</span>
+                <span>{[...markdown].length} 文字</span>
+              </div>
+              <div className="h-[60vh] overflow-hidden rounded-surface border border-line-strong outline-focus focus-within:outline-2 md:h-130">
+                {session ? (
+                  <Suspense
+                    fallback={
+                      <p role="status" className="p-4 text-sm text-fg-subtle">
+                        エディタを読み込んでいます。
+                      </p>
+                    }
                   >
-                    閉じる
-                  </button>
-                </div>
-              )}
-              {turnstileSiteKey && (
-                <div className="mt-2">
-                  <TurnstileWidget
-                    {...turnstile.widgetProps}
-                    siteKey={turnstileSiteKey}
-                    size="compact"
-                  />
-                </div>
+                    <CollabEditor
+                      session={session}
+                      editable={editable && !leaveFlow.isWaiting}
+                      label="Markdown本文"
+                      onImageFiles={imageUpload.insertImages}
+                      shouldTakeFocus={takeInitialFocus}
+                    />
+                  </Suspense>
+                ) : null}
+              </div>
+              <div className="mt-2 hidden items-center justify-between md:flex">
+                <button
+                  type="button"
+                  aria-pressed={previewVisible}
+                  onClick={() => setPreviewVisible((visible) => !visible)}
+                  className={`${TOUCH_TARGET_CLASS} min-h-8 rounded-control border border-line-strong px-3 text-xs text-fg hover:bg-surface-strong`}
+                >
+                  {previewVisible ? 'プレビューを隠す' : 'プレビューを表示'}
+                </button>
+                <span className="text-xs text-fg-subtle">
+                  他の人のカーソルには、名前が出ます。
+                </span>
+              </div>
+            </section>
+
+            <section
+              id={collabPanelId('preview')}
+              {...tabPanelProps('preview', narrowLayout)}
+              aria-label="プレビュー"
+              className={`${activeTab === 'preview' ? '' : 'hidden'} ${
+                previewVisible ? 'md:block' : 'md:hidden'
+              }`}
+            >
+              <div className="mb-2 text-sm text-neutral-400">プレビュー</div>
+              {showPreview && (
+                <CollabPreview
+                  markdown={markdown}
+                  apiBaseUrl={apiBaseUrl}
+                  documentTitle={title}
+                />
               )}
             </section>
-          )}
-          <section>
-            <h2 className="mb-2 text-xs font-semibold tracking-wider text-fg-subtle">
-              この文書
-            </h2>
-            <ul className="list-disc space-y-1 pl-4 text-xs text-fg-subtle">
-              <li>内容は、編集の後に自動で保存されます</li>
-              <li>{revisionNotes.headline}</li>
-              <li>CLI や MCP からの更新は、この間は断られます</li>
-            </ul>
-          </section>
-        </aside>
 
-        <section
-          id={collabPanelId('edit')}
-          {...tabPanelProps('edit', narrowLayout)}
-          aria-label="編集"
-          className={activeTab === 'edit' ? '' : 'hidden md:block'}
-        >
-          <div className="mb-2 flex items-center justify-between text-sm text-neutral-400">
-            <span>Markdown本文</span>
-            <span>{[...markdown].length} 文字</span>
+            {!isWideLayout && peoplePanel}
           </div>
-          <div className="h-[60vh] overflow-hidden rounded-xl border border-neutral-800 md:h-130">
-            {session ? (
-              <Suspense
-                fallback={
-                  <p role="status" className="p-4 text-sm text-fg-subtle">
-                    エディタを読み込んでいます。
-                  </p>
-                }
-              >
-                <CollabEditor
-                  session={session}
-                  editable={editable && !leaveFlow.isWaiting}
-                  label="Markdown本文"
-                  onImageFiles={imageUpload.insertImages}
-                />
-              </Suspense>
-            ) : null}
-          </div>
-          <div className="mt-2 hidden items-center justify-between md:flex">
-            <button
-              type="button"
-              aria-pressed={previewVisible}
-              onClick={() => setPreviewVisible((visible) => !visible)}
-              className="min-h-8 rounded-lg border border-neutral-700 px-3 text-xs text-neutral-300 hover:bg-neutral-800"
-            >
-              {previewVisible ? 'プレビューを隠す' : 'プレビューを表示'}
-            </button>
-            <span className="text-xs text-fg-subtle">
-              他の人のカーソルには、名前が出ます。
-            </span>
-          </div>
-        </section>
-
-        <section
-          id={collabPanelId('preview')}
-          {...tabPanelProps('preview', narrowLayout)}
-          aria-label="プレビュー"
-          className={`${activeTab === 'preview' ? '' : 'hidden'} ${
-            previewVisible ? 'md:block' : 'md:hidden'
-          }`}
-        >
-          <div className="mb-2 text-sm text-neutral-400">プレビュー</div>
-          {showPreview && (
-            <CollabPreview
-              markdown={markdown}
-              apiBaseUrl={apiBaseUrl}
-              documentTitle={title}
-            />
-          )}
-        </section>
-      </div>
+        </>
+      )}
 
       {inviteOpen && (
         <InviteModal
@@ -490,7 +576,7 @@ export function CollabWorkspace({
 
       {leaveFlow.isOpen && (
         <LeaveConfirmModal
-          hasUnsavedEdits={editable && tracking.dirty}
+          notice={describeLeaveNotice(snapshot, tracking.dirty, editable)}
           othersPresent={leaveFlow.othersPresentAtOpen}
           busy={leaveFlow.isWaiting}
           saveFailed={leaveFlow.hasFailed}

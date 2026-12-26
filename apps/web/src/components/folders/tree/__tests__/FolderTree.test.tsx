@@ -481,4 +481,80 @@ describe('フォルダの階層ツリー(`FolderTree`)', () => {
       expect(describeFolderHover(folder('r'))).toBe('フォルダ r\n文書 0 件');
     });
   });
+
+  it('「再試行」の後は、取り直した行へ、失敗が続けば「再試行」へフォーカスを移す。', () => {
+    /** 根と、その下の注記か文書の行。 */
+    const rowsWith = (row: Partial<TreeRow>): TreeRow[] => [
+      {
+        type: 'folder',
+        key: 'f:root',
+        depth: 0,
+        folderId: 'root',
+        folder: folder('root'),
+        expanded: true,
+        loading: false,
+      },
+      { depth: 1, folderId: 'root', ...row } as TreeRow,
+    ];
+    const note = (kind: 'error' | 'loading') =>
+      rowsWith({ type: 'note', key: 'n:root', note: kind, message: null });
+    const retryButton = () =>
+      [...container.querySelectorAll('button')].find(
+        (b) => b.textContent === '再試行',
+      );
+    /** 「再試行」を押し、読み込み中を経て、結果の行にする。 */
+    const retry = (result: TreeRow[]) => {
+      retryButton()?.focus();
+      act(() => retryButton()?.click());
+      render(note('loading'));
+      render(result);
+    };
+    render(note('error'));
+
+    retry(note('error'));
+    expect(document.activeElement).toBe(retryButton());
+
+    retry(
+      rowsWith({ type: 'document', key: 'd:d1', document: document_('d1') }),
+    );
+    expect(document.activeElement?.getAttribute('data-tree-key')).toBe('d:d1');
+  });
+
+  it('「さらに読み込む」の後は、足した最初の行へフォーカスを移す。', () => {
+    /** 根の下の文書と、続きの行。 */
+    const rowsWith = (ids: string[], loading: boolean) =>
+      [
+        {
+          type: 'folder',
+          key: 'f:root',
+          depth: 0,
+          folderId: 'root',
+          folder: folder('root'),
+          expanded: true,
+          loading: false,
+        },
+        ...ids.map((id) => ({
+          type: 'document',
+          key: `d:${id}`,
+          depth: 1,
+          folderId: 'root',
+          document: document_(id),
+        })),
+        {
+          type: 'more',
+          key: 'm:root',
+          depth: 1,
+          folderId: 'root',
+          loading,
+          errorMessage: null,
+        },
+      ] as TreeRow[];
+    render(rowsWith(['d1'], false));
+    const more = container.querySelector<HTMLElement>('[data-tree-load]')!;
+    more.focus();
+    act(() => more.click());
+    render(rowsWith(['d1'], true));
+    render(rowsWith(['d1', 'd2'], false));
+    expect(document.activeElement?.getAttribute('data-tree-key')).toBe('d:d2');
+  });
 });

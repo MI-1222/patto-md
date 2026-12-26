@@ -1,4 +1,4 @@
-import { useMemo, useState, type FC, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import {
   FolderConfirmRequiredError,
   moveFolder,
@@ -10,11 +10,14 @@ import {
   planMove,
   type MovePlanDescription,
 } from '../../../lib/folders/folderManage';
+import { useFocusRequest } from '../../../lib/ui/useFocusRequest';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { useOwnedFolders } from '../useOwnedFolders';
 import {
+  FOLDER_FORM_INPUT_CLASS,
   FOLDER_FORM_PRIMARY_BUTTON_CLASS,
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+  TOUCH_TARGET_CLASS,
 } from '../../ui/classes';
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
 import { CloseSvg } from '../../svg';
@@ -85,6 +88,10 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
     setError: setSubmitError,
     run,
   } = useSubmitAction('フォルダの移動に失敗しました。');
+  const requestFocus = useFocusRequest();
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
+  /** 「影響を確認しました」のチェック。 */
+  const agreementRef = useRef<HTMLInputElement>(null);
 
   const moving = folders?.find((item) => item.id === folder.id);
   const currentParentId = moving?.parentId ?? null;
@@ -143,7 +150,16 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
         return false;
       },
     );
-    if (outcome) onMoved();
+    if (outcome) {
+      onMoved();
+      return;
+    }
+    // 影響の確認を求められた場合は「移動」を押せないため、チェックへ移す。
+    requestFocus(() =>
+      submitButtonRef.current?.disabled
+        ? agreementRef.current
+        : submitButtonRef.current,
+    );
   };
 
   return (
@@ -167,7 +183,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="閉じる"
-            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center p-1 text-fg-muted hover:text-fg disabled:opacity-50 max-sm:size-11 pointer-coarse:size-11"
           >
             <CloseSvg />
           </button>
@@ -180,15 +196,19 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
             </p>
           )}
           {loadError !== null && (
-            <p role="alert" className="text-sm text-red-400">
+            <p role="alert" className="text-sm text-danger">
               {loadError}
-              <button type="button" onClick={retry} className="ml-2 underline">
+              <button
+                type="button"
+                onClick={retry}
+                className={`ml-2 inline-flex items-center underline ${TOUCH_TARGET_CLASS}`}
+              >
                 再試行
               </button>
             </p>
           )}
           {folders !== null && moving === undefined && (
-            <p role="alert" className="text-sm text-red-400">
+            <p role="alert" className="text-sm text-danger">
               移すフォルダが、自分のフォルダの一覧に見つかりません。
             </p>
           )}
@@ -209,7 +229,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
                     handleChooseParent(event.target.value || null)
                   }
                   disabled={isSubmitting}
-                  className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  className={FOLDER_FORM_INPUT_CLASS}
                 >
                   <option value="">
                     最上位 (親なし){currentParentId === null ? ' (今の親)' : ''}
@@ -251,13 +271,15 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
               )}
 
               {requiresConfirm && (
-                <label className="flex cursor-pointer items-start gap-2 text-sm text-neutral-200">
+                <label
+                  className={`flex cursor-pointer items-center gap-2 text-sm text-fg ${TOUCH_TARGET_CLASS}`}
+                >
                   <input
+                    ref={agreementRef}
                     type="checkbox"
                     checked={isConfirmed}
                     onChange={(event) => setIsConfirmed(event.target.checked)}
                     disabled={isSubmitting}
-                    className="mt-1"
                   />
                   <span>影響を確認しました</span>
                 </label>
@@ -266,7 +288,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
           )}
 
           {submitError && (
-            <p role="alert" className="text-xs text-red-400">
+            <p role="alert" className="text-xs text-danger">
               {submitError}
             </p>
           )}
@@ -282,6 +304,7 @@ export const FolderMoveModal: FC<FolderMoveModalProps> = ({
               キャンセル
             </button>
             <button
+              ref={submitButtonRef}
               type="submit"
               disabled={!canSubmit}
               className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}

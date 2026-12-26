@@ -25,7 +25,7 @@ export interface DocumentMetaProps {
 /**
  * 期限 (猶予期間の注記を含む)、公開範囲、タグを並べる。横並びの枠の中に置く。
  *
- * 期限の枠は、注意が要る状態 (期限切れと、残り 24 時間未満) だけに付ける。公開範囲は、全体公開なら出さない。
+ * 期限の枠は、注意が要る状態 (期限切れと、残り 3 日以内) だけに付ける。公開範囲は、全体公開なら出さない。
  *
  * @param props - 文書。
  */
@@ -41,9 +41,9 @@ export const DocumentMeta: FC<DocumentMetaProps> = ({ document: doc }) => {
   );
   const expiryClass =
     remaining === '期限切れ'
-      ? 'rounded-md border border-danger/40 px-1.5 text-danger'
+      ? 'rounded-sm border border-danger/40 px-1.5 text-danger'
       : isExpiringSoon(doc.expiresAt)
-        ? 'rounded-md border border-warning/40 px-1.5 text-warning'
+        ? 'rounded-sm border border-warning/40 px-1.5 text-warning'
         : '';
 
   return (
@@ -68,7 +68,7 @@ export const DocumentMeta: FC<DocumentMetaProps> = ({ document: doc }) => {
       {visibleTags.map((tag) => (
         <span
           key={tag}
-          className="max-w-full truncate rounded border border-line-strong px-1.5"
+          className="max-w-full truncate rounded-sm border border-line-strong px-1.5"
         >
           {tag}
         </span>

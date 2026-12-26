@@ -6,6 +6,8 @@
 
 import { useState } from 'react';
 import { getDocumentTokens } from '../../lib/storage/tokens';
+import { Button } from '../ui/Button';
+import { TEXT_INPUT_CLASS } from '../ui/classes';
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../ui/ModalShell';
 
 /** `InviteModal` の `props`。 */
@@ -84,7 +86,7 @@ export function InviteModal({ documentId, onClose }: InviteModalProps) {
               readOnly
               value={inviteUrl}
               onFocus={(event) => event.currentTarget.select()}
-              className="mt-1.5 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-300 focus:border-blue-500 focus:outline-none"
+              className={`${TEXT_INPUT_CLASS} mt-1.5 font-mono`}
             />
           </>
         ) : (
@@ -98,24 +100,15 @@ export function InviteModal({ documentId, onClose }: InviteModalProps) {
             {copyResult}
           </p>
         )}
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
           {inviteUrl && (
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover"
-            >
+            <Button variant="primary" onClick={handleCopy}>
               リンクをコピー
-            </button>
+            </Button>
           )}
-          <button
-            data-close
-            type="button"
-            onClick={onClose}
-            className="min-h-9 rounded-lg border border-neutral-700 px-4 text-sm text-neutral-300 hover:bg-neutral-800"
-          >
+          <Button data-close variant="secondary" onClick={onClose}>
             閉じる
-          </button>
+          </Button>
         </div>
       </div>
     </ModalShell>

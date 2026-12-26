@@ -371,6 +371,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         await Promise.resolve();
       });
       expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+      expect(document.activeElement).toBe(container.querySelector('h1'));
       expect(contentRows()).toEqual([expect.stringContaining('文書 d1')]);
     });
 
@@ -445,8 +446,11 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
     routes['/api/folders/r'] = () =>
       jsonResponse({ error: { message: 'なし' } }, 404);
     await render();
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'フォルダが見つかりません。',
+    );
+    expect(container.querySelector('a[href="/"]')?.textContent).toBe(
+      'トップページへ戻る',
     );
   });
 
@@ -469,6 +473,57 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       await Promise.resolve();
     });
     expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+    expect(document.activeElement).toBe(container.querySelector('h1'));
+  });
+
+  it('再試行にも失敗したときは、「再試行」へフォーカスを戻す。', async () => {
+    routes['/api/folders/r'] = () =>
+      jsonResponse({ error: { message: 'サーバーの失敗。' } }, 500);
+    await render();
+    const retry = () =>
+      [...container.querySelectorAll('button')].find(
+        (b) => b.textContent === '再試行',
+      );
+    retry()?.focus();
+    await act(async () => retry()?.click());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(retry()).toBeDefined();
+    expect(document.activeElement).toBe(retry());
+  });
+
+  it('ページを開いただけでは、フォルダの名前へフォーカスを移さない。', async () => {
+    routes['/api/folders/r'] = () => jsonResponse(detailOf('r'));
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      jsonResponse(documents([]));
+    await render();
+    expect(container.querySelector('h1')?.textContent).toBe('フォルダ r');
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('一覧の子フォルダとパンくずで選ぶと、フォルダの名前へフォーカスを移す。', async () => {
+    routes['/api/documents?page=1&limit=10&folder=r'] = () =>
+      jsonResponse(documents([]));
+    routes['/api/folders/a'] = () =>
+      jsonResponse({ ...detailOf('a'), parentId: 'r', depth: 1 });
+    routes['/api/documents?page=1&limit=10&folder=a'] = () =>
+      jsonResponse(documents([]));
+    await render({ initialDetail: detailOf('r', [child('a', 'r')]) });
+
+    for (const [selector, title] of [
+      ['[aria-label="フォルダの中身"] button', '子 a'],
+      ['nav[aria-label="パンくず"] button', 'フォルダ r'],
+    ]) {
+      const target = container.querySelector<HTMLElement>(selector)!;
+      target.focus();
+      await act(async () => target.click());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(document.activeElement?.tagName).toBe('H1');
+      expect(document.activeElement?.textContent).toBe(title);
+    }
   });
 
   it('文書の取得に失敗したときは、一覧に理由と再試行を出す。', async () => {

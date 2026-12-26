@@ -7,7 +7,9 @@ import {
   isRenewShorter,
   pickDefaultRenewPreset,
 } from '../../lib/documents/renewPreset';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 import { DocumentActionModal } from './DocumentActionModal';
+import { SubmitFailure } from './SubmitFailure';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** 再公開の対象の文書。 */
@@ -97,22 +99,23 @@ export const DocumentRenewModal: FC<DocumentRenewModalProps> = ({
       busyLabel="延長しています..."
       initialFocusSelector="input[type='radio']:checked"
     >
-      <p className="text-sm text-neutral-400">
+      <p className="text-sm text-fg-muted">
         今の時刻から、選んだ期間で有効期限を数え直します。
         {graceNote
           ? '期限を過ぎた文書も、延長すると閲覧できる状態に戻ります。'
           : ''}
       </p>
-      <fieldset disabled={isSubmitting} className="space-y-2">
-        <legend className="text-sm font-medium text-neutral-200">
-          新しい有効期限
-        </legend>
+      <fieldset
+        disabled={isSubmitting}
+        className="space-y-2 max-sm:space-y-0 pointer-coarse:space-y-0"
+      >
+        <legend className="text-sm font-medium text-fg">新しい有効期限</legend>
         {RENEW_OPTIONS.filter(
           (option) => allowNever || option.value !== 'never',
         ).map((option) => (
           <label
             key={option.value}
-            className="flex cursor-pointer items-center gap-2 text-sm text-neutral-300"
+            className={`flex cursor-pointer items-center gap-2 text-sm text-fg ${TOUCH_TARGET_CLASS}`}
           >
             <input
               type="radio"
@@ -126,15 +129,11 @@ export const DocumentRenewModal: FC<DocumentRenewModalProps> = ({
         ))}
       </fieldset>
       {isShorter && (
-        <p role="status" className="text-xs text-amber-300">
+        <p role="status" className="text-xs text-warning">
           今の有効期限より短くなります。選んだ期間を過ぎると、文書は閲覧できなくなります。
         </p>
       )}
-      {submitError !== null && (
-        <p role="alert" className="text-sm text-red-400">
-          {submitError}
-        </p>
-      )}
+      {submitError !== null && <SubmitFailure message={submitError} />}
     </DocumentActionModal>
   );
 };

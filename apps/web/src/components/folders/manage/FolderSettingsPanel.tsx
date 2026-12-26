@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FC,
+  type FormEvent,
+} from 'react';
 import {
   FOLDER_VISIBILITIES,
   generateRandomFolderSlug,
@@ -9,7 +16,7 @@ import {
   type FolderResponse,
   type FolderVisibility,
 } from '@patto-md/shared';
-import { fetchFolder } from '../../../lib/api/client';
+import { ApiError, fetchFolder } from '../../../lib/api/client';
 import {
   deleteFolder,
   fetchOwnedFolders,
@@ -28,7 +35,9 @@ import {
   FOLDER_VISIBILITY_HINTS,
   FOLDER_VISIBILITY_LABELS,
 } from '../../../lib/folders/folderView';
+import { useFocusRequest } from '../../../lib/ui/useFocusRequest';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
+import { folderViewTabId } from '../list/FolderViewTabs';
 import { AliasManager } from './AliasManager';
 import { DeleteFolderSection } from './DeleteFolderSection';
 import { FolderFieldError } from './FolderFieldError';
@@ -37,7 +46,32 @@ import {
   FOLDER_FORM_INPUT_CLASS,
   FOLDER_FORM_PRIMARY_BUTTON_CLASS,
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+  TOUCH_TARGET_CLASS,
 } from '../../ui/classes';
+import { TextInput } from '../../ui/TextInput';
+
+/** 誤りの出る項目と、その入力欄の ID。画面に並ぶ順。 */
+const ERROR_FIELDS: readonly [keyof FolderSettingsErrors, string][] = [
+  ['title', 'folder-settings-title'],
+  ['description', 'folder-settings-description'],
+  ['slug', 'folder-settings-slug'],
+  ['passcode', 'folder-settings-passcode'],
+  ['tagLimit', 'folder-settings-tag-limit'],
+];
+
+/**
+ * 最初の誤りの欄へフォーカスを移し、画面の中央に見せる。
+ *
+ * 保存のボタンは画面の下端に固定しているため、誤りの欄が画面の外にあることが多い。
+ *
+ * @param errors - 項目ごとの誤り。
+ */
+function focusFirstError(errors: FolderSettingsErrors): void {
+  const id = ERROR_FIELDS.find(([key]) => errors[key] !== undefined)?.[1];
+  const field = id ? document.getElementById(id) : null;
+  field?.focus();
+  field?.scrollIntoView?.({ block: 'center' });
+}
 
 /** フォルダの設定の画面の `props` 定義。 */
 export interface FolderSettingsPanelProps {
@@ -128,6 +162,10 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     setError: setDeleteError,
     run: runDelete,
   } = useSubmitAction('フォルダの削除に失敗しました。');
+  /** 削除を、中身が残っているなどの状態を理由に断られたか。 */
+  const [isDeleteRefused, setIsDeleteRefused] = useState(false);
+  const requestFocus = useFocusRequest();
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -224,6 +262,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     setShownErrors({});
     setSubmitError(null);
     setSavedNotice(false);
+    requestFocus(() => document.getElementById(folderViewTabId('settings')));
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -231,6 +270,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     if (isSaving || isDeleting || !result) return;
     if (!result.ok) {
       setShownErrors(result.errors);
+      focusFirstError(result.errors);
       return;
     }
     const { request } = result;
@@ -239,7 +279,10 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
     const outcome = await runSave(() =>
       updateFolder(slug, request, apiBaseUrl),
     );
-    if (!outcome) return;
+    if (!outcome) {
+      requestFocus(() => saveButtonRef.current);
+      return;
+    }
     const updated = outcome.value;
     const original = toOriginal(updated);
     setLoaded((current) => (current ? { ...current, original } : current));
@@ -252,14 +295,21 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
 
   /** フォルダを削除する。文書や子フォルダが残っていると、API が理由つきで拒否する。 */
   const handleDelete = async () => {
-    const outcome = await runDelete(() => deleteFolder(slug, apiBaseUrl));
+    setIsDeleteRefused(false);
+    const outcome = await runDelete(
+      () => deleteFolder(slug, apiBaseUrl),
+      (error) => {
+        setIsDeleteRefused(error instanceof ApiError && error.status === 409);
+        return false;
+      },
+    );
     // 削除した後は送信中の状態を保つ。
     if (outcome) onDeleted(loaded?.parent?.slug ?? null);
   };
 
   if (loadError !== null) {
     return (
-      <p role="alert" className="text-sm text-red-400">
+      <p role="alert" className="text-sm text-danger">
         {loadError}
         <button
           type="button"
@@ -267,7 +317,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
             setLoadError(null);
             setLoadAttempt((count) => count + 1);
           }}
-          className="ml-2 underline"
+          className={`ml-2 inline-flex items-center underline ${TOUCH_TARGET_CLASS}`}
         >
           再試行
         </button>
@@ -328,7 +378,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               type="button"
               onClick={onMove}
               disabled={isSaving || isDeleting}
-              className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+              className={`shrink-0 rounded-control border border-line-strong px-3 py-1.5 text-xs text-fg hover:bg-surface-strong ${TOUCH_TARGET_CLASS}`}
             >
               別のフォルダへ移す
             </button>
@@ -406,20 +456,20 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           </label>
           <div className="mt-1.5 flex items-center gap-2">
             <span className="text-sm text-fg-subtle">/f/</span>
-            <input
+            <TextInput
               id="folder-settings-slug"
               type="text"
               value={values.slug}
               onChange={(event) => edit({ slug: event.target.value }, 'slug')}
               disabled={isSaving}
               aria-invalid={shownErrors.slug ? true : undefined}
-              className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              className="min-w-0 flex-1"
             />
             <button
               type="button"
               onClick={() => edit({ slug: generateRandomFolderSlug() }, 'slug')}
               disabled={isSaving}
-              className="shrink-0 rounded border border-neutral-700 px-2.5 py-2 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+              className={`shrink-0 rounded-control border border-line-strong px-2.5 py-2 text-xs text-fg hover:bg-surface-strong disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
             >
               ランダム生成
             </button>
@@ -452,7 +502,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           {FOLDER_VISIBILITIES.map((value) => (
             <label
               key={value}
-              className="flex cursor-pointer items-start gap-2 text-sm text-neutral-200"
+              className={`flex cursor-pointer items-start gap-2 text-sm text-fg ${TOUCH_TARGET_CLASS}`}
             >
               <input
                 type="radio"
@@ -517,7 +567,9 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         >
           投稿の受け付け
         </h2>
-        <label className="flex cursor-pointer items-start gap-2 text-sm text-neutral-200">
+        <label
+          className={`flex cursor-pointer items-start gap-2 text-sm text-fg ${TOUCH_TARGET_CLASS}`}
+        >
           <input
             type="checkbox"
             checked={values.acceptSubmissions}
@@ -584,12 +636,20 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
         isDeleting={isDeleting}
         isSaving={isSaving}
         error={deleteError}
-        onDismissError={() => setDeleteError(null)}
-        onDelete={() => void handleDelete()}
+        ownedDocumentsHref={
+          isDeleteRefused
+            ? `/documents?mine=1&folder=${encodeURIComponent(slug)}`
+            : undefined
+        }
+        onDismissError={() => {
+          setDeleteError(null);
+          setIsDeleteRefused(false);
+        }}
+        onDelete={handleDelete}
       />
 
-      <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-4 py-3">
-        <p role="status" className="mr-auto text-xs text-neutral-400">
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 rounded-surface border border-line bg-surface px-4 py-3">
+        <p role="status" className="min-w-0 flex-1 text-xs text-fg-muted">
           {savedNotice
             ? '保存しました。'
             : isDirty
@@ -597,7 +657,10 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
               : '変更はありません。'}
         </p>
         {submitError && (
-          <p role="alert" className="text-xs text-red-400">
+          <p
+            role="alert"
+            className="text-xs text-danger max-sm:order-first max-sm:basis-full"
+          >
             {submitError}
           </p>
         )}
@@ -610,6 +673,7 @@ export const FolderSettingsPanel: FC<FolderSettingsPanelProps> = ({
           元に戻す
         </button>
         <button
+          ref={saveButtonRef}
           type="submit"
           disabled={!isDirty || isSaving || isDeleting}
           className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}

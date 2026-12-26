@@ -1,5 +1,5 @@
 /**
- * 未ログインのときの、トークンの発行と管理の案内。
+ * 未ログインのときの、設定の画面の案内。
  *
  * @module
  */
@@ -7,6 +7,7 @@
 import type { FC } from 'react';
 import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 import { KeyIcon } from '../svg/ActionIcons';
+import { buttonClass } from '../ui/classes';
 
 /** `TokenLoginPrompt` の `props`。 */
 export interface TokenLoginPromptProps {
@@ -17,7 +18,9 @@ export interface TokenLoginPromptProps {
 }
 
 /**
- * トークンの発行にはログインが必要なことを示し、GitHub と Discord のログインへ案内する。
+ * 設定にはログインが必要なことを示し、GitHub と Discord のログインへ案内する。
+ *
+ * どちらのサービスも勧めないため、2 つのボタンは同じ強さにする。
  *
  * @param props - 接続先と、戻り先。
  */
@@ -29,25 +32,25 @@ export const TokenLoginPrompt: FC<TokenLoginPromptProps> = ({
     <div className="mb-4 rounded-full bg-blue-500/10 p-3 text-blue-400">
       <KeyIcon className="size-8" />
     </div>
-    <h2 className="text-base font-bold text-neutral-100 sm:text-lg">
-      パーソナルアクセストークン(PAT)の発行・管理
+    <h2 className="text-base font-bold text-heading sm:text-lg">
+      設定にはログインが必要です
     </h2>
-    <p className="mt-2 max-w-md text-xs leading-relaxed text-neutral-400">
-      CLIツールやAIエージェント、外部スクリプトと連携するためのPATを発行するには、アカウントへのログインが必要です。
+    <p className="mt-2 max-w-md text-sm leading-relaxed text-fg-muted">
+      ログインすると、アカウントの確認、APIトークン(PAT)の発行と管理、Geminiとの連携、同時編集で見せる表示名の設定ができます。
     </p>
 
     <div className="mt-6 flex flex-wrap justify-center gap-3">
       <a
         href={buildOAuthLoginUrl(apiBaseUrl, 'github', returnTo)}
-        className="inline-flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-2 text-xs font-semibold text-neutral-100 transition-colors hover:bg-neutral-700 focus:ring-2 focus:ring-neutral-500 focus:outline-none"
+        className={buttonClass('secondary')}
       >
-        <span>GitHubでログイン</span>
+        GitHubでログイン
       </a>
       <a
         href={buildOAuthLoginUrl(apiBaseUrl, 'discord', returnTo)}
-        className="inline-flex items-center gap-2 rounded-lg bg-[#5865F2]/20 px-4 py-2 text-xs font-semibold text-[#5865F2] transition-colors hover:bg-[#5865F2]/30 focus:ring-2 focus:ring-[#5865F2]/50 focus:outline-none"
+        className={buttonClass('secondary')}
       >
-        <span>Discordでログイン</span>
+        Discordでログイン
       </a>
     </div>
   </div>

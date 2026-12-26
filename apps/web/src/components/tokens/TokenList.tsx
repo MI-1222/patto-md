@@ -1,16 +1,22 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { TokenScope, UserApiTokenItem } from '@patto-md/shared';
+import { isUnauthorizedError } from '../../lib/api/errors';
 import { formatRelativeTime } from '../../lib/format/relativeTime';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { KeyIcon, TrashIcon } from '../svg/ActionIcons';
+import { Button } from '../ui/Button';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** トークン一覧コンポーネントの `props` 定義。 */
 export interface TokenListProps {
   /** 発行済みトークンの配列。 */
   tokens: UserApiTokenItem[];
-  /** トークン失効処理ハンドラー。 */
+  /** トークン失効処理ハンドラー。失敗は例外で返す。セッション切れの案内は、呼び出し側が出す。 */
   onDeleteToken: (tokenId: string) => Promise<void>;
   /** 現在失効処理中のトークンID(未処理時は `null`)。 */
   isDeletingId: string | null;
+  /** 一覧の見出し。失効の後に、次の行が無ければフォーカスを移す。 */
+  headingRef?: React.RefObject<HTMLElement | null>;
 }
 
 /**
@@ -93,6 +99,52 @@ function getScopeBadge(scope: TokenScope): {
   }
 }
 
+/** `RevokeConfirm` の `props`。 */
+interface RevokeConfirmProps {
+  /** 失効するトークンの名前。 */
+  name: string;
+  /** このトークンを失効しているか。 */
+  isDeleting: boolean;
+  /** 失効を送れないか。 */
+  isConfirmDisabled: boolean;
+  /** 確認を閉じる。 */
+  onCancel: () => void;
+  /** 失効する。 */
+  onConfirm: () => void;
+}
+
+/**
+ * 失効の確認。表とカードで、同じ文と操作を出す。
+ *
+ * 戻せない操作のため、開いたら「キャンセル」へフォーカスを移す。
+ */
+const RevokeConfirm: React.FC<RevokeConfirmProps> = ({
+  name,
+  isDeleting,
+  isConfirmDisabled,
+  onCancel,
+  onConfirm,
+}) => (
+  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <p className="text-xs wrap-anywhere text-danger">
+      {`トークン「${name}」を失効させますか? このトークンを使うアプリからの接続は止まり、元に戻せません。`}
+    </p>
+    <div className="flex shrink-0 flex-wrap justify-end gap-2">
+      <Button
+        variant="secondary"
+        autoFocus
+        onClick={onCancel}
+        disabled={isDeleting}
+      >
+        キャンセル
+      </Button>
+      <Button variant="danger" onClick={onConfirm} disabled={isConfirmDisabled}>
+        {isDeleting ? '失効中...' : '失効する'}
+      </Button>
+    </div>
+  </div>
+);
+
 /**
  * 発行済みパーソナルアクセストークン一覧を表示するコンポーネント。
  *
@@ -103,10 +155,75 @@ export const TokenList: React.FC<TokenListProps> = ({
   tokens,
   onDeleteToken,
   isDeletingId,
+  headingRef,
 }) => {
   const [confirmingTokenId, setConfirmingTokenId] = useState<string | null>(
     null,
   );
+  /** 失効に失敗した行と、その理由。 */
+  const [revokeError, setRevokeError] = useState<{
+    tokenId: string;
+    message: string;
+  } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
+
+  /**
+   * 行の「失効」のボタンへフォーカスを移す。
+   *
+   * 表とカードの両方にあるが、画面に出ていない側は `focus` が効かないため、移せたほうを返す。
+   */
+  const focusRevokeButton = (tokenId: string): HTMLElement | null => {
+    const buttons = rootRef.current?.querySelectorAll<HTMLElement>(
+      `[data-revoke-token="${CSS.escape(tokenId)}"]`,
+    );
+    for (const button of buttons ?? []) {
+      button.focus();
+      if (document.activeElement === button) {
+        return button;
+      }
+    }
+    return null;
+  };
+
+  /** 失効の確認を開くか閉じる。 */
+  const toggleConfirm = (tokenId: string) => {
+    setRevokeError(null);
+    setConfirmingTokenId((current) => (current === tokenId ? null : tokenId));
+  };
+
+  const cancelConfirm = (tokenId: string) => {
+    setConfirmingTokenId(null);
+    requestFocus(() => focusRevokeButton(tokenId));
+  };
+
+  const revoke = async (tokenId: string) => {
+    const nextTokenId =
+      tokens[tokens.findIndex((token) => token.id === tokenId) + 1]?.id;
+    setRevokeError(null);
+    try {
+      await onDeleteToken(tokenId);
+    } catch (error) {
+      if (!isUnauthorizedError(error)) {
+        setRevokeError({
+          tokenId,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : 'トークンの失効に失敗しました。',
+        });
+      }
+    }
+    // 失効を待つ間に開いた、ほかの行の確認は閉じない。
+    setConfirmingTokenId((current) => (current === tokenId ? null : current));
+    // 失敗して行が残っていれば対象の行、消えていれば次の行へ移す。
+    requestFocus(
+      () =>
+        focusRevokeButton(tokenId) ??
+        (nextTokenId ? focusRevokeButton(nextTokenId) : null) ??
+        headingRef?.current,
+    );
+  };
 
   if (tokens.length === 0) {
     return (
@@ -125,7 +242,7 @@ export const TokenList: React.FC<TokenListProps> = ({
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       <div className="hidden overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/40 md:block">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-neutral-800 bg-neutral-900/80 text-neutral-400">
@@ -151,12 +268,12 @@ export const TokenList: React.FC<TokenListProps> = ({
                       <div className="font-semibold text-neutral-100">
                         {token.name}
                       </div>
-                      <div className="text-[11px] text-fg-subtle">
+                      <div className="text-xs text-fg-subtle">
                         作成: {formatRelativeTime(token.createdAt)}
                       </div>
                     </td>
                     <td className="px-4 py-3 font-mono text-neutral-300">
-                      <span className="rounded border border-neutral-800 bg-neutral-950 px-2 py-0.5 text-[11px]">
+                      <span className="rounded border border-neutral-800 bg-neutral-950 px-2 py-0.5 text-xs">
                         {token.tokenMasked}
                       </span>
                     </td>
@@ -167,7 +284,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                           return (
                             <span
                               key={scope}
-                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${badge.className}`}
+                              className={`rounded border px-1.5 py-0.5 font-mono text-xs font-medium ${badge.className}`}
                             >
                               {badge.label}
                             </span>
@@ -196,15 +313,16 @@ export const TokenList: React.FC<TokenListProps> = ({
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() =>
-                          setConfirmingTokenId(isConfirming ? null : token.id)
-                        }
+                        onClick={() => toggleConfirm(token.id)}
                         disabled={isDeleting}
-                        className="inline-flex items-center gap-1 rounded border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-xs text-neutral-400 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
+                        aria-expanded={isConfirming}
+                        data-revoke-token={token.id}
+                        className={`inline-flex items-center gap-1 rounded-control border border-line-strong bg-surface px-2.5 py-1 text-xs whitespace-nowrap text-fg-muted outline-focus transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
                         title="トークンを失効"
                       >
                         <TrashIcon className="size-3.5" />
                         <span>失効</span>
+                        <span className="sr-only">({token.name})</span>
                       </button>
                     </td>
                   </tr>
@@ -212,37 +330,22 @@ export const TokenList: React.FC<TokenListProps> = ({
                   {isConfirming && (
                     <tr className="bg-danger/10">
                       <td colSpan={6} className="px-4 py-3">
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                          <p className="text-xs text-red-300">
-                            トークン「
-                            <strong className="text-red-200">
-                              {token.name}
-                            </strong>
-                            」を失効させますか?
-                            このトークンを利用している外部クライアントからのアクセスは即座に停止します。
-                          </p>
-                          <div className="flex items-center gap-2 self-end sm:self-auto">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingTokenId(null)}
-                              disabled={isDeleting}
-                              className="rounded border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
-                            >
-                              キャンセル
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await onDeleteToken(token.id);
-                                setConfirmingTokenId(null);
-                              }}
-                              disabled={isDeleting}
-                              className="inline-flex items-center gap-1 rounded bg-red-600 px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-50"
-                            >
-                              {isDeleting ? '失効中...' : '失効する'}
-                            </button>
-                          </div>
-                        </div>
+                        <RevokeConfirm
+                          name={token.name}
+                          isDeleting={isDeleting}
+                          isConfirmDisabled={isDeletingId !== null}
+                          onCancel={() => cancelConfirm(token.id)}
+                          onConfirm={() => void revoke(token.id)}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  {revokeError?.tokenId === token.id && (
+                    <tr className="bg-danger/10">
+                      <td colSpan={6} className="px-4 py-3">
+                        <p role="alert" className="text-xs text-danger">
+                          {revokeError.message}
+                        </p>
                       </td>
                     </tr>
                   )}
@@ -269,18 +372,18 @@ export const TokenList: React.FC<TokenListProps> = ({
                   <div className="font-semibold text-neutral-100">
                     {token.name}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-neutral-400">
+                  <div className="mt-0.5 font-mono text-xs text-neutral-400">
                     {token.tokenMasked}
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    setConfirmingTokenId(isConfirming ? null : token.id)
-                  }
+                  onClick={() => toggleConfirm(token.id)}
                   disabled={isDeleting}
-                  className="rounded border border-neutral-800 bg-neutral-900 p-1.5 text-neutral-400 transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
-                  aria-label="トークンを失効"
+                  aria-expanded={isConfirming}
+                  data-revoke-token={token.id}
+                  className={`inline-flex shrink-0 items-center justify-center rounded-control border border-line-strong bg-surface p-1.5 text-fg-muted outline-focus transition-colors hover:border-danger/40 hover:bg-danger/10 hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS}`}
+                  aria-label={`トークン「${token.name}」を失効`}
                 >
                   <TrashIcon className="size-4" />
                 </button>
@@ -292,7 +395,7 @@ export const TokenList: React.FC<TokenListProps> = ({
                   return (
                     <span
                       key={scope}
-                      className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${badge.className}`}
+                      className={`rounded border px-1.5 py-0.5 font-mono text-xs font-medium ${badge.className}`}
                     >
                       {badge.label}
                     </span>
@@ -326,39 +429,30 @@ export const TokenList: React.FC<TokenListProps> = ({
               </div>
 
               {isConfirming && (
-                <div className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
-                  <p className="text-xs text-red-300">
-                    このトークンを失効させますか? この操作は取り消せません。
-                  </p>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingTokenId(null)}
-                      disabled={isDeleting}
-                      className="rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-300"
-                    >
-                      キャンセル
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await onDeleteToken(token.id);
-                        setConfirmingTokenId(null);
-                      }}
-                      disabled={isDeleting}
-                      className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-500"
-                    >
-                      {isDeleting ? '失効中...' : '失効する'}
-                    </button>
-                  </div>
+                <div className="rounded-control border border-danger/40 bg-danger/10 p-3">
+                  <RevokeConfirm
+                    name={token.name}
+                    isDeleting={isDeleting}
+                    isConfirmDisabled={isDeletingId !== null}
+                    onCancel={() => cancelConfirm(token.id)}
+                    onConfirm={() => void revoke(token.id)}
+                  />
                 </div>
+              )}
+              {revokeError?.tokenId === token.id && (
+                <p
+                  role="alert"
+                  className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
+                >
+                  {revokeError.message}
+                </p>
               )}
             </div>
           );
         })}
       </div>
 
-      <p className="text-[11px] text-fg-subtle">
+      <p className="text-xs text-fg-subtle">
         ※
         最終利用日時はデータベース書き込み負荷軽減のため、最大5分程度の更新遅延があります。
       </p>

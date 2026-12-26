@@ -165,6 +165,24 @@ describe('フォルダの作成モーダル(`FolderCreateModal`)', () => {
     expect(mockedCreateFolder).not.toHaveBeenCalled();
   });
 
+  it('入力に誤りがあれば最初の誤りの欄へ、作成に失敗したら「作成」へフォーカスを移す。', async () => {
+    mockedCreateFolder.mockRejectedValue(new ApiError('失敗しました。', 500));
+    await render();
+    await type('#folder-create-slug', '!');
+    button('作成').focus();
+    await submit();
+    expect(document.activeElement).toBe(field('#folder-create-title-input'));
+
+    await type('#folder-create-title-input', '勉強会');
+    await submit();
+    expect(document.activeElement).toBe(field('#folder-create-slug'));
+
+    await type('#folder-create-slug', '');
+    button('作成').focus();
+    await submit();
+    expect(document.activeElement).toBe(button('作成'));
+  });
+
   it('入力を検証して作成し、作れたフォルダを渡す。', async () => {
     mockedCreateFolder.mockResolvedValue(CREATED);
     await render({ initialParentId: 'a' });

@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '../../../lib/api/client';
 import { buildOAuthLoginUrl } from '../../../lib/api/oauthLogin';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 
 /**
  * 運用者の設定でログインしていない利用者が文書を公開できないことを知らせ、ログインへ誘導する案内。
@@ -25,13 +26,13 @@ export function LoginRequiredNotice() {
       <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
         <a
           href={buildOAuthLoginUrl(getApiBaseUrl(), 'github', returnTo)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 bg-neutral-800/80 px-3.5 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-700"
+          className={`inline-flex items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3.5 py-2 text-xs font-medium text-fg transition-colors hover:bg-surface-strong ${TOUCH_TARGET_CLASS}`}
         >
           GitHubでログイン
         </a>
         <a
           href={buildOAuthLoginUrl(getApiBaseUrl(), 'discord', returnTo)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30"
+          className={`inline-flex items-center gap-1.5 rounded-control bg-[#5865F2]/20 px-3.5 py-2 text-xs font-medium text-[#5865F2] transition-colors hover:bg-[#5865F2]/30 ${TOUCH_TARGET_CLASS}`}
         >
           Discordでログイン
         </a>

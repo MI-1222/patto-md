@@ -4,12 +4,14 @@
  * @module
  */
 
+import type { LeaveNotice } from '../../lib/collab/presentation';
+import { Button } from '../ui/Button';
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../ui/ModalShell';
 
 /** `LeaveConfirmModal` の `props`。 */
 export interface LeaveConfirmModalProps {
-  /** 未保存の編集があるか。ある場合は、終える前に保存を要求する。 */
-  hasUnsavedEdits: boolean;
+  /** 未保存の編集の扱い。続けるボタンの文言も、これに合わせる。 */
+  notice: LeaveNotice;
   /** 自分のほかに、同時編集に残る参加者がいるか。いる場合は「退出」、いない場合は「終える」と表す。 */
   othersPresent: boolean;
   /** 退出の前の保存が済まなかったか。済まなかった場合は、その旨を示し、もう一度押せるようにする。 */
@@ -29,10 +31,10 @@ export interface LeaveConfirmModalProps {
  * 自分だけの場合は「終える」とし、この注記は出さない。
  * 開いた時点で、取りやめるボタンへフォーカスを移す。`Escape` で取りやめる。保存の完了を待つ間は、取りやめない。
  *
- * @param props - 未保存の編集の有無、ほかの参加者の有無、操作の通知。
+ * @param props - 未保存の編集の扱い、ほかの参加者の有無、操作の通知。
  */
 export function LeaveConfirmModal({
-  hasUnsavedEdits,
+  notice,
   othersPresent,
   busy = false,
   saveFailed = false,
@@ -40,6 +42,12 @@ export function LeaveConfirmModal({
   onCancel,
 }: LeaveConfirmModalProps) {
   const verb = othersPresent ? '退出する' : '終える';
+  const confirmLabels: Record<LeaveNotice['outcome'], string> = {
+    none: verb,
+    saving: `保存して${verb}`,
+    room: verb,
+    unsaved: `保存せずに${verb}`,
+  };
 
   return (
     <ModalShell
@@ -50,53 +58,46 @@ export function LeaveConfirmModal({
       initialFocusSelectors={['[data-cancel]']}
       className={STATIC_MODAL_OVERLAY_CLASS}
     >
-      <div className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
-        <h2
-          id="collab-leave-title"
-          className="text-lg font-bold text-neutral-100"
-        >
+      <div className="max-h-full w-full max-w-md overflow-y-auto rounded-surface border border-line bg-surface p-6 shadow-2xl">
+        <h2 id="collab-leave-title" className="text-lg font-bold text-heading">
           {othersPresent ? '退出しますか' : '同時編集を終えますか'}
         </h2>
         <div
           id="collab-leave-body"
-          className="mt-2 space-y-2 text-sm text-neutral-400"
+          className="mt-2 space-y-2 text-sm text-fg-muted"
         >
-          <p>
-            {hasUnsavedEdits
-              ? '未保存の編集は、いま保存します。'
-              : '未保存の編集はありません。'}
-          </p>
           {saveFailed && (
-            <p role="alert" className="text-red-400">
-              保存を完了できませんでした。もう一度押すか、キャンセルして本文をコピーしてください。
+            <p role="alert" className="text-danger">
+              {notice.outcome === 'saving'
+                ? '保存を完了できませんでした。もう一度押すか、キャンセルして本文をコピーしてください。'
+                : '保存を完了できませんでした。'}
             </p>
           )}
+          <p className={notice.outcome === 'unsaved' ? 'text-warning' : ''}>
+            {notice.text}
+          </p>
           {othersPresent && (
             <p>あなたが退出しても、ほかの参加者の同時編集は中断されません。</p>
           )}
         </div>
-        <div className="mt-6 flex justify-end gap-2">
-          <button
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <Button
             data-cancel
-            type="button"
+            variant="secondary"
             onClick={busy ? undefined : onCancel}
             aria-disabled={busy}
-            className="min-h-9 rounded-lg border border-neutral-700 px-4 text-sm text-neutral-300 hover:bg-neutral-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             キャンセル
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             onClick={busy ? undefined : onConfirm}
             aria-disabled={busy}
-            className="min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
-            {busy
-              ? '保存しています'
-              : hasUnsavedEdits
-                ? `保存して${verb}`
-                : verb}
-          </button>
+            {busy ? '保存しています' : confirmLabels[notice.outcome]}
+          </Button>
         </div>
       </div>
     </ModalShell>

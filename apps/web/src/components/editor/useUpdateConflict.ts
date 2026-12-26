@@ -49,14 +49,6 @@ const MERGE_APPLIED_NOTICE =
 const MERGE_APPLIED_WITH_CONFLICT_NOTICE =
   '統合した本文を取り込みました。衝突した箇所には印が入っています。印の行を消して、残す内容を決めてから、保存してください。';
 
-/** 更新の競合の統合の確認の、確認文。 */
-const KEEP_MINE_CONFIRM_MESSAGE =
-  '最新の本文に加えられた変更が、保存すると失われます。自分の本文で上書きする編集を続けますか？';
-
-/** 最新の本文を採用する確認の、確認文。 */
-const USE_LATEST_CONFIRM_MESSAGE =
-  '自分の編集が破棄されます。最新の本文を採用しますか？';
-
 /** 統合の元にする、編集中の内容。 */
 export interface EditDraft {
   /** 編集の元にした版。 */
@@ -180,7 +172,7 @@ export interface UseUpdateConflictOptions {
  * 更新の競合の、最新の本文の取得、統合、衝突の印の検査を扱う。
  *
  * 編集の内容は呼び出し側が持ち、`resolve` の戻り値を反映する。
- * `mine` と `latest` は、確認の画面で取りやめると、何も反映せずにパネルを残す。
+ * `mine` と `latest` は編集を失うため、呼び出し側が、失う内容を確かめてから `resolve` を呼ぶ。
  * 題名は、自分が変更していれば自分のものを、していなければ最新のものを使う。
  * 添付は、最新の一覧から、自分が外したものだけを除く。
  *
@@ -292,19 +284,10 @@ export function useUpdateConflict({
    * 統合の方法を確定し、パネルを閉じる。
    *
    * @param resolution - 選んだ方法。
-   * @returns 編集へ反映する内容。競合が無い場合と、確認で取りやめた場合は `null`。
+   * @returns 編集へ反映する内容。競合が無い場合は `null`。
    */
   const resolve = (resolution: ConflictResolution): ResolvedDraft | null => {
     if (!conflict) {
-      return null;
-    }
-    if (resolution === 'mine' && !window.confirm(KEEP_MINE_CONFIRM_MESSAGE)) {
-      return null;
-    }
-    if (
-      resolution === 'latest' &&
-      !window.confirm(USE_LATEST_CONFIRM_MESSAGE)
-    ) {
       return null;
     }
 

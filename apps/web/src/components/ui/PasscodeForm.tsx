@@ -4,10 +4,11 @@
  * @module
  */
 
-import { useState, type FC } from 'react';
+import { useState, type FC, type Ref } from 'react';
 import { EyeIcon, EyeSlashIcon } from '../svg/ActionIcons';
 import { SpinnerSvg } from '../svg/FileIcons';
 import { Button } from './Button';
+import { TextInput } from './TextInput';
 
 /** `PasscodeField` の `props`。 */
 export interface PasscodeFieldProps {
@@ -21,6 +22,8 @@ export interface PasscodeFieldProps {
   disabled: boolean;
   /** 入力欄の `autocomplete` 属性。 */
   autoComplete?: string;
+  /** 入力欄の参照。照合に失敗した後に、フォーカスを戻すために使う。 */
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 /** 表示を切り替えられる、パスコードの入力欄。開いたときにフォーカスを受ける。 */
@@ -30,19 +33,18 @@ export const PasscodeField: FC<PasscodeFieldProps> = ({
   onChange,
   disabled,
   autoComplete,
+  inputRef,
 }) => {
   const [isVisible, setIsVisible] = useState(false);
 
   return (
     <div>
-      <label
-        htmlFor={id}
-        className="block text-xs font-medium text-neutral-300"
-      >
+      <label htmlFor={id} className="block text-xs font-medium text-fg">
         パスコード
       </label>
       <div className="relative mt-1.5 flex items-center">
-        <input
+        <TextInput
+          ref={inputRef}
           id={id}
           type={isVisible ? 'text' : 'password'}
           value={value}
@@ -51,13 +53,13 @@ export const PasscodeField: FC<PasscodeFieldProps> = ({
           disabled={disabled}
           autoFocus
           autoComplete={autoComplete}
-          className="w-full rounded-control border border-neutral-700 bg-neutral-950 px-3.5 py-2.5 pr-12 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          className="pr-12"
         />
         <button
           type="button"
           onClick={() => setIsVisible(!isVisible)}
           aria-label={isVisible ? 'パスコードを隠す' : 'パスコードを表示'}
-          className="absolute right-1 inline-flex size-8 items-center justify-center rounded-control text-neutral-400 outline-focus hover:text-neutral-200 focus-visible:outline-2 max-sm:size-11 pointer-coarse:size-11"
+          className="absolute right-1 inline-flex size-8 items-center justify-center rounded-control text-fg-muted outline-focus hover:text-heading focus-visible:outline-2 max-sm:size-11 pointer-coarse:size-11"
         >
           {isVisible ? (
             <EyeSlashIcon className="size-4" />

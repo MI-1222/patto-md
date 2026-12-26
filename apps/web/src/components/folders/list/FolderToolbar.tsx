@@ -1,12 +1,14 @@
-import { useState, type FC, type FormEvent } from 'react';
+import { useRef, useState, type FC, type FormEvent } from 'react';
 import { MAX_DOCUMENT_TITLE_QUERY_LENGTH } from '@patto-md/shared';
 import {
   isTagFilterActive,
   type TagFilterState,
 } from '../../../lib/documents/tagFilter';
+import { useFocusRequest } from '../../../lib/ui/useFocusRequest';
 import { TagFilterChips } from '../../tags/TagFilterChips';
 import { FilterIcon, SearchIcon } from '../../svg/ActionIcons';
 import { CloseSvg } from '../../svg';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 
 /** フォルダの中身のツールバーの `props` 定義。 */
 export interface FolderToolbarProps {
@@ -61,6 +63,16 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
     setDraft(searchQuery);
   }
 
+  const tagFilterButtonRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const requestFocus = useFocusRequest();
+
+  /** 検索を解除する。押したチップが消えるため、フォーカスは検索の欄へ移す。 */
+  const clearSearch = () => {
+    onSubmitSearch('');
+    requestFocus(() => searchInputRef.current);
+  };
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onSubmitSearch(draft.trim());
@@ -70,16 +82,17 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
+          ref={tagFilterButtonRef}
           type="button"
           onClick={onOpenTagFilter}
           aria-label={
             isActive ? `タグで絞り込む(${count} 件選択中)` : 'タグで絞り込む'
           }
           title="タグで絞り込む"
-          className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors ${
+          className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-control border px-2 py-1.5 text-xs transition-colors max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS} ${
             isActive
-              ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
-              : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+              ? 'border-accent/40 bg-accent/10 text-accent'
+              : 'border-line-strong bg-surface text-fg-muted hover:text-fg'
           }`}
         >
           <FilterIcon className="size-4" />
@@ -91,19 +104,20 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
           className="flex min-w-48 flex-1 items-center gap-1"
         >
           <input
+            ref={searchInputRef}
             type="search"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             maxLength={MAX_DOCUMENT_TITLE_QUERY_LENGTH}
             aria-label="タイトルで検索"
             placeholder="タイトルで検索"
-            className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500/60 focus:outline-none"
+            className={`min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-3 py-1.5 text-xs text-fg outline-focus placeholder:text-fg-subtle focus-visible:outline-2 ${TOUCH_TARGET_CLASS}`}
           />
           <button
             type="submit"
             aria-label="検索"
             title="検索"
-            className="inline-flex shrink-0 items-center rounded-lg border border-neutral-800 bg-neutral-900/60 px-2 py-1.5 text-neutral-400 transition-colors hover:text-neutral-200"
+            className={`inline-flex shrink-0 items-center justify-center rounded-control border border-line-strong bg-surface px-2 py-1.5 text-fg-muted transition-colors hover:text-fg max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS}`}
           >
             <SearchIcon className="size-4" />
           </button>
@@ -111,7 +125,7 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
         <div
           role="group"
           aria-label="一覧に出す範囲"
-          className="inline-flex overflow-hidden rounded-lg border border-neutral-800 text-xs"
+          className="inline-flex overflow-hidden rounded-control border border-line-strong text-xs"
         >
           {SCOPE_OPTIONS.map((option) => (
             <button
@@ -119,10 +133,10 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
               type="button"
               aria-pressed={includeDescendants === option.value}
               onClick={() => onChangeIncludeDescendants(option.value)}
-              className={`px-3 py-1.5 transition-colors ${
+              className={`px-3 py-1.5 outline-focus transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 ${TOUCH_TARGET_CLASS} ${
                 includeDescendants === option.value
-                  ? 'bg-neutral-700 text-neutral-100'
-                  : 'bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
+                  ? 'bg-surface-strong text-heading'
+                  : 'bg-surface text-fg-muted hover:text-fg'
               }`}
             >
               {option.label}
@@ -130,14 +144,18 @@ export const FolderToolbar: FC<FolderToolbarProps> = ({
           ))}
         </div>
       </div>
-      <TagFilterChips filter={tagFilter} onChange={onChangeTagFilter} />
+      <TagFilterChips
+        filter={tagFilter}
+        onChange={onChangeTagFilter}
+        openerRef={tagFilterButtonRef}
+      />
       {searchQuery && (
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onSubmitSearch('')}
+            onClick={clearSearch}
             aria-label={`タイトル「${searchQuery}」の検索を解除`}
-            className="inline-flex max-w-full items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+            className={`inline-flex max-w-full items-center gap-1 rounded-control border border-accent/40 bg-accent/10 px-2.5 py-0.5 text-xs text-accent hover:bg-accent/20 ${TOUCH_TARGET_CLASS}`}
           >
             <span className="truncate">タイトル: {searchQuery}</span>
             <CloseSvg className="size-3 shrink-0" />

@@ -4,7 +4,7 @@
  * @module
  */
 
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { CollabPeer } from '../../lib/collab/identity';
 import type {
   BannerSpec,
@@ -149,6 +149,8 @@ export interface BannerViewProps {
   banner: BannerSpec;
   /** 操作の描画。操作ごとに、ボタンまたはリンクを返す。 */
   renderAction: (action: BannerSpec['actions'][number]) => ReactNode;
+  /** 帯の要素への参照。フォーカスを移すために使う。 */
+  ref?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -156,11 +158,13 @@ export interface BannerViewProps {
  *
  * @param props - 帯の内容と、操作の描画。
  */
-export function BannerView({ banner, renderAction }: BannerViewProps) {
+export function BannerView({ banner, renderAction, ref }: BannerViewProps) {
   return (
     <div
+      ref={ref}
+      tabIndex={-1}
       role={banner.tone === 'info' ? 'status' : 'alert'}
-      className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-3 text-sm text-neutral-200 ${BANNER_CLASSES[banner.tone]}`}
+      className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-surface border px-4 py-3 text-sm text-fg outline-none ${BANNER_CLASSES[banner.tone]}`}
     >
       <p className="min-w-0 flex-[1_1_16rem]">
         <strong className="font-bold">{banner.title}</strong> {banner.body}

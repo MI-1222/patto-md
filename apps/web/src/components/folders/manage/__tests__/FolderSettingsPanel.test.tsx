@@ -748,4 +748,78 @@ describe('フォルダの設定の画面(`FolderSettingsPanel`)', () => {
       true,
     );
   });
+
+  describe('操作の後のフォーカス', () => {
+    it('項目に誤りがあれば、並び順で最初の誤りの欄へ移す。', async () => {
+      await render();
+      await type('#folder-settings-tag-limit', 'abc');
+      await type('#folder-settings-title', '');
+      button('変更を保存').focus();
+      await submit();
+      expect(document.activeElement).toBe(find('#folder-settings-title'));
+
+      await type('#folder-settings-title', '読書会');
+      button('変更を保存').focus();
+      await submit();
+      expect(document.activeElement).toBe(find('#folder-settings-tag-limit'));
+      expect(mockedUpdateFolder).not.toHaveBeenCalled();
+    });
+
+    it('保存に失敗したら、「変更を保存」へ戻す。', async () => {
+      mockedUpdateFolder.mockRejectedValue(new ApiError('失敗。', 500));
+      await render();
+      await type('#folder-settings-title', '読書会');
+      button('変更を保存').focus();
+      await submit();
+      expect(document.activeElement).toBe(button('変更を保存'));
+    });
+
+    it('別名を追加した後と削除した後は、別名の欄へ移す。', async () => {
+      mockedAddAlias.mockResolvedValue(folderResponse({ aliases: ['memo'] }));
+      mockedRemoveAlias.mockResolvedValue(folderResponse());
+      await render();
+      await type('#folder-settings-alias', 'memo');
+      button('追加').focus();
+      await act(async () => button('追加').click());
+      expect(document.activeElement).toBe(find('#folder-settings-alias'));
+
+      const remove = find('button[aria-label="別名 memo を削除"]');
+      remove.focus();
+      await act(async () => remove.click());
+      expect(document.activeElement).toBe(find('#folder-settings-alias'));
+    });
+
+    it('フォルダの削除に失敗したら「削除する」へ、やめたら「このフォルダを削除」へ移す。', async () => {
+      mockedDeleteFolder.mockRejectedValue(new ApiError('失敗。', 500));
+      await render();
+      await act(async () => button('このフォルダを削除').click());
+      button('削除する').focus();
+      await act(async () => button('削除する').click());
+      expect(document.activeElement).toBe(button('削除する'));
+
+      button('削除しない').focus();
+      await act(async () => button('削除しない').click());
+      expect(document.activeElement).toBe(button('このフォルダを削除'));
+    });
+  });
+
+  it('中身が残っていて削除を断られたら、期限切れの文書が残る場合があることと、マイ文書へのリンクを出す。', async () => {
+    const link = () => container.querySelector('a[href^="/documents"]');
+    mockedDeleteFolder
+      .mockRejectedValueOnce(new ApiError('文書が残っています。', 409))
+      .mockRejectedValueOnce(new ApiError('失敗。', 500));
+    await render();
+    await act(async () => button('このフォルダを削除').click());
+    expect(link()).toBeNull();
+
+    await act(async () => button('削除する').click());
+    expect(link()?.getAttribute('href')).toBe('/documents?mine=1&folder=notes');
+    expect(container.textContent).toContain(
+      '一覧に出ないまま残っている場合があります',
+    );
+
+    // 中身とは関係のない失敗では出さない。
+    await act(async () => button('削除する').click());
+    expect(link()).toBeNull();
+  });
 });

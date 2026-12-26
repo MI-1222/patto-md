@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import type { Root } from 'mdast';
 import { CloseSvg } from '../../svg/FileIcons';
 import { MarkdownPreview } from './MarkdownPreview';
@@ -14,6 +14,8 @@ import type {
 } from '../../../lib/markdown';
 import { formatFileSize } from '../../../lib/format/fileSize';
 import { assessPublishFiles } from '../../../lib/api/pipeline/publishFiles';
+import { useFocusRequest } from '../../../lib/ui/useFocusRequest';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 import { Tabs } from '../../ui/Tabs';
 
 /** 一覧の表示。ファイルの構成か、本文のプレビュー。 */
@@ -69,6 +71,8 @@ export interface SelectedFileListProps extends PublishFormOptions {
   onReset: () => void;
   /** 公開処理の実行中フラグ。 */
   isPublishing?: boolean;
+  /** 見出しへの参照。操作の後にフォーカスを移すために使う。 */
+  headingRef?: RefObject<HTMLHeadingElement | null>;
 }
 
 /**
@@ -95,6 +99,7 @@ export function SelectedFileList({
   onSelectMarkdownFile,
   onReset,
   isPublishing = false,
+  headingRef,
   ...publishOptions
 }: SelectedFileListProps) {
   const { markdownFile, otherMarkdownFiles, assetFiles, totalSize } =
@@ -121,6 +126,23 @@ export function SelectedFileList({
 
   const [activeTab, setActiveTab] = useState<FileListView>('files');
   const assetList = Array.from(assetFiles.values());
+  const panelRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
+
+  /** 添付を外し、次の添付の「外す」へフォーカスを移す。次が無ければ見出しへ移す。 */
+  const handleRemoveAsset = (relativePath: string) => {
+    const index = assetList.findIndex(
+      (asset) => asset.relativePath === relativePath,
+    );
+    onRemoveAsset?.(relativePath);
+    requestFocus(
+      () =>
+        panelRef.current?.querySelectorAll<HTMLElement>('[data-remove-asset]')[
+          index
+        ] ?? headingRef?.current,
+    );
+  };
+
   return (
     <PublishForm
       markdownFile={markdownFile}
@@ -134,7 +156,11 @@ export function SelectedFileList({
       {/* 全体サマリーおよびタブ切替 */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-4">
         <div>
-          <h2 className="text-base font-bold text-neutral-100">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-base font-bold text-heading outline-none"
+          >
             受け付けた内容
           </h2>
           <p className="mt-0.5 text-xs text-neutral-400">
@@ -182,12 +208,12 @@ export function SelectedFileList({
             selected={activeTab}
             onSelect={setActiveTab}
             disabled={isPublishing}
-            className="flex rounded-lg border border-neutral-800 bg-neutral-950 p-0.5 text-xs"
+            className="flex rounded-surface border border-line bg-canvas p-0.5 text-xs"
             tabClassName={(isSelected) =>
-              `rounded-md px-3 py-1 font-medium transition-colors ${
+              `rounded-control px-3 py-1 font-medium transition-colors ${TOUCH_TARGET_CLASS} ${
                 isSelected
-                  ? 'bg-neutral-800 text-neutral-100 shadow-xs'
-                  : 'text-neutral-400 hover:text-neutral-200'
+                  ? 'bg-surface-strong text-heading'
+                  : 'text-fg-muted hover:text-fg'
               }`
             }
           />
@@ -196,7 +222,7 @@ export function SelectedFileList({
             type="button"
             disabled={isPublishing}
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700/80 bg-neutral-800/60 px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:border-neutral-600 hover:bg-neutral-800 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`inline-flex items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg transition-colors not-disabled:hover:bg-surface-strong disabled:cursor-not-allowed disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
           >
             <CloseSvg className="size-3.5" />
             <span>選び直す</span>
@@ -219,6 +245,7 @@ export function SelectedFileList({
 
       {/* タブコンテンツ */}
       <div
+        ref={panelRef}
         id={VIEW_PANEL_ID}
         role="tabpanel"
         aria-labelledby={`${VIEW_TAB_ID_PREFIX}${activeTab}`}
@@ -238,7 +265,7 @@ export function SelectedFileList({
               previewUrlMap={previewUrlMap}
               isPublishing={isPublishing}
               onClearCandidateSelection={onClearCandidateSelection}
-              onRemoveAsset={onRemoveAsset}
+              onRemoveAsset={onRemoveAsset && handleRemoveAsset}
             />
           </div>
         ) : (

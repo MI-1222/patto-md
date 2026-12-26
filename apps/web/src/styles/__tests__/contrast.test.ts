@@ -75,11 +75,6 @@ describe('弱い文字の色', () => {
     // アイコンの色は、地との比が 3:1 を超えればよいため、ファイルごとの数を許可する。
     // ここに足してよいのは、アイコンの色だけである。
     const iconUses: Record<string, number> = {
-      'components/documents/DocumentListContainer.tsx': 1,
-      'components/documents/FolderScopeBar.tsx': 1,
-      'components/documents/OwnedFolderTree.tsx': 1,
-      'components/documents/bulk/BulkActionBar.tsx': 1,
-      'components/folders/tree/FolderTree.tsx': 1,
       'components/revisions/RevisionHistoryPanel.tsx': 2,
     };
     const found = Object.fromEntries(
@@ -136,39 +131,28 @@ describe('戻せない操作のボタンの色', () => {
 });
 
 describe('主要ボタンの地の色', () => {
-  it.each([['migrate.astro', 2]])(
-    '%s の主要ボタンは、青の地と白の文字にする。',
-    (name, count) => {
+  it.each([
+    ['404.astro', `<a href="/" class:list={buttonClass('primary')}>`],
+    ['500.astro', `<a href="" class:list={buttonClass('primary')} data-retry>`],
+  ])(
+    '%s の主要ボタンは、1 つだけで、共通の主要ボタンの見た目を使う。',
+    (name, button) => {
       const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
-      // 形が同じ要素を主要ボタンとみなし、要素ごとに色の指定を確かめる。
-      const buttons = Array.from(
-        page.matchAll(/class="(inline-flex [^"]*)"/g),
-        (match) => match[1].split(' '),
-      );
 
-      expect(buttons).toHaveLength(count);
-      for (const classes of buttons) {
-        expect(classes).toEqual(
-          expect.arrayContaining([
-            'bg-primary',
-            'text-white',
-            'hover:bg-primary-hover',
-          ]),
-        );
-      }
+      expect(page).toContain(button);
+      expect(page.match(/buttonClass\('primary'\)/g)).toHaveLength(1);
     },
   );
 
-  it.each(['404.astro', '500.astro'])(
-    '%s の主要ボタンは、共通の主要ボタンの見た目を使う。',
-    (name) => {
-      const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
+  // 移行の画面は、以前のアドレスと新しいアドレスで出すボタンを 1 つずつ持つ。
+  it('migrate.astro の 2 つの主要ボタンは、共通の主要ボタンの見た目を使う。', () => {
+    const page = readFileSync(join(sourceRoot, 'pages/migrate.astro'), 'utf8');
 
-      expect(page).toContain(
-        `<a href="/" class:list={buttonClass('primary')}>`,
-      );
-    },
-  );
+    expect(page.match(/class:list=\{buttonClass\('primary'\)\}/g)).toHaveLength(
+      2,
+    );
+    expect(page).not.toContain('bg-primary');
+  });
 });
 
 describe('併用しない色', () => {

@@ -14,12 +14,14 @@ import {
   type TreeRow,
 } from '../../../lib/folders/folderTree';
 import { describeFolderCounts } from '../../../lib/folders/folderView';
+import { isFocusLost } from '../../../lib/ui/useFocusRequest';
 import {
   ChevronRightIcon,
   DocumentIcon,
   FolderIcon,
   FolderOpenIcon,
 } from '../../svg/ActionIcons';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 
 /** フォルダの階層ツリーの `props` 定義。 */
 export interface FolderTreeProps {
@@ -41,6 +43,9 @@ export interface FolderTreeProps {
 
 /** 1 段ごとの字下げの幅(px)。 */
 const INDENT_PX = 14;
+
+/** 「再試行」と「さらに読み込む」のボタンのクラス。 */
+const LOAD_BUTTON_CLASS = `rounded-control border border-line-strong px-2 py-0.5 text-fg hover:bg-surface-strong disabled:cursor-wait disabled:opacity-50 ${TOUCH_TARGET_CLASS}`;
 
 /** 行の左の余白(px)。 */
 const BASE_PADDING_PX = 8;
@@ -107,6 +112,51 @@ export const FolderTree: FC<FolderTreeProps> = ({
     element?.scrollIntoView?.({ block: 'nearest' });
   });
 
+  /** 読み込みのボタンを押したフォルダと、その時点の行。読み込みの完了を待っていなければ `null`。 */
+  const awaitedLoadRef = useRef<{
+    folderId: string;
+    knownKeys: ReadonlySet<string>;
+  } | null>(null);
+
+  // 押したボタンは読み込みの間に消えるか無効になるため、終わったら、取り直した行か、失敗のボタンへフォーカスを移す。
+  useEffect(() => {
+    const awaited = awaitedLoadRef.current;
+    if (awaited === null) return;
+    const isLoading = rows.some(
+      (row) =>
+        row.folderId === awaited.folderId &&
+        ((row.type === 'more' && row.loading) ||
+          (row.type === 'note' && row.note === 'loading')),
+    );
+    if (isLoading) return;
+    awaitedLoadRef.current = null;
+    const container = containerRef.current;
+    const loadButton = container?.querySelector<HTMLElement>(
+      `[data-tree-load="${CSS.escape(awaited.folderId)}"]`,
+    );
+    // 無効になったボタンにフォーカスを残すブラウザでは、有効に戻ったボタンに残っている。
+    const isOnLoadButton = document.activeElement === loadButton;
+    if (!isFocusLost() && !isOnLoadButton) return;
+    const added = itemKeys.find((key) => !awaited.knownKeys.has(key));
+    const target =
+      (added === undefined ? loadButton : null) ??
+      container?.querySelector<HTMLElement>(
+        `[data-tree-key="${CSS.escape(added ?? `f:${awaited.folderId}`)}"]`,
+      );
+    target?.focus();
+  }, [rows]);
+
+  /**
+   * 今の行を覚えてから、読み込みを始める。
+   *
+   * @param folderId - 読み込むフォルダの ID。
+   * @param load - 読み込みを始める処理。
+   */
+  const startLoad = (folderId: string, load: (folderId: string) => void) => {
+    awaitedLoadRef.current = { folderId, knownKeys: new Set(itemKeys) };
+    load(folderId);
+  };
+
   /** 行を選ぶ。 */
   const activate = (row: TreeRow) => {
     if (row.type === 'folder') {
@@ -155,7 +205,7 @@ export const FolderTree: FC<FolderTreeProps> = ({
       role="tree"
       aria-label="フォルダの階層"
       onKeyDown={handleKeyDown}
-      className="max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-neutral-800 bg-neutral-950/40 py-1 text-xs"
+      className="max-h-80 overflow-y-auto overscroll-contain rounded-surface border border-line bg-canvas py-1 text-xs"
     >
       {rows.map((row) => {
         const paddingLeft = BASE_PADDING_PX + row.depth * INDENT_PX;
@@ -175,10 +225,10 @@ export const FolderTree: FC<FolderTreeProps> = ({
               title={describeFolderHover(row.folder)}
               onClick={(event) => handleRowClick(event, row)}
               style={{ paddingLeft }}
-              className={`flex cursor-pointer items-center gap-1.5 py-1 pr-2 outline-none focus-visible:ring-1 focus-visible:ring-blue-500 ${
+              className={`flex cursor-pointer items-center gap-1.5 py-1 pr-2 outline-focus focus-visible:outline-2 focus-visible:-outline-offset-2 ${TOUCH_TARGET_CLASS} ${
                 selected
-                  ? 'bg-blue-500/10 text-blue-300'
-                  : 'text-neutral-200 hover:bg-neutral-800/60'
+                  ? 'bg-accent/10 text-accent'
+                  : 'text-fg hover:bg-surface'
               }`}
             >
               <button
@@ -197,7 +247,7 @@ export const FolderTree: FC<FolderTreeProps> = ({
                     ?.focus();
                   onToggleFolder(row.folderId);
                 }}
-                className="inline-flex size-4 shrink-0 items-center justify-center text-neutral-400 hover:text-neutral-100"
+                className="inline-flex size-4 shrink-0 items-center justify-center text-fg-muted hover:text-fg max-sm:size-11 pointer-coarse:size-11"
               >
                 <ChevronRightIcon
                   className={`size-3 transition-transform ${
@@ -206,15 +256,15 @@ export const FolderTree: FC<FolderTreeProps> = ({
                 />
               </button>
               {row.expanded ? (
-                <FolderOpenIcon className="size-4 shrink-0 text-neutral-400" />
+                <FolderOpenIcon className="size-4 shrink-0 text-fg-muted" />
               ) : (
-                <FolderIcon className="size-4 shrink-0 text-neutral-400" />
+                <FolderIcon className="size-4 shrink-0 text-fg-muted" />
               )}
               <span className="truncate">{row.folder.title}</span>
               {row.loading && (
                 <span
                   aria-label="読み込み中"
-                  className="ml-auto size-3 shrink-0 animate-spin rounded-full border-2 border-neutral-500 border-t-transparent"
+                  className="ml-auto size-3 shrink-0 animate-spin rounded-full border-2 border-line-strong border-t-transparent"
                 />
               )}
             </div>
@@ -237,10 +287,12 @@ export const FolderTree: FC<FolderTreeProps> = ({
                   : row.document.title
               }
               onClick={(event) => handleRowClick(event, row)}
-              style={{ paddingLeft: paddingLeft + 20 }}
-              className="flex cursor-pointer items-center gap-1.5 py-1 pr-2 text-neutral-300 outline-none hover:bg-neutral-800/60 focus-visible:ring-1 focus-visible:ring-blue-500"
+              style={{ paddingLeft }}
+              className={`flex cursor-pointer items-center gap-1.5 py-1 pr-2 text-fg-muted outline-focus hover:bg-surface focus-visible:outline-2 focus-visible:-outline-offset-2 ${TOUCH_TARGET_CLASS}`}
             >
-              <DocumentIcon className="size-4 shrink-0 text-neutral-500" />
+              {/* フォルダの行の矢印と同じ幅を空けて、アイコンの位置をそろえる。 */}
+              <span className="w-4 shrink-0 max-sm:w-11 pointer-coarse:w-11" />
+              <DocumentIcon className="size-4 shrink-0 text-fg-subtle" />
               <span className="truncate">{row.document.title}</span>
             </div>
           );
@@ -251,18 +303,19 @@ export const FolderTree: FC<FolderTreeProps> = ({
             <div
               key={row.key}
               style={{ paddingLeft: paddingLeft + 20 }}
-              className="py-1 pr-2"
+              className="py-1 pr-2 max-sm:ml-8 pointer-coarse:ml-8"
             >
               {row.errorMessage && (
-                <p role="alert" className="mb-1 text-red-300">
+                <p role="alert" className="mb-1 text-danger">
                   {row.errorMessage}
                 </p>
               )}
               <button
                 type="button"
                 disabled={row.loading}
-                onClick={() => onLoadMore(row.folderId)}
-                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300 hover:bg-neutral-800 disabled:cursor-wait disabled:opacity-50"
+                data-tree-load={row.folderId}
+                onClick={() => startLoad(row.folderId, onLoadMore)}
+                className={LOAD_BUTTON_CLASS}
               >
                 {row.loading
                   ? '読み込み中...'
@@ -278,19 +331,20 @@ export const FolderTree: FC<FolderTreeProps> = ({
           <div
             key={row.key}
             style={{ paddingLeft: paddingLeft + 20 }}
-            className="py-1 pr-2 text-fg-subtle"
+            className="py-1 pr-2 text-fg-subtle max-sm:ml-8 pointer-coarse:ml-8"
           >
             {row.note === 'loading' && (
               <span role="status">読み込み中です。</span>
             )}
             {row.note === 'empty' && <span>空のフォルダです。</span>}
             {row.note === 'error' && (
-              <span role="alert" className="text-red-300">
+              <span role="alert" className="text-danger">
                 {row.message ?? '読み込みに失敗しました。'}{' '}
                 <button
                   type="button"
-                  onClick={() => onRetry(row.folderId)}
-                  className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300 hover:bg-neutral-800"
+                  data-tree-load={row.folderId}
+                  onClick={() => startLoad(row.folderId, onRetry)}
+                  className={LOAD_BUTTON_CLASS}
                 >
                   再試行
                 </button>

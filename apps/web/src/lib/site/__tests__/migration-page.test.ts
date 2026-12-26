@@ -22,8 +22,9 @@ function renderSection(mode: 'export' | 'import'): HTMLElement {
   }
   section.innerHTML = `
     <p data-migration-summary>初期の文言</p>
+    <p role="alert" data-migration-error hidden></p>
     <button type="button" data-migration-action hidden>実行</button>
-    <a data-migration-done hidden href="/my">設定</a>
+    <a data-migration-done href="/my">設定</a>
   `;
   document.body.append(section);
   return section;
@@ -36,6 +37,7 @@ function parts(section: HTMLElement) {
     action: section.querySelector<HTMLButtonElement>(
       '[data-migration-action]',
     )!,
+    error: section.querySelector<HTMLElement>('[data-migration-error]')!,
     done: section.querySelector<HTMLElement>('[data-migration-done]')!,
   };
 }
@@ -47,6 +49,7 @@ describe('移行の画面の操作', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     document.body.innerHTML = '';
     window.history.replaceState(null, '', '/migrate');
   });
@@ -96,12 +99,53 @@ describe('移行の画面の操作', () => {
     expect(window.location.search).toBe('?x=1');
     expect(summary.textContent).toContain('トークンを保存した文書: 1 件');
     expect(getDocumentTokens(DOCUMENT_ID)).toBeNull();
+    expect(done.hidden).toBe(true);
 
     action.click();
 
     expect(getDocumentTokens(DOCUMENT_ID)?.editToken).toBe(EDIT_TOKEN);
     expect(getMyDocumentIds()).toEqual([DOCUMENT_ID]);
     expect(summary.textContent).toContain('取り込みに成功しました。');
+    expect(summary.dataset.result).toBe('success');
+    expect(action.hidden).toBe(true);
+    expect(done.hidden).toBe(false);
+    expect(document.activeElement).toBe(done);
+  });
+
+  it('保存に失敗したら、理由を示して情報とボタンを残し、もう一度取り込める。', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hash = encodeMigrationHash({
+      documents: [{ id: DOCUMENT_ID, editToken: EDIT_TOKEN }],
+      documentIds: [DOCUMENT_ID],
+    });
+    window.history.replaceState(null, '', `/migrate#${hash}`);
+    const section = renderSection('import');
+    initMigrationPage(document);
+    const { summary, error, action, done } = parts(section);
+    const setItem = vi
+      .spyOn(window.localStorage, 'setItem')
+      .mockImplementation(() => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      });
+
+    action.focus();
+    action.click();
+
+    expect(getDocumentTokens(DOCUMENT_ID)).toBeNull();
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain('保存できませんでした');
+    expect(summary.textContent).not.toContain('成功');
+    expect(action.hidden).toBe(false);
+    expect(document.activeElement).toBe(action);
+    expect(done.hidden).toBe(true);
+
+    setItem.mockRestore();
+    action.click();
+
+    expect(getDocumentTokens(DOCUMENT_ID)?.editToken).toBe(EDIT_TOKEN);
+    expect(summary.textContent).toContain('取り込みに成功しました。');
+    expect(error.hidden).toBe(true);
     expect(action.hidden).toBe(true);
     expect(done.hidden).toBe(false);
   });
@@ -122,11 +166,13 @@ describe('移行の画面の操作', () => {
     const section = renderSection('import');
 
     initMigrationPage(document);
-    const { summary, action } = parts(section);
+    const { summary, action, done } = parts(section);
 
     expect(window.location.hash).toBe('');
     expect(summary.textContent).toContain('読み取れませんでした');
+    expect(summary.dataset.result).toBe('error');
     expect(action.hidden).toBe(true);
+    expect(done.hidden).toBe(false);
   });
 
   it('既に保存している情報は、取り込んだ件数に数えず、その旨を示す。', () => {
@@ -153,10 +199,11 @@ describe('移行の画面の操作', () => {
     const section = renderSection('import');
 
     initMigrationPage(document);
-    const { summary, action } = parts(section);
+    const { summary, action, done } = parts(section);
 
     expect(summary.textContent).toBe('初期の文言');
     expect(action.hidden).toBe(true);
+    expect(done.hidden).toBe(false);
     expect(window.location.hash).toBe('#L10');
   });
 
@@ -184,7 +231,7 @@ describe('静的な移行の画面の準備 (`prepareMigrationPage`)', () => {
   function renderStaticPage(siteOrigin: string): void {
     document.body.innerHTML = `
       <div data-site-origin="${siteOrigin}">
-        <p data-migration-missing hidden>移行先なし</p>
+        <section data-migration-missing hidden>移行先なし</section>
         <section data-migration-export hidden>
           <p data-migration-summary>確認中</p>
           <button type="button" data-migration-action hidden>移す</button>
@@ -192,8 +239,9 @@ describe('静的な移行の画面の準備 (`prepareMigrationPage`)', () => {
         </section>
         <section data-migration-import hidden>
           <p data-migration-summary>受け取りなし</p>
+          <p role="alert" data-migration-error hidden></p>
           <button type="button" data-migration-action hidden>取り込む</button>
-          <a href="/documents?mine=1" data-migration-done hidden>開く</a>
+          <a href="/documents?mine=1" data-migration-done>開く</a>
         </section>
       </div>
     `;

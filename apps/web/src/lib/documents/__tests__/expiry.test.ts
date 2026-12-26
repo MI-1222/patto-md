@@ -1,3 +1,4 @@
+import { EXPIRATION_APPROACHING_DAYS } from '@patto-md/shared';
 import { describe, expect, it } from 'vitest';
 import {
   formatGraceNote,
@@ -44,12 +45,16 @@ describe('有効期限の表示(`formatRemainingTime`)', () => {
 });
 
 describe('期限が近い判定(`isExpiringSoon`)', () => {
-  it('24 時間未満なら近いと判定。', () => {
-    expect(isExpiringSoon(after(60 * 24 - 1), NOW)).toBe(true);
+  /** 期限が近いとみなす期間の分数。 */
+  const APPROACHING_MINUTES = EXPIRATION_APPROACHING_DAYS * 24 * 60;
+
+  it('一覧の絞り込みと同じく、期限接近の日数ちょうどまでを近いと判定。', () => {
+    expect(isExpiringSoon(after(1), NOW)).toBe(true);
+    expect(isExpiringSoon(after(APPROACHING_MINUTES), NOW)).toBe(true);
   });
 
-  it('24 時間ちょうど以上、期限切れ、無期限は近くないと判定。', () => {
-    expect(isExpiringSoon(after(60 * 24), NOW)).toBe(false);
+  it('期限接近の日数を超える文書、期限切れ、無期限は近くないと判定。', () => {
+    expect(isExpiringSoon(after(APPROACHING_MINUTES + 1), NOW)).toBe(false);
     expect(isExpiringSoon(after(0), NOW)).toBe(false);
     expect(isExpiringSoon(after(-5), NOW)).toBe(false);
     expect(isExpiringSoon(null, NOW)).toBe(false);

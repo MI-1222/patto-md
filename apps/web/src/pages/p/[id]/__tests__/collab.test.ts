@@ -100,13 +100,13 @@ describe('同時編集のページ (/p/:id/collab)', () => {
     expect(response.status).toBe(404);
   });
 
-  it('文書の ID の形式が不正な場合は、404 のページへ移す。', async () => {
+  it('文書の ID の形式が不正な場合は、API を呼ばず、転送もせずに 404 を返す。', async () => {
     const api = createApiBinding(() => jsonResponse({}, 200));
 
     const { response } = await renderCollabPage(api, 'x');
 
-    expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe('/404');
+    expect(response.status).toBe(404);
+    expect(response.headers.get('Location')).toBeNull();
     expect(api.fetch).not.toHaveBeenCalled();
   });
 });

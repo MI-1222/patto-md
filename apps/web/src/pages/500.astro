@@ -20,20 +20,40 @@ export const prerender = true;
   noindex={true}
 >
   <div class="mx-auto flex max-w-3xl flex-col items-center justify-center px-4 py-24 text-center sm:px-6">
-    <div class="mb-6 flex size-16 items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900/80 shadow-inner">
-      <span class="font-mono text-2xl font-bold text-neutral-400">500</span>
+    <div class="mb-6 flex size-16 items-center justify-center rounded-surface border border-line bg-surface">
+      <span class="font-mono text-2xl font-bold text-fg-muted">500</span>
     </div>
 
-    <h1 class="mb-3 text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
+    <h1 class="mb-3 text-2xl font-bold tracking-tight text-heading sm:text-3xl">
       ページを表示できません
     </h1>
 
-    <p class="mb-8 max-w-md text-sm text-neutral-400">
+    <p class="mb-8 max-w-md text-sm text-fg-muted">
       サーバーでエラーが発生したため、ページを表示できませんでした。時間をおいて、もう一度お試しください。
     </p>
 
-    <a href="/" class:list={buttonClass('primary')}>
-      トップページへ戻る
-    </a>
+    <!-- 空の `href` は開いている URL を指すため、スクリプトが動かなくても開き直せる。 -->
+    <div class="flex flex-wrap items-center justify-center gap-3">
+      <a href="" class:list={buttonClass('primary')} data-retry>
+        再試行
+      </a>
+      <a href="/" class:list={buttonClass('secondary')}>
+        トップページへ戻る
+      </a>
+    </div>
   </div>
 </BaseLayout>
+
+<script>
+  // 空の `href` で移ると、管理用URLなどのフラグメントが消える。再読み込みにして、URL をそのまま残す。
+  // 別のタブで開く操作は、ブラウザに任せる。
+  document
+    .querySelector<HTMLAnchorElement>('[data-retry]')
+    ?.addEventListener('click', (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      window.location.reload();
+    });
+</script>

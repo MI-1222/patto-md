@@ -18,7 +18,10 @@ describe('退出の確認 (`LeaveConfirmModal`)', () => {
       act(async () => {
         root.render(
           <LeaveConfirmModal
-            hasUnsavedEdits
+            notice={{
+              outcome: 'saving',
+              text: '未保存の編集は、いま保存します。',
+            }}
             othersPresent={false}
             busy={busy}
             onConfirm={vi.fn()}

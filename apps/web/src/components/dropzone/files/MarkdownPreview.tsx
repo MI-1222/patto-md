@@ -4,6 +4,7 @@ import { WarningSvg } from '../../svg/FileIcons';
 import { MermaidBlock } from '../../mermaid';
 import {
   collectDefinitions,
+  extractDocumentTitle,
   isExternalUrl,
   isHostedAssetUrl,
   type ReconciliationResult,
@@ -226,7 +227,7 @@ function renderAstNode(
       return (
         <div key={key} className="overflow-hidden rounded-xl bg-neutral-950">
           {node.lang && (
-            <div className="border-b border-neutral-800 px-4 py-1 font-mono text-[11px] text-neutral-400">
+            <div className="border-b border-neutral-800 px-4 py-1 font-mono text-xs text-fg-muted">
               {node.lang}
             </div>
           )}
@@ -354,9 +355,24 @@ function renderAstNode(
 }
 
 /**
+ * 本文が、タイトルと同じ h1 の見出しで始まるかを返す。
+ * 画面に出ない HTML (コメントなど) とリンクの定義は、先頭の要素として数えない。
+ */
+function startsWithTitle(ast: Root, title: string): boolean {
+  const first = ast.children.find(
+    (node) => node.type !== 'html' && node.type !== 'definition',
+  );
+  return (
+    first?.type === 'heading' &&
+    extractDocumentTitle({ type: 'root', children: [first] }) === title
+  );
+}
+
+/**
  * 解決済みBlob URLを差し替えてMarkdownのローカルプレビューを描画するコンポーネント。
  * ※ 本コンポーネントはアップロード前の画像配置・突合状態を視覚確認するための軽量プレビュー。
  * 構文ハイライト、数式、アンカーの生成などの本格的な描画は行わない。これらは閲覧ページと、編集画面のプレビューで描画する。
+ * タイトルは、本文が同じ見出しで始まらない場合だけ、本文の上に出す。
  * 本文が大きいと描画に時間がかかるため、`memo` にして、公開の設定の入力では描画し直さない。
  */
 export const MarkdownPreview = memo(function MarkdownPreview({
@@ -383,12 +399,9 @@ export const MarkdownPreview = memo(function MarkdownPreview({
 
   return (
     <div className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-6 sm:p-8">
-      {title && (
-        <div className="mb-6 border-b border-neutral-800 pb-4">
-          <span className="text-[11px] font-semibold tracking-wider text-blue-400 uppercase">
-            Document Preview
-          </span>
-          <h1 className="mt-1 text-2xl font-bold text-neutral-100">{title}</h1>
+      {title && !startsWithTitle(ast, title) && (
+        <div className="mb-6 border-b border-line pb-4">
+          <h1 className="text-2xl font-bold text-heading">{title}</h1>
         </div>
       )}
 

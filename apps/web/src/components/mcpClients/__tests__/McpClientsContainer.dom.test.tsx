@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { AuthUser, McpOAuthClientItem } from '@patto-md/shared';
 import { McpClientsContainer } from '../McpClientsContainer';
+import { MCP_CLIENT_LIST_ID } from '../clientListId';
 import { installFetchMock, jsonResponse } from '../../../test-utils/fetch';
 
 // React 19 の act 環境フラグを有効化。
@@ -455,5 +456,101 @@ describe('McpClientsContainer', () => {
     await click(button('コピー'));
     expect(container.textContent).toContain('コピーに失敗しました。');
     expect(container.textContent).not.toContain('コピー完了');
+  });
+
+  /** 一覧の見出し。 */
+  const listHeading = () => document.getElementById(MCP_CLIENT_LIST_ID);
+
+  it('削除の後の、次の行と見出しへのフォーカスの移動に成功。', async () => {
+    const second = { ...EXISTING, id: 'pmd_oci_second', name: '2 件目' };
+    responses.GET = () => jsonResponse({ clients: [EXISTING, second] });
+    await render();
+
+    await click(button('削除'));
+    await click(button('削除する'));
+
+    expect(document.activeElement).toBe(button('削除'));
+    expect(document.activeElement?.textContent).toContain('2 件目');
+
+    await click(button('削除'));
+    await click(button('削除する'));
+
+    expect(document.activeElement).toBe(listHeading());
+  });
+
+  it('削除の失敗の後の、対象の行へのフォーカスの移動に成功。', async () => {
+    responses.DELETE = () =>
+      jsonResponse({ error: { message: '削除に失敗しました。' } }, 500);
+    await render();
+
+    await click(button('削除'));
+    await click(button('削除する'));
+
+    expect(document.activeElement).toBe(button('削除'));
+  });
+
+  it('発行の失敗の理由への、フォーカスの移動に成功。', async () => {
+    responses.POST = () =>
+      jsonResponse({ error: { message: '上限です。' } }, 409);
+    await render();
+
+    await submit('Gemini', REDIRECT_URI);
+
+    expect(document.activeElement).toBe(
+      container.querySelector('form [role="alert"]'),
+    );
+  });
+
+  describe('一覧へのリンクで開いた場合', () => {
+    let scrollIntoView: ReturnType<typeof vi.fn<() => void>>;
+
+    beforeEach(() => {
+      window.history.replaceState(
+        null,
+        '',
+        `/my?tab=tokens#${MCP_CLIENT_LIST_ID}`,
+      );
+      scrollIntoView = vi.fn<() => void>();
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(
+        scrollIntoView,
+      );
+    });
+
+    afterEach(() => {
+      window.history.replaceState(null, '', '/my?tab=tokens');
+    });
+
+    it('上の欄の読み込みを待った、1 回だけの移動に成功。', async () => {
+      const renderWith = (isPositionSettled: boolean) =>
+        act(async () => {
+          root.render(
+            <McpClientsContainer
+              user={USER}
+              apiBaseUrl={BASE}
+              isPositionSettled={isPositionSettled}
+            />,
+          );
+        });
+
+      await renderWith(false);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      await renderWith(true);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(listHeading());
+
+      await renderWith(false);
+      await renderWith(true);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    it('フラグメントが無い場合に、移動しないことの確認に成功。', async () => {
+      window.history.replaceState(null, '', '/my?tab=tokens');
+
+      await render();
+
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 });

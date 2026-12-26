@@ -19,6 +19,8 @@ import {
 } from '../../lib/api/mcpOAuthConsent';
 import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
+import { MCP_CLIENT_LIST_ID } from '../mcpClients/clientListId';
 import { Button } from '../ui/Button';
 import { buttonClass } from '../ui/classes';
 import { ConsentAlert } from './ConsentAlert';
@@ -73,12 +75,20 @@ function toBlockedState(
 }
 
 /** 画面の見出しと中身の並び。 */
-const Screen: React.FC<{ title: string; children: React.ReactNode }> = ({
-  title,
-  children,
-}) => (
+const Screen: React.FC<{
+  title: string;
+  /** 見出しの要素。操作の後に、フォーカスを移すために使う。 */
+  titleRef: React.Ref<HTMLHeadingElement>;
+  children: React.ReactNode;
+}> = ({ title, titleRef, children }) => (
   <div className="space-y-4">
-    <h1 className="text-xl font-bold wrap-anywhere text-heading">{title}</h1>
+    <h1
+      ref={titleRef}
+      tabIndex={-1}
+      className="text-xl font-bold wrap-anywhere text-heading outline-none"
+    >
+      {title}
+    </h1>
     {children}
   </div>
 );
@@ -103,6 +113,9 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   /** 送信中の再押下を、状態の反映を待たずに防ぐ。 */
   const busy = useRef(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const requestFocus = useFocusRequest();
 
   const load = useCallback(async () => {
     setView({ phase: 'loading' });
@@ -152,6 +165,12 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
     void load();
   }, [load]);
 
+  /** 要求を確かめ直し、押したボタンが消えた後のフォーカスを見出しへ移す。 */
+  const reload = async () => {
+    await load();
+    requestFocus(() => titleRef.current);
+  };
+
   /** 送信中の再押下を防いで、操作を 1 つずつ実行する。 */
   const runAction = async (action: () => Promise<boolean>) => {
     if (busy.current) {
@@ -180,11 +199,13 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
       } catch (error) {
         if (isUnauthorizedError(error)) {
           setView({ phase: 'login' });
+          requestFocus(() => titleRef.current);
         } else if (isOtherAccountError(error)) {
           // 別のタブでアカウントを切り替えた場合のため、今のアカウントを取り直して示す。
-          await load();
+          await reload();
         } else {
           setActionError(getErrorMessage(error, '選択の送信に失敗しました。'));
+          requestFocus(() => errorRef.current);
         }
         return false;
       }
@@ -194,9 +215,10 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
     runAction(async () => {
       try {
         await logout(apiBaseUrl);
-        await load();
+        await reload();
       } catch (error) {
         setActionError(getErrorMessage(error, 'ログアウトに失敗しました。'));
+        requestFocus(() => titleRef.current);
       }
       return false;
     });
@@ -204,7 +226,7 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
   switch (view.phase) {
     case 'loading':
       return (
-        <Screen title="アプリの接続">
+        <Screen titleRef={titleRef} title="アプリの接続">
           <p role="status" className="text-sm text-fg-subtle">
             読み込み中です。
           </p>
@@ -212,7 +234,10 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
       );
     case 'login':
       return (
-        <Screen title="アプリの接続には、ログインが必要です">
+        <Screen
+          titleRef={titleRef}
+          title="アプリの接続には、ログインが必要です"
+        >
           <p className="text-sm text-fg-muted">
             クライアントIDを発行したアカウントでログインしてください。ログインの後は、この画面に戻ります。
           </p>
@@ -234,7 +259,7 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
       );
     case 'otherAccount':
       return (
-        <Screen title="このアカウントでは許可できません">
+        <Screen titleRef={titleRef} title="このアカウントでは許可できません">
           <ConsentAlert message={view.message} />
           <p className="text-xs wrap-anywhere text-fg-muted">
             ログイン中: {view.user.username} (
@@ -259,12 +284,14 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
           requestedScopes={view.scopes}
           submitting={submitting}
           errorMessage={actionError}
+          titleRef={titleRef}
+          errorRef={errorRef}
           onDecide={(decision, scopes) => void decide(decision, scopes)}
         />
       );
     case 'rejected':
       return (
-        <Screen title="接続の要求に誤りがあります">
+        <Screen titleRef={titleRef} title="接続の要求に誤りがあります">
           <ConsentAlert message={view.message} />
           <p className="text-sm text-fg-muted">
             接続元に戻って、設定を確かめてください。
@@ -279,21 +306,24 @@ export const McpConsentContainer: React.FC<McpConsentContainerProps> = ({
       );
     case 'invalid':
       return (
-        <Screen title="接続の要求を確認できません">
+        <Screen titleRef={titleRef} title="接続の要求を確認できません">
           <ConsentAlert message={view.message} />
           <p className="text-sm text-fg-muted">
             クライアントIDと、登録したリダイレクトURIを確かめて、接続元からやり直してください。
           </p>
-          <a href="/my?tab=tokens" className={buttonClass('secondary')}>
+          <a
+            href={`/my?tab=tokens#${MCP_CLIENT_LIST_ID}`}
+            className={buttonClass('secondary')}
+          >
             設定の画面を開く
           </a>
         </Screen>
       );
     case 'failed':
       return (
-        <Screen title="アプリの接続">
+        <Screen titleRef={titleRef} title="アプリの接続">
           <ConsentAlert message={view.message} />
-          <Button variant="secondary" onClick={() => void load()}>
+          <Button variant="secondary" onClick={() => void reload()}>
             再試行
           </Button>
         </Screen>

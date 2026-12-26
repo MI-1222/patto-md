@@ -1,6 +1,14 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { useFileDrop } from './files/useFileDrop';
 import { useMarkdownReconcile } from './files/useMarkdownReconcile';
 import { useDocumentPublish } from './useDocumentPublish';
@@ -102,6 +110,19 @@ export function DropZoneContainer() {
   } = useDocumentPublish();
 
   const [isMissingModalOpen, setIsMissingModalOpen] = useState(false);
+
+  const dropZoneRef = useRef<HTMLDivElement>(null);
+  /** 「受け付けた内容」の見出し。 */
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const requestFocus = useFocusRequest();
+
+  // 解決してモーダルが閉じると、開いたボタンも消えてフォーカスの戻し先が無くなるため、見出しへ移す。
+  useEffect(() => {
+    if (!isMissingModalOpen) {
+      return undefined;
+    }
+    return () => requestFocus(() => headingRef.current);
+  }, [isMissingModalOpen, requestFocus]);
 
   /**
    * ログインしているか。確かめる前は `null`。
@@ -257,8 +278,15 @@ export function DropZoneContainer() {
             onDragEnter={handleDragEnter}
             onDragLeave={handleDragLeave}
             onDragOver={handleDragOver}
-            onDrop={handleDrop}
-            onFileInputChange={handleFileInputChange}
+            onDrop={async (e) => {
+              await handleDrop(e);
+              requestFocus(() => headingRef.current);
+            }}
+            onFileInputChange={(e) => {
+              handleFileInputChange(e);
+              requestFocus(() => headingRef.current);
+            }}
+            areaRef={dropZoneRef}
           />
           {isAnonymousUploadAllowed && (
             <AnonymousUploadWarning className="mt-3 text-center" />
@@ -284,6 +312,7 @@ export function DropZoneContainer() {
           canSelectNeverExpiration={isSignedIn ?? undefined}
           isLoginRequiredToPublish={isLoginRequired}
           isFolderRequiredToPublish={isFolderRequiredButMissing}
+          isDestinationRequired={editProtectedFolders !== null}
           showAnonymousUploadWarning={isAnonymousUploadAllowed}
           destinationFields={
             <PublishDestinationFields
@@ -321,7 +350,11 @@ export function DropZoneContainer() {
           onClearCandidateSelection={handleClearCandidateSelection}
           onRemoveAsset={handleRemoveAsset}
           onSelectMarkdownFile={selectMarkdownFile}
-          onReset={handleReset}
+          onReset={() => {
+            handleReset();
+            requestFocus(() => dropZoneRef.current);
+          }}
+          headingRef={headingRef}
           onPublishClick={async ({
             expiration,
             visibility,

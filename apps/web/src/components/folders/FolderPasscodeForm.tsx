@@ -1,6 +1,7 @@
-import { useState, type FC, type FormEvent } from 'react';
+import { useRef, useState, type FC, type FormEvent } from 'react';
 import { ApiError, verifyFolderPasscode } from '../../lib/api/client';
 import { saveFolderPasscodeViewToken } from '../../lib/storage/tokens';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { LockIcon } from '../svg/ActionIcons';
 import { PasscodeField, PasscodeSubmitButton } from '../ui/PasscodeForm';
 
@@ -35,6 +36,8 @@ export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
   const [passcode, setPasscode] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const requestFocus = useFocusRequest();
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -64,20 +67,21 @@ export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
           : 'パスコードの照合に失敗しました。',
       );
       setIsVerifying(false);
+      requestFocus(() => inputRef.current);
     }
   };
 
   return (
     <div className="mx-auto max-w-md py-8">
-      <div className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6 shadow-2xl sm:p-8">
+      <div className="rounded-surface border border-line p-6 sm:p-8">
         <div className="flex flex-col items-center text-center">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-neutral-800 text-amber-400">
+          <div className="flex size-12 items-center justify-center rounded-surface bg-surface-strong text-fg-muted">
             <LockIcon className="size-6" />
           </div>
-          <h1 className="mt-4 text-lg font-bold wrap-anywhere text-neutral-100 sm:text-xl">
+          <h1 className="mt-4 text-lg font-bold wrap-anywhere text-heading sm:text-xl">
             {title}
           </h1>
-          <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+          <p className="mt-2 text-xs leading-relaxed text-fg-muted">
             このフォルダはパスコードで保護されています。閲覧するにはパスコードを入力してください。
           </p>
         </div>
@@ -89,12 +93,13 @@ export const FolderPasscodeForm: FC<FolderPasscodeFormProps> = ({
             onChange={setPasscode}
             disabled={isVerifying}
             autoComplete="off"
+            inputRef={inputRef}
           />
 
           {(errorMessage ?? notice) && (
             <div
               role="alert"
-              className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
+              className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
             >
               {errorMessage ?? notice}
             </div>

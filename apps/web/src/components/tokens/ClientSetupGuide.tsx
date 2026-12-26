@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { getApiBaseUrl } from '../../lib/api';
 import { useTransientValue } from '../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../svg/ActionIcons';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
+import { Tabs, type TabItem } from '../ui/Tabs';
 
 /** 外部クライアント設定ガイドの `props` 定義。 */
 export interface ClientSetupGuideProps {
@@ -25,6 +27,13 @@ export const CLI_INSTALL_COMMAND =
 /** コピーする対象。インストールのコマンド、ログインのコマンド、MCPの設定スニペットのいずれか。 */
 type CopyTarget = 'install' | 'cli' | 'mcp';
 
+/** 設定ガイドのタブ。 */
+type GuideTab = 'cli' | 'mcp';
+
+/** コマンドや設定の枠のクラス。1 行の値でも、右上のコピーボタンが枠に収まる高さにする。 */
+const SNIPPET_FRAME_CLASS =
+  'relative rounded-control border border-line bg-surface p-3 font-mono text-xs text-fg select-all max-sm:min-h-15 pointer-coarse:min-h-15';
+
 /** コピーボタンの `props` 定義。 */
 interface CopyButtonProps {
   /** コピー完了の表示中かどうか。 */
@@ -43,7 +52,7 @@ const CopyButton: React.FC<CopyButtonProps> = ({ copied, onClick, title }) => (
   <button
     type="button"
     onClick={onClick}
-    className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+    className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded-control px-2 py-1 text-xs font-medium transition-colors ${TOUCH_TARGET_CLASS} ${
       copied
         ? 'bg-emerald-600 text-white'
         : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
@@ -79,7 +88,9 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
   apiBaseUrl = getApiBaseUrl(),
   compact = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'cli' | 'mcp'>('cli');
+  const [activeTab, setActiveTab] = useState<GuideTab>('cli');
+  // 画面とモーダルに同時に出るため、`id` は部品ごとに分ける。
+  const baseId = useId();
   const { value: copiedKey, show: showCopiedKey } =
     useTransientValue<CopyTarget>(3000);
 
@@ -114,43 +125,48 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
     }
   };
 
+  const tabItems: TabItem<GuideTab>[] = [
+    { id: 'cli', label: 'CLI' },
+    { id: 'mcp', label: 'Claude等(MCP)' },
+  ].map(({ id, label }) => ({
+    id: id as GuideTab,
+    label,
+    elementId: `${baseId}-${id}`,
+    panelId: `${baseId}-panel`,
+  }));
+
   const tabs = (
-    <div className="flex rounded-lg border border-neutral-800 bg-neutral-900 p-0.5">
-      <button
-        type="button"
-        onClick={() => setActiveTab('cli')}
-        className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-          activeTab === 'cli'
-            ? 'bg-neutral-800 text-neutral-100 shadow-sm'
-            : 'text-neutral-400 hover:text-neutral-200'
-        }`}
-      >
-        CLI
-      </button>
-      <button
-        type="button"
-        onClick={() => setActiveTab('mcp')}
-        className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-          activeTab === 'mcp'
-            ? 'bg-neutral-800 text-neutral-100 shadow-sm'
-            : 'text-neutral-400 hover:text-neutral-200'
-        }`}
-      >
-        Claude等(MCP)
-      </button>
-    </div>
+    <Tabs
+      label="設定する対象"
+      items={tabItems}
+      selected={activeTab}
+      onSelect={setActiveTab}
+      className="flex rounded-surface border border-line bg-surface p-0.5"
+      tabClassName={(isSelected) =>
+        `rounded-control px-2.5 py-1 text-xs font-medium outline-focus transition-colors focus-visible:outline-2 ${TOUCH_TARGET_CLASS} ${
+          isSelected
+            ? 'bg-surface-strong text-heading'
+            : 'text-fg-muted hover:text-fg'
+        }`
+      }
+    />
   );
 
   const body = (
-    <div className="mt-3">
+    <div
+      role="tabpanel"
+      id={`${baseId}-panel`}
+      aria-labelledby={`${baseId}-${activeTab}`}
+      className="mt-3"
+    >
       {activeTab === 'cli' && (
         <div className="space-y-2">
-          <p className="text-[11px] leading-relaxed text-neutral-400">
+          <p className="text-xs leading-relaxed text-neutral-400">
             CLIはnpmへ公開していません。GitHubのReleaseで配布しているパッケージを、次のコマンドでインストールしてください。Node.js
             20以降が必要です。
           </p>
-          <div className="relative rounded-lg border border-neutral-800 bg-neutral-900/90 p-3 font-mono text-[11px] text-neutral-200 select-all">
-            <pre className="overflow-x-auto pr-20 break-all whitespace-pre-wrap">
+          <div className={SNIPPET_FRAME_CLASS}>
+            <pre className="overflow-x-auto pr-26 break-all whitespace-pre-wrap">
               {CLI_INSTALL_COMMAND}
             </pre>
             <CopyButton
@@ -159,14 +175,14 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
               title="インストールコマンドをコピー"
             />
           </div>
-          <p className="text-[11px] leading-relaxed text-neutral-400">
+          <p className="text-xs leading-relaxed text-neutral-400">
             インストールの後、以下のコマンドを実行し、表示されるプロンプトへ発行したトークンを貼り付けてください。接続を確認できた場合に、ローカル設定ファイルへトークンが保存されます。
           </p>
-          <p className="text-[11px] leading-relaxed text-fg-subtle">
+          <p className="text-xs leading-relaxed text-fg-subtle">
             トークンはコマンドの引数に含めないため、シェルの履歴やプロセス一覧に残りません。
           </p>
-          <div className="relative rounded-lg border border-neutral-800 bg-neutral-900/90 p-3 font-mono text-[11px] text-neutral-200 select-all">
-            <pre className="overflow-x-auto pr-20 break-all whitespace-pre-wrap">
+          <div className={SNIPPET_FRAME_CLASS}>
+            <pre className="overflow-x-auto pr-26 break-all whitespace-pre-wrap">
               {cliCommand}
             </pre>
             <CopyButton
@@ -180,13 +196,13 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
 
       {activeTab === 'mcp' && (
         <div className="space-y-2">
-          <p className="text-[11px] leading-relaxed text-neutral-400">
+          <p className="text-xs leading-relaxed text-neutral-400">
             Claude Desktop等の設定ファイル(
             <code className="font-mono text-neutral-300">mcpServers</code>
             )に追記してください。
           </p>
-          <div className="relative rounded-lg border border-neutral-800 bg-neutral-900/90 p-3 font-mono text-[11px] text-neutral-200 select-all">
-            <pre className="overflow-x-auto pr-20 whitespace-pre">
+          <div className={SNIPPET_FRAME_CLASS}>
+            <pre className="overflow-x-auto pr-26 whitespace-pre">
               {mcpSnippet}
             </pre>
             <CopyButton
@@ -223,7 +239,7 @@ export const ClientSetupGuide: React.FC<ClientSetupGuideProps> = ({
 
   return (
     <div className={`${frameClassName} p-4`}>
-      <div className="flex items-center justify-between border-b border-neutral-800 pb-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-2.5">
         <h3 className="font-semibold text-neutral-200">{title}</h3>
         {tabs}
       </div>

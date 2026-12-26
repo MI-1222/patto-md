@@ -9,6 +9,7 @@ import {
 import { useTransientValue } from '../../../lib/ui/useTransientValue';
 import { CheckIcon, CopyIcon } from '../../svg/ActionIcons';
 import { useLatest } from '../../../lib/ui/useLatest';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 
 /** フォルダの見出しの `props` 定義。 */
 export interface FolderHeaderProps {
@@ -52,6 +53,9 @@ function manageButtons(
     onClick ? [{ label, onClick }] : [],
   );
 }
+
+/** フォルダの名前の見出しの ID。解錠した後やフォルダを選んだ後の、フォーカスの移動先にする。 */
+export const FOLDER_HEADING_ID = 'folder-heading';
 
 /** コピー完了の表示を保つ時間(ミリ秒)。 */
 const COPIED_FEEDBACK_MS = 2000;
@@ -146,7 +150,11 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <h1 className="min-w-0 text-2xl font-bold tracking-tight wrap-anywhere text-heading sm:text-3xl">
+        <h1
+          id={FOLDER_HEADING_ID}
+          tabIndex={-1}
+          className="min-w-0 text-2xl font-bold tracking-tight wrap-anywhere text-heading outline-none sm:text-3xl"
+        >
           {selected.title}
         </h1>
         <button
@@ -154,15 +162,15 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
           onClick={handleCopy}
           aria-label="このフォルダのリンクをコピー"
           title="リンクをコピー"
-          className="inline-flex size-7 shrink-0 items-center justify-center rounded text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-control text-fg-muted hover:bg-surface-strong hover:text-fg max-sm:size-11 pointer-coarse:size-11"
         >
           {copyState === 'copied' ? (
-            <CheckIcon className="size-4 text-emerald-400" />
+            <CheckIcon className="size-4 text-success" />
           ) : (
             <CopyIcon className="size-4" />
           )}
         </button>
-        <span role="status" className="text-xs text-neutral-400">
+        <span role="status" className="text-xs text-fg-muted">
           {copyState === 'copied' && 'リンクをコピーしました。'}
           {copyState === 'failed' && 'コピーに失敗しました。'}
         </span>
@@ -183,7 +191,7 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
               key={label}
               type="button"
               onClick={onClick}
-              className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-200 hover:bg-neutral-800"
+              className={`rounded-control border border-line-strong px-2.5 py-1 text-fg hover:bg-surface-strong ${TOUCH_TARGET_CLASS}`}
             >
               {label}
             </button>
@@ -191,11 +199,11 @@ export const FolderHeader: FC<FolderHeaderProps> = ({
         </div>
       )}
       <ul className="flex flex-wrap items-center gap-2 text-xs">
-        <li className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300">
+        <li className="rounded-sm border border-line-strong px-2 py-0.5 text-fg-muted">
           {FOLDER_VISIBILITY_LABELS[selected.effectiveVisibility]}
         </li>
         {selected.acceptSubmissions && (
-          <li className="rounded border border-success/40 px-2 py-0.5 text-emerald-300">
+          <li className="rounded-sm border border-success/40 px-2 py-0.5 text-success">
             投稿受付中
           </li>
         )}

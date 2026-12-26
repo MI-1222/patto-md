@@ -4,7 +4,7 @@
  * @module
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   EDIT_TOKEN_PATTERN,
   MODIFY_TOKEN_PATTERN,
@@ -13,7 +13,11 @@ import {
 import { fetchDocument } from '../../lib/api';
 import type { EditAuthorizationNotice } from '../../lib/editor/editAuthorizationState';
 import { discardCapabilityTokens, saveDocumentTokens } from '../../lib/storage';
+import { isFocusLost } from '../../lib/ui/useFocusRequest';
 import { KeyIcon } from '../svg';
+import { Button } from '../ui/Button';
+import { buttonClass } from '../ui/classes';
+import { TextInput } from '../ui/TextInput';
 
 /** 手動入力の画面へ戻した理由や、確認の失敗の案内。 */
 const NOTICE_MESSAGES: Record<EditAuthorizationNotice, string> = {
@@ -69,6 +73,7 @@ export function ManualTokenGate({
   /** 入力されたトークンを API で照合している間は `true`。 */
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   /**
    * 案内があれば、入力欄へフォーカスを移す。
@@ -81,17 +86,32 @@ export function ManualTokenGate({
     }
   }, [notice]);
 
+  /**
+   * 誤りの理由を示し、直せるように入力欄へ戻す。
+   * 照合を待つ間に、利用者がフォームの外へ移っていれば、フォーカスを奪わない。
+   */
+  const failWith = (message: string) => {
+    setErrorMessage(message);
+    if (isFocusLost() || formRef.current?.contains(document.activeElement)) {
+      inputRef.current?.focus();
+    }
+  };
+
   /** 入力されたトークンを検査し、保存して適用する。 */
-  const handleApply = async () => {
+  const handleApply = async (event: FormEvent) => {
+    event.preventDefault();
+    if (isVerifying) {
+      return;
+    }
     const trimmed = manualToken.trim();
     if (!trimmed) {
-      setErrorMessage('トークンを入力してください。');
+      failWith('トークンを入力してください。');
       return;
     }
 
     const isEdit = EDIT_TOKEN_PATTERN.test(trimmed);
     if (!isEdit && !MODIFY_TOKEN_PATTERN.test(trimmed)) {
-      setErrorMessage('無効なトークン形式です。');
+      failWith('無効なトークン形式です。');
       return;
     }
 
@@ -107,14 +127,14 @@ export function ManualTokenGate({
           { token: trimmed, omitCredentials: true, allowMasked: true },
         );
         if (verified.isProtected) {
-          setErrorMessage('入力されたトークンは、この文書では無効です。');
+          failWith('入力されたトークンは、この文書では無効です。');
           return;
         }
         // 照合で取得した実体を渡し、同じ取得を繰り返さない。
         onVerified(verified);
       } catch (error) {
         console.error('手動入力のトークンの照合エラー:', error);
-        setErrorMessage(
+        failWith(
           error instanceof Error
             ? error.message
             : 'トークンの照合に失敗しました。',
@@ -155,14 +175,19 @@ export function ManualTokenGate({
         </p>
       )}
 
-      <div className="mt-6 space-y-3 rounded-lg border border-neutral-800 bg-neutral-950/60 p-4">
+      <form
+        ref={formRef}
+        noValidate
+        onSubmit={(event) => void handleApply(event)}
+        className="mt-6 space-y-3 rounded-surface border border-line bg-canvas p-4"
+      >
         <label
           htmlFor="manual-token-input"
           className="block text-xs font-medium text-neutral-400"
         >
           トークン手動入力
         </label>
-        <input
+        <TextInput
           ref={inputRef}
           id="manual-token-input"
           type="text"
@@ -178,28 +203,28 @@ export function ManualTokenGate({
               .filter(Boolean)
               .join(' ') || undefined
           }
-          className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
         />
         {errorMessage && (
-          <p id={MANUAL_TOKEN_ERROR_ID} className="text-xs text-red-400">
+          <p
+            id={MANUAL_TOKEN_ERROR_ID}
+            role="alert"
+            className="text-xs text-danger"
+          >
             {errorMessage}
           </p>
         )}
-        <button
-          type="button"
-          onClick={() => void handleApply()}
+        <Button
+          type="submit"
+          variant="primary"
           disabled={isVerifying}
-          className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-hover disabled:opacity-50"
+          className="w-full"
         >
           {isVerifying ? 'トークンを照合中...' : 'トークンを適用して編集を開始'}
-        </button>
-      </div>
+        </Button>
+      </form>
 
       <div className="mt-6 flex justify-end">
-        <a
-          href={`/p/${documentId}`}
-          className="rounded-md border border-neutral-700 px-4 py-2 text-sm text-neutral-300 transition-colors hover:bg-neutral-800"
-        >
+        <a href={`/p/${documentId}`} className={buttonClass('secondary')}>
           閲覧画面へ戻る
         </a>
       </div>

@@ -148,6 +148,7 @@ describe('文書の閲覧画面', () => {
     await renderViewer();
 
     expect(container.textContent).toContain('文書を読み込んでいます。');
+    expect(container.querySelector('a[href="/"]')).toBeNull();
   });
 
   it('現在のパスの文書を、保護の応答も受け取る形で、認証情報つきで取得。', async () => {
@@ -594,6 +595,8 @@ describe('文書の閲覧画面', () => {
     await renderViewer();
 
     expect(container.textContent).toContain('文書が見つかりません。');
+    expect(container.querySelector('a[href="/"]')).not.toBeNull();
+    expect(container.querySelector('button')).toBeNull();
   });
 
   it('取得に失敗した場合は、失敗の案内を表示。', async () => {
@@ -603,5 +606,32 @@ describe('文書の閲覧画面', () => {
     await renderViewer();
 
     expect(container.textContent).toContain('文書の取得に失敗しました。');
+    expect(container.querySelector('a[href="/"]')).not.toBeNull();
+  });
+
+  it('取得の失敗の後に「再試行」を押すと、状況の文へフォーカスを移して取得し直す。', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchDocumentMock.mockRejectedValueOnce(
+      new ApiError('失敗しました。', 500),
+    );
+    let resolveDocument: (value: unknown) => void = () => undefined;
+    fetchDocumentMock.mockReturnValueOnce(
+      new Promise((resolve) => (resolveDocument = resolve)),
+    );
+    await renderViewer();
+    const retry = container.querySelector('button')!;
+    expect(retry.textContent).toBe('再試行');
+    retry.focus();
+
+    await act(async () => retry.click());
+
+    expect(document.activeElement?.textContent).toBe(
+      '文書を読み込んでいます。',
+    );
+
+    await act(async () =>
+      resolveDocument({ document: createDocument(), cacheControl: null }),
+    );
+    expect(container.querySelector('h1')?.textContent).toBe('検査の題名');
   });
 });

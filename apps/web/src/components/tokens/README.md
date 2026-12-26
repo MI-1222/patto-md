@@ -7,7 +7,7 @@
 | ファイル                  | 内容                                               |
 | :------------------------ | :------------------------------------------------- |
 | `UserTokensContainer.tsx` | トークン管理の全体。一覧の取得、発行、失効         |
-| `TokenLoginPrompt.tsx`    | 未ログインのときのログインの案内                   |
+| `TokenLoginPrompt.tsx`    | 未ログインのときの、設定の画面のログインの案内     |
 | `TokenList.tsx`           | 発行済みトークンの一覧と、行内の失効の確認         |
 | `TokenCreateModal.tsx`    | 名前、スコープ、有効期限を指定して発行するモーダル |
 | `TokenRevealModal.tsx`    | 発行の直後に平文のトークンを見せるモーダル         |
@@ -29,6 +29,7 @@ flowchart LR
   Reveal["TokenRevealModal"]:::own
   Guide["ClientSetupGuide"]:::own
   Modal["ui/ModalShell"]:::ext
+  Copy["mcpClients/CopyField"]:::ext
   Api["API（apps/api）"]:::ext
 
   My --> Container
@@ -42,6 +43,7 @@ flowchart LR
   Reveal --> Guide
   Create --> Modal
   Reveal --> Modal
+  Reveal --> Copy
   Container -. "HTTP" .-> Api
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430

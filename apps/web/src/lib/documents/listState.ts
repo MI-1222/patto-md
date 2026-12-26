@@ -27,9 +27,9 @@ export const NO_FOLDER_SCOPE: FolderScope = {
   expiry: '',
 };
 
-/** 取得した一覧と、取得したときの絞り込みの鍵。 */
+/** 取得した一覧と、取得したときの条件の鍵。 */
 export interface ListResult {
-  /** 絞り込みを区別する鍵。いまの絞り込みの鍵と違えば、古い結果。 */
+  /** 絞り込みとページを区別する鍵。いまの条件の鍵と違えば、古い結果。 */
   key: string;
   /** 取得した応答。 */
   data: DocumentListResponse;
@@ -62,14 +62,19 @@ export type ListDataEvent =
   | { type: 'finished' };
 
 /**
- * 一覧を取得したときの絞り込みを表す鍵を作る。
+ * 一覧を取得したときの、絞り込みとページを表す鍵を作る。
  *
  * @param tag - タグの絞り込みの式。
  * @param scope - フォルダでの絞り込み。
- * @returns 絞り込みを区別する文字列。
+ * @param page - ページ番号。
+ * @returns 絞り込みとページを区別する文字列。
  */
-export function makeListKey(tag: string, scope: FolderScope): string {
-  return `${tag}\u0000${scope.folder}\u0000${scope.folder && scope.descendants ? 'tree' : 'self'}\u0000${scope.expiry}`;
+export function makeListKey(
+  tag: string,
+  scope: FolderScope,
+  page: number,
+): string {
+  return `${tag}\u0000${scope.folder}\u0000${scope.folder && scope.descendants ? 'tree' : 'self'}\u0000${scope.expiry}\u0000${page}`;
 }
 
 /**
@@ -88,7 +93,10 @@ export function createListDataState(
     results: {
       all:
         !isLoading && initialData
-          ? { key: makeListKey('', NO_FOLDER_SCOPE), data: initialData }
+          ? {
+              key: makeListKey('', NO_FOLDER_SCOPE, initialData.page),
+              data: initialData,
+            }
           : null,
       mine: null,
     },

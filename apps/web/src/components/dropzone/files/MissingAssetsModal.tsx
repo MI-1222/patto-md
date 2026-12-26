@@ -1,6 +1,8 @@
 import { useState, useRef } from 'react';
 import { CloseSvg, WarningSvg, ImageSvg } from '../../svg/FileIcons';
 import { UploadSvg } from '../../svg/UploadIcon';
+import { Button } from '../../ui/Button';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 import { ModalShell } from '../../ui/ModalShell';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
@@ -128,7 +130,7 @@ function AppendDropArea({
         <p className="mt-3 text-xs font-medium text-neutral-200">
           不足している画像を追加でドロップしてください
         </p>
-        <p className="mt-1 text-[11px] text-neutral-400">
+        <p className="mt-1 text-xs text-fg-muted">
           またはクリックして画像ファイルを選択
         </p>
       </div>
@@ -187,7 +189,7 @@ export function MissingAssetsModal({
             data-close
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100"
+            className={`inline-flex shrink-0 items-center justify-center rounded-control p-1.5 text-fg-muted transition-colors hover:bg-surface-strong hover:text-heading max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS}`}
             aria-label="モーダルを閉じる"
           >
             <CloseSvg className="size-4" />
@@ -215,7 +217,7 @@ export function MissingAssetsModal({
                       <p className="truncate font-mono font-medium text-amber-200">
                         {asset.cleanPath}
                       </p>
-                      <p className="text-[11px] text-neutral-400">
+                      <p className="text-xs text-fg-muted">
                         {line ? `${line}行目で参照` : '本文内で参照'}
                         {altText ? ` (alt: "${altText}")` : ''}
                         {asset.refs.length > 1
@@ -254,7 +256,7 @@ export function MissingAssetsModal({
                             }}
                             title={candidatePath}
                             aria-label={`${asset.cleanPath} の画像に ${candidatePath} を使う`}
-                            className="max-w-full truncate rounded bg-neutral-800 px-2 py-1 font-mono text-[11px] text-neutral-200 transition-colors hover:bg-neutral-700"
+                            className={`max-w-full truncate rounded-control bg-surface-strong px-2 py-1 font-mono text-xs text-fg transition-colors hover:bg-line-strong max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS}`}
                           >
                             {candidatePath}
                           </button>
@@ -275,13 +277,9 @@ export function MissingAssetsModal({
 
         {/* フッター */}
         <div className="mt-6 flex items-center justify-end gap-3 border-t border-neutral-800 pt-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-neutral-800 px-4 py-2 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-700 hover:text-neutral-100"
-          >
+          <Button variant="secondary" onClick={onClose}>
             閉じる
-          </button>
+          </Button>
         </div>
       </div>
     </ModalShell>

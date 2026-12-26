@@ -1,4 +1,5 @@
 import type { FC, FormEvent, ReactNode } from 'react';
+import { Button } from '../ui/Button';
 import { ModalShell } from '../ui/ModalShell';
 import { CloseSvg } from '../svg';
 
@@ -20,6 +21,8 @@ export interface DocumentActionModalProps {
   submitLabel: string;
   /** 送信中の、確定のボタンの文言。 */
   busyLabel: string;
+  /** 取り消すボタンの文言。一部が済んでいて、取り消しにならない場合に変える。既定は「キャンセル」。 */
+  cancelLabel?: string;
   /** 確定のボタンを押せるか。 */
   canSubmit: boolean;
   /** 確定のボタンを、取り返しのつかない操作の配色にするか。 */
@@ -47,6 +50,7 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
   children,
   submitLabel,
   busyLabel,
+  cancelLabel = 'キャンセル',
   canSubmit,
   isDestructive = false,
   initialFocusSelector,
@@ -73,10 +77,13 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
       ]}
     >
       <div
-        className={`max-h-full w-full ${size === 'lg' ? 'max-w-lg' : 'max-w-md'} overflow-y-auto rounded-2xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl`}
+        className={`max-h-full w-full ${size === 'lg' ? 'max-w-lg' : 'max-w-md'} overflow-y-auto rounded-surface border border-line bg-surface p-6 shadow-2xl`}
       >
-        <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
-          <h2 id={titleId} className="text-lg font-bold text-neutral-100">
+        <div className="flex items-center justify-between gap-2 border-b border-line pb-4">
+          <h2
+            id={titleId}
+            className="min-w-0 text-lg font-bold wrap-anywhere text-heading"
+          >
             {title}
           </h2>
           <button
@@ -84,7 +91,7 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
             onClick={onClose}
             disabled={isBusy}
             aria-label="閉じる"
-            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center p-1 text-fg-muted hover:text-fg disabled:opacity-50 max-sm:-my-2 max-sm:-mr-3 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:-my-2 pointer-coarse:-mr-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             <CloseSvg />
           </button>
@@ -94,27 +101,22 @@ export const DocumentActionModal: FC<DocumentActionModalProps> = ({
           <div id={bodyId} className="space-y-4">
             {children}
           </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
               data-cancel
               onClick={onClose}
               disabled={isBusy}
-              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
             >
-              キャンセル
-            </button>
-            <button
+              {cancelLabel}
+            </Button>
+            <Button
+              variant={isDestructive ? 'danger' : 'primary'}
               type="submit"
               disabled={!canSubmit || isBusy}
-              className={`rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
-                isDestructive
-                  ? 'bg-red-600 hover:bg-red-500'
-                  : 'bg-primary hover:bg-primary-hover'
-              }`}
             >
               {isBusy ? busyLabel : submitLabel}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

@@ -14,6 +14,7 @@ import {
   findActiveTagRange,
   suggestTags,
 } from '../../lib/publish/tagSuggest';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** `TagSuggestInput` の `props` 定義。 */
 export interface TagSuggestInputProps {
@@ -40,8 +41,7 @@ export interface TagSuggestInputProps {
 }
 
 /** 入力欄のスタイル。 */
-const INPUT_CLASS =
-  'w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+const INPUT_CLASS = `w-full rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-subtle focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${TOUCH_TARGET_CLASS}`;
 
 /**
  * 入力中のタグに合う候補を、入力欄の下に提案するテキスト入力。
@@ -207,7 +207,7 @@ export const TagSuggestInput: FC<TagSuggestInputProps> = ({
         hidden={!isListVisible}
         // 項目の外 (スクロールバーなど) を押しても、入力欄のフォーカスが外れて一覧が閉じないようにする。
         onMouseDown={(event) => event.preventDefault()}
-        className="absolute top-full left-0 z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 py-1 shadow-lg"
+        className="absolute top-full left-0 z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-surface border border-line-strong bg-surface py-1 shadow-lg"
       >
         {isListVisible &&
           suggestions.map((tag, index) => (
@@ -217,10 +217,10 @@ export const TagSuggestInput: FC<TagSuggestInputProps> = ({
               role="option"
               aria-selected={index === activeIndex}
               onClick={() => select(tag)}
-              className={`cursor-pointer truncate px-2.5 py-1.5 text-xs text-neutral-200 ${
+              className={`cursor-pointer truncate px-2.5 py-1.5 text-xs text-fg max-sm:py-3.5 pointer-coarse:py-3.5 ${
                 index === activeIndex
-                  ? 'bg-neutral-800'
-                  : 'hover:bg-neutral-800'
+                  ? 'bg-surface-strong'
+                  : 'hover:bg-surface-strong'
               }`}
             >
               {tag}

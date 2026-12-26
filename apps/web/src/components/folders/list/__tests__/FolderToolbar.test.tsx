@@ -205,4 +205,38 @@ describe('フォルダの中身のツールバー(`FolderToolbar`)', () => {
       expect(input()?.value).toBe('仕様');
     });
   });
+
+  describe('チップを外した後のフォーカス', () => {
+    /** チップにフォーカスを置いてから押し、外した後の状態で描画し直す。 */
+    const press = (label: string, next: Partial<FolderToolbarProps>) => {
+      const chip = button(label);
+      chip.focus();
+      act(() => {
+        chip.click();
+        root.render(<FolderToolbar {...props} {...next} />);
+      });
+    };
+
+    it('次のチップがあれば、そのチップへ移す。', () => {
+      render({ tagFilter: { chips: ['go', 'rust'], expression: '' } });
+      press('タグ go を外す', {
+        tagFilter: { chips: ['rust'], expression: '' },
+      });
+      expect(document.activeElement).toBe(button('タグ rust を外す'));
+    });
+
+    it('次のチップが無ければ、タグの絞り込みのボタンへ移す。', () => {
+      render({ tagFilter: { chips: ['go'], expression: '' } });
+      press('タグ go を外す', { tagFilter: EMPTY_TAG_FILTER });
+      expect(document.activeElement).toBe(button('タグで絞り込む'));
+    });
+
+    it('検索語のチップでは、検索の欄へ移す。', () => {
+      render({ searchQuery: '設計' });
+      press('タイトル「設計」の検索を解除', { searchQuery: '' });
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(
+        'タイトルで検索',
+      );
+    });
+  });
 });

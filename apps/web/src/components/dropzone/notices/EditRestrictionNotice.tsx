@@ -1,4 +1,5 @@
 import { buildPublishHref } from '../../../lib/publish/destination';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 
 /**
  * 運用者の設定で、公開と編集が指定のフォルダの中に限られることを知らせる案内。
@@ -23,7 +24,7 @@ export function EditRestrictionNotice({ slugs }: { slugs: string[] }) {
           <li key={slug}>
             <a
               href={buildPublishHref(slug)}
-              className="inline-flex items-center rounded-lg border border-neutral-700 bg-neutral-800/80 px-3 py-1.5 font-mono text-xs text-neutral-200 transition-colors hover:bg-neutral-700"
+              className={`inline-flex items-center rounded-control border border-line-strong bg-surface px-3 py-1.5 font-mono text-xs text-fg transition-colors hover:bg-surface-strong ${TOUCH_TARGET_CLASS}`}
             >
               {slug}
             </a>

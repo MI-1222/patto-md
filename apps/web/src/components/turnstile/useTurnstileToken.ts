@@ -13,6 +13,8 @@ export interface TurnstileTokenWidgetProps {
   onError: () => void;
   /** 検証のやり直しで、失敗の状態を解く。 */
   onRetry: () => void;
+  /** 利用者の操作が要るかを覚える。 */
+  onInteractiveChange: (isInteractive: boolean) => void;
 }
 
 /** Turnstile のトークンと、その操作。 */
@@ -21,6 +23,11 @@ export interface TurnstileTokenState {
   token: string | null;
   /** 読み込みか検証に失敗し、やり直しを待っているか。 */
   failed: boolean;
+  /**
+   * 検証の欄が出ていて、利用者の操作を待っているか。
+   * 欄が画面の外にある画面では、送信のボタンの近くで知らせるために使う。
+   */
+  needsInteraction: boolean;
   /** `TurnstileWidget` に渡す `props`。描画をまたいで同じオブジェクトである。 */
   widgetProps: TurnstileTokenWidgetProps;
   /**
@@ -46,6 +53,7 @@ export function useTurnstileToken(): TurnstileTokenState {
   const tokenRef = useRef<string | null>(null);
   const widgetRef = useRef<TurnstileWidgetHandle>(null);
   const [failed, setFailed] = useState(false);
+  const [needsInteraction, setNeedsInteraction] = useState(false);
 
   const update = useCallback((next: string | null) => {
     tokenRef.current = next;
@@ -66,17 +74,23 @@ export function useTurnstileToken(): TurnstileTokenState {
       ref: widgetRef,
       onSuccess: (next) => {
         setFailed(false);
+        setNeedsInteraction(false);
         update(next);
       },
       onExpire: clear,
       onError: () => {
         setFailed(true);
+        setNeedsInteraction(false);
         clear();
       },
-      onRetry: () => setFailed(false),
+      onRetry: () => {
+        setFailed(false);
+        setNeedsInteraction(false);
+      },
+      onInteractiveChange: setNeedsInteraction,
     }),
     [update, clear],
   );
 
-  return { token, failed, widgetProps, take, clear };
+  return { token, failed, needsInteraction, widgetProps, take, clear };
 }

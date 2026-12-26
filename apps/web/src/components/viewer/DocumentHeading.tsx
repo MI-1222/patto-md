@@ -7,6 +7,7 @@ import type { DocumentResponse } from '@patto-md/shared';
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { FolderIcon } from '../svg/ActionIcons';
 import { DOCUMENT_TITLE_ID } from '../../lib/ui/elementIds';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 import { OutlineMenu } from './OutlineMenu';
 
 /** `DocumentHeading` の `props`。 */
@@ -37,7 +38,7 @@ export function DocumentHeading({ title, folder }: DocumentHeadingProps) {
           <a
             href={buildFolderPath(folder.slug)}
             title="このフォルダのページを開く"
-            className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-xs text-fg-muted outline-focus transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2"
+            className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-sm text-xs text-fg-muted outline-focus transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 ${TOUCH_TARGET_CLASS}`}
           >
             <FolderIcon className="size-3.5 shrink-0" />
             <span className="truncate">{folder.title}</span>

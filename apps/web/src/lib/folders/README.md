@@ -1,17 +1,18 @@
 # lib/folders
 
-フォルダのページと、フォルダの作成、移動、設定の画面で使う純粋なロジックを置くディレクトリです。通信は呼び出し側が行います。
+フォルダのページと、フォルダの作成、移動、設定の画面で使う、描画を含まないロジックを置くディレクトリです。`folderNotice.ts` だけは `sessionStorage` を読み書きします。通信は呼び出し側が行います。
 
 ## ファイル
 
-| ファイル                | 内容                                                   |
-| :---------------------- | :----------------------------------------------------- |
-| `folderView.ts`         | 公開範囲の表示名、フォルダの URL とクエリの組み立て    |
-| `folderTree.ts`         | 階層ツリーの状態、表示する行の組み立て、キー操作の判定 |
-| `folderManage.ts`       | 親の選択肢と、移動の見込み (公開範囲の変化) の組み立て |
-| `folderForm.ts`         | 作成フォームの入力の検査                               |
-| `folderSettingsForm.ts` | 設定の入力値と、更新の要求の組み立て                   |
-| `ownedFolders.ts`       | 自分のフォルダのツリーの行の組み立て                   |
+| ファイル                | 内容                                                            |
+| :---------------------- | :-------------------------------------------------------------- |
+| `folderView.ts`         | 公開範囲の表示名、フォルダの URL とクエリの組み立て             |
+| `folderTree.ts`         | 階層ツリーの状態、表示する行の組み立て、キー操作の判定          |
+| `folderManage.ts`       | 親の選択肢と、移動の見込み (公開範囲の変化) の組み立て          |
+| `folderForm.ts`         | 作成フォームの入力の検査                                        |
+| `folderSettingsForm.ts` | 設定の入力値と、更新の要求の組み立て                            |
+| `ownedFolders.ts`       | 自分のフォルダのツリーの行の組み立て                            |
+| `folderNotice.ts`       | 保存と削除の完了を、次に開くページへ伝える印 (`sessionStorage`) |
 
 ## 関係図
 
@@ -25,6 +26,7 @@ flowchart LR
   form["folderForm.ts"]
   tree["folderTree.ts"]
   owned["ownedFolders.ts"]
+  notice["folderNotice.ts"]
   shared["packages/shared"]
 
   manage --> view
@@ -39,7 +41,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class manage,settings,view,form,tree,owned own
+  class manage,settings,view,form,tree,owned,notice own
   class shared ext
 ```
 

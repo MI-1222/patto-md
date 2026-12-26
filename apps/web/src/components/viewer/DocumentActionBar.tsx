@@ -33,6 +33,7 @@ import {
   UserCheckIcon,
   FolderIcon,
 } from '../svg/ActionIcons';
+import { WarningSvg } from '../svg';
 import { claimDocument } from '../../lib/api/client';
 import {
   fetchCurrentUserShared,
@@ -56,7 +57,7 @@ import {
   formatRemainingTime,
   isExpiringSoon,
 } from '../../lib/documents/expiry';
-import { describeGracePeriod } from '../../lib/documents/gracePeriod';
+import { describeGracePeriodSummary } from '../../lib/documents/gracePeriod';
 import { formatDate } from '../../lib/format/dateTime';
 import { useOwnedFolders } from '../folders/useOwnedFolders';
 import { printDocumentAsPdf } from '../../lib/viewer/printDocument';
@@ -145,7 +146,7 @@ export interface DocumentActionBarProps {
  * Markdown の保存とコピー、画像付きの zip、原文の表示、印刷 (PDF) をまとめる。
  * zip の保存は、同梱できる画像がある文書にだけ出す。
  * 保持しているトークン、ログイン中のユーザー、フォルダの管理権限に応じて、「編集」のボタンと「⋯」のメニューを加える。
- * 「⋯」には、整理、同時編集、有効期限の延長、管理用URLのコピー、アカウントへの保存、履歴の保存の切り替え、削除が入る。
+ * 「⋯」には、整理、有効期限の延長、同時編集、管理用URLのコピー、アカウントへの保存、履歴の保存の切り替え、削除が入る。
  *
  * 権限と、追加で出る操作の対応は次のとおりである。複数の権限を持つ場合は、操作を合わせて出す。
  * 所有者の照会は、トークンを持たない場合にだけ行う。
@@ -181,6 +182,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const {
     target: feedbackTarget,
     message: feedbackMessage,
+    isError: isFeedbackError,
     notify: triggerFeedback,
   } = useActionFeedback();
   const {
@@ -304,7 +306,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       await navigator.clipboard.writeText(rawMarkdown);
       triggerFeedback('markdown', 'Markdownをコピーしました。');
     } catch (_error) {
-      triggerFeedback('markdown', 'コピーに失敗しました。');
+      triggerFeedback('markdown', 'コピーに失敗しました。', true);
     }
   }, [rawMarkdown, triggerFeedback]);
 
@@ -317,7 +319,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       await navigator.clipboard.writeText(buildShareUrl());
       triggerFeedback('url', 'URLをコピーしました。');
     } catch (_error) {
-      triggerFeedback('url', 'コピーに失敗しました。');
+      triggerFeedback('url', 'コピーに失敗しました。', true);
     }
   }, [triggerFeedback]);
 
@@ -326,13 +328,13 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     try {
       const tokens = getDocumentTokens(documentId);
       if (!tokens?.editToken) {
-        triggerFeedback('admin-url', '編集用トークンが見つかりません。');
+        triggerFeedback('admin-url', '編集用トークンが見つかりません。', true);
         return;
       }
       await navigator.clipboard.writeText(buildAdminUrl(tokens.editToken));
       triggerFeedback('admin-url', '管理用URLをコピーしました。');
     } catch (_error) {
-      triggerFeedback('admin-url', 'コピーに失敗しました。');
+      triggerFeedback('admin-url', 'コピーに失敗しました。', true);
     }
   }, [documentId, triggerFeedback]);
 
@@ -351,7 +353,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       printDocumentAsPdf(window, title);
     } catch (error) {
       console.error('印刷に失敗。', error);
-      triggerFeedback('action', '印刷を開けませんでした。');
+      triggerFeedback('action', '印刷を開けませんでした。', true);
     }
   }, [title, triggerFeedback]);
 
@@ -391,7 +393,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
 
     const tokens = getDocumentTokens(documentId);
     if (!tokens?.editToken) {
-      triggerFeedback('claim', '編集用トークンが見つかりません。');
+      triggerFeedback('claim', '編集用トークンが見つかりません。', true);
       return;
     }
 
@@ -407,7 +409,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
     } catch (error) {
       const message =
         error instanceof Error ? error.message : '所有権の移譲に失敗しました。';
-      triggerFeedback('claim', message);
+      triggerFeedback('claim', message, true);
     } finally {
       setIsClaiming(false);
     }
@@ -423,7 +425,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
   const formattedCreatedDate = formatDate(createdAt);
 
   const isExpired = remainingText === '期限切れ';
-  /** 期限の表示に枠を付けるか。注意が要る状態 (期限切れと、残り 24 時間未満) だけに付ける。 */
+  /** 期限の表示に枠を付けるか。注意が要る状態 (期限切れと、残り 3 日以内) だけに付ける。 */
   const needsAttention = isExpired || isExpiringSoon(expiresAt);
   /**
    * 公開範囲の表示。`folder` が省かれた文書は、限定公開かパスコード保護のフォルダに属し、
@@ -508,17 +510,6 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
               },
             ]
           : []),
-        ...(hasManagementPermission
-          ? [
-              {
-                key: 'collab',
-                label: '同時編集',
-                description: '複数人で、同時に本文を編集',
-                icon: <PersonIcon className="size-4 text-fg-muted" />,
-                href: `/p/${documentId}/collab`,
-              },
-            ]
-          : []),
         ...(canRenew
           ? [
               {
@@ -527,6 +518,17 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
                 description: '今の時刻から有効期限を数え直す',
                 icon: <RenewIcon className="size-4 text-fg-muted" />,
                 onSelect: handleRenew,
+              },
+            ]
+          : []),
+        ...(hasManagementPermission
+          ? [
+              {
+                key: 'collab',
+                label: '同時編集',
+                description: '複数人で、同時に本文を編集',
+                icon: <PersonIcon className="size-4 text-fg-muted" />,
+                href: `/p/${documentId}/collab`,
               },
             ]
           : []),
@@ -597,6 +599,12 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
       ? 'アカウントに保存中...'
       : null;
   const statusMessage = feedbackMessage ?? progressMessage;
+  /** 通知の配色。失敗は赤、完了は緑、途中経過は本文の色にする。 */
+  const statusClass = !feedbackMessage
+    ? 'border-line-strong text-fg'
+    : isFeedbackError
+      ? 'border-danger/40 text-danger'
+      : 'border-line-strong text-success';
 
   return (
     <div className="relative z-10 flex flex-col print:hidden">
@@ -617,11 +625,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
           ) : (
             <span>{remainingText}</span>
           )}
-          {graceNote && (
-            <span className="text-danger" title={describeGracePeriod()}>
-              {graceNote}
-            </span>
-          )}
+          {graceNote && <span className="text-danger">{graceNote}</span>}
           {visibilityDisplay && (
             <span className="inline-flex items-center gap-1">
               <visibilityDisplay.Icon className="size-3.5" />
@@ -642,6 +646,11 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             <span title="アカウントに保存済みの文書">アカウント所有</span>
           )}
         </div>
+        {graceNote && (
+          <p className="text-xs text-fg-muted">
+            {describeGracePeriodSummary()}
+          </p>
+        )}
 
         <div className="flex w-full items-center gap-2 max-[375px]:gap-1">
           <button
@@ -650,7 +659,7 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
             className={buttonClass('primary')}
             title="URLをコピー (見出しや行の指定なし)"
           >
-            {feedbackTarget === 'url' ? (
+            {feedbackTarget === 'url' && !isFeedbackError ? (
               <CheckIcon className="size-4" />
             ) : (
               <LinkIcon className="size-4" />
@@ -711,7 +720,15 @@ export const DocumentActionBar: React.FC<DocumentActionBarProps> = ({
         className="pointer-events-none absolute top-full right-0 mt-2"
       >
         {statusMessage && (
-          <span className="block max-w-xs animate-fade-in rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-2 text-xs font-medium text-emerald-400 shadow-2xl">
+          <span
+            className={`flex max-w-xs animate-fade-in items-center gap-1.5 rounded-surface border bg-surface px-3 py-2 text-xs font-medium ${statusClass}`}
+          >
+            {feedbackMessage &&
+              (isFeedbackError ? (
+                <WarningSvg className="size-4 shrink-0" />
+              ) : (
+                <CheckIcon className="size-4 shrink-0" />
+              ))}
             {statusMessage}
           </span>
         )}

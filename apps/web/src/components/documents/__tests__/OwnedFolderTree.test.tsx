@@ -256,4 +256,21 @@ describe('自分のフォルダのツリー(`OwnedFolderTree`)', () => {
     expect(onToggle).toHaveBeenCalledWith('f1');
     expect(isHiddenWhenNarrow()).toBe(false);
   });
+
+  it('「再試行」の後は、取り直した最初の行へ、失敗が続けば「再試行」へフォーカスを移す。', async () => {
+    /** 「再試行」を押し、読み込み中を経て、結果の状態にする。 */
+    const retry = async (result: Partial<OwnedFolderTreeProps>) => {
+      button('再試行')?.focus();
+      await click(button('再試行'));
+      await render({ status: 'loading' });
+      await render(result);
+    };
+    await render({ status: 'error' });
+
+    await retry({ status: 'error' });
+    expect(document.activeElement).toBe(button('再試行'));
+
+    await retry({ rows: [row()], status: 'loaded' });
+    expect(document.activeElement).toBe(button('メモ'));
+  });
 });

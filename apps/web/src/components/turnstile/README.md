@@ -48,5 +48,6 @@ flowchart LR
 
 - スクリプトは `BaseLayout` の `includeTurnstile` で読み込むため、ウィジェットを置くページには指定が必要です
 - トークンは 1 回しか使えません
+- 欄は、利用者の操作が要る場合だけ出ます (`appearance: 'interaction-only'`)。操作を待っているかは `useTurnstileToken` の `needsInteraction` で分かります
 - サイトキーは、`siteKey` の指定、ビルド時の `PUBLIC_TURNSTILE_SITE_KEY`、公式のテスト用キーの順で決まります。どちらの指定も無いと、テスト用キーになります
 - テストは `__tests__/` にあります

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type FC } from 'react';
 import { formatDateTime } from '../../lib/format/dateTime';
 import type { DiffResult } from '../../lib/revisions/diff';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 import { RevisionDiffView } from '../revisions/RevisionDiffView';
 
 /** `UpdateConflictPanel` のプロパティ定義。 */
@@ -115,7 +116,7 @@ export const UpdateConflictPanel: FC<UpdateConflictPanelProps> = ({
         open
         className="rounded-lg border border-neutral-800 bg-neutral-950/60"
       >
-        <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-neutral-300">
+        <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-fg max-sm:py-3.5 pointer-coarse:py-3.5">
           最新の本文と自分の編集の差分
         </summary>
         <div className="max-h-96 overflow-auto p-2">
@@ -146,28 +147,28 @@ export const UpdateConflictPanel: FC<UpdateConflictPanelProps> = ({
         <button
           type="button"
           onClick={onApplyMerged}
-          className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover"
+          className={`${TOUCH_TARGET_CLASS} rounded-control bg-primary px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary-hover`}
         >
           統合した本文を編集欄へ取り込む
         </button>
         <button
           type="button"
           onClick={onKeepMine}
-          className="rounded-lg border border-neutral-700 px-3 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
+          className={`${TOUCH_TARGET_CLASS} rounded-control border border-line-strong px-3 py-2 text-xs font-medium text-fg transition-colors hover:bg-surface-strong`}
         >
           自分の本文で上書きする
         </button>
         <button
           type="button"
           onClick={onUseLatest}
-          className="rounded-lg border border-neutral-700 px-3 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
+          className={`${TOUCH_TARGET_CLASS} rounded-control border border-line-strong px-3 py-2 text-xs font-medium text-fg transition-colors hover:bg-surface-strong`}
         >
           最新の本文を採用する (自分の編集を破棄)
         </button>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg px-3 py-2 text-xs font-medium text-neutral-400 transition-colors hover:text-neutral-200"
+          className={`${TOUCH_TARGET_CLASS} rounded-control px-3 py-2 text-xs font-medium text-fg-muted transition-colors hover:text-fg`}
         >
           閉じる
         </button>

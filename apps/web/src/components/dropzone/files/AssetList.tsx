@@ -5,6 +5,10 @@ import type {
   ResolvedAsset,
 } from '../../../lib/markdown';
 import { formatFileSize } from '../../../lib/format/fileSize';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
+
+/** 行の中の小さなボタンのクラス。 */
+const ROW_BUTTON_CLASS = `rounded-control bg-surface-strong px-2 py-1 text-xs text-fg transition-colors not-disabled:hover:bg-line-strong disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS}`;
 
 /** `AssetList` と `AssetRow` に共通のプロパティ。 */
 export interface AssetActionProps {
@@ -73,12 +77,12 @@ export function AssetList({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
           添付アセット画像 ({assets.length}件)
         </span>
         {reconciliation && (
-          <span className="text-[11px] text-neutral-400">
+          <span className="text-xs text-fg-muted">
             解決済み: {reconciliation.totalResolvedCount}件 / 未参照:{' '}
             {reconciliation.unused.length}件
           </span>
@@ -171,7 +175,7 @@ function AssetRow({
           <p className="truncate font-mono text-neutral-200">
             {asset.relativePath}
           </p>
-          <div className="flex items-center gap-2 text-[11px] text-fg-subtle">
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-fg-subtle">
             <span>{formatFileSize(asset.file.size)}</span>
             {isResolved && (
               <span className="inline-flex items-center gap-1 text-emerald-400">
@@ -221,7 +225,7 @@ function AssetRow({
               }
             }}
             aria-label={`${asset.relativePath} の選択を取り消して候補を選び直す`}
-            className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className={ROW_BUTTON_CLASS}
           >
             候補を選び直す
           </button>
@@ -229,10 +233,11 @@ function AssetRow({
         {onRemoveAsset && (
           <button
             type="button"
+            data-remove-asset
             disabled={isPublishing}
             onClick={() => onRemoveAsset(asset.relativePath)}
             aria-label={`${asset.relativePath} を外す`}
-            className="rounded bg-neutral-800 px-2 py-1 text-[11px] text-neutral-300 transition-colors hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className={ROW_BUTTON_CLASS}
           >
             外す
           </button>

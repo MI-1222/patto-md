@@ -2,9 +2,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ResolvedAsset } from '../../../../lib/markdown';
 import { PublishForm, type PublishFormProps } from '../PublishForm';
 
-/** ボット検証の代役。成功と失敗を通知するボタンと、作り直しを数える目印を持つ。 */
+/** ボット検証の代役。成功、失敗、操作待ちを通知するボタンと、作り直しを数える目印を持つ。 */
 const turnstileMounts = vi.fn();
 vi.mock('../../../turnstile', async () => {
   const react = await import('react');
@@ -12,9 +13,11 @@ vi.mock('../../../turnstile', async () => {
     TurnstileWidget: ({
       onSuccess,
       onError,
+      onInteractiveChange,
     }: {
       onSuccess: (token: string) => void;
       onError?: () => void;
+      onInteractiveChange?: (isInteractive: boolean) => void;
     }) => {
       react.useEffect(() => {
         turnstileMounts();
@@ -26,6 +29,13 @@ vi.mock('../../../turnstile', async () => {
           </button>
           <button type="button" data-failure onClick={() => onError?.()}>
             失敗の代役
+          </button>
+          <button
+            type="button"
+            data-interactive
+            onClick={() => onInteractiveChange?.(true)}
+          >
+            操作待ちの代役
           </button>
         </div>
       );
@@ -115,7 +125,7 @@ describe('公開の画面の配置 (`PublishForm`)', () => {
 
   const publishButton = () =>
     Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.match(/公開|検証中|検証できません/),
+      button.textContent?.match(/公開|検証中|検証できません|検証の操作待ち/),
     )!;
 
   const click = (selector: string) =>
@@ -228,6 +238,105 @@ describe('公開の画面の配置 (`PublishForm`)', () => {
     expect(turnstileMounts).toHaveBeenCalledTimes(1);
   });
 
+  /** 検証の欄へ移るボタンを返す。 */
+  const findShortcut = () =>
+    Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === '検証の欄へ',
+    );
+
+  it('検証中は欄が出ないため移る操作を出さず、操作待ちになったら、操作を求めて欄へ移れるようにする。', async () => {
+    isWide = false;
+    await render();
+    const live = container.querySelector('[aria-live]')!;
+    expect(live.textContent).toBe('ボット検証を行っています...');
+    expect(findShortcut()).toBeUndefined();
+
+    await click('[data-interactive]');
+
+    expect(live.textContent).toContain(
+      '上の欄でボット検証を完了してください。',
+    );
+    expect(publishButton().textContent).toBe('検証の操作待ち');
+    expect(findShortcut()).toBeDefined();
+
+    await click('[data-success]');
+    expect(findShortcut()).toBeUndefined();
+    expect(publishButton().disabled).toBe(false);
+  });
+
+  it('1 列では、今の公開範囲と有効期限を公開ボタンの近くに添え、設定の変更に合わせる。', async () => {
+    await render();
+    expect(container.querySelector('#publish-settings-summary')).toBeNull();
+
+    await act(async () => {
+      isWide = false;
+      listeners.forEach((listener) => listener());
+    });
+    const summary = () =>
+      container.querySelector('[data-publish-bar] #publish-settings-summary');
+    expect(summary()?.textContent).toBe('公開範囲: 全体公開、有効期限: 7日間');
+    expect(publishButton().getAttribute('aria-describedby')).toBe(
+      summary()?.id,
+    );
+
+    for (const [selector, value] of [
+      ['#visibility-select', 'unlisted'],
+      ['#expiration-select', '1day'],
+    ]) {
+      await act(async () => {
+        const select = container.querySelector<HTMLSelectElement>(selector)!;
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
+    expect(summary()?.textContent).toBe('公開範囲: 限定公開、有効期限: 24時間');
+  });
+
+  it('公開できるときの文は、画像の有無に合わせる。', async () => {
+    await render();
+    await click('[data-success]');
+    const live = container.querySelector('[aria-live]')!;
+    expect(live.textContent).toBe('公開できます。');
+
+    await render({
+      reconciliation: {
+        resolved: new Map([['a.png', {} as ResolvedAsset]]),
+        missing: [],
+        unused: [],
+        isComplete: true,
+        totalResolvedCount: 1,
+        totalRefsCount: 1,
+      },
+    });
+    expect(live.textContent).toBe('画像はすべて見つかりました。公開できます。');
+  });
+
+  it('公開先のフォルダが限られる場合は、投稿先の欄の見出しで必須と示す。', async () => {
+    await render();
+    const heading = () =>
+      container.querySelector('[data-destination]')!.closest('details')!
+        .firstElementChild!.textContent;
+    expect(heading()).toBe('投稿先とタグ (任意)');
+
+    await render({ isDestinationRequired: true });
+    expect(heading()).toBe('投稿先 (必須) とタグ');
+  });
+
+  it('公開に失敗したら、失敗の理由へフォーカスを移す。', async () => {
+    await render();
+    await click('[data-success]');
+    publishButton().focus();
+    await render({ isPublishing: true });
+
+    // 送った検証の結果は使い切るため、失敗の後も公開ボタンは無効のままになる。
+    await click('[data-failure]');
+    await render({ publishErrorMessage: '保存に失敗しました。' });
+
+    const alert = container.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('保存に失敗しました。');
+    expect(document.activeElement).toBe(alert);
+  });
+
   it('1 列では、検証の失敗の理由から、検証の欄へ移れる。', async () => {
     isWide = false;
     await render();
@@ -235,11 +344,8 @@ describe('公開の画面の配置 (`PublishForm`)', () => {
     expect(container.querySelector('[aria-live]')?.textContent).toContain(
       'ボット検証に失敗しました。',
     );
-    const shortcut = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === '検証の欄へ',
-    )!;
 
-    await act(async () => shortcut.click());
+    await act(async () => findShortcut()!.click());
 
     expect(document.activeElement?.getAttribute('aria-label')).toBe(
       'ボット検証',
@@ -289,7 +395,7 @@ describe('公開の画面の配置 (`PublishForm`)', () => {
     await render({ isResolving: true });
 
     expect(container.querySelector('[aria-live]')?.textContent).not.toContain(
-      '公開可能です',
+      '公開できます。',
     );
     expect(publishButton().disabled).toBe(true);
   });

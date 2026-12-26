@@ -6,6 +6,7 @@
 
 import { buildFolderPath } from '../../lib/folders/folderView';
 import { FolderIcon, CloseSvg } from '../svg';
+import { compactButtonClass } from './classes';
 
 /** `FolderScopeBar` の `props`。 */
 export interface FolderScopeBarProps {
@@ -32,13 +33,13 @@ export function FolderScopeBar({
 }: FolderScopeBarProps) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="inline-flex items-center gap-1 rounded-lg border border-blue-500/50 bg-blue-500/10 py-1 pr-1 pl-2.5 text-blue-300">
-        <span>フォルダ: {title}</span>
+      <span className="inline-flex min-w-0 items-center gap-1 rounded-control border border-accent/40 bg-accent/10 py-1 pr-1 pl-2.5 text-accent max-sm:py-0 pointer-coarse:py-0">
+        <span className="min-w-0 wrap-anywhere">フォルダ: {title}</span>
         <button
           type="button"
           onClick={() => onChange({ folder: '', descendants: false })}
           aria-label="フォルダの絞り込みを解除"
-          className="-my-0.5 rounded p-1 text-blue-300/80 hover:text-blue-100"
+          className="-my-0.5 inline-flex shrink-0 items-center justify-center rounded-sm p-1 outline-focus hover:text-fg focus-visible:outline-2 max-sm:my-0 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:my-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         >
           <CloseSvg className="size-3" />
         </button>
@@ -53,19 +54,15 @@ export function FolderScopeBar({
         }
         disabled={disabled}
         aria-pressed={scope.descendants}
-        className={`inline-flex items-center rounded-lg border px-2.5 py-1 transition-colors disabled:cursor-wait ${
-          scope.descendants
-            ? 'border-blue-500/50 bg-blue-500/10 text-blue-300'
-            : 'border-neutral-800 bg-neutral-900/60 text-neutral-400 hover:text-neutral-200'
-        }`}
+        className={compactButtonClass(scope.descendants ? 'accent' : 'muted')}
       >
         下の階層も含める
       </button>
       <a
         href={buildFolderPath(scope.folder)}
-        className="ml-auto inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2.5 py-1 text-neutral-300 transition-colors hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:outline-none"
+        className={`ml-auto ${compactButtonClass('muted')}`}
       >
-        <FolderIcon className="size-3.5 text-neutral-500" />
+        <FolderIcon className="size-3.5" />
         フォルダのページを開く
       </a>
     </div>

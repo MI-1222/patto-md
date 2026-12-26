@@ -1,6 +1,6 @@
 # lib/editor
 
-編集画面 (`components/editor`) の、画面の部品に依存しない処理です。保存と認可の状態遷移と、画像を足すときのファイル名と記法の組み立てを置きます。
+編集画面 (`components/editor`) の、画面の部品に依存しない処理です。保存と認可の状態遷移、画像を足すときのファイル名と記法の組み立て、本文の入力欄の位置の操作を置きます。
 
 ## ファイル
 
@@ -10,6 +10,7 @@
 | `editAuthorizationState.ts` | 編集の認可の状態遷移 (トークン、所有者の照会、手動入力) |
 | `uniqueFileNames.ts`        | 足す画像の名前が重ならないようにする改名                |
 | `imageMarkdown.ts`          | 本文に挿入する画像の記法の組み立て                      |
+| `textareaPosition.ts`       | 最初の衝突の印の検索と、入力欄の指定の位置の表示        |
 
 ## 関係図
 
@@ -23,6 +24,7 @@ flowchart LR
   Auth["editAuthorizationState.ts"]
   Names["uniqueFileNames.ts"]
   Image["imageMarkdown.ts"]
+  Position["textareaPosition.ts"]
   Markdown["lib/markdown"]
   Shared["@patto-md/shared/markdown"]
 
@@ -30,13 +32,14 @@ flowchart LR
   EditorUi --> Auth
   EditorUi --> Names
   EditorUi --> Image
+  EditorUi --> Position
   CollabUi --> Image
   Image --> Markdown
   Names --> Shared
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Save,Auth,Names,Image own
+  class Save,Auth,Names,Image,Position own
   class EditorUi,CollabUi,Markdown,Shared ext
 ```
 

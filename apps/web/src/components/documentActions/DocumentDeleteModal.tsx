@@ -2,6 +2,7 @@ import { useCallback, type FC } from 'react';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { deleteDocument } from '../../lib/api/documentAdmin';
 import { DocumentActionModal } from './DocumentActionModal';
+import { SubmitFailure } from './SubmitFailure';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 
 /** 削除の対象の文書。 */
@@ -65,14 +66,10 @@ export const DocumentDeleteModal: FC<DocumentDeleteModalProps> = ({
       busyLabel="削除しています..."
       initialFocusSelector="[data-cancel]"
     >
-      <p className="text-sm text-neutral-300">
+      <p className="text-sm text-fg">
         この文書を削除します。以降は閲覧も更新もできなくなり、元に戻せません。
       </p>
-      {submitError !== null && (
-        <p role="alert" className="text-sm text-red-400">
-          {submitError}
-        </p>
-      )}
+      {submitError !== null && <SubmitFailure message={submitError} />}
     </DocumentActionModal>
   );
 };

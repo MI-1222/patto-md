@@ -1,4 +1,5 @@
-import { useEffect, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
+import { compactButtonClass } from '../classes';
 import type { BulkRunFailure, BulkRunTarget } from './useBulkRun';
 
 /** 一括の処理の状況の表示の `props` 定義。 */
@@ -32,7 +33,7 @@ const RateLimitWaitNotice: FC<{
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-amber-300">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-warning">
       {/* 秒数は毎秒変わるため、読み上げの対象から外し、文言だけを伝える。 */}
       <p role="status">
         実行回数の上限に達したため、少し待ってから続けます。
@@ -42,7 +43,7 @@ const RateLimitWaitNotice: FC<{
         <button
           type="button"
           onClick={onCancel}
-          className="rounded border border-neutral-600 px-2 py-0.5 text-neutral-200 hover:bg-neutral-800"
+          className={compactButtonClass('default')}
         >
           中止する
         </button>
@@ -79,7 +80,7 @@ export const BulkPaceNotice: FC<BulkPaceNoticeProps> = ({
     ((Math.ceil(count / limit) - 1) * windowSeconds) / 60,
   );
   return (
-    <p className="text-xs text-neutral-400">
+    <p className="text-xs text-fg-muted">
       {operation}は 1 分に {limit} 件までのため、{count}{' '}
       件では途中で待ち時間が入ります (目安は約 {waitMinutes}{' '}
       分)。待ち時間は自動で進み、途中で中止もできます。
@@ -93,7 +94,9 @@ const MAX_LISTED_FAILURES = 10;
 /**
  * 一括の処理の状況 (進捗、失敗した文書の一覧) を表示する。
  *
- * 進捗は `role="status"`、失敗は `role="alert"` で伝える。失敗が一部だけの場合は、成功した件数も示し、
+ * 進捗は `role="status"`、失敗は `role="alert"` で伝える。処理が終わって失敗が残ると、
+ * 失敗の表示へフォーカスを移す (処理中は、押したボタンも入力欄も無効になるため)。
+ *失敗が一部だけの場合は、成功した件数も示し、
  * 失敗した分だけを再試行できることを案内する。
  */
 export const BulkRunStatus: FC<BulkRunStatusProps> = ({
@@ -102,38 +105,48 @@ export const BulkRunStatus: FC<BulkRunStatusProps> = ({
   succeededCount,
   rateLimitWait = null,
   onCancel,
-}) => (
-  <>
-    {rateLimitWait !== null && (
-      <RateLimitWaitNotice wait={rateLimitWait} onCancel={onCancel} />
-    )}
-    {progress !== null && (
-      <p role="status" className="text-xs text-neutral-400">
-        {progress.completed} / {progress.total} 件を処理しました。
-      </p>
-    )}
-    {failures.length > 0 && (
-      <div role="alert" className="space-y-1.5 text-sm text-red-400">
-        <p>
-          {failures.length} 件に失敗しました。
-          {succeededCount > 0
-            ? `(${succeededCount} 件は完了済みです。失敗した分だけを再試行できます。)`
-            : ''}
+}) => {
+  const failureRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failures.length > 0) failureRef.current?.focus();
+  }, [failures]);
+
+  return (
+    <>
+      {rateLimitWait !== null && (
+        <RateLimitWaitNotice wait={rateLimitWait} onCancel={onCancel} />
+      )}
+      {progress !== null && (
+        <p role="status" className="text-xs text-fg-muted">
+          {progress.completed} / {progress.total} 件を処理しました。
         </p>
-        <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
-          {failures.slice(0, MAX_LISTED_FAILURES).map((failure) => (
-            <li key={failure.target.id}>
-              <span className="font-medium text-red-300">
-                「{failure.target.title}」
-              </span>
-              {failure.error}
-            </li>
-          ))}
-          {failures.length > MAX_LISTED_FAILURES && (
-            <li>ほか {failures.length - MAX_LISTED_FAILURES} 件</li>
-          )}
-        </ul>
-      </div>
-    )}
-  </>
-);
+      )}
+      {failures.length > 0 && (
+        <div
+          ref={failureRef}
+          role="alert"
+          tabIndex={-1}
+          className="space-y-1.5 text-sm text-danger outline-none"
+        >
+          <p>
+            {failures.length} 件に失敗しました。
+            {succeededCount > 0
+              ? `(${succeededCount} 件は完了済みです。失敗した分だけを再試行できます。)`
+              : ''}
+          </p>
+          <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
+            {failures.slice(0, MAX_LISTED_FAILURES).map((failure) => (
+              <li key={failure.target.id}>
+                <span className="font-medium">「{failure.target.title}」</span>
+                {failure.error}
+              </li>
+            ))}
+            {failures.length > MAX_LISTED_FAILURES && (
+              <li>ほか {failures.length - MAX_LISTED_FAILURES} 件</li>
+            )}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+};

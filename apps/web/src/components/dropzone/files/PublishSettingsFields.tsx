@@ -8,23 +8,79 @@ import {
 import { EyeIcon, EyeSlashIcon, LockIcon } from '../../svg/ActionIcons';
 
 /** 有効期限プリセットの選択肢定義。 */
-const EXPIRATION_OPTIONS: { value: ExpirationPreset; label: string }[] = [
+const EXPIRATION_OPTIONS: {
+  value: ExpirationPreset;
+  label: string;
+  /** 要約に使う短い名前。省くと `label` を使う。 */
+  shortLabel?: string;
+}[] = [
   { value: '1day', label: '24時間' },
-  { value: '7days', label: '7日間 (推奨)' },
+  { value: '7days', label: '7日間 (推奨)', shortLabel: '7日間' },
   { value: '30days', label: '30日間' },
   { value: 'never', label: '無期限' },
 ];
 
 /** 公開範囲の選択肢定義。 */
-const VISIBILITY_OPTIONS: { value: DocumentVisibility; label: string }[] = [
+const VISIBILITY_OPTIONS: {
+  value: DocumentVisibility;
+  label: string;
+  /** 要約に使う短い名前。省くと `label` を使う。 */
+  shortLabel?: string;
+}[] = [
   { value: 'public', label: '全体公開' },
-  { value: 'unlisted', label: '限定公開 (URLを知る人のみ)' },
+  {
+    value: 'unlisted',
+    label: '限定公開 (URLを知る人のみ)',
+    shortLabel: '限定公開',
+  },
   { value: 'protected', label: 'パスコード保護' },
 ];
 
 /** 選択と入力の欄の共通のクラス。狭い画面とタッチ端末では、押せる高さを 44px にする。 */
 const FIELD_CLASS =
   'min-h-11 w-full min-w-0 rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-fg focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9 pointer-coarse:min-h-11';
+
+/** 選択肢の一覧から、選んだ値の短い名前を引く。 */
+function findShortLabel<T extends string>(
+  options: readonly { value: T; label: string; shortLabel?: string }[],
+  value: T,
+): string {
+  const option = options.find((candidate) => candidate.value === value);
+  return option?.shortLabel ?? option?.label ?? value;
+}
+
+/**
+ * 今の公開範囲と有効期限を示す 1 行の文。
+ * 設定の欄が画面の外にある 1 列の配置で、公開ボタンの近くに添え、意図しない公開範囲に気付かせる。
+ *
+ * @param props - コンポーネントのプロパティ。
+ * @param props.id - 要素の `id`。公開ボタンの説明として参照する。
+ * @param props.visibility - 公開範囲。
+ * @param props.expiration - 有効期限。
+ * @returns 要約の文。
+ */
+export function PublishSettingsSummary({
+  id,
+  visibility,
+  expiration,
+}: {
+  id: string;
+  visibility: DocumentVisibility;
+  expiration: ExpirationPreset;
+}) {
+  return (
+    <p id={id} className="text-xs text-fg-muted">
+      公開範囲:{' '}
+      <span className="font-semibold text-fg">
+        {findShortLabel(VISIBILITY_OPTIONS, visibility)}
+      </span>
+      、有効期限:{' '}
+      <span className="font-semibold text-fg">
+        {findShortLabel(EXPIRATION_OPTIONS, expiration)}
+      </span>
+    </p>
+  );
+}
 
 /** `PublishSettingsFields` のプロパティ。 */
 export interface PublishSettingsFieldsProps {
@@ -102,7 +158,7 @@ export function PublishSettingsFields({
               placeholder={`${MIN_PASSCODE_LENGTH}〜${MAX_PASSCODE_LENGTH}文字`}
               disabled={disabled}
               maxLength={MAX_PASSCODE_LENGTH}
-              className={`${FIELD_CLASS} px-8 placeholder:text-fg-subtle`}
+              className={`${FIELD_CLASS} px-8 placeholder:text-fg-subtle max-sm:pr-11 pointer-coarse:pr-11`}
             />
             <button
               type="button"
@@ -110,7 +166,7 @@ export function PublishSettingsFields({
               aria-label={
                 showPasscode ? 'パスコードを隠す' : 'パスコードを表示'
               }
-              className="absolute right-1 rounded-sm p-1 hover:text-fg"
+              className="absolute right-1 inline-flex items-center justify-center rounded-sm p-1 hover:text-fg max-sm:right-0 max-sm:size-11 pointer-coarse:right-0 pointer-coarse:size-11"
             >
               {showPasscode ? (
                 <EyeSlashIcon className="size-3.5" />

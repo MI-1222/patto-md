@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react';
+import { lockBackgroundScroll } from './scrollLock';
 
 /** Tab キーで止まる要素を探すセレクタ。 */
 const TABBABLE_SELECTOR =
@@ -153,7 +154,7 @@ export function makeBackgroundInert(root: HTMLElement): () => void {
  * 開いている間のモーダルのフォーカスを管理する。
  *
  * - 開いた時点の、フォーカスの戻し先を覚える (`resolveReturnFocusTarget`)。
- * - 背景を不活性にし、Tab キーの移動をモーダルの中に閉じ込める。
+ * - 背景を不活性にしてスクロールを止め、Tab キーの移動をモーダルの中に閉じ込める。
  * - 閉じたら、背景を元に戻し、覚えた要素へフォーカスを戻す。
  *
  * 開いたときの最初のフォーカスの移動は、呼び出し側が行う。このフックより後に、その処理の `useEffect` を置くこと。
@@ -167,11 +168,13 @@ export function useModalFocus(rootRef: RefObject<HTMLElement | null>): void {
     if (!root) return;
     const returnTarget = resolveReturnFocusTarget();
     const restoreBackground = makeBackgroundInert(root);
+    const unlockScroll = lockBackgroundScroll();
     const handleKeyDown = (event: KeyboardEvent) => trapTabKey(event, root);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       restoreBackground();
+      unlockScroll();
       if (returnTarget?.isConnected) {
         returnTarget.focus();
       }

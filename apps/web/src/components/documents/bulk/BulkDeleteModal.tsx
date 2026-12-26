@@ -87,12 +87,13 @@ export const BulkDeleteModal: FC<BulkDeleteModalProps> = ({
           : `${documents.length} 件を削除する`
       }
       busyLabel="削除しています..."
+      cancelLabel={bulk.succeededCount > 0 ? '閉じる' : undefined}
       initialFocusSelector="[data-cancel]"
     >
-      <p className="text-sm text-neutral-300">
+      <p className="text-sm text-fg">
         選んだ文書を削除します。以降は閲覧も更新もできなくなり、元に戻せません。
       </p>
-      <ul className="space-y-0.5 text-xs text-neutral-400">
+      <ul className="space-y-0.5 text-xs text-fg-muted">
         {listed.map((target) => (
           <li key={target.id} className="truncate">
             「{target.title}」

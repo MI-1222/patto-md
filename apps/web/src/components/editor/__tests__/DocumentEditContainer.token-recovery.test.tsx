@@ -489,6 +489,32 @@ describe('DocumentEditContainer 無効なトークンからの復旧', () => {
       '入力されたトークンは、この文書では無効です。',
     );
     expect(input!.getAttribute('aria-invalid')).toBe('true');
+    // 直してもう一度適用できるように、入力欄へ戻す。
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('入力欄でEnterを押してもトークンを適用し、編集画面では本文の入力欄へフォーカスを移す。', async () => {
+    await renderContainer(publicDocument);
+    const input = container.querySelector<HTMLInputElement>(
+      '#manual-token-input',
+    )!;
+    input.focus();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, EDIT_TOKEN);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // Enterは、フォームの送信として届く。
+    await act(async () => {
+      input.form!.requestSubmit();
+    });
+
+    const textarea = container.querySelector('#markdown-editor-textarea');
+    expect(textarea).not.toBeNull();
+    expect(document.activeElement).toBe(textarea);
   });
 
   it('保存が別の理由の403で失敗した場合も、有効なトークンを破棄せず、編集画面でエラーを表示する。', async () => {

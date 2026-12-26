@@ -11,7 +11,7 @@ export interface FolderFieldErrorProps {
  */
 export const FolderFieldError: FC<FolderFieldErrorProps> = ({ message }) =>
   message ? (
-    <p role="alert" className="mt-1 text-xs text-red-400">
+    <p role="alert" className="mt-1 text-xs text-danger">
       {message}
     </p>
   ) : null;

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import { ApiError, fetchDocument, getApiBaseUrl } from '../../lib/api/client';
 import { getErrorMessage } from '../../lib/api/errors';
 import { fetchRevision, fetchRevisionList } from '../../lib/api/revisions';
 import { formatShortDateTime } from '../../lib/format/dateTime';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { useMediaQuery } from '../../lib/ui/useMediaQuery';
 import { DiffTooLargeError, type DiffResult } from '../../lib/revisions/diff';
 import {
@@ -24,6 +26,8 @@ import {
   WORKER_TIMEOUT_MS,
 } from '../../lib/revisions/diffClient';
 import { HistoryIcon, HistoryOffIcon } from '../svg/ActionIcons';
+import { Button } from '../ui/Button';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 import { RevisionDiffView, type DiffViewMode } from './RevisionDiffView';
 
 /** Split を使える画面の幅 (ピクセル)。これより狭い画面では、Unified に固定する。 */
@@ -88,6 +92,20 @@ function textErrorMessageOf(version: Version, error: unknown): string {
     : `${subject}の本文の取得に失敗しました。`;
 }
 
+/**
+ * 差分の表示形式を選ぶボタンのクラスを返す。
+ *
+ * @param isSelected - 選択中か。
+ * @returns クラス名。
+ */
+function modeButtonClass(isSelected: boolean): string {
+  return `px-2.5 py-1 outline-focus focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:text-fg-subtle max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS} ${
+    isSelected
+      ? 'bg-accent/15 text-accent'
+      : 'bg-surface text-fg not-disabled:hover:bg-surface-strong'
+  }`;
+}
+
 /** 履歴の一覧の取得の状態。 */
 type ListState =
   | { status: 'loading' }
@@ -126,8 +144,26 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
   const [mode, setMode] = useState<DiffViewMode>('unified');
   /** 失敗した一覧の取得をやり直すための通し番号。 */
   const [listRetryCount, setListRetryCount] = useState(0);
+  /** 「再試行」のボタン。一覧と本文の、どちらかの取得に失敗した場合だけ出る。 */
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  /** 版の一覧か、版が無い旨の案内。取得に成功した後のフォーカスの移動先にする。 */
+  const listRef = useRef<HTMLElement | null>(null);
+  const setListElement = useCallback((element: HTMLElement | null) => {
+    listRef.current = element;
+  }, []);
+  /** 本文の取得の「再試行」を押し、結果を待っているか。 */
+  const isRetryingTextRef = useRef(false);
+  const requestFocus = useFocusRequest();
+  /** 2 列を選べない理由の `id`。ボタンの `aria-describedby` から参照する。 */
+  const splitReasonId = useId();
   const canSplit = useMediaQuery(SPLIT_QUERY);
   const effectiveMode: DiffViewMode = canSplit ? mode : 'unified';
+
+  /** 「再試行」の結果を出した後に、成功なら版の一覧、失敗なら「再試行」へフォーカスを移す。 */
+  const focusRetryResult = useCallback(
+    () => requestFocus(() => retryButtonRef.current ?? listRef.current),
+    [requestFocus],
+  );
 
   useEffect(() => {
     let isCancelled = false;
@@ -144,11 +180,15 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
           status: 'error',
           message: getErrorMessage(error, '履歴の取得に失敗しました。'),
         });
+      })
+      .finally(() => {
+        // 最初の取得では、選んだタブのフォーカスを動かさない。
+        if (!isCancelled && listRetryCount > 0) focusRetryResult();
       });
     return () => {
       isCancelled = true;
     };
-  }, [documentId, listRetryCount]);
+  }, [documentId, listRetryCount, focusRetryResult]);
 
   /** 比較に必要な本文のうち、取得しておらず、失敗してもいないもの。 */
   const missing = useMemo(() => {
@@ -175,9 +215,16 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
             [key]: textErrorMessageOf(version, error),
           })),
         )
-        .finally(() => inFlightRef.current.delete(key));
+        .finally(() => {
+          inFlightRef.current.delete(key);
+          // 2 つの本文を取り直す場合は、両方の結果が出てから移す。
+          if (isRetryingTextRef.current && inFlightRef.current.size === 0) {
+            isRetryingTextRef.current = false;
+            focusRetryResult();
+          }
+        });
     }
-  }, [missing, documentId]);
+  }, [missing, documentId, focusRetryResult]);
 
   /** 比較する 2 つの版の本文。どちらかが未取得なら `undefined`。 */
   const oldText = base === null ? undefined : texts[String(base)];
@@ -252,13 +299,15 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
     [],
   );
   /** 選択中の版の取得の失敗を消し、本文の取得をやり直す。 */
-  const retryText = () =>
+  const retryText = () => {
+    isRetryingTextRef.current = true;
     setTextErrors((current) => {
       const next = { ...current };
       delete next[String(base)];
       delete next[String(target)];
       return next;
     });
+  };
 
   if (list.status === 'loading') {
     return (
@@ -273,16 +322,12 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
   if (list.status === 'error') {
     return (
       <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {list.message}
         </p>
-        <button
-          type="button"
-          onClick={retryList}
-          className="rounded-md border border-neutral-700 bg-neutral-800/80 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-700"
-        >
+        <Button ref={retryButtonRef} variant="secondary" onClick={retryList}>
           再試行
-        </button>
+        </Button>
       </div>
     );
   }
@@ -290,32 +335,36 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
   const { enabled, items } = list.data;
   if (!enabled) {
     return (
-      <div className="flex flex-col items-center gap-3 px-6 py-12 text-center text-neutral-400">
+      <div
+        ref={setListElement}
+        tabIndex={-1}
+        className="flex flex-col items-center gap-3 px-6 py-12 text-center text-fg-muted outline-none"
+      >
         <HistoryOffIcon className="size-10 text-neutral-500" />
-        <p className="text-sm font-semibold text-neutral-200">
+        <p className="text-sm font-semibold text-fg">
           この文書は、履歴を保存していません。
         </p>
         <p className="text-xs">
           更新で置き換えられた版は残らないため、差分を表示できません。
         </p>
         {canEdit && (
-          <button
-            type="button"
-            onClick={onRequestEnable}
-            className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/20"
-          >
+          <Button variant="secondary" onClick={onRequestEnable}>
             <HistoryIcon className="size-4" />
             履歴の保存を有効にする
-          </button>
+          </Button>
         )}
       </div>
     );
   }
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 px-6 py-12 text-center text-neutral-400">
+      <div
+        ref={setListElement}
+        tabIndex={-1}
+        className="flex flex-col items-center gap-3 px-6 py-12 text-center text-fg-muted outline-none"
+      >
         <HistoryIcon className="size-10 text-neutral-500" />
-        <p className="text-sm font-semibold text-neutral-200">
+        <p className="text-sm font-semibold text-fg">
           履歴を保存しています。まだ更新されていません。
         </p>
         <p className="text-xs">
@@ -328,8 +377,8 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
   const stats = diff?.result?.stats;
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-neutral-800 px-4 py-2.5 sm:px-6">
-        <label className="inline-flex items-center gap-2 text-xs text-neutral-400">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2.5 sm:px-6">
+        <label className="inline-flex items-center gap-2 text-xs text-fg-muted">
           比較先
           <select
             value={String(target)}
@@ -340,7 +389,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
                   : Number(event.target.value),
               )
             }
-            className="rounded-md border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-neutral-200 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            className={`rounded-control border border-line-strong bg-surface px-2 py-1 text-xs text-fg outline-focus focus-visible:outline-2 focus-visible:outline-offset-2 ${TOUCH_TARGET_CLASS}`}
           >
             <option value={CURRENT}>現在の版</option>
             {items.map((item) => (
@@ -370,13 +419,13 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
         <div
           role="group"
           aria-label="差分の表示形式"
-          className="inline-flex overflow-hidden rounded-md border border-neutral-700 text-xs"
+          className="inline-flex overflow-hidden rounded-control border border-line-strong text-xs"
         >
           <button
             type="button"
             aria-pressed={effectiveMode === 'unified'}
             onClick={() => setMode('unified')}
-            className={`px-2.5 py-1 ${effectiveMode === 'unified' ? 'bg-blue-500/15 text-blue-300' : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'}`}
+            className={modeButtonClass(effectiveMode === 'unified')}
           >
             1 列
           </button>
@@ -384,18 +433,28 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
             type="button"
             aria-pressed={effectiveMode === 'split'}
             disabled={!canSplit}
-            title={canSplit ? undefined : '幅が狭いため、2 列は使えません。'}
+            aria-describedby={canSplit ? undefined : splitReasonId}
             onClick={() => setMode('split')}
-            className={`px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40 ${effectiveMode === 'split' ? 'bg-blue-500/15 text-blue-300' : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'}`}
+            className={modeButtonClass(effectiveMode === 'split')}
           >
             2 列
           </button>
         </div>
+        {!canSplit && (
+          <p
+            id={splitReasonId}
+            className="basis-full text-right text-xs text-fg-subtle"
+          >
+            画面の幅が狭いため、2 列は選べません。
+          </p>
+        )}
       </div>
 
       <ul
+        ref={setListElement}
+        tabIndex={-1}
         aria-label="比較元の版"
-        className="max-h-44 overflow-y-auto border-b border-neutral-800"
+        className="max-h-44 overflow-y-auto border-b border-line outline-none"
       >
         {items.map((item) => (
           <RevisionRow
@@ -409,16 +468,12 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
 
       {textError !== null ? (
         <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-          <p role="alert" className="text-sm text-red-400">
+          <p role="alert" className="text-sm text-danger">
             {textError}
           </p>
-          <button
-            type="button"
-            onClick={retryText}
-            className="rounded-md border border-neutral-700 bg-neutral-800/80 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-700"
-          >
+          <Button ref={retryButtonRef} variant="secondary" onClick={retryText}>
             再試行
-          </button>
+          </Button>
         </div>
       ) : diff === null ? (
         <p
@@ -428,16 +483,13 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
           {isComputing ? '差分を計算中…' : '版の本文を取得中…'}
         </p>
       ) : diff.error !== null ? (
-        <p
-          role="alert"
-          className="px-6 py-10 text-center text-sm text-amber-300"
-        >
+        <p role="alert" className="px-6 py-10 text-center text-sm text-danger">
           {diff.error}
         </p>
       ) : diff.result.stats.added + diff.result.stats.removed === 0 ? (
         <p
           role="status"
-          className="px-6 py-10 text-center text-sm text-neutral-400"
+          className="px-6 py-10 text-center text-sm text-fg-muted"
         >
           {base === target
             ? '同じ版を選んでいます。'
@@ -454,7 +506,7 @@ const RevisionHistoryPanelBody: FC<RevisionHistoryPanelProps> = ({
           />
         </div>
       )}
-      <p className="px-4 py-3 text-[11px] text-fg-subtle sm:px-6">
+      <p className="px-4 py-3 text-xs text-fg-subtle sm:px-6">
         本文中の画像は、更新した時点のURLのまま表示します。差分は文字列だけを比べます。
       </p>
     </div>
@@ -472,19 +524,17 @@ const RevisionRow: FC<{
       type="button"
       onClick={onSelect}
       aria-pressed={isSelected}
-      className={`flex w-full items-center gap-3 border-b border-neutral-800/70 px-4 py-2 text-left text-xs last:border-b-0 hover:bg-neutral-800/60 sm:px-6 ${isSelected ? 'bg-blue-500/10' : ''}`}
+      className={`flex w-full items-center gap-3 border-b border-line px-4 py-2 text-left text-xs outline-focus last:border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 sm:px-6 ${TOUCH_TARGET_CLASS} ${isSelected ? 'bg-accent/10' : 'hover:bg-surface'}`}
     >
       <span className="min-w-9 font-mono text-fg-subtle">
         版 {item.revisionNumber}
       </span>
-      <span className="min-w-0 flex-1 truncate text-neutral-200">
-        {item.title}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-fg">{item.title}</span>
       <span className="hidden text-fg-subtle sm:inline">
         {formatShortDateTime(item.createdAt)} に置き換え
       </span>
       <span
-        className="rounded-full border border-neutral-700 px-2 py-0.5 text-[11px] text-neutral-400"
+        className="shrink-0 rounded-sm border border-line-strong px-2 py-0.5 text-xs text-fg-muted"
         title="この版を置き換えた更新の、実行者と経路"
       >
         {item.createdByKind === 'user' ? '利用者' : 'トークン'} /{' '}

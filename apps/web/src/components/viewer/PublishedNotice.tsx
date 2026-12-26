@@ -11,6 +11,7 @@ import {
 } from '../../lib/ui/elementIds';
 import { getDocumentTokens } from '../../lib/storage';
 import { buildAdminUrl, buildShareUrl } from '../../lib/viewer/documentUrls';
+import { WarningSvg } from '../svg';
 import { Button } from '../ui/Button';
 import { useActionFeedback } from './useActionFeedback';
 
@@ -52,7 +53,7 @@ export function PublishedNotice({
       feedback.notify(target, message);
     } catch (error) {
       console.error('コピーに失敗。', error);
-      feedback.notify(target, 'コピーに失敗しました。');
+      feedback.notify(target, 'コピーに失敗しました。', true);
     }
   };
 
@@ -123,7 +124,13 @@ export function PublishedNotice({
               {isAnonymous && 'ブラウザのデータを消すと失われます。'}
             </p>
           )}
-          <p role="status" className="text-xs text-fg-muted">
+          <p
+            role="status"
+            className={`flex items-center gap-1.5 text-xs ${feedback.isError ? 'text-danger' : 'text-fg-muted'}`}
+          >
+            {feedback.isError && feedback.message && (
+              <WarningSvg className="size-3.5 shrink-0" />
+            )}
             {feedback.message}
           </p>
         </section>

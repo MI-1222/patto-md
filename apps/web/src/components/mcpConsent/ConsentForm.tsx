@@ -45,6 +45,10 @@ export interface ConsentFormProps {
   submitting: boolean;
   /** 送信の失敗の文言。無ければ `null`。 */
   errorMessage: string | null;
+  /** 見出しの要素。操作の後に、フォーカスを移すために使う。 */
+  titleRef: React.Ref<HTMLHeadingElement>;
+  /** 送信の失敗の理由の要素。失敗の後に、フォーカスを移すために使う。 */
+  errorRef: React.Ref<HTMLParagraphElement>;
   /** 許可か拒否を押した場合に呼ぶ。拒否の権限は空にする。 */
   onDecide: (decision: 'allow' | 'deny', scopes: TokenScope[]) => void;
 }
@@ -64,6 +68,8 @@ export const ConsentForm: React.FC<ConsentFormProps> = ({
   requestedScopes,
   submitting,
   errorMessage,
+  titleRef,
+  errorRef,
   onDecide,
 }) => {
   const [selected, setSelected] = useState<ReadonlySet<TokenScope>>(
@@ -82,10 +88,16 @@ export const ConsentForm: React.FC<ConsentFormProps> = ({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold wrap-anywhere text-heading">{title}</h1>
+      <h1
+        ref={titleRef}
+        tabIndex={-1}
+        className="text-xl font-bold wrap-anywhere text-heading outline-none"
+      >
+        {title}
+      </h1>
 
       <fieldset disabled={submitting}>
-        <legend className="mb-2 text-xs font-semibold text-fg-muted">
+        <legend className="mb-2 text-sm font-semibold text-heading">
           許可する操作
         </legend>
         <div className="border-t border-line">
@@ -99,15 +111,15 @@ export const ConsentForm: React.FC<ConsentFormProps> = ({
                 value={scope}
                 checked={selected.has(scope)}
                 onChange={() => toggle(scope)}
-                className="mt-0.5 size-4.5 shrink-0 accent-primary"
+                className="mt-1 size-4.5 shrink-0 accent-primary"
               />
               <span>
                 <span
-                  className={`block text-sm font-semibold ${scope === 'documents:delete' ? 'text-danger' : 'text-fg'}`}
+                  className={`block text-base font-semibold ${scope === 'documents:delete' ? 'text-danger' : 'text-heading'}`}
                 >
                   {SCOPE_TEXTS[scope].label}
                 </span>
-                <span className="block text-xs text-fg-muted">
+                <span className="mt-0.5 block text-sm text-fg">
                   {SCOPE_TEXTS[scope].description}
                 </span>
               </span>
@@ -117,11 +129,15 @@ export const ConsentForm: React.FC<ConsentFormProps> = ({
       </fieldset>
 
       {/* 狭い画面では縦に並べて、戻り先のホスト名が途中で折り返らない幅を確保する。 */}
-      <dl className="text-xs sm:grid sm:grid-cols-[max-content_1fr] sm:gap-x-4 sm:gap-y-1">
+      <dl className="text-sm sm:grid sm:grid-cols-[max-content_1fr] sm:items-baseline sm:gap-x-3 sm:gap-y-1">
         <dt className="text-fg-muted">ログイン中</dt>
-        <dd className="wrap-anywhere text-fg max-sm:mb-2">{account}</dd>
+        <dd className="font-semibold wrap-anywhere text-heading max-sm:mb-2">
+          {account}
+        </dd>
         <dt className="text-fg-muted">戻り先</dt>
-        <dd className="font-mono wrap-anywhere text-fg">{redirectHost}</dd>
+        <dd className="font-mono text-[13px] font-semibold wrap-anywhere text-heading">
+          {redirectHost}
+        </dd>
       </dl>
 
       <p className="text-xs text-fg-muted">
@@ -129,12 +145,10 @@ export const ConsentForm: React.FC<ConsentFormProps> = ({
       </p>
 
       {selected.size === 0 && (
-        <p className="text-xs text-fg-muted">
-          許可する操作を1つ以上選んでください。
-        </p>
+        <p className="text-sm text-fg">許可する操作を1つ以上選んでください。</p>
       )}
 
-      {errorMessage && <ConsentAlert message={errorMessage} />}
+      {errorMessage && <ConsentAlert ref={errorRef} message={errorMessage} />}
 
       <div className="flex flex-wrap gap-3">
         <Button
@@ -159,6 +173,10 @@ export const ConsentForm: React.FC<ConsentFormProps> = ({
           許可する
         </Button>
       </div>
+
+      <p role="status" className="text-sm text-fg">
+        {submitting && '選択を送信しています。'}
+      </p>
     </div>
   );
 };

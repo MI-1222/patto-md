@@ -20,7 +20,10 @@ import {
 } from '../../lib/ui/elementIds';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 import { useNativeDialog } from '../../lib/ui/useNativeDialog';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { CloseSvg } from '../svg';
+import { Button } from '../ui/Button';
+import { TEXT_INPUT_CLASS, TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** `ReportModal` コンポーネントのプロパティ定義。 */
 export interface ReportModalProps {
@@ -42,7 +45,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   const [details, setDetails] = useState('');
   const {
     token: turnstileToken,
+    failed: isTurnstileFailed,
+    needsInteraction,
     widgetProps: turnstileProps,
+    take: takeTurnstileToken,
     clear: clearTurnstileToken,
   } = useTurnstileToken();
   const {
@@ -59,6 +65,11 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   /** 通報済みの表示。通報の完了後は開くボタンが無くなるため、モーダルを閉じたときのフォーカスの戻り先にする。 */
   const reportedStatusRef = useRef<HTMLSpanElement>(null);
   const { dialogRef, dialogProps } = useNativeDialog(isOpen, isSubmitting);
+  /** 失敗の理由。送信に失敗した後のフォーカスの移動先にする。 */
+  const errorRef = useRef<HTMLDivElement>(null);
+  /** 受け付けた旨の表示。送信に成功した後のフォーカスの移動先にする。 */
+  const successRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
   /** 通報の完了後に、モーダルを自動で閉じるタイマー。 */
   const closeTimeout = useResettableTimeout();
 
@@ -90,6 +101,8 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
     setReason('spam');
     setDetails('');
     clearTurnstileToken();
+    // 前に開いたときの、検証の失敗と操作待ちの状態を持ち越さない。
+    turnstileProps.onRetry();
     setErrorMessage(null);
     setSuccessMessage(null);
     setIsOpen(true);
@@ -106,7 +119,9 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
-    if (!turnstileToken) {
+    // トークンは 1 回しか使えないため、失敗して送り直す場合に備えて、検証もやり直す。
+    const token = takeTurnstileToken();
+    if (!token) {
       setErrorMessage('ボット検証が完了していません。');
       return;
     }
@@ -118,19 +133,34 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
           reason,
           details: details.trim().length > 0 ? details.trim() : undefined,
         },
-        turnstileToken,
+        token,
       ),
     );
-    if (!outcome) return;
+    if (!outcome) {
+      requestFocus(() => errorRef.current);
+      return;
+    }
 
     addReportedDocumentId(documentId);
     setIsReported(true);
     setSuccessMessage(outcome.value.message || '通報を受け付けました。');
     finish();
+    requestFocus(() => successRef.current);
 
     // 1.5秒後にモーダルを自動クローズ。
     closeTimeout.schedule(() => dialogRef.current?.close(), 1500);
   };
+
+  /**
+   * 送信できない理由のうち、検証中と操作待ちの案内。
+   * 失敗の理由と再試行は、検証の欄が送信のボタンのすぐ上に出すため、ここでは重ねない。
+   */
+  const botCheckMessage =
+    turnstileToken || isTurnstileFailed || isSubmitting
+      ? null
+      : needsInteraction
+        ? '上の欄で、ボット検証を完了してください。'
+        : 'ボット検証を行っています...';
 
   return (
     <div className="flex items-center justify-center pt-2">
@@ -140,7 +170,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
           tabIndex={-1}
           className="inline-flex items-center gap-1.5 text-xs text-fg-subtle focus:outline-none"
         >
-          <CheckIcon className="size-3.5 text-neutral-400" />
+          <CheckIcon className="size-3.5 text-fg-muted" />
           通報を受け付けました
         </span>
       ) : (
@@ -148,10 +178,10 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
           ref={openButtonRef}
           type="button"
           onClick={handleOpen}
-          className="group inline-flex items-center gap-1.5 text-xs text-fg-subtle transition-colors hover:text-neutral-300"
+          className={`inline-flex items-center gap-1.5 rounded-control text-xs text-fg-subtle outline-focus transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 ${TOUCH_TARGET_CLASS}`}
           title="この文書の規約違反を通報する"
         >
-          <FlagIcon className="size-3.5 text-fg-subtle transition-colors group-hover:text-neutral-300" />
+          <FlagIcon className="size-3.5" />
           規約違反を通報
         </button>
       )}
@@ -168,13 +198,13 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
           onClose={handleDialogClose}
           className="fixed inset-0 z-50 size-full max-h-none max-w-none animate-fade-in items-center justify-center bg-black/60 p-4 text-inherit backdrop-blur-sm backdrop:bg-transparent open:flex"
         >
-          <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between border-b border-neutral-800 pb-3">
+          <div className="max-h-full w-full max-w-md overflow-y-auto rounded-surface border border-line bg-surface p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
               <div className="flex items-center gap-2">
-                <FlagIcon className="size-5 text-amber-500" />
+                <FlagIcon className="size-5 text-fg-muted" />
                 <h2
                   id={REPORT_MODAL_TITLE_ID}
-                  className="text-base font-semibold text-neutral-100"
+                  className="text-base font-semibold text-heading"
                 >
                   文書の通報
                 </h2>
@@ -183,7 +213,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                 type="button"
                 onClick={handleClose}
                 disabled={isSubmitting}
-                className="rounded p-2 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-50"
+                className="inline-flex size-8 items-center justify-center rounded-control text-fg-muted outline-focus transition-colors hover:bg-surface-strong hover:text-heading focus-visible:outline-2 disabled:opacity-50 max-sm:size-11 pointer-coarse:size-11"
                 aria-label="閉じる"
               >
                 <CloseSvg />
@@ -191,32 +221,34 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
             </div>
 
             {successMessage ? (
-              <div className="py-6 text-center">
-                <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-400">
+              <div
+                ref={successRef}
+                tabIndex={-1}
+                className="py-6 text-center outline-none"
+              >
+                <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-success/10 text-success">
                   <CheckIcon className="size-6" />
                 </div>
-                <p className="text-sm font-medium text-neutral-200">
-                  {successMessage}
-                </p>
-                <p className="mt-1 text-xs text-neutral-400">
+                <p className="text-sm font-medium text-fg">{successMessage}</p>
+                <p className="mt-1 text-xs text-fg-muted">
                   ご協力ありがとうございました。
                 </p>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
-                <p className="text-xs text-neutral-400">
+                <p className="text-xs text-fg-muted">
                   利用規約に違反するコンテンツや不適切な文書を発見された場合は通報してください。
                 </p>
 
                 <fieldset className="space-y-2">
-                  <legend className="mb-2 block text-xs font-medium text-neutral-300">
-                    通報の理由 <span className="text-red-400">*</span>
+                  <legend className="mb-2 block text-xs font-medium text-fg">
+                    通報の理由 <span className="text-danger">*</span>
                   </legend>
-                  <div className="space-y-1.5 rounded-lg border border-neutral-800 bg-neutral-950/50 p-2.5">
+                  <div className="space-y-1.5 rounded-surface border border-line p-2.5 max-sm:space-y-0 pointer-coarse:space-y-0">
                     {ABUSE_REPORT_REASONS.map((reasonKey) => (
                       <label
                         key={reasonKey}
-                        className="flex cursor-pointer items-start gap-2.5 rounded p-1.5 text-xs text-neutral-200 transition-colors hover:bg-neutral-800/60"
+                        className={`flex cursor-pointer items-center gap-2.5 rounded-control p-1.5 text-xs text-fg transition-colors hover:bg-surface-strong ${TOUCH_TARGET_CLASS}`}
                       >
                         <input
                           type="radio"
@@ -224,7 +256,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                           value={reasonKey}
                           checked={reason === reasonKey}
                           onChange={() => setReason(reasonKey)}
-                          className="mt-0.5 text-blue-600 focus:ring-blue-500"
+                          className="accent-primary outline-focus focus-visible:outline-2 focus-visible:outline-offset-2"
                         />
                         <span>{ABUSE_REPORT_REASON_LABELS[reasonKey]}</span>
                       </label>
@@ -235,7 +267,7 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                 <div>
                   <label
                     htmlFor={REPORT_DETAILS_INPUT_ID}
-                    className="block text-xs font-medium text-neutral-300"
+                    className="block text-xs font-medium text-fg"
                   >
                     補足説明（任意）
                   </label>
@@ -246,18 +278,16 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
                     maxLength={MAX_ABUSE_REPORT_DETAILS_LENGTH}
                     rows={3}
                     placeholder="具体的な該当箇所や補足情報があれば入力してください。"
-                    className="mt-1.5 w-full rounded-lg border border-neutral-800 bg-neutral-950 p-2.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    className={`mt-1.5 ${TEXT_INPUT_CLASS}`}
                   />
-                  <div className="mt-1 text-right text-[10px] text-fg-subtle">
+                  <div className="mt-1 text-right text-xs text-fg-subtle">
                     {details.length} / {MAX_ABUSE_REPORT_DETAILS_LENGTH}
                   </div>
                 </div>
 
                 <div className="flex justify-center">
-                  {/* 検証の失敗では、保持しているトークンを捨てない。 */}
                   <TurnstileWidget
-                    onSuccess={turnstileProps.onSuccess}
-                    onExpire={turnstileProps.onExpire}
+                    {...turnstileProps}
                     theme="dark"
                     size="flexible"
                   />
@@ -265,29 +295,35 @@ export const ReportModal: FC<ReportModalProps> = ({ documentId }) => {
 
                 {errorMessage && (
                   <div
+                    ref={errorRef}
                     role="alert"
-                    className="rounded border border-danger/40 bg-danger/10 p-2 text-xs text-red-300"
+                    tabIndex={-1}
+                    className="rounded-control border border-danger/40 bg-danger/10 p-2 text-xs text-danger outline-none"
                   >
                     {errorMessage}
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    disabled={isSubmitting}
-                    className="rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 transition-colors hover:bg-neutral-700 disabled:opacity-50"
-                  >
-                    キャンセル
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || !turnstileToken}
-                    className="rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {isSubmitting ? '送信中...' : '通報を送信'}
-                  </button>
+                <div className="space-y-2">
+                  <p role="status" className="text-right text-xs text-fg-muted">
+                    {botCheckMessage}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={handleClose}
+                      disabled={isSubmitting}
+                    >
+                      キャンセル
+                    </Button>
+                    <Button
+                      variant="primary"
+                      type="submit"
+                      disabled={isSubmitting || !turnstileToken}
+                    >
+                      {isSubmitting ? '送信中...' : '通報を送信'}
+                    </Button>
+                  </div>
                 </div>
               </form>
             )}

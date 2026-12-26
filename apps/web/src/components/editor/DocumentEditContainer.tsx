@@ -31,10 +31,18 @@ import { useTurnstileToken } from '../turnstile/useTurnstileToken';
 import { EditIcon, CloudUploadSvg } from '../svg';
 import { assignUniqueFileNames } from '../../lib/editor/uniqueFileNames';
 import { buildImageMarkdown } from '../../lib/editor/imageMarkdown';
+import {
+  findFirstConflictOffset,
+  revealTextareaOffset,
+} from '../../lib/editor/textareaPosition';
+import { isFocusLost, useFocusRequest } from '../../lib/ui/useFocusRequest';
+import { Button } from '../ui/Button';
+import { buttonClass, TOUCH_TARGET_CLASS } from '../ui/classes';
 import { UpdateConflictPanel } from './UpdateConflictPanel';
 import { ManualTokenGate } from './ManualTokenGate';
 import { useEditAuthorization } from './useEditAuthorization';
 import { AttachmentList } from './AttachmentList';
+import { DiscardConfirmModal, type DiscardAction } from './DiscardConfirmModal';
 import {
   useUpdateConflict,
   type ConflictResolution,
@@ -106,7 +114,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     ExistingAttachmentItem[]
   >(initialDocument.attachments);
   const [newFiles, setNewFiles] = useState<File[]>([]);
+  /** 追加を受け付けなかったファイルの理由。無ければ `null`。 */
+  const [imageError, setImageError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
+  /** 失う内容を確かめている操作。確かめていなければ `null`。 */
+  const [discardAction, setDiscardAction] = useState<DiscardAction | null>(
+    null,
+  );
+  /** 編集の破棄を確かめて、閲覧画面へ移る途中か。ブラウザの離脱の確認を、続けて出さないために使う。 */
+  const isLeavingRef = useRef(false);
 
   const [
     {
@@ -124,12 +140,19 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const {
     token: turnstileToken,
     failed: isTurnstileFailed,
+    needsInteraction: needsTurnstileInteraction,
     widgetProps: turnstileProps,
     take: takeTurnstileToken,
   } = useTurnstileToken();
   /** ボット検証のトークンの発行を待っているか。発行されるまで保存を受け付けない。 */
   const isAwaitingVerification = Boolean(turnstileSiteKey) && !turnstileToken;
+  const turnstileSectionRef = useRef<HTMLDivElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const addImageRef = useRef<HTMLButtonElement>(null);
+  /** 画像の一覧を囲む要素。削除の後に、次の画像の「削除」を探す範囲。 */
+  const imageListsRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
   /** 本文の入力欄への参照。統合の方法を選んだ後に、フォーカスを戻す。 */
   const markdownTextareaRef = useRef<HTMLTextAreaElement>(null);
   /** 本文の入力欄の高さ。測る前は `null`。 */
@@ -164,6 +187,20 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
   const scrollToFeedback = useCallback((element: HTMLElement | null) => {
     element?.scrollIntoView?.({ block: 'nearest' });
   }, []);
+
+  /**
+   * 保存できない理由が現れたら、見える位置まで移し、フォーカスも移す。
+   * 保存を待つ間に、利用者が保存のボタンから別の場所へ移っていれば、フォーカスは奪わない。
+   */
+  const attachFeedback = useCallback(
+    (element: HTMLDivElement | null) => {
+      scrollToFeedback(element);
+      if (isFocusLost() || document.activeElement === saveButtonRef.current) {
+        element?.focus({ preventScroll: true });
+      }
+    },
+    [scrollToFeedback],
+  );
   const {
     conflict,
     isOpening: isOpeningConflict,
@@ -228,7 +265,14 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
    */
   const isSessionOwner = authorizationPhase === 'grantedBySession';
 
-  useBeforeUnloadGuard(() => isDirty && (!isSubmitting || isOpeningConflict));
+  useBeforeUnloadGuard(() => {
+    if (isLeavingRef.current) {
+      // 確認済みの移動の 1 回だけ止めない。ブラウザの「戻る」で画面が復元された後は、再び確かめる。
+      isLeavingRef.current = false;
+      return false;
+    }
+    return isDirty && (!isSubmitting || isOpeningConflict);
+  });
 
   // 狭い画面の「編集」のタブでは、プレビューが隠れるため、変換と描画を止める。
   const isNarrowLayout = useNarrowLayout();
@@ -240,9 +284,23 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       enabled: !isNarrowLayout || activeTab === 'preview',
     });
 
+  /** 画像を一覧に足す。画像以外のファイルは足さずに、理由を示す。 */
+  const addImages = useCallback((files: File[]) => {
+    const images = files.filter((file) => file.type.startsWith('image/'));
+    const rejected = files.filter((file) => !images.includes(file));
+    setImageError(
+      rejected.length > 0
+        ? `画像ではないため、追加できませんでした。(${rejected.map((file) => file.name).join('、')})`
+        : null,
+    );
+    if (images.length > 0) {
+      setNewFiles((prev) => [...prev, ...assignUniqueFileNames(prev, images)]);
+    }
+  }, []);
+
   /** 画像ファイルのドラッグ＆ドロップを受け付けるハンドラー。 */
   const handleFileDrop = useCallback(
-    (e: React.DragEvent<HTMLDivElement>) => {
+    (e: React.DragEvent<HTMLButtonElement>) => {
       e.preventDefault();
       e.stopPropagation();
       if (isEditingLocked) {
@@ -250,18 +308,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       }
 
       if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-        const droppedFiles = Array.from(e.dataTransfer.files).filter((file) =>
-          file.type.startsWith('image/'),
-        );
-        if (droppedFiles.length > 0) {
-          setNewFiles((prev) => [
-            ...prev,
-            ...assignUniqueFileNames(prev, droppedFiles),
-          ]);
-        }
+        addImages(Array.from(e.dataTransfer.files));
       }
     },
-    [isEditingLocked],
+    [isEditingLocked, addImages],
   );
 
   /** ファイル選択ダイアログからの画像追加ハンドラー。 */
@@ -273,18 +323,27 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         return;
       }
       if (e.target.files && e.target.files.length > 0) {
-        const selected = Array.from(e.target.files).filter((file) =>
-          file.type.startsWith('image/'),
-        );
-        if (selected.length > 0) {
-          setNewFiles((prev) => [
-            ...prev,
-            ...assignUniqueFileNames(prev, selected),
-          ]);
-        }
+        addImages(Array.from(e.target.files));
       }
     },
-    [isEditingLocked],
+    [isEditingLocked, addImages],
+  );
+
+  /**
+   * 画像を一覧から外した後のフォーカスを予約する。次の画像の「削除」へ、無ければ追加する場所へ移す。
+   *
+   * @param position - 外した画像の、2 つの一覧を通した位置。
+   */
+  const focusAfterRemoval = useCallback(
+    (position: number) => {
+      requestFocus(
+        () =>
+          imageListsRef.current?.querySelectorAll<HTMLElement>(
+            '[data-remove-image]',
+          )[position] ?? addImageRef.current,
+      );
+    },
+    [requestFocus],
   );
 
   /** 新規追加された画像ファイルを一覧から除外するハンドラー。 */
@@ -294,19 +353,21 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         return;
       }
       setNewFiles((prev) => prev.filter((_, i) => i !== index));
+      focusAfterRemoval(index);
     },
-    [isEditingLocked],
+    [isEditingLocked, focusAfterRemoval],
   );
 
   /** 既存の添付ファイルを維持対象から除外するハンドラー。 */
   const handleRemoveExistingAttachment = useCallback(
-    (id: string) => {
+    (id: string, position: number) => {
       if (isEditingLocked) {
         return;
       }
       setExistingAttachments((prev) => prev.filter((att) => att.id !== id));
+      focusAfterRemoval(position);
     },
-    [isEditingLocked],
+    [isEditingLocked, focusAfterRemoval],
   );
 
   /**
@@ -327,12 +388,10 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     [isEditingLocked],
   );
 
-  /** 編集を破棄して閲覧画面へ戻るキャンセルハンドラー。 */
+  /** 閲覧画面へ戻るキャンセルハンドラー。変更があれば、失う内容を確かめる。 */
   const handleCancel = useCallback(() => {
-    if (
-      isDirty &&
-      !window.confirm('編集内容が破棄されますが、閲覧画面へ戻りますか？')
-    ) {
+    if (isDirty) {
+      setDiscardAction('leave');
       return;
     }
     window.location.href = `/p/${initialDocument.id}`;
@@ -345,6 +404,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
    * @param resolution - 選んだ方法。
    */
   const handleResolveConflict = (resolution: ConflictResolution) => {
+    const hasMarkers =
+      resolution === 'merged' && (conflict?.conflictCount ?? 0) > 0;
     let isApplied = false;
     // 競合の状態と編集の内容を 1 回の描画で反映し、入力欄を表示してから、フォーカスを移す。
     flushSync(() => {
@@ -361,10 +422,32 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
         setNewFiles([]);
       }
       dispatchSave({ type: 'stopped', errorMessage: null });
+      setDiscardAction(null);
       setActiveTab('edit');
     });
-    if (isApplied) {
-      markdownTextareaRef.current?.focus();
+    const textarea = markdownTextareaRef.current;
+    if (!isApplied || !textarea) {
+      return;
+    }
+    if (resolution !== 'mine') {
+      // 本文が置き換わると、カーソルが末尾へ移る。最初の衝突の印か、先頭を見せる。
+      revealTextareaOffset(
+        textarea,
+        (hasMarkers ? findFirstConflictOffset(textarea.value) : null) ?? 0,
+      );
+    }
+    // 取り込みの案内を見える位置まで移してあるため、フォーカスではページを動かさない。
+    textarea.focus({ preventScroll: resolution === 'merged' });
+  };
+
+  /** 失う内容を確かめた操作を続ける。 */
+  const handleConfirmDiscard = () => {
+    if (discardAction === 'leave') {
+      isLeavingRef.current = true;
+      setDiscardAction(null);
+      window.location.href = `/p/${initialDocument.id}`;
+    } else if (discardAction) {
+      handleResolveConflict(discardAction);
     }
   };
 
@@ -379,6 +462,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
 
   /** 更新パイプラインを実行してドキュメントを更新保存するハンドラー。 */
   const handleSave = useCallback(async () => {
+    if (isSubmitting) {
+      return;
+    }
     setSaveAttempt((count) => count + 1);
     /** 保存を中止して、理由を表示する。 */
     const stopWithError = (message: string | null) => {
@@ -484,6 +570,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       );
     }
   }, [
+    isSubmitting,
     allowedMissingPaths,
     baseDocument,
     hasUnresolvedConflict,
@@ -499,6 +586,15 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
     isSessionOwner,
     rejectAuthorization,
   ]);
+
+  /** ボット検証の欄を画面の中央に出して、フォーカスを移す。 */
+  const goToTurnstile = () => {
+    const section = turnstileSectionRef.current;
+    section?.scrollIntoView?.({ block: 'center' });
+    // 失敗していれば「再試行」へ、操作を待っていれば検証の欄へ移す。
+    const target = isTurnstileFailed ? section?.querySelector('button') : null;
+    (target ?? section)?.focus({ preventScroll: true });
+  };
 
   if (authorizationPhase === 'checking') {
     return (
@@ -524,7 +620,11 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             applyUnlockedDocument(verified);
           }
         }}
-        onAccepted={acceptManualToken}
+        onAccepted={() => {
+          acceptManualToken();
+          setActiveTab('edit');
+          requestFocus(() => markdownTextareaRef.current);
+        }}
       />
     );
   }
@@ -540,7 +640,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             <div className="mt-6 flex justify-end">
               <a
                 href={`/p/${initialDocument.id}`}
-                className="rounded-md border border-neutral-700 px-4 py-2 text-sm text-neutral-300 transition-colors hover:bg-neutral-800"
+                className={buttonClass('secondary')}
               >
                 閲覧画面へ戻る
               </a>
@@ -594,27 +694,38 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           className="flex flex-col gap-1 max-sm:sticky max-sm:top-14 max-sm:z-30 max-sm:-mx-4 max-sm:mb-6 max-sm:border-b max-sm:border-line max-sm:bg-canvas max-sm:px-4 max-sm:py-2 sm:items-end"
         >
           <div className="flex items-center gap-3">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={handleCancel}
               disabled={isSubmitting}
-              className="rounded-lg border border-neutral-700 px-4 py-2 text-sm font-medium text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-50"
             >
               キャンセル
-            </button>
-            <button
-              type="button"
+            </Button>
+            {/* 保存の間は、フォーカスを保つため、`disabled` ではなく `aria-disabled` にする。 */}
+            <Button
+              ref={saveButtonRef}
+              variant="primary"
               onClick={handleSave}
-              disabled={isEditingLocked || isAwaitingVerification}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-50"
+              disabled={
+                !isSubmitting && (isEditingLocked || isAwaitingVerification)
+              }
+              aria-disabled={isSubmitting || undefined}
+              className="aria-disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
                 <>
                   <div className="size-4 animate-spin rounded-full border-2 border-white/20 border-t-white" />
                   <span>保存中...</span>
                 </>
+              ) : conflict ? (
+                <>
+                  <EditIcon className="size-4" />
+                  <span>更新を保存</span>
+                </>
               ) : isAwaitingVerification && isTurnstileFailed ? (
                 <span>検証できません</span>
+              ) : isAwaitingVerification && needsTurnstileInteraction ? (
+                <span>検証の操作待ち</span>
               ) : isAwaitingVerification ? (
                 <>
                   <div
@@ -629,16 +740,37 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                   <span>更新を保存</span>
                 </>
               )}
-            </button>
+            </Button>
           </div>
           {/*
-            検証の欄は画面の下にあるため、保存のボタンの近くでも失敗を知らせる。
+            検証の欄は画面の下にあるため、保存のボタンの近くでも操作待ちと失敗を知らせ、欄へ移れるようにする。
             幅を 0 にして広げ直し、長い文でボタンの列が広がらないようにする。
+            競合は見出しへのフォーカスで、検証の失敗は検証の欄で読み上げるため、操作待ちだけを知らせる。
           */}
-          {isAwaitingVerification && isTurnstileFailed && (
+          {conflict ? (
             <p className="w-0 min-w-full text-xs text-warning sm:text-right">
-              ボット検証に失敗しました。画面の下の欄から再試行してください。
+              先に、下の統合の方法を選んでください。
             </p>
+          ) : (
+            !isSubmitting &&
+            isAwaitingVerification &&
+            (isTurnstileFailed || needsTurnstileInteraction) && (
+              <p
+                role={isTurnstileFailed ? undefined : 'status'}
+                className="w-0 min-w-full text-xs text-warning sm:text-right"
+              >
+                {isTurnstileFailed
+                  ? 'ボット検証に失敗しました。'
+                  : 'ボット検証の操作が必要です。'}
+                <button
+                  type="button"
+                  onClick={goToTurnstile}
+                  className={`${TOUCH_TARGET_CLASS} ml-1 inline-flex min-h-6 items-center text-accent underline underline-offset-2`}
+                >
+                  検証の欄へ
+                </button>
+              </p>
+            )
           )}
         </div>
       </div>
@@ -646,15 +778,17 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       {errorMessage && (
         <div
           key={saveAttempt}
-          ref={scrollToFeedback}
-          className="rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-red-300"
+          ref={attachFeedback}
+          tabIndex={-1}
+          data-save-feedback
+          className="rounded-surface border border-danger/40 bg-danger/10 p-4 text-sm text-danger outline-none"
         >
           <p role="alert">{errorMessage}</p>
           {errorMessage === COLLAB_ACTIVE_MESSAGE && (
             <p className="mt-2">
               <a
                 href={`/p/${initialDocument.id}/collab`}
-                className="text-blue-400 hover:underline"
+                className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-accent underline underline-offset-2`}
               >
                 同時編集の画面を開く
               </a>
@@ -671,7 +805,9 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                   <li key={path}>{path}</li>
                 ))}
               </ul>
-              <div className="mt-3 flex items-center gap-2 text-xs text-neutral-300">
+              <label
+                className={`${TOUCH_TARGET_CLASS} mt-3 flex w-fit cursor-pointer items-center gap-2 text-xs text-fg select-none`}
+              >
                 <input
                   id="allow-unresolved-save"
                   type="checkbox"
@@ -685,13 +821,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
                   }
                   className="size-4 rounded border-neutral-700 bg-neutral-800 text-blue-600 focus:ring-blue-500"
                 />
-                <label
-                  htmlFor="allow-unresolved-save"
-                  className="cursor-pointer select-none"
-                >
-                  これらの画像をリンク切れのまま保存する
-                </label>
-              </div>
+                これらの画像をリンク切れのまま保存する
+              </label>
             </>
           )}
         </div>
@@ -706,8 +837,8 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           titleNotice={conflict.titleNotice}
           danglingAssetKeys={conflict.danglingAssetKeys}
           onApplyMerged={() => handleResolveConflict('merged')}
-          onKeepMine={() => handleResolveConflict('mine')}
-          onUseLatest={() => handleResolveConflict('latest')}
+          onKeepMine={() => setDiscardAction('mine')}
+          onUseLatest={() => setDiscardAction('latest')}
           onClose={handleCloseConflict}
         />
       )}
@@ -755,7 +886,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           type="button"
           aria-pressed={activeTab === 'edit'}
           onClick={() => setActiveTab('edit')}
-          className={`flex-1 border-b-2 py-2 text-center text-sm font-medium transition-colors ${
+          className={`${TOUCH_TARGET_CLASS} flex-1 border-b-2 py-2 text-center text-sm font-medium transition-colors ${
             activeTab === 'edit'
               ? 'border-blue-500 text-blue-400'
               : 'border-transparent text-neutral-400 hover:text-neutral-200'
@@ -767,7 +898,7 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
           type="button"
           aria-pressed={activeTab === 'preview'}
           onClick={() => setActiveTab('preview')}
-          className={`flex-1 border-b-2 py-2 text-center text-sm font-medium transition-colors ${
+          className={`${TOUCH_TARGET_CLASS} flex-1 border-b-2 py-2 text-center text-sm font-medium transition-colors ${
             activeTab === 'preview'
               ? 'border-blue-500 text-blue-400'
               : 'border-transparent text-neutral-400 hover:text-neutral-200'
@@ -806,55 +937,72 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
             placeholder="Markdownを入力..."
           />
 
-          <div
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept="image/*"
+            onChange={handleFileInputChange}
+            className="hidden"
+          />
+          {/* 無効のボタンはドロップを受け取れず、ブラウザがファイルを開くため、`aria-disabled` にする。 */}
+          <button
+            ref={addImageRef}
+            type="button"
+            aria-disabled={isEditingLocked || undefined}
+            aria-describedby={imageError ? 'add-image-error' : undefined}
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleFileDrop}
             onClick={() => {
               if (!isEditingLocked) fileInputRef.current?.click();
             }}
-            className="cursor-pointer rounded-xl border-2 border-dashed border-neutral-800 bg-neutral-900/30 p-4 text-center transition-colors hover:border-neutral-600"
+            className="block w-full rounded-surface border-2 border-dashed border-line p-4 text-center outline-focus transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="image/*"
-              onChange={handleFileInputChange}
-              className="hidden"
-            />
-            <CloudUploadSvg className="mx-auto size-8 text-neutral-400" />
-            <p className="mt-2 text-xs font-medium text-neutral-300">
-              追加する画像をドラッグ＆ドロップ、またはクリックして選択
-            </p>
-            <p className="mt-1 text-xs text-fg-subtle">
+            <CloudUploadSvg className="mx-auto size-8 text-fg-muted" />
+            <span className="mt-2 block text-xs font-medium text-fg">
+              追加する画像をドロップ、または押して選択
+            </span>
+            <span className="mt-1 block text-xs text-fg-subtle">
               PNG, JPEG, WebP, GIF, SVG (合計最大30MB)
+            </span>
+          </button>
+          {imageError && (
+            <p
+              id="add-image-error"
+              role="alert"
+              className="text-xs wrap-break-word text-danger"
+            >
+              {imageError}
             </p>
+          )}
+
+          <div ref={imageListsRef} className="space-y-4 empty:hidden">
+            <AttachmentList
+              heading="新規追加画像"
+              disabled={isEditingLocked}
+              items={newFiles.map((file, idx) => ({
+                key: `${file.name}-${idx}`,
+                fileName: file.name,
+                fileSize: file.size,
+                onInsert: () => handleInsertImageLink(file.name, false),
+                onRemove: () => handleRemoveNewFile(idx),
+              }))}
+            />
+
+            <AttachmentList
+              heading="登録済みの添付ファイル"
+              disabled={isEditingLocked}
+              items={existingAttachments.map((att, idx) => ({
+                key: att.id,
+                fileName: att.fileName,
+                fileSize: att.fileSize,
+                onInsert: () =>
+                  handleInsertImageLink(att.fileName, true, att.r2Key),
+                onRemove: () =>
+                  handleRemoveExistingAttachment(att.id, newFiles.length + idx),
+              }))}
+            />
           </div>
-
-          <AttachmentList
-            heading="新規追加画像"
-            disabled={isEditingLocked}
-            items={newFiles.map((file, idx) => ({
-              key: `${file.name}-${idx}`,
-              fileName: file.name,
-              fileSize: file.size,
-              onInsert: () => handleInsertImageLink(file.name, false),
-              onRemove: () => handleRemoveNewFile(idx),
-            }))}
-          />
-
-          <AttachmentList
-            heading="登録済みの添付ファイル"
-            disabled={isEditingLocked}
-            items={existingAttachments.map((att) => ({
-              key: att.id,
-              fileName: att.fileName,
-              fileSize: att.fileSize,
-              onInsert: () =>
-                handleInsertImageLink(att.fileName, true, att.r2Key),
-              onRemove: () => handleRemoveExistingAttachment(att.id),
-            }))}
-          />
         </div>
 
         <div
@@ -895,13 +1043,27 @@ export const DocumentEditContainer: FC<DocumentEditContainerProps> = ({
       </div>
 
       {turnstileSiteKey && (
-        <div className="flex justify-end pt-2">
+        <div
+          ref={turnstileSectionRef}
+          tabIndex={-1}
+          role="group"
+          aria-label="ボット検証"
+          className="flex justify-end"
+        >
           <TurnstileWidget
             {...turnstileProps}
             siteKey={turnstileSiteKey}
             size="compact"
           />
         </div>
+      )}
+
+      {discardAction && (
+        <DiscardConfirmModal
+          action={discardAction}
+          onConfirm={handleConfirmDiscard}
+          onCancel={() => setDiscardAction(null)}
+        />
       )}
     </div>
   );

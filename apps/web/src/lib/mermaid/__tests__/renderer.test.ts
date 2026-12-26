@@ -113,7 +113,7 @@ flowchart LR
 describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
-    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
 
     Object.defineProperty(navigator, 'clipboard', {
       value: {
@@ -126,7 +126,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
 
   afterEach(() => {
     document.body.innerHTML = '';
-    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
   });
 
   it('正常なMermaidコードを含む要素に対してSVGと操作ツールバーを展開する。', async () => {
@@ -179,8 +179,8 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     expect(block2.innerHTML).toContain('<svg');
   });
 
-  it('openMermaidModal で全画面モーダルがDOMに追加され、bodyのスクロールがロックされる。', () => {
-    document.body.style.overflow = '';
+  it('openMermaidModal で全画面モーダルがDOMに追加され、背後のスクロールが止まる。', () => {
+    document.documentElement.style.overflow = '';
     const svgContent = '<svg><g></g></svg>';
     openMermaidModal(svgContent, '拡大テスト');
 
@@ -188,19 +188,19 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     expect(modal).not.toBeNull();
     expect(modal?.innerHTML).toContain('拡大テスト');
     expect(modal?.innerHTML).toContain(svgContent);
-    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.documentElement.style.overflow).toBe('hidden');
 
     const closeBtn = modal?.querySelector<HTMLButtonElement>(
       `#${MERMAID_MODAL_CLOSE_BUTTON_ID}`,
     );
     expect(closeBtn).not.toBeNull();
     closeBtn?.click();
-    expect(document.body.style.overflow).toBe('');
+    expect(document.documentElement.style.overflow).toBe('');
     expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).toBeNull();
   });
 
   it('openMermaidModal でダイアグラム外の余白領域をクリックした際にモーダルが閉じること。', () => {
-    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
     const svgContent = '<svg><g></g></svg>';
     openMermaidModal(svgContent, '余白テスト');
 
@@ -213,12 +213,12 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
 
     outerMargin.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-    expect(document.body.style.overflow).toBe('');
+    expect(document.documentElement.style.overflow).toBe('');
     expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).toBeNull();
   });
 
   it('openMermaidModal でSVG内部をクリックした際はモーダルが閉じないこと。', () => {
-    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
     const svgContent = '<svg id="diagram-svg"><g id="diagram-rect"></g></svg>';
     openMermaidModal(svgContent, 'SVGテスト');
 
@@ -232,7 +232,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     diagramEl?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).not.toBeNull();
-    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.documentElement.style.overflow).toBe('hidden');
   });
 
   it('openMermaidModal は、モーダルの ID と同じ文字列の見出しが本文にあっても、見出しを DOM から除かない。', async () => {
@@ -261,7 +261,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
     let opener: HTMLButtonElement;
 
     beforeEach(() => {
-      document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
       opener = document.createElement('button');
       opener.type = 'button';
       opener.textContent = '拡大';
@@ -344,7 +344,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
       (modal as HTMLDialogElement).close();
 
       expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).toBeNull();
-      expect(document.body.style.overflow).toBe('');
+      expect(document.documentElement.style.overflow).toBe('');
       expect(document.activeElement).toBe(opener);
     });
 
@@ -361,7 +361,7 @@ describe('DOMマウント処理 (renderMermaidElement / renderAllMermaidBlocks)'
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
       expect(document.getElementById(MERMAID_ZOOM_MODAL_ID)).toBeNull();
-      expect(document.body.style.overflow).toBe('');
+      expect(document.documentElement.style.overflow).toBe('');
     });
 
     it('renderMermaidElement の「拡大」ボタンで開いたモーダルを閉じると、そのボタンへフォーカスを戻す。', async () => {

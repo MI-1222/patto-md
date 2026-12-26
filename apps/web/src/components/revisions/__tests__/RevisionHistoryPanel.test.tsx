@@ -369,6 +369,62 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
     expect(container.textContent).toContain('+1');
   });
 
+  /** 「再試行」にフォーカスを置いて押す。 */
+  const pressRetry = async () => {
+    const retry = [...container.querySelectorAll('button')].find(
+      (el) => el.textContent === '再試行',
+    )!;
+    retry.focus();
+    await act(async () => retry.click());
+    await flush();
+  };
+
+  it.each(['一覧', '本文'])(
+    '%sの取得の再試行の後は、失敗なら「再試行」、成功なら版の一覧へフォーカスを移すことに成功。',
+    async (kind) => {
+      const failing = kind === '一覧' ? fetchRevisionList : fetchRevision;
+      fetchRevisionList.mockResolvedValue({ enabled: true, items: [item(1)] });
+      fetchRevision.mockResolvedValue({ ...item(1), content: '旧\n' });
+      fetchDocument.mockResolvedValue({ document: { content: '新\n' } });
+      failing
+        .mockRejectedValueOnce(new ApiError('失敗。', 500))
+        .mockRejectedValueOnce(new ApiError('失敗。', 500));
+      await render();
+      expect(document.activeElement).toBe(document.body);
+
+      await pressRetry();
+      expect(document.activeElement?.textContent).toBe('再試行');
+
+      await pressRetry();
+      expect(document.activeElement).toBe(
+        container.querySelector('ul[aria-label="比較元の版"]'),
+      );
+    },
+  );
+
+  it('2 つの本文の再試行で、先に 1 つが成功し、後から 1 つが失敗した場合も、「再試行」へフォーカスを移すことに成功。', async () => {
+    fetchRevisionList.mockResolvedValue({ enabled: true, items: [item(1)] });
+    let rejectDocument: (error: Error) => void = () => {};
+    fetchRevision
+      .mockRejectedValueOnce(new ApiError('失敗。', 500))
+      .mockResolvedValue({ ...item(1), content: '旧\n' });
+    fetchDocument
+      .mockRejectedValueOnce(new ApiError('失敗。', 500))
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          rejectDocument = reject;
+        }),
+      );
+    await render();
+
+    await pressRetry();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => rejectDocument(new ApiError('失敗。', 500)));
+    await flush();
+    expect(document.activeElement?.textContent).toBe('再試行');
+  });
+
   it('差分が大きすぎる場合 (Worker の無い環境の、メインスレッドの上限) は、表示を諦める旨を表示することに成功。', async () => {
     const lines = (prefix: string) =>
       Array.from({ length: 3001 }, (_, i) => `${prefix}${i}`).join('\n');
@@ -394,6 +450,7 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
       (el) => el.textContent === '2 列',
     ) as HTMLButtonElement;
     expect(split.disabled).toBe(false);
+    expect(split.hasAttribute('aria-describedby')).toBe(false);
     await act(async () => {
       split.click();
     });
@@ -417,6 +474,11 @@ describe('RevisionHistoryPanel 履歴のパネル', () => {
         (el) => el.textContent === '2 列',
       ) as HTMLButtonElement;
     expect(split().disabled).toBe(true);
+    // マウスを重ねなくても、選べない理由を読めるようにする。
+    const reason = document.getElementById(
+      split().getAttribute('aria-describedby') ?? '',
+    );
+    expect(reason?.textContent).toBe('画面の幅が狭いため、2 列は選べません。');
     expect(
       container
         .querySelector('[data-diff-mode]')

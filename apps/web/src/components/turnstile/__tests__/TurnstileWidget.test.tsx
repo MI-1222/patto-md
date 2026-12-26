@@ -118,11 +118,28 @@ describe('TurnstileWidget', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'ボット検証に失敗しました。',
     );
+    container.querySelector('button')?.focus();
     await clickRetry();
 
     expect(reset).toHaveBeenCalledWith('widget-id');
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')).toBeNull();
+    // 押したボタンが消えても、フォーカスは欄に残る。
+    expect(document.activeElement).toBe(
+      container.querySelector('[role="group"]'),
+    );
+  });
+
+  it('操作が要る場合だけ欄を出す指定で描画し、操作の要否を通知することに成功。', async () => {
+    const onInteractiveChange = vi.fn();
+    const { options } = await renderLoaded({ onInteractiveChange });
+
+    expect(options[0].appearance).toBe('interaction-only');
+    await act(async () => {
+      options[0]['before-interactive-callback']?.();
+      options[0]['after-interactive-callback']?.();
+    });
+    expect(onInteractiveChange.mock.calls).toEqual([[true], [false]]);
   });
 
   it('自動の再試行が成功したら、失敗の表示を消すことに成功。', async () => {

@@ -415,7 +415,22 @@ describe('フォルダの移動モーダル(`FolderMoveModal`)', () => {
     expect(container.textContent).toContain('深さの上限を超えます。');
     expect(find<HTMLSelectElement>('#folder-move-parent').value).toBe('sib');
     expect(button('移動').disabled).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
     expect(props.onMoved).not.toHaveBeenCalled();
+  });
+
+  it('移動に失敗した後は「移動」へ、影響の確認を求められた後はチェックへフォーカスを移す。', async () => {
+    mockedMoveFolder
+      .mockRejectedValueOnce(new ApiError('失敗しました。', 500))
+      .mockRejectedValueOnce(new FolderConfirmRequiredError('確認が必要。', 4));
+    await render();
+    await choose('sib');
+    button('移動').focus();
+    await act(async () => button('移動').click());
+    expect(document.activeElement).toBe(button('移動'));
+
+    await act(async () => button('移動').click());
+    expect(document.activeElement).toBe(find('input[type="checkbox"]'));
   });
 
   it('一覧の取得に失敗すると、理由と再読み込みを出し、取り直せる。', async () => {

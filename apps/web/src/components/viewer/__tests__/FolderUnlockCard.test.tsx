@@ -11,6 +11,10 @@ import {
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FolderUnlockCard } from '../FolderUnlockCard';
+import {
+  reloadAfterUnlock,
+  UNLOCK_NOT_KEPT_MESSAGE,
+} from '../../../lib/viewer/unlockAttempt';
 import { installFetchMock } from '../../../test-utils/fetch';
 
 // React 19 の act 環境フラグを有効化。
@@ -71,6 +75,17 @@ describe('保護されたフォルダ内の文書の解錠画面(`FolderUnlockCa
       'この文書は、パスコードで保護されたフォルダにあります。',
     );
     expect(container.querySelector('input')).not.toBeNull();
+  });
+
+  it('照合に成功して読み直しても保護されたままなら、理由を出す。', () => {
+    vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    reloadAfterUnlock();
+
+    render();
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      UNLOCK_NOT_KEPT_MESSAGE,
+    );
   });
 
   it('パスコードを、文書ではなくフォルダの照合 API へ送り、成功したら呼び出し側へ知らせる。', async () => {

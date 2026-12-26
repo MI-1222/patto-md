@@ -5,12 +5,14 @@
  */
 
 import { useEffect, useRef, type MouseEvent, type SyntheticEvent } from 'react';
+import { lockBackgroundScroll } from './scrollLock';
 
 /**
  * `<dialog>` をモーダルとして開き、背景のクリックで閉じる。
  *
  * `showModal()` で開くため、最上位のレイヤーに出て、祖先の `overflow` や `backdrop-filter` の影響を受けない。
  * フォーカスの閉じ込め、背景の不活性化、Esc キーで閉じる処理はブラウザが行う。
+ * 背後のスクロールはブラウザが止めないため、`isOpen` の間はこのフックが止める。
  * 中で押して背景の上で離した操作 (入力欄の文字選択のドラッグなど) では閉じない。
  *
  * `isOpen` が `false` になっても閉じない。閉じた後に `<dialog>` を描画から外すのは、呼び出し側が行う。
@@ -31,6 +33,7 @@ export function useNativeDialog(isOpen: boolean, isBusy = false) {
     if (isOpen && dialog && !dialog.open) {
       dialog.showModal();
     }
+    return isOpen ? lockBackgroundScroll() : undefined;
   }, [isOpen]);
 
   return {

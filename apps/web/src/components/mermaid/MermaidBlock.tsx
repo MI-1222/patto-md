@@ -1,5 +1,7 @@
 import React, { useState, useEffect, type FC } from 'react';
 import {
+  MERMAID_TOOL_BUTTON_CLASS,
+  MERMAID_TOOLBAR_CLASS,
   renderMermaidToSvg,
   openMermaidModal,
 } from '../../lib/mermaid/renderer';
@@ -24,13 +26,10 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
   const [error, setError] = useState<string | null>(null);
   /** 原本コードの表示トグル状態。 */
   const [isShowingCode, setIsShowingCode] = useState<boolean>(false);
-  /** コピー完了フィードバックの表示状態。 */
-  const {
-    value: copiedState,
-    show: showCopied,
-    clear: clearCopied,
-  } = useTransientValue<true>(1500);
-  const copied = copiedState !== null;
+  /** 一定時間だけ表示する、コピーの結果。 */
+  const { value: copyResult, show: showCopyResult } = useTransientValue<
+    'success' | 'failure'
+  >(1500);
 
   /** 前後の空白を除去したMermaidコード文字列。 */
   const trimmedCode = code.trim();
@@ -71,9 +70,9 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(trimmedCode);
-      showCopied(true);
+      showCopyResult('success');
     } catch {
-      clearCopied();
+      showCopyResult('failure');
     }
   };
 
@@ -82,10 +81,10 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
       className="mermaid-block relative my-6 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950/70 backdrop-blur-sm"
       data-mermaid-rendered={svg || error ? 'true' : 'false'}
     >
-      <div className="flex items-center justify-between border-b border-neutral-800/80 bg-neutral-900/60 px-4 py-2 text-xs text-neutral-400 select-none print:hidden">
+      <div className={MERMAID_TOOLBAR_CLASS}>
         <div className="flex items-center gap-2">
           {error ? (
-            <span className="inline-flex items-center gap-1.5 rounded border border-danger/40 bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-red-400">
+            <span className="inline-flex items-center gap-1.5 rounded border border-danger/40 bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
               <svg className="size-3.5" viewBox="0 0 20 20" fill="currentColor">
                 <path
                   fillRule="evenodd"
@@ -96,7 +95,7 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
               Mermaid構文エラー
             </span>
           ) : (
-            <span className="font-mono text-[11px] font-medium tracking-wide text-neutral-400">
+            <span className="font-mono text-xs font-medium tracking-wide">
               Mermaid
             </span>
           )}
@@ -106,13 +105,19 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
           <button
             type="button"
             onClick={handleCopy}
-            className={`rounded px-2 py-1 text-[11px] transition-colors hover:bg-neutral-800 ${
-              copied
-                ? 'font-medium text-emerald-400'
-                : 'text-neutral-400 hover:text-neutral-200'
+            className={`${MERMAID_TOOL_BUTTON_CLASS} ${
+              copyResult === 'success'
+                ? 'text-success'
+                : copyResult === 'failure'
+                  ? 'text-danger'
+                  : ''
             }`}
           >
-            {copied ? 'コピー完了' : 'コピー'}
+            {copyResult === 'success'
+              ? 'コピー完了'
+              : copyResult === 'failure'
+                ? 'コピー失敗'
+                : 'コピー'}
           </button>
 
           {!error && svg && (
@@ -120,7 +125,7 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
               <button
                 type="button"
                 onClick={() => setIsShowingCode(!isShowingCode)}
-                className="rounded px-2 py-1 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
+                className={MERMAID_TOOL_BUTTON_CLASS}
               >
                 {isShowingCode ? '図を表示' : 'コード'}
               </button>
@@ -129,7 +134,7 @@ export const MermaidBlock: FC<MermaidBlockProps> = ({ code }) => {
                 onClick={(event) =>
                   openMermaidModal(svg, undefined, event.currentTarget)
                 }
-                className="rounded px-2 py-1 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200"
+                className={MERMAID_TOOL_BUTTON_CLASS}
               >
                 拡大
               </button>

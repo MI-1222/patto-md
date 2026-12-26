@@ -1,4 +1,4 @@
-import { useMemo, useState, type FC, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import {
   FOLDER_VISIBILITIES,
   generateRandomFolderSlug,
@@ -20,13 +20,16 @@ import {
   FOLDER_VISIBILITY_HINTS,
   FOLDER_VISIBILITY_LABELS,
 } from '../../../lib/folders/folderView';
+import { useFocusRequest } from '../../../lib/ui/useFocusRequest';
 import { useSubmitAction } from '../../../lib/ui/useSubmitAction';
 import { useOwnedFolders } from '../useOwnedFolders';
 import {
   FOLDER_FORM_INPUT_CLASS,
   FOLDER_FORM_PRIMARY_BUTTON_CLASS,
   FOLDER_FORM_SECONDARY_BUTTON_CLASS,
+  TOUCH_TARGET_CLASS,
 } from '../../ui/classes';
+import { TextInput } from '../../ui/TextInput';
 import { ModalShell, STATIC_MODAL_OVERLAY_CLASS } from '../../ui/ModalShell';
 import { CloseSvg } from '../../svg';
 
@@ -44,6 +47,13 @@ export interface FolderCreateModalProps {
 
 /** 親の選択肢の字下げに使う文字。 */
 const INDENT = '\u3000';
+
+/** 誤りの出る項目と、その入力欄の ID。画面に並ぶ順。 */
+const ERROR_FIELDS: readonly [keyof FolderFormErrors, string][] = [
+  ['title', 'folder-create-title-input'],
+  ['slug', 'folder-create-slug'],
+  ['passcode', 'folder-create-passcode'],
+];
 
 /**
  * フォルダを作るモーダル。
@@ -96,6 +106,8 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
     setError: setSubmitError,
     run,
   } = useSubmitAction('フォルダの作成に失敗しました。');
+  const requestFocus = useFocusRequest();
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
 
   const options = useMemo(
     () => (folders ? buildParentOptions(folders, {}) : []),
@@ -140,11 +152,19 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
     });
     if (!checked.ok) {
       setErrors(checked.errors);
+      const firstError = ERROR_FIELDS.find(
+        ([key]) => checked.errors[key] !== undefined,
+      );
+      if (firstError) document.getElementById(firstError[1])?.focus();
       return;
     }
     setErrors({});
     const outcome = await run(() => createFolder(checked.request, apiBaseUrl));
-    if (outcome) onCreated(outcome.value);
+    if (outcome) {
+      onCreated(outcome.value);
+    } else {
+      requestFocus(() => submitButtonRef.current);
+    }
   };
 
   return (
@@ -168,7 +188,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="閉じる"
-            className="p-1 text-neutral-400 hover:text-neutral-200 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center justify-center p-1 text-fg-muted hover:text-fg disabled:opacity-50 max-sm:size-11 pointer-coarse:size-11"
           >
             <CloseSvg />
           </button>
@@ -219,12 +239,12 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               </p>
             )}
             {loadError !== null && (
-              <p role="alert" className="mt-1 text-xs text-red-400">
+              <p role="alert" className="mt-1 text-xs text-danger">
                 {loadError}
                 <button
                   type="button"
                   onClick={retry}
-                  className="ml-2 underline"
+                  className={`ml-2 inline-flex items-center underline ${TOUCH_TARGET_CLASS}`}
                 >
                   再試行
                 </button>
@@ -236,7 +256,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               </p>
             )}
             {parentProblem && (
-              <p role="alert" className="mt-1 text-xs text-red-400">
+              <p role="alert" className="mt-1 text-xs text-danger">
                 {parentProblem}
               </p>
             )}
@@ -247,7 +267,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               htmlFor="folder-create-title-input"
               className="block text-xs font-semibold text-neutral-300"
             >
-              名前 <span className="text-red-400">*</span>
+              名前 <span className="text-danger">*</span>
             </label>
             <input
               id="folder-create-title-input"
@@ -263,7 +283,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               className={FOLDER_FORM_INPUT_CLASS}
             />
             {errors.title && (
-              <p role="alert" className="mt-1 text-xs text-red-400">
+              <p role="alert" className="mt-1 text-xs text-danger">
                 {errors.title}
               </p>
             )}
@@ -278,7 +298,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
             </label>
             <div className="mt-1.5 flex items-center gap-2">
               <span className="text-sm text-fg-subtle">/f/</span>
-              <input
+              <TextInput
                 id="folder-create-slug"
                 type="text"
                 value={slug}
@@ -288,7 +308,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 }}
                 disabled={isSubmitting}
                 aria-invalid={errors.slug ? true : undefined}
-                className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                className="min-w-0 flex-1"
               />
               <button
                 type="button"
@@ -297,7 +317,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                   clearError('slug');
                 }}
                 disabled={isSubmitting}
-                className="shrink-0 rounded border border-neutral-700 px-2.5 py-2 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+                className={`shrink-0 rounded-control border border-line-strong px-2.5 py-2 text-xs text-fg hover:bg-surface-strong disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
               >
                 ランダム生成
               </button>
@@ -306,7 +326,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               空欄のままなら、ランダムなURLになります。
             </p>
             {errors.slug && (
-              <p role="alert" className="mt-1 text-xs text-red-400">
+              <p role="alert" className="mt-1 text-xs text-danger">
                 {errors.slug}
               </p>
             )}
@@ -320,7 +340,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               {FOLDER_VISIBILITIES.map((value) => (
                 <label
                   key={value}
-                  className="flex cursor-pointer items-start gap-2 text-sm text-neutral-200"
+                  className={`flex cursor-pointer items-start gap-2 text-sm text-fg ${TOUCH_TARGET_CLASS}`}
                 >
                   <input
                     type="radio"
@@ -350,7 +370,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 htmlFor="folder-create-passcode"
                 className="block text-xs font-semibold text-neutral-300"
               >
-                パスコード <span className="text-red-400">*</span>
+                パスコード <span className="text-danger">*</span>
               </label>
               <input
                 id="folder-create-passcode"
@@ -366,7 +386,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
                 className={FOLDER_FORM_INPUT_CLASS}
               />
               {errors.passcode && (
-                <p role="alert" className="mt-1 text-xs text-red-400">
+                <p role="alert" className="mt-1 text-xs text-danger">
                   {errors.passcode}
                 </p>
               )}
@@ -374,7 +394,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
           )}
 
           {submitError && (
-            <p role="alert" className="text-xs text-red-400">
+            <p role="alert" className="text-xs text-danger">
               {submitError}
             </p>
           )}
@@ -389,6 +409,7 @@ export const FolderCreateModal: FC<FolderCreateModalProps> = ({
               キャンセル
             </button>
             <button
+              ref={submitButtonRef}
               type="submit"
               disabled={isSubmitting || isParentUnknown || !!parentProblem}
               className={FOLDER_FORM_PRIMARY_BUTTON_CLASS}

@@ -22,6 +22,11 @@ import {
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
 import {
+  consumeFolderNotice,
+  markFolderNotice,
+  type FolderNotice,
+} from '../../lib/folders/folderNotice';
+import {
   buildFolderPath,
   findFolderPath,
   parseFolderView,
@@ -31,14 +36,17 @@ import {
 } from '../../lib/folders/folderView';
 import { buildPublishHref } from '../../lib/publish/destination';
 import { useBeforeUnloadGuard } from '../../lib/ui/useBeforeUnloadGuard';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
+import { UNLOCK_NOT_KEPT_MESSAGE } from '../../lib/viewer/unlockAttempt';
 import { TagFilterModal } from '../tags/TagFilterModal';
 import {
   FolderContentsList,
   type FolderContentsListProps,
 } from './list/FolderContentsList';
 import { FolderCreateModal } from './manage/FolderCreateModal';
-import { FolderHeader } from './list/FolderHeader';
+import { FOLDER_HEADING_ID, FolderHeader } from './list/FolderHeader';
 import { FolderMoveModal } from './manage/FolderMoveModal';
+import { FolderNotFound } from './FolderNotFound';
 import { FolderPasscodeForm } from './FolderPasscodeForm';
 import { FolderSettingsPanel } from './manage/FolderSettingsPanel';
 import { FolderSubmissionNotice } from '../destination/FolderSubmissionNotice';
@@ -50,6 +58,7 @@ import {
 } from './list/FolderViewTabs';
 import { FolderTree } from './tree/FolderTree';
 import { FolderIcon } from '../svg/ActionIcons';
+import { Button } from '../ui/Button';
 import { NarrowDisclosure } from '../ui/NarrowDisclosure';
 import {
   useFolderDocuments,
@@ -73,6 +82,12 @@ export interface FolderPageContainerProps {
   /** 接続先 API のベース URL。 */
   apiBaseUrl: string;
 }
+
+/** ページを移った後に出す、操作の完了の文言。 */
+const NOTICE_MESSAGES: Record<FolderNotice, string> = {
+  saved: 'フォルダの設定を保存しました。',
+  deleted: 'フォルダを削除しました。',
+};
 
 /** 選んだフォルダの中身と、階層のツリーを並べる作業の画面。 */
 const FolderWorkspace: FC<{
@@ -163,11 +178,28 @@ const FolderWorkspace: FC<{
   const entry = tree.state.entries[selectedId] ?? tree.state.entries[detail.id];
   const path = findFolderPath(tree.state, entry.folder.id) ?? [entry.folder];
 
+  const requestFocus = useFocusRequest();
+  /** 直前のページで済んだ操作。次の操作を始めたら消す。 */
+  const [notice, setNotice] = useState<FolderNotice | null>(null);
+  // 読み上げの領域を先に描画してから文言を入れるため、描画の後に読む。
+  useEffect(() => {
+    const consumed = consumeFolderNotice(detail.slug);
+    if (consumed) setNotice(consumed);
+  }, [detail.slug]);
+  // 保存の後に開き直したときは、保存する前と同じ場所から続けられるよう、設定のタブへフォーカスを移す。
+  const isReopenedSettings = notice === 'saved' && view === 'settings';
+  useEffect(() => {
+    if (isReopenedSettings) {
+      requestFocus(() => document.getElementById(folderViewTabId('settings')));
+    }
+  }, [isReopenedSettings, requestFocus]);
+
   const { expand } = tree;
   /** 設定の画面に、保存していない変更があるか。離れる操作の前の確認と、ページを離れるときの確認に使う。 */
   const settingsDirtyRef = useRef(false);
   const handleSettingsDirtyChange = useCallback((isDirty: boolean) => {
     settingsDirtyRef.current = isDirty;
+    if (isDirty) setNotice(null);
   }, []);
   /**
    * 設定の画面の保存していない変更を、捨ててよいかを確かめる。変更が無ければ、確認せずに真を返す。
@@ -195,7 +227,15 @@ const FolderWorkspace: FC<{
     if (folderId !== selectedId && !confirmDiscardSettings()) return false;
     setSelectedId(folderId);
     expand(folderId);
+    setNotice(null);
     return true;
+  };
+
+  /** 一覧かパンくずからフォルダを選ぶ。押した要素は消えるため、選んだフォルダの名前へフォーカスを移す。 */
+  const openFolder = (folderId: string) => {
+    if (selectFolder(folderId)) {
+      requestFocus(() => document.getElementById(FOLDER_HEADING_ID));
+    }
   };
 
   /** URL の `tag` を、現在の絞り込みに合わせる。履歴に積む。 */
@@ -255,6 +295,7 @@ const FolderWorkspace: FC<{
       // 設定の画面から離れると、保存していない変更が消える。
       if (next !== 'settings' && !confirmDiscardSettings()) return;
       setRequestedView(next);
+      setNotice(null);
       const search = withViewQuery(window.location.search, next);
       window.history.pushState(
         null,
@@ -269,6 +310,7 @@ const FolderWorkspace: FC<{
   const handleSettingsSaved = useCallback((updated: { slug: string }) => {
     // 保存できたため、開き直すときに、ページを離れる確認を出さない。
     settingsDirtyRef.current = false;
+    markFolderNotice('saved', updated.slug);
     window.location.href = `${buildFolderPath(updated.slug)}${withViewQuery('', 'settings')}`;
   }, []);
 
@@ -276,6 +318,7 @@ const FolderWorkspace: FC<{
   const handleFolderDeleted = useCallback((parentSlug: string | null) => {
     // 削除できたため、移るときに、ページを離れる確認を出さない。
     settingsDirtyRef.current = false;
+    if (parentSlug) markFolderNotice('deleted', parentSlug);
     // 今のページを置き換えて移る。
     window.location.replace(parentSlug ? buildFolderPath(parentSlug) : '/');
   }, []);
@@ -283,11 +326,26 @@ const FolderWorkspace: FC<{
   /** 戻る・進むで URL の `tag` と `view` が変わったら、絞り込みと表示を合わせる。 */
   useEffect(() => {
     const handlePopState = () => {
-      setRequestedView(
-        parseFolderView(
-          new URLSearchParams(window.location.search).get('view'),
-        ),
+      const nextView = parseFolderView(
+        new URLSearchParams(window.location.search).get('view'),
       );
+      if (nextView !== 'settings' && !confirmDiscardSettings()) {
+        // 移動は取り消せないため、設定の URL を積み直して、表示と合わせる。
+        const search = withViewQuery(
+          withTagQuery(
+            window.location.search,
+            tagFilterToQuery(tagFilterRef.current),
+          ),
+          'settings',
+        );
+        window.history.pushState(
+          null,
+          '',
+          `${window.location.pathname}${search}`,
+        );
+        return;
+      }
+      setRequestedView(nextView);
       closeTagModal();
       changeTagFilter(
         parseTagFilterQuery(
@@ -297,7 +355,7 @@ const FolderWorkspace: FC<{
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [changeTagFilter, closeTagModal]);
+  }, [changeTagFilter, closeTagModal, confirmDiscardSettings]);
 
   const flat = useFolderDocuments({
     enabled: isFlat,
@@ -356,10 +414,13 @@ const FolderWorkspace: FC<{
 
   return (
     <div className="space-y-6">
+      <p role="status" className={notice ? 'text-sm text-success' : 'sr-only'}>
+        {notice && NOTICE_MESSAGES[notice]}
+      </p>
       <FolderHeader
         ancestors={detail.ancestors}
         path={path}
-        onSelectFolder={selectFolder}
+        onSelectFolder={openFolder}
         ownedListHref={isOwner ? '/documents?mine=1' : undefined}
         manageActions={
           isOwner
@@ -434,7 +495,7 @@ const FolderWorkspace: FC<{
                   currentFolderSlug={entry.folder.slug}
                   folders={folders}
                   isFiltered={isFiltered}
-                  onSelectFolder={selectFolder}
+                  onSelectFolder={openFolder}
                   {...contents}
                 />
               </>
@@ -542,22 +603,35 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
       : { phase: 'checking' },
   );
 
+  const requestFocus = useFocusRequest();
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+
   /**
    * フォルダを、ブラウザから取得する。
    *
-   * @param afterUnlock - パスコードの照合に成功した直後の取得か。このとき保護のままなら、認証が保たれなかったことを知らせる。
+   * 利用者の操作で取り直したときは、押した要素が消えるため、フォルダの名前か「再試行」へフォーカスを移す。
+   *
+   * @param trigger - 取得のきっかけ。ページを開いた、パスコードの照合に成功した、「再試行」を押した、のいずれか。
+   *   照合の直後も保護のままなら、認証が保たれなかったことを知らせる。
    */
   const load = useCallback(
-    async (afterUnlock = false) => {
+    async (trigger: 'open' | 'unlock' | 'retry' = 'open') => {
       setLoadState({ phase: 'checking' });
       try {
         const { data } = await fetchFolder({ slug, baseUrl: apiBaseUrl });
         alignAddressToSlug(slug, data.slug);
         setLoadState({ phase: 'ready', detail: data });
+        if (trigger !== 'open') {
+          requestFocus(() => document.getElementById(FOLDER_HEADING_ID));
+        }
       } catch (error) {
         if (error instanceof ProtectedFolderError) {
           alignAddressToSlug(slug, error.folder.slug);
-          setLoadState({ phase: 'locked', folder: error.folder, afterUnlock });
+          setLoadState({
+            phase: 'locked',
+            folder: error.folder,
+            afterUnlock: trigger === 'unlock',
+          });
         } else if (error instanceof ApiError && error.status === 404) {
           setLoadState({ phase: 'notFound' });
         } else {
@@ -568,10 +642,13 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
                 ? error.message
                 : 'フォルダの読み込みに失敗しました。',
           });
+          if (trigger !== 'open') {
+            requestFocus(() => retryButtonRef.current);
+          }
         }
       }
     },
-    [slug, apiBaseUrl],
+    [slug, apiBaseUrl, requestFocus],
   );
 
   useEffect(() => {
@@ -604,7 +681,7 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
       );
     case 'checking':
       return (
-        <p role="status" className="text-sm text-neutral-400">
+        <p role="status" className="text-sm text-fg-muted">
           {protectedFolder
             ? `${protectedFolder.title} を確認しています。`
             : 'フォルダを読み込んでいます。'}
@@ -617,31 +694,25 @@ export const FolderPageContainer: FC<FolderPageContainerProps> = ({
           title={loadState.folder.title}
           slug={slug}
           apiBaseUrl={apiBaseUrl}
-          onUnlocked={() => void load(true)}
-          notice={
-            loadState.afterUnlock
-              ? 'パスコードは一致しましたが、ブラウザが認証の情報を保存できなかった可能性があります。Cookieの設定を確認して、もう一度お試しください。'
-              : null
-          }
+          onUnlocked={() => void load('unlock')}
+          notice={loadState.afterUnlock ? UNLOCK_NOT_KEPT_MESSAGE : null}
         />
       );
     case 'notFound':
-      return (
-        <p role="alert" className="text-sm text-neutral-300">
-          フォルダが見つかりません。
-        </p>
-      );
+      return <FolderNotFound />;
     default:
       return (
-        <div role="alert" className="space-y-2 text-sm text-red-300">
-          <p>{loadState.message}</p>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="rounded border border-neutral-700 px-3 py-1 text-neutral-200 hover:bg-neutral-800"
+        <div className="space-y-2 text-sm">
+          <p role="alert" className="text-danger">
+            {loadState.message}
+          </p>
+          <Button
+            ref={retryButtonRef}
+            variant="secondary"
+            onClick={() => void load('retry')}
           >
             再試行
-          </button>
+          </Button>
         </div>
       );
   }

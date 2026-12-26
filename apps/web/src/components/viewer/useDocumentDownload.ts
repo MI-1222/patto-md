@@ -22,7 +22,7 @@ export interface UseDocumentDownloadOptions {
   /** 文書の添付。配列か本文が入れ替わると、zip を作れるかを判定し直す。 */
   attachments: readonly DownloadAttachment[];
   /** 結果の通知。描画をまたいで同じ関数を渡す。 */
-  notify: (target: FeedbackTarget, message: string) => void;
+  notify: (target: FeedbackTarget, message: string, isError?: boolean) => void;
 }
 
 /**
@@ -100,13 +100,14 @@ export function useDocumentDownload({
           download.includedAssetCount === 0
             ? failureNotice
             : `${download.fileName} を保存しました。${failureNotice}`,
+          true,
         );
       } else {
         notify('download-archive', `${download.fileName} を保存しました。`);
       }
     } catch (error) {
       console.error('zip のダウンロードに失敗。', error);
-      notify('action', 'zipのダウンロードに失敗しました。');
+      notify('action', 'zipのダウンロードに失敗しました。', true);
     } finally {
       setDownloading(null);
     }
@@ -130,7 +131,7 @@ export function useDocumentDownload({
       notify('download-markdown', `${download.fileName} を保存しました。`);
     } catch (error) {
       console.error('Markdown のダウンロードに失敗。', error);
-      notify('action', 'Markdownのダウンロードに失敗しました。');
+      notify('action', 'Markdownのダウンロードに失敗しました。', true);
     } finally {
       setDownloading(null);
     }
