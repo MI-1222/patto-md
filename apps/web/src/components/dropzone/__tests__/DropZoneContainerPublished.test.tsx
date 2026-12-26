@@ -56,7 +56,7 @@ vi.mock('../../../lib/api/pipeline/publish', () => ({
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('DropZoneContainer 公開に成功した後', () => {
+describe('DropZoneContainer 公開の前後のページの移動', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -124,6 +124,41 @@ describe('DropZoneContainer 公開に成功した後', () => {
       window.dispatchEvent(event);
     });
   }
+
+  /** 離脱の確認を出すか。`beforeunload` を送り、取り消されたかで確かめる。 */
+  function isLeaveBlocked() {
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    return leave.defaultPrevented;
+  }
+
+  it('ファイルを選んだ後は、公開の前と失敗の後に離脱の確認を出し、選び直すと出さない。', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await act(async () => {
+      root.render(<DropZoneContainer />);
+    });
+    expect(isLeaveBlocked()).toBe(false);
+
+    await selectMarkdown();
+    expect(isLeaveBlocked()).toBe(true);
+
+    vi.mocked(executePublishPipeline).mockRejectedValueOnce(
+      new Error('送信に失敗'),
+    );
+    await publishDocument();
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('送信に失敗');
+    });
+    expect(isLeaveBlocked()).toBe(true);
+
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent?.includes('選び直す'))!
+        .click();
+    });
+    expect(isLeaveBlocked()).toBe(false);
+    vi.mocked(console.error).mockRestore();
+  });
 
   it('遷移が終わるまで、公開の操作を受け付けず、成功を表示する。', async () => {
     await selectMarkdown();

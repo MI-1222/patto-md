@@ -40,6 +40,7 @@ const FolderCreateModal = lazy(() =>
  * 一般のアップロードを許可している場合は、悪質な文書を削除することがあると、赤い小さな文字で知らせる。
  * 運用者が公開を指定のフォルダの中に限っている場合は、そのフォルダを案内し、投稿先を選ぶまで公開を止める。
  * 投稿先のフォルダは、この画面から作れる。作った後はページを移らず、投稿先に加えて選ぶ (選んだファイルを保つため)。
+ * ファイルを選んだ後にページを離れる操作 (ログインやフォルダのリンクを含む) をすると、ブラウザの確認を出す。
  *
  * ファイルを受け付けてから公開するまでの流れは次のとおりである。
  *
@@ -99,6 +100,10 @@ export function DropZoneContainer() {
     isReadyToPublish,
   } = useMarkdownReconcile(parsedFiles, candidateSelections);
 
+  /** 読み込んだファイルがあるか。一覧を出すかはこれだけで決め、ドラッグ中も変えない。 */
+  const isReady =
+    parsedFiles.markdownFile !== null || parsedFiles.assetFiles.size > 0;
+
   const {
     status: publishStatus,
     progressMessage,
@@ -107,7 +112,7 @@ export function DropZoneContainer() {
     isPublishing,
     publish,
     resetPublishState,
-  } = useDocumentPublish();
+  } = useDocumentPublish({ hasSelectedFiles: isReady });
 
   const [isMissingModalOpen, setIsMissingModalOpen] = useState(false);
 
@@ -167,10 +172,6 @@ export function DropZoneContainer() {
   /** 公開を指定のフォルダの中に限っていて、投稿先のフォルダをまだ選んでいないか。 */
   const isFolderRequiredButMissing =
     editProtectedFolders !== null && !destination.selectedFolder;
-
-  /** 読み込んだファイルがあるか。一覧を出すかはこれだけで決め、ドラッグ中も変えない。 */
-  const isReady =
-    parsedFiles.markdownFile !== null || parsedFiles.assetFiles.size > 0;
 
   const missingAssets = reconciliation?.missing || [];
 

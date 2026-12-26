@@ -41,6 +41,7 @@ export function useFileDrop() {
    * 公開を止めるかは照合の後に `assessPublishFiles` で判定する。
    * Markdown が複数ある場合は、浅い階層のもの (同じ階層では相対パスの順で先のもの) を本文にし、
    * ほかは本文の候補として残す。
+   * 同じ相対パスのファイルは、ファイルの追加と同じく、後のものに置き換える。
    */
   const processRawFiles = useCallback(
     (rawFiles: Array<{ file: File; relativePath: string }>) => {
@@ -54,20 +55,21 @@ export function useFileDrop() {
         return;
       }
 
-      const markdownFiles: VirtualFile[] = [];
+      const markdownByPath = new Map<string, VirtualFile>();
       const assetMap = new Map<string, VirtualFile>();
 
       for (const item of visibleFiles) {
         const { virtualFile, isMd } = toVirtualFile(item);
         if (isMd) {
-          markdownFiles.push(virtualFile);
+          markdownByPath.set(item.relativePath, virtualFile);
         } else {
           assetMap.set(item.relativePath, virtualFile);
         }
       }
 
-      const [primaryMarkdown = null, ...otherMarkdownFiles] =
-        markdownFiles.sort(compareMarkdownPriority);
+      const [primaryMarkdown = null, ...otherMarkdownFiles] = Array.from(
+        markdownByPath.values(),
+      ).sort(compareMarkdownPriority);
       setParsedFiles(
         withTotalSize({
           markdownFile: primaryMarkdown,

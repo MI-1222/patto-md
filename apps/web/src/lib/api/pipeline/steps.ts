@@ -295,9 +295,20 @@ export async function signAndUpload(
     ? uploadOgpImage(ogpImage, signResponse.ogpImage)
     : Promise.resolve(null);
 
+  // 1 件が失敗しても残りの送信は続くが、完了の進捗は通知しない。
+  // 失敗の後に進捗が届くと、呼び出し側のエラー表示が送信中の表示で上書きされるためである。
+  let hasFailed = false;
   await Promise.all(
     uploadTasks.map(async (task) => {
-      await uploadToR2(task.uploadUrl, task.body, task.mimeType);
+      try {
+        await uploadToR2(task.uploadUrl, task.body, task.mimeType);
+      } catch (error) {
+        hasFailed = true;
+        throw error;
+      }
+      if (hasFailed) {
+        return;
+      }
       completedUploads++;
       const percent = 30 + Math.floor((completedUploads / totalUploads) * 45);
       onProgress?.({
