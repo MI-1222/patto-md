@@ -21,6 +21,10 @@ import {
   resolveMigrationTarget,
 } from './canonical-redirect.ts';
 
+/** 取り込んだ情報を保存できなかった場合の文言。 */
+const IMPORT_FAILED_MESSAGE =
+  'このブラウザに情報を保存できませんでした。受け取った情報は、この画面を閉じるか再読み込みするまで残ります。ブラウザの保存領域の空きと設定を確かめて、もう一度お試しください。';
+
 /** 移行の画面の操作の設定。 */
 export interface MigrationPageOptions {
   /** 移行先へ移る処理。既定は `window.location.assign`。 */
@@ -112,8 +116,9 @@ export function prepareMigrationPage(root: ParentNode, pageUrl: string): void {
  * 移行の画面の操作を初期化する。
  *
  * `data-migration-export` (移行元) か `data-migration-import` (移行先) の要素を探し、該当する操作を付ける。
- * それぞれ、`data-migration-summary` に件数、`data-migration-action` にボタン、
- * `data-migration-done` に完了後に示す要素を持つ。
+ * それぞれ、`data-migration-summary` に件数、`data-migration-action` にボタンを持つ。
+ * 移行先は、`data-migration-error` に保存の失敗の理由、`data-migration-done` に次の画面へのリンクも持つ。
+ * リンクは、取り込める情報がある間だけ隠す。
  *
  * @param root - 画面の要素を探す起点。
  * @param options - 操作の設定。
@@ -191,16 +196,20 @@ function initImport(section: HTMLElement): void {
   const summary = section.querySelector<HTMLElement>(
     '[data-migration-summary]',
   );
+  const errorMessage = section.querySelector<HTMLElement>(
+    '[data-migration-error]',
+  );
   const action = section.querySelector<HTMLButtonElement>(
     '[data-migration-action]',
   );
   const done = section.querySelector<HTMLElement>('[data-migration-done]');
-  if (!summary || !action || !done) {
+  if (!summary || !errorMessage || !action || !done) {
     return;
   }
 
   const payload = decodeMigrationHash(hash);
   if (!payload) {
+    summary.dataset.result = 'error';
     summary.textContent =
       '受け取った情報を読み取れませんでした。以前のアドレスの画面から、もう一度移してください。';
     return;
@@ -211,21 +220,31 @@ function initImport(section: HTMLElement): void {
 
   summary.textContent = `次の情報を受け取りました。${describePayload(payload)}`;
   action.hidden = false;
-  action.addEventListener(
-    'click',
-    () => {
-      const result = importMigrationPayload(payload);
-      const isPartial =
-        result.documentCount < payload.documents.length ||
-        result.documentIdCount < payload.documentIds.length;
-      summary.textContent = `取り込みに成功しました。${describeCounts(result.documentCount, result.documentIdCount)}${
-        isPartial
-          ? '。既に保存している情報と、保存の上限 (100 件) を超える分は取り込んでいません。'
-          : ''
-      }`;
-      action.hidden = true;
-      done.hidden = false;
-    },
-    { once: true },
-  );
+  done.hidden = true;
+  action.addEventListener('click', () => {
+    errorMessage.hidden = true;
+    let result: ReturnType<typeof importMigrationPayload>;
+    try {
+      result = importMigrationPayload(payload);
+    } catch (error) {
+      // 受け取った情報は既にアドレスバーから消しているため、やり直せるようにボタンを残す。
+      console.error('移す情報の取り込みに失敗。', error);
+      errorMessage.textContent = IMPORT_FAILED_MESSAGE;
+      errorMessage.hidden = false;
+      return;
+    }
+    const isPartial =
+      result.documentCount < payload.documents.length ||
+      result.documentIdCount < payload.documentIds.length;
+    summary.dataset.result = 'success';
+    summary.textContent = `取り込みに成功しました。${describeCounts(result.documentCount, result.documentIdCount)}${
+      isPartial
+        ? '。既に保存している情報と、保存の上限 (100 件) を超える分は取り込んでいません。'
+        : ''
+    }`;
+    action.hidden = true;
+    done.hidden = false;
+    // 押したボタンが消えるため、次に使うリンクへフォーカスを移す。
+    done.focus();
+  });
 }

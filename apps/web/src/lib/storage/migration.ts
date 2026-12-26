@@ -221,9 +221,11 @@ export function collectMigrationPayload(): MigrationPayload {
  * 既に保存している種類のトークンは上書きしない (`mergeImportedDocumentTokens`)。
  * 作成した文書の一覧には `documentIds` だけを、移行先の一覧の後ろに、移す情報の順序で加える。
  * 移行先のトークンは押し出さず、編集用か更新用のトークンを持つ記録が 100 件に達するまでの空きの範囲でだけ足す。
+ * 保存の関数は失敗しても例外を投げないため、読み直して確かめる。例外の後も、同じ情報でもう一度呼び出してよい。
  *
  * @param payload - 移す情報。
  * @returns 実際にトークンを足した文書の数と、一覧に加えた件数。
+ * @throws 保存の制限や容量の不足で、トークンか一覧を保存できなかった場合。
  */
 export function importMigrationPayload(payload: MigrationPayload): {
   documentCount: number;
@@ -231,5 +233,35 @@ export function importMigrationPayload(payload: MigrationPayload): {
 } {
   const addedDocumentIds = mergeImportedDocumentTokens(payload.documents);
   const documentIdCount = appendMyDocumentIds(payload.documentIds);
+  if (!isImportStored(payload, new Set(addedDocumentIds))) {
+    throw new Error('移す情報を localStorage に保存できませんでした。');
+  }
   return { documentCount: addedDocumentIds.length, documentIdCount };
+}
+
+/**
+ * 取り込んだ情報が、実際に保存されているかを読み直して確かめる。
+ *
+ * @param payload - 取り込んだ情報。
+ * @param addedDocumentIds - トークンを足したはずの文書の ID。
+ * @returns 足したはずのトークンがあり、一覧も上限で加えなかった分を除いて揃っていれば `true`。
+ */
+function isImportStored(
+  payload: MigrationPayload,
+  addedDocumentIds: ReadonlySet<string>,
+): boolean {
+  const storedTokens = getAllDocumentTokens();
+  const hasTokens = payload.documents
+    .filter(({ id }) => addedDocumentIds.has(id))
+    .every(
+      ({ id, editToken, modifyToken }) =>
+        (!editToken || storedTokens[id]?.editToken) &&
+        (!modifyToken || storedTokens[id]?.modifyToken),
+    );
+  const storedIds = getMyDocumentIds();
+  return (
+    hasTokens &&
+    (storedIds.length >= MAX_MIGRATION_ENTRIES ||
+      payload.documentIds.every((id) => storedIds.includes(id)))
+  );
 }

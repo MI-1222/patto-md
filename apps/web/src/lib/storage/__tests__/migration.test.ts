@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   collectMigrationPayload,
   decodeMigrationHash,
@@ -185,6 +185,7 @@ describe('localStorage との受け渡し', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     delete (globalThis as unknown as { window?: unknown }).window;
     delete (globalThis as unknown as { document?: unknown }).document;
   });
@@ -254,6 +255,31 @@ describe('localStorage との受け渡し', () => {
     expect(getDocumentTokens(SECOND_ID)?.modifyToken).toBe(MODIFY_TOKEN);
     expect(getMyDocumentIds()).toEqual(['QwErTy123456', SECOND_ID, FIRST_ID]);
   });
+
+  it.each([DOCUMENT_TOKENS_STORAGE_KEY, MY_DOCUMENTS_STORAGE_KEY])(
+    '「%s」を保存できなければ、取り込みは例外になる。',
+    (failingKey) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const setItem = storage.setItem.bind(storage);
+      storage.setItem = (key, value) => {
+        if (key === failingKey) {
+          throw new Error('保存できません。');
+        }
+        setItem(key, value);
+      };
+      const payload: MigrationPayload = {
+        documents: [{ id: FIRST_ID, editToken: EDIT_TOKEN }],
+        documentIds: [FIRST_ID],
+      };
+
+      expect(() => importMigrationPayload(payload)).toThrow();
+
+      storage.setItem = setItem;
+      importMigrationPayload(payload);
+      expect(getDocumentTokens(FIRST_ID)?.editToken).toBe(EDIT_TOKEN);
+      expect(getMyDocumentIds()).toEqual([FIRST_ID]);
+    },
+  );
 
   it('トークンだけを受け取った文書は、一覧に加えない。', () => {
     const result = importMigrationPayload({

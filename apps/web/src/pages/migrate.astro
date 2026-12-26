@@ -11,6 +11,7 @@
  * それ以外で開いた場合は、フラグメントで受け取った情報を取り込む (移行先)。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { buttonClass, TOUCH_TARGET_CLASS } from '../components/ui/classes';
 
 export const prerender = true;
 
@@ -26,6 +27,12 @@ const targetMissingMessage = '移行先のアドレスが設定されていま�
 /** 移行先で、受け取った情報が無い場合の案内。 */
 const importEmptyMessage =
   '受け取った情報はありません。以前のアドレスでこの画面 (/migrate) を開くと、そのブラウザに保存した情報を移せます。';
+
+/** 件数と結果の枠のクラス。`data-result` は `migration-page.ts` が付ける。 */
+const summaryClass =
+  'mb-6 rounded-surface border border-line bg-surface px-4 py-3 text-sm wrap-anywhere text-fg data-[result=error]:border-danger/40 data-[result=error]:bg-danger/10 data-[result=error]:text-danger data-[result=success]:border-success/40 data-[result=success]:bg-success/10 data-[result=success]:text-success';
+/** ボタンの横に置く、控えめなリンクのクラス。 */
+const linkClass = `inline-flex items-center text-sm text-fg-muted underline underline-offset-4 outline-focus hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 ${TOUCH_TARGET_CLASS}`;
 ---
 
 <BaseLayout
@@ -37,78 +44,64 @@ const importEmptyMessage =
     class="mx-auto max-w-3xl px-4 py-16 sm:px-6"
     data-site-origin={siteOrigin}
   >
-    <h1 class="mb-4 text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
+    <h1 class="mb-4 text-2xl font-bold tracking-tight text-heading sm:text-3xl">
       新しいアドレスへの移行
     </h1>
 
-    <p
-      class="rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-3 text-sm text-neutral-200"
-      data-migration-missing
-      hidden
-    >
-      {targetMissingMessage}
-    </p>
+    <section data-migration-missing hidden>
+      <p class:list={summaryClass}>{targetMissingMessage}</p>
+      <a href="/documents?mine=1" class:list={linkClass}>
+        マイ文書を開く
+      </a>
+    </section>
 
     <section data-migration-export hidden>
-      <p class="mb-4 text-sm leading-relaxed text-neutral-300">
-        {exportDescription}
-      </p>
-      <p
-        class="mb-6 rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-3 text-sm text-neutral-200"
-        data-migration-summary
-      >
+      <p class="mb-4 text-sm leading-relaxed text-fg">{exportDescription}</p>
+      <p class:list={summaryClass} data-migration-summary>
         保存した情報を確認しています。
       </p>
       <div class="flex flex-wrap items-center gap-4">
         <button
           type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-hover"
+          class:list={buttonClass('primary')}
           data-migration-action
           hidden
         >
           新しいアドレスへ移す
         </button>
-        <a
-          href="/"
-          class="text-sm text-neutral-400 underline underline-offset-4 hover:text-neutral-200"
-          data-migration-home
-        >
+        <a href="/" class:list={linkClass} data-migration-home>
           移さずに新しいアドレスを開く
         </a>
       </div>
     </section>
 
     <section data-migration-import hidden>
-      <p
-        class="mb-6 rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-3 text-sm text-neutral-200"
-        data-migration-summary
-      >
+      <p role="status" class:list={summaryClass} data-migration-summary>
         {importEmptyMessage}
       </p>
+      <p
+        role="alert"
+        class="mb-6 rounded-surface border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger"
+        data-migration-error
+        hidden
+      ></p>
       <div class="flex flex-wrap items-center gap-4">
         <button
           type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary-hover"
+          class:list={buttonClass('primary')}
           data-migration-action
           hidden
         >
           このブラウザに取り込む
         </button>
-        <a
-          href="/documents?mine=1"
-          class="text-sm text-neutral-400 underline underline-offset-4 hover:text-neutral-200"
-          data-migration-done
-          hidden
-        >
+        <a href="/documents?mine=1" class:list={linkClass} data-migration-done>
           マイ文書を開く
         </a>
       </div>
     </section>
 
     <noscript>
-      <p class="text-sm text-neutral-300">
-        この画面の表示には JavaScript が必要です。
-      </p>
+      <p class="text-sm text-fg">この画面の表示には JavaScript が必要です。</p>
     </noscript>
   </div>
 </BaseLayout>

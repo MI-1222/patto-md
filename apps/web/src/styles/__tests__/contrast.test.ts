@@ -131,28 +131,15 @@ describe('戻せない操作のボタンの色', () => {
 });
 
 describe('主要ボタンの地の色', () => {
-  it.each([['migrate.astro', 2]])(
-    '%s の主要ボタンは、青の地と白の文字にする。',
-    (name, count) => {
-      const page = readFileSync(join(sourceRoot, 'pages', name), 'utf8');
-      // 形が同じ要素を主要ボタンとみなし、要素ごとに色の指定を確かめる。
-      const buttons = Array.from(
-        page.matchAll(/class="(inline-flex [^"]*)"/g),
-        (match) => match[1].split(' '),
-      );
+  // 移行の画面は、以前のアドレスと新しいアドレスで出すボタンを 1 つずつ持つ。
+  it('migrate.astro の 2 つの主要ボタンは、共通の主要ボタンの見た目を使う。', () => {
+    const page = readFileSync(join(sourceRoot, 'pages/migrate.astro'), 'utf8');
 
-      expect(buttons).toHaveLength(count);
-      for (const classes of buttons) {
-        expect(classes).toEqual(
-          expect.arrayContaining([
-            'bg-primary',
-            'text-white',
-            'hover:bg-primary-hover',
-          ]),
-        );
-      }
-    },
-  );
+    expect(page.match(/class:list=\{buttonClass\('primary'\)\}/g)).toHaveLength(
+      2,
+    );
+    expect(page).not.toContain('bg-primary');
+  });
 
   it.each(['404.astro', '500.astro'])(
     '%s の主要ボタンは、共通の主要ボタンの見た目を使う。',
