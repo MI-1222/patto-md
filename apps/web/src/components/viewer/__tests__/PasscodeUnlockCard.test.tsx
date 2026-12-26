@@ -4,6 +4,10 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PasscodeUnlockCard } from '../PasscodeUnlockCard';
 import { saveDocumentTokens } from '../../../lib/storage';
+import {
+  reloadAfterUnlock,
+  UNLOCK_NOT_KEPT_MESSAGE,
+} from '../../../lib/viewer/unlockAttempt';
 
 // React 19 の act 環境フラグを有効化。
 (
@@ -112,6 +116,8 @@ describe('PasscodeUnlockCard 解錠画面', () => {
       )?.set?.call(input, 'secret');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    // 照合中に入力欄が無効になり、フォーカスが失われた状態にする。
+    input.blur();
 
     await act(async () => {
       container
@@ -124,6 +130,26 @@ describe('PasscodeUnlockCard 解錠画面', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'パスコード照合APIへの接続に失敗しました',
     );
+    // 入力を残し、すぐに打ち直せるようにする。
+    expect(input.value).toBe('secret');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('照合に成功して読み直しても保護されたままなら、理由を 1 回だけ出す。', async () => {
+    vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    reloadAfterUnlock();
+
+    await renderCard();
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      UNLOCK_NOT_KEPT_MESSAGE,
+    );
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await renderCard();
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('送信ボタンの押下時の縮小は、押せる状態のときに限る。', async () => {

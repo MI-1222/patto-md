@@ -16,6 +16,7 @@
 | `articleClass.ts`           | 本文に付ける Tailwind CSS のクラス                 |
 | `outline.ts`                | 描画済みの見出しからの目次の作成                   |
 | `documentUrls.ts`           | コピー用の、共有用と管理用の URL                   |
+| `unlockAttempt.ts`          | 解錠して読み直した直後であることの印               |
 | `viewerLayout.ts`           | 閲覧画面の配置のクラスと、本文を包む要素の `id`    |
 
 ## 関係図
@@ -35,6 +36,7 @@ flowchart LR
   Class["articleClass.ts"]
   Layout["viewerLayout.ts"]
   Outline["outline.ts"]
+  Unlock["unlockAttempt.ts"]
   Draw["lib/math・lib/mermaid"]
   Client["lib/markdown/<br>browserRenderClient.ts"]
   Ui["lib/ui"]
@@ -45,6 +47,7 @@ flowchart LR
   Users --> Layout
   Users --> Print
   Users --> Outline
+  Users --> Unlock
   Rendered --> Lines
   Rendered --> Toast
   Rendered --> Overflow
@@ -56,7 +59,7 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Rendered,Browser,Lines,Hash,Toast,Overflow,Print,Class,Layout,Outline own
+  class Rendered,Browser,Lines,Hash,Toast,Overflow,Print,Class,Layout,Outline,Unlock own
   class Users,Draw,Client,Ui ext
 ```
 

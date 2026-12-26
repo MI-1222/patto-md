@@ -168,6 +168,8 @@ describe('フォルダのパスコードの入力欄(`FolderPasscodeForm`)', () 
     );
     render();
     typeInto(input(), 'abcd');
+    // 照合中に入力欄が無効になり、フォーカスが失われた状態にする。
+    input().blur();
     await act(async () => {
       submit().click();
     });
@@ -176,6 +178,7 @@ describe('フォルダのパスコードの入力欄(`FolderPasscodeForm`)', () 
     );
     expect(onUnlocked).not.toHaveBeenCalled();
     expect(input().disabled).toBe(false);
+    expect(document.activeElement).toBe(input());
   });
 
   it('保護が解かれたフォルダは 400 で返るため、エラーを出さず、取り直しのために通知する。', async () => {

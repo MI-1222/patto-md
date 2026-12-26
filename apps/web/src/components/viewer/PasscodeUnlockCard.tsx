@@ -4,9 +4,15 @@
  * @module
  */
 
-import { useState, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 import { ApiError, verifyPasscode } from '../../lib/api/client';
 import { savePasscodeViewToken } from '../../lib/storage/tokens';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
+import {
+  consumeUnlockAttempt,
+  reloadAfterUnlock,
+  UNLOCK_NOT_KEPT_MESSAGE,
+} from '../../lib/viewer/unlockAttempt';
 import { LockIcon } from '../svg/ActionIcons';
 import { PasscodeField, PasscodeSubmitButton } from '../ui/PasscodeForm';
 
@@ -20,6 +26,8 @@ export interface PasscodeUnlockCardProps {
 
 /**
  * パスコード保護されたドキュメントの閲覧権限解除フォームを表示するコンポーネント。
+ *
+ * 照合に成功して読み直しても保護されたままなら、認証が保たれなかった旨を、失敗の理由の場所に出す。
  */
 export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
   documentId,
@@ -28,6 +36,13 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
   const [passcode, setPasscode] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const requestFocus = useFocusRequest();
+
+  // サーバーの描画と食い違わないように、印は描画の後に読む。
+  useEffect(() => {
+    if (consumeUnlockAttempt()) setErrorMessage(UNLOCK_NOT_KEPT_MESSAGE);
+  }, []);
 
   /** パスコードを送信して照合し、成功時に閲覧トークンを保存してページを再読込する。 */
   const handleSubmit = async (e: FormEvent) => {
@@ -45,7 +60,7 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
       if (result.token) {
         savePasscodeViewToken(documentId, result.token);
       }
-      window.location.reload();
+      reloadAfterUnlock();
     } catch (error) {
       console.error('パスコード照合エラー:', error);
       const message =
@@ -54,22 +69,23 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
           : 'パスコードの照合に失敗しました。';
       setErrorMessage(message);
       setIsVerifying(false);
+      requestFocus(() => inputRef.current);
     }
   };
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
-      <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/60 p-6 shadow-2xl backdrop-blur-md sm:p-8">
+      <div className="rounded-surface border border-line p-6 sm:p-8">
         <div className="flex flex-col items-center text-center">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-neutral-800 text-amber-400 shadow-inner">
+          <div className="flex size-12 items-center justify-center rounded-surface bg-surface-strong text-fg-muted">
             <LockIcon className="size-6" />
           </div>
 
-          <h1 className="mt-4 text-lg font-bold wrap-anywhere text-neutral-100 sm:text-xl">
+          <h1 className="mt-4 text-lg font-bold wrap-anywhere text-heading sm:text-xl">
             {title}
           </h1>
 
-          <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+          <p className="mt-2 text-xs leading-relaxed text-fg-muted">
             この文書はパスコードで保護されています。閲覧するにはパスコードを入力してください。
           </p>
         </div>
@@ -80,12 +96,13 @@ export const PasscodeUnlockCard: FC<PasscodeUnlockCardProps> = ({
             value={passcode}
             onChange={setPasscode}
             disabled={isVerifying}
+            inputRef={inputRef}
           />
 
           {errorMessage && (
             <div
               role="alert"
-              className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
+              className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
             >
               {errorMessage}
             </div>
