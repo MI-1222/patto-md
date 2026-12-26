@@ -40,8 +40,15 @@ vi.mock('../../turnstile', async () => {
   return {
     TurnstileWidget: forwardRef<
       { reset: () => void },
-      { onSuccess: (token: string) => void; onError: () => void }
-    >(function TurnstileWidgetStub({ onSuccess, onError }, ref) {
+      {
+        onSuccess: (token: string) => void;
+        onError: () => void;
+        onInteractiveChange: (isInteractive: boolean) => void;
+      }
+    >(function TurnstileWidgetStub(
+      { onSuccess, onError, onInteractiveChange },
+      ref,
+    ) {
       useImperativeHandle(ref, () => ({
         reset: () => {
           turnstile.resetCount.value++;
@@ -58,6 +65,9 @@ vi.mock('../../turnstile', async () => {
           </button>
           <button type="button" onClick={onError}>
             失敗の代役
+          </button>
+          <button type="button" onClick={() => onInteractiveChange(true)}>
+            操作待ちの代役
           </button>
         </>
       );
@@ -144,9 +154,17 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     window.localStorage.clear();
   });
 
-  /** `window.confirm` を、指定の答えを返す関数に差し替える。 */
-  function stubConfirm(answer: boolean) {
-    vi.stubGlobal('confirm', vi.fn().mockReturnValue(answer));
+  /** 編集を失う操作の確認のモーダルを返す。 */
+  function getDiscardModal() {
+    return container.querySelector<HTMLElement>('[role="dialog"]');
+  }
+
+  /** 編集を失う操作の確認に答える。 */
+  async function answerDiscard(answer: boolean) {
+    const [cancel, confirm] = getDiscardModal()!.querySelectorAll('button');
+    await act(async () => {
+      (answer ? confirm : cancel).click();
+    });
   }
 
   /** 最新の文書の取得に成功する `fetch` を設定する。 */
@@ -418,7 +436,6 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
   });
 
   it('最新の本文の採用は、確認の後に、題名、本文、添付を最新のものにし、追加した画像を破棄することに成功。', async () => {
-    stubConfirm(true);
     const added = {
       ...baseAttachment,
       id: 'att-2',
@@ -436,8 +453,9 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await rejectFirstSaveAsModified();
 
     await clickButton('最新の本文を採用する');
+    await answerDiscard(true);
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(getDiscardModal()).toBeNull();
     expect(readMarkdown()).toBe(latestDocument.content);
     expect(readTitle()).toBe('最新の題名');
     expect(readAttachmentNames()).toEqual(['figure.png', 'added.png']);
@@ -449,20 +467,19 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
   });
 
   it('最新の本文の採用を確認で取りやめた場合は、何も変えずにパネルを残すことに成功。', async () => {
-    stubConfirm(false);
     await renderContainer();
     await typeMarkdown('A2\nB\nC\nD\n');
     await rejectFirstSaveAsModified();
 
     await clickButton('最新の本文を採用する');
+    await answerDiscard(false);
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(getDiscardModal()).toBeNull();
     expect(readMarkdown()).toBe('A2\nB\nC\nD\n');
     expect(hasConflictPanel()).toBe(true);
   });
 
   it('自分の本文での上書きは、確認の後に、自分の本文のまま、最新の題名と添付を反映し、最新の更新日時を前提にすることに成功。', async () => {
-    stubConfirm(true);
     const added = {
       ...baseAttachment,
       id: 'att-2',
@@ -479,8 +496,9 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await rejectFirstSaveAsModified();
 
     await clickButton('自分の本文で上書きする');
+    await answerDiscard(true);
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(getDiscardModal()).toBeNull();
     expect(readMarkdown()).toBe('A2\nB\nC\nD\n');
     expect(readTitle()).toBe('最新の題名');
     expect(readAttachmentNames()).toEqual(['figure.png', 'added.png']);
@@ -491,14 +509,14 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
   });
 
   it('自分の本文での上書きを確認で取りやめた場合は、何も変えずにパネルを残すことに成功。', async () => {
-    stubConfirm(false);
     await renderContainer();
     await typeMarkdown('A2\nB\nC\nD\n');
     await rejectFirstSaveAsModified();
 
     await clickButton('自分の本文で上書きする');
+    await answerDiscard(false);
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(getDiscardModal()).toBeNull();
     expect(hasConflictPanel()).toBe(true);
   });
 
@@ -578,9 +596,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
 
     expect(container.textContent).toContain('検証できません');
     expect(container.textContent).not.toContain('検証中...');
-    expect(container.textContent).toContain(
-      '画面の下の欄から再試行してください。',
-    );
+    expect(container.textContent).toContain('ボット検証に失敗しました。');
     const mainButton = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent === '検証できません',
     );
@@ -717,7 +733,6 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
   });
 
   it('追加した画像は、統合を取り込んでも、自分の本文で上書きしても、失わないことに成功。', async () => {
-    stubConfirm(true);
     await renderContainer();
     await addNewImage('new.png');
     expect(container.textContent).toContain('新規追加画像 (1)');
@@ -730,6 +745,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await rejectFirstSaveAsModified();
     expect(lastUpdateParams().newFiles).toHaveLength(1);
     await clickButton('自分の本文で上書きする');
+    await answerDiscard(true);
     expect(container.textContent).toContain('新規追加画像 (1)');
   });
 
@@ -807,7 +823,6 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
   });
 
   it('自分の本文での上書きは、自分が外した添付を戻さず、自分が変えた題名を残すことに成功。', async () => {
-    stubConfirm(true);
     const added = {
       ...baseAttachment,
       id: 'att-2',
@@ -838,6 +853,7 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await rejectFirstSaveAsModified();
 
     await clickButton('自分の本文で上書きする');
+    await answerDiscard(true);
 
     expect(readTitle()).toBe('自分の題名');
     expect(readAttachmentNames()).toEqual(['added.png']);
@@ -865,8 +881,8 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     await rejectFirstSaveAsModified();
 
     expect(container.querySelector('[data-dangling-assets]')).toBeNull();
-    stubConfirm(true);
     await clickButton('自分の本文で上書きする');
+    await answerDiscard(true);
     expect(readMarkdown()).toBe(
       'A2\nB\n![図](/api/assets/exp-30d/uploads/att-1/figure.png)\nD\n',
     );
@@ -960,5 +976,205 @@ describe('DocumentEditContainer 更新の競合の統合', () => {
     expect(
       container.querySelector('[data-dangling-assets]')?.textContent,
     ).toContain('exp-7d/uploads/zzz/new.png');
+  });
+
+  it('編集を失う操作の確認は、最初のフォーカスを取り消しに置き、取り消すと押したボタンへ戻すことに成功。', async () => {
+    await renderContainer();
+    await typeMarkdown('A2\nB\nC\nD\n');
+    await rejectFirstSaveAsModified();
+    const useLatest = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('最新の本文を採用する'),
+    )!;
+    useLatest.focus();
+
+    await clickButton('最新の本文を採用する');
+
+    expect(getDiscardModal()?.textContent).toContain(
+      '自分の編集と追加した画像は破棄され',
+    );
+    expect(document.activeElement?.textContent).toBe('キャンセル');
+
+    await answerDiscard(false);
+
+    expect(document.activeElement).toBe(useLatest);
+
+    await clickButton('最新の本文を採用する');
+    await answerDiscard(true);
+
+    expect(document.activeElement).toBe(
+      container.querySelector('#markdown-editor-textarea'),
+    );
+  });
+
+  it('変更がある場合のキャンセルは、1 回だけ確かめ、続けても離脱の確認を重ねて出さないことに成功。', async () => {
+    await renderContainer();
+    await typeMarkdown('A2\nB\nC\nD\n');
+    /** ページを離れる操作で、ブラウザの確認が出るか。 */
+    const isUnloadBlocked = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    await clickButton('キャンセル');
+    expect(getDiscardModal()?.textContent).toContain('編集を破棄しますか');
+    await answerDiscard(false);
+    expect(getDiscardModal()).toBeNull();
+    expect(readMarkdown()).toBe('A2\nB\nC\nD\n');
+    expect(isUnloadBlocked()).toBe(true);
+
+    await clickButton('キャンセル');
+    await answerDiscard(true);
+
+    expect(getDiscardModal()).toBeNull();
+    expect(isUnloadBlocked()).toBe(false);
+    // 画面が復元された場合に備え、確認を省くのは 1 回だけにする。
+    expect(isUnloadBlocked()).toBe(true);
+  });
+
+  it('ボット検証の操作待ちと失敗では、保存のボタンの近くから検証の欄へ移れることに成功。', async () => {
+    await renderContainer(baseDocument, 'site-key');
+    const actions = () => container.querySelector('[data-edit-actions]')!;
+    expect(actions().textContent).not.toContain('検証の欄へ');
+
+    await clickButton('操作待ちの代役');
+    expect(actions().querySelector('[role="status"]')?.textContent).toContain(
+      'ボット検証の操作が必要です。',
+    );
+    expect(actions().textContent).toContain('検証の操作待ち');
+    await clickButton('検証の欄へ');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'ボット検証',
+    );
+
+    await clickButton('失敗の代役');
+    expect(actions().textContent).toContain('ボット検証に失敗しました。');
+    expect(actions().textContent).toContain('検証の欄へ');
+
+    await clickButton('成功の代役');
+    expect(actions().textContent).not.toContain('検証の欄へ');
+  });
+
+  it('統合の方法を選ぶ間は、検証のやり直しの間も、先に選ぶ必要があると保存のボタンの近くに示すことに成功。', async () => {
+    await renderContainer(baseDocument, 'site-key');
+    await clickButton('成功の代役');
+
+    await rejectFirstSaveAsModified();
+
+    const actions = container.querySelector('[data-edit-actions]')!;
+    expect(actions.textContent).toContain(
+      '先に、下の統合の方法を選んでください。',
+    );
+    expect(actions.textContent).not.toContain('検証中');
+
+    await clickButton('閉じる');
+
+    expect(actions.textContent).not.toContain('統合の方法を選んでください');
+    expect(actions.textContent).toContain('検証中');
+  });
+
+  it('衝突のある統合を取り込むと、最初の印の行にカーソルを置くことに成功。', async () => {
+    await renderContainer();
+    await typeMarkdown('A\nB\nC\nD1\n');
+    await rejectFirstSaveAsModified();
+
+    await clickButton('統合した本文を編集欄へ取り込む');
+
+    const textarea = container.querySelector<HTMLTextAreaElement>(
+      '#markdown-editor-textarea',
+    )!;
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(textarea.value.indexOf('<<<<<<<'));
+    expect(textarea.selectionEnd).toBe(textarea.selectionStart);
+  });
+
+  it('保存に失敗した場合は、理由へフォーカスを移し、別の場所へ移っていれば奪わないことに成功。', async () => {
+    await renderContainer();
+    const saveButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('更新を保存'),
+    )!;
+    vi.mocked(executeUpdatePipeline).mockRejectedValueOnce(
+      new Error('通信に失敗しました。'),
+    );
+    saveButton.focus();
+    await clickButton('更新を保存');
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-save-feedback]'),
+    );
+
+    let failSave: (error: Error) => void = () => {};
+    vi.mocked(executeUpdatePipeline).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          failSave = reject;
+        }),
+    );
+    saveButton.focus();
+    await clickButton('更新を保存');
+    // 保存の間も、押したボタンにフォーカスが残る。
+    expect(document.activeElement).toBe(saveButton);
+    expect(saveButton.getAttribute('aria-disabled')).toBe('true');
+    const preview = container.querySelector<HTMLElement>('[role="region"]')!;
+    preview.focus();
+    await act(async () => {
+      failSave(new Error('通信に失敗しました。'));
+    });
+    expect(container.querySelector('[data-save-feedback]')).not.toBeNull();
+    expect(document.activeElement).toBe(preview);
+  });
+
+  it('画像を削除すると、次の画像の「削除」へ、無ければ追加する場所へフォーカスを移すことに成功。', async () => {
+    await renderContainer();
+    await addNewImage('new.png');
+    const removeButtons = () =>
+      container.querySelectorAll<HTMLButtonElement>('[data-remove-image]');
+    expect(removeButtons()).toHaveLength(2);
+
+    removeButtons()[0].focus();
+    await act(async () => {
+      removeButtons()[0].click();
+    });
+    expect(readAttachmentNames()).toEqual(['figure.png']);
+    expect(document.activeElement).toBe(removeButtons()[0]);
+
+    await act(async () => {
+      removeButtons()[0].click();
+    });
+    expect(document.activeElement?.textContent).toContain(
+      '追加する画像をドロップ',
+    );
+  });
+
+  it('追加する場所はボタンで、押すとファイルの選択を開き、画像以外は理由を示して足さないことに成功。', async () => {
+    await renderContainer();
+    const addButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('追加する画像をドロップ'),
+    )!;
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const openPicker = vi.spyOn(input, 'click').mockImplementation(() => {});
+    await act(async () => {
+      addButton.click();
+    });
+    expect(openPicker).toHaveBeenCalledTimes(1);
+
+    /** 追加する場所へ、ファイルをドロップする。 */
+    const drop = async (files: File[]) => {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { files } });
+      await act(async () => {
+        addButton.dispatchEvent(event);
+      });
+    };
+    const image = new File(['x'], 'shot.png', { type: 'image/png' });
+    await drop([image, new File(['x'], 'memo.txt', { type: 'text/plain' })]);
+
+    expect(readAttachmentNames()).toEqual(['shot.png', 'figure.png']);
+    expect(container.querySelector('#add-image-error')?.textContent).toBe(
+      '画像ではないため、追加できませんでした。(memo.txt)',
+    );
+
+    await drop([image]);
+    expect(container.querySelector('#add-image-error')).toBeNull();
   });
 });

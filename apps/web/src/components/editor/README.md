@@ -12,6 +12,7 @@
 | `ManualTokenGate.tsx`       | 権限が無いときのトークンの手動入力       |
 | `UpdateConflictPanel.tsx`   | 差分の表示と、統合の方法の選択           |
 | `AttachmentList.tsx`        | 添付の一覧と、本文への挿入・削除         |
+| `DiscardConfirmModal.tsx`   | 編集を失う操作の前の確認                 |
 | `index.ts`                  | `DocumentEditContainer` の再エクスポート |
 
 ## 関係図
@@ -26,6 +27,8 @@ flowchart LR
   Container --> Gate["ManualTokenGate"]
   Container --> Panel["UpdateConflictPanel"]
   Container --> Attach["AttachmentList"]
+  Container --> Discard["DiscardConfirmModal"]
+  Discard --> UI["ui の ModalShell"]
   Panel --> Diff["revisions の RevisionDiffView"]
   Container --> Turnstile["turnstile"]
   Container --> Pipeline["lib の api/pipeline"]
@@ -36,8 +39,8 @@ flowchart LR
 
   classDef own fill:#dbe7f7,stroke:#3f6aa8,stroke-width:2px,color:#1b2430
   classDef ext fill:#f4f4f2,stroke:#9a9a96,stroke-width:1px,stroke-dasharray:4 3,color:#4a4a48
-  class Container,Auth,Conflict,Gate,Panel,Attach own
-  class Page,Diff,Turnstile,Pipeline,Lib,Merge,API ext
+  class Container,Auth,Conflict,Gate,Panel,Attach,Discard own
+  class Page,Diff,Turnstile,UI,Pipeline,Lib,Merge,API ext
 ```
 
 ## 担当する範囲
