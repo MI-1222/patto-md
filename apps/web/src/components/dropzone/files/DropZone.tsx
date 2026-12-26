@@ -15,7 +15,10 @@ export interface DropZoneProps {
   onDrop: (e: React.DragEvent) => void;
   /** ファイル選択変更イベントハンドラー。 */
   onFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  /** ファイルを選んだ後の、追加の受付欄にするか。1 行の小さな領域にする。 */
+  /**
+   * ファイルを選んだ後の、追加の受付欄にするか。文字と枠を控えめにする。
+   * マウスで操作する端末では、ドロップしやすい高さを残す。タッチ端末では 1 行にする。
+   */
   compact?: boolean;
   /** 受付欄の要素への参照。操作の後にフォーカスを移すために使う。 */
   areaRef?: Ref<HTMLDivElement>;
@@ -61,7 +64,7 @@ export function DropZone({
       }}
       className={`group relative flex cursor-pointer items-center justify-center border-dashed text-center transition-[background-color,border-color,box-shadow,scale] duration-200 ${
         compact
-          ? 'min-h-11 flex-wrap gap-x-2 rounded-surface border p-3'
+          ? 'min-h-11 flex-wrap gap-x-2 gap-y-1 rounded-surface border p-3 pointer-fine:min-h-36 pointer-fine:flex-col pointer-fine:flex-nowrap'
           : 'flex-col rounded-2xl border-2 p-8 sm:p-12'
       } ${
         isDragOver

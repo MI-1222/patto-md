@@ -1018,11 +1018,16 @@ describe('DropZoneContainer 投稿先の欄の開閉と、ファイルの追加�
         element.querySelector('summary')?.textContent === '投稿先とタグ (任意)',
     )!;
 
-  it('投稿先の指定がないときは閉じ、ファイルを追加する受付欄を小さく出す。', async () => {
+  it('投稿先の指定がないときは閉じ、ファイルを追加する受付欄を控えめに出す。', async () => {
     await selectMarkdown();
 
     expect(destinationDetails().open).toBe(false);
     expect(container.textContent).toContain('ここにドロップもできます');
+    const appendArea = Array.from(
+      container.querySelectorAll('[role="button"]'),
+    ).find((element) => element.textContent?.includes('ファイルを追加'))!;
+    // マウスで操作する端末では、ドロップしやすい高さを残す。
+    expect(appendArea.classList).toContain('pointer-fine:min-h-36');
   });
 
   it('タグを入力してから選び直した場合は、次にファイルを選んだ後も開いておく。', async () => {
