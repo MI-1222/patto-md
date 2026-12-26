@@ -219,7 +219,7 @@ GitHub Actions のワークフローで行う。
 | APIの Workers の secret     | `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TURNSTILE_SECRET_KEY`, `GITHUB_CLIENT_SECRET`, `DISCORD_CLIENT_SECRET`, `JWT_SECRET`, `AUTH_REDIRECT_BASE_URL`(任意) |
 
 - `ENVIRONMENT`, `GITHUB_CLIENT_ID`, `DISCORD_CLIENT_ID`, `R2_BUCKET_NAME` は`apps/api/wrangler.jsonc`の`vars`にある。`ENVIRONMENT`をsecretに登録しない
-- 閲覧ページ(`/p/<ID>`)とフォルダのページ(`/f/<slug>`)を、サーバー描画をせずに静的なHTMLで返すときは、`apps/web/wrangler.jsonc`の`VIEWER_SHELL`を`1`にする。空のままならサーバーで描画する
+- 閲覧ページ(`/p/<ID>`)とフォルダのページ(`/f/<slug>`)は、サーバー描画をせずに静的なHTMLで返す(`apps/web/wrangler.jsonc`の`VIEWER_SHELL`が`1`)。空にするとサーバーで描画する
 - 自分の環境で、ログインしていない利用者の公開を禁止するときは、`apps/api/wrangler.jsonc`の`vars`に`"ALLOW_ANONYMOUS_UPLOAD": "false"`を足す(ローカルは`apps/api/.dev.vars`)。未設定と空文字は許可で、`true`と`false`以外の値は、設定が不正であるとして`/api/config`と公開の要求が`500`を返す
   - 禁止すると、PATかセッションで利用者を特定できない文書の作成を拒否する。文書のトークンによる、既存の文書の更新は拒否しない
   - Webは`GET /api/config`で設定を取得し、作成画面にログインの案内を出して公開を止める。許可している場合は、悪質な文書を削除することがあるという注意書きを、作成画面と公開のボタンの近くに出す
