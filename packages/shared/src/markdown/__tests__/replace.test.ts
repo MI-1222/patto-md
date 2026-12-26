@@ -9,6 +9,7 @@ import {
   IMAGE_NOTATION_ASSET_URLS,
   IMAGE_NOTATION_CASES,
 } from '../testing/imageNotationCases.ts';
+import { measureCpuMs } from '../testing/measureCpuMs.ts';
 
 describe('replaceMarkdownImageUrls (Markdown生テキストURL置換)', () => {
   it('Markdown内の画像URLを正しくプレビューURLに置換できること', async () => {
@@ -127,13 +128,14 @@ describe('replaceMarkdownImageUrls (処理時間)', () => {
     const source = '![図](a.png)\n'.repeat(Math.ceil(1_048_576 / 14));
     const imageRefs = scanImageReferences(source).imageRefs;
 
-    const startedAt = performance.now();
-    const replaced = replaceMarkdownImageUrls(
-      source,
-      imageRefs,
-      new Map([['a.png', '/api/assets/k/a.png']]),
-    );
-    const elapsed = performance.now() - startedAt;
+    let replaced = '';
+    const elapsed = measureCpuMs(() => {
+      replaced = replaceMarkdownImageUrls(
+        source,
+        imageRefs,
+        new Map([['a.png', '/api/assets/k/a.png']]),
+      );
+    });
 
     expect(replaced.startsWith('![図](/api/assets/k/a.png)\n')).toBe(true);
     expect(replaced.endsWith('![図](/api/assets/k/a.png)\n')).toBe(true);

@@ -7,6 +7,7 @@ import {
   IMAGE_NOTATION_ASSET_URLS,
   IMAGE_NOTATION_CASES,
 } from '../testing/imageNotationCases.ts';
+import { measureCpuMs } from '../testing/measureCpuMs.ts';
 
 /** 照合のパスとリンク先の範囲を、比べやすい文字列の一覧にする。 */
 function describeRefs(
@@ -372,9 +373,7 @@ describe('scanImageReferences 軽い走査', () => {
   ])('$name を繰り返した 1 MiB の本文も、短い時間で走査する。', ({ unit }) => {
     const source = unit.repeat(Math.ceil(1_048_576 / unit.length));
 
-    const startedAt = performance.now();
-    scanImageReferences(source);
-    const elapsed = performance.now() - startedAt;
+    const elapsed = measureCpuMs(() => scanImageReferences(source));
 
     expect(elapsed).toBeLessThan(1000);
   });
