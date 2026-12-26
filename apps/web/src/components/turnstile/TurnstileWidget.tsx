@@ -6,6 +6,8 @@ import {
   forwardRef,
 } from 'react';
 import { TURNSTILE_TEST_SITE_KEY_PASS } from '@patto-md/shared';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
+import { Button } from '../ui/Button';
 
 /** `TurnstileWidget` コンポーネントの操作ハンドル型定義。 */
 export interface TurnstileWidgetHandle {
@@ -28,6 +30,8 @@ export interface TurnstileWidgetProps {
   onError?: (error?: unknown) => void;
   /** 失敗の表示を消して、検証をやり直すときのコールバック関数。 */
   onRetry?: () => void;
+  /** 利用者の操作が要るかが変わったときのコールバック関数。 */
+  onInteractiveChange?: (isInteractive: boolean) => void;
   /** 表示テーマ (`'dark'` | `'light'` | `'auto'`)。既定値は `'dark'`。 */
   theme?: 'dark' | 'light' | 'auto';
   /** ウィジェットサイズ (`'normal'` | `'compact'` | `'flexible'`)。既定値は `'flexible'`。 */
@@ -93,6 +97,8 @@ function getTurnstileApi(): TurnstileApi | null {
  *
  * 公式スクリプト (`challenges.cloudflare.com`) の読み込み状態を監視し、
  * 非対話型チャレンジを実行してトークンを取得する。
+ * 欄は、利用者の操作が要る場合だけ出す。出さない間は空白も残さないため、
+ * 検証中であることは、呼び出し側が送信のボタンの近くで知らせる。
  * 読み込みや検証に失敗した場合は、理由の案内と再試行のボタンを表示する。
  * 再試行は、ページを再読み込みせずに検証だけをやり直す。
  */
@@ -106,21 +112,36 @@ export const TurnstileWidget = forwardRef<
     onExpire,
     onError,
     onRetry,
+    onInteractiveChange,
     theme = 'dark',
     size = 'flexible',
     className = '',
   },
   ref,
 ) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
   const widgetIdRef = useRef<string | null>(null);
 
   const [failure, setFailure] = useState<TurnstileFailure | null>(null);
   /** 値を進めると、ウィジェットの初期化をやり直す。 */
   const [attempt, setAttempt] = useState(0);
 
-  const callbacksRef = useRef({ onSuccess, onExpire, onError, onRetry });
-  callbacksRef.current = { onSuccess, onExpire, onError, onRetry };
+  const callbacksRef = useRef({
+    onSuccess,
+    onExpire,
+    onError,
+    onRetry,
+    onInteractiveChange,
+  });
+  callbacksRef.current = {
+    onSuccess,
+    onExpire,
+    onError,
+    onRetry,
+    onInteractiveChange,
+  };
 
   useImperativeHandle(ref, () => ({
     reset: () => {
@@ -137,9 +158,10 @@ export const TurnstileWidget = forwardRef<
     },
   }));
 
-  /** 失敗の表示を消して、検証をやり直す。 */
+  /** 失敗の表示を消して、検証をやり直す。押したボタンが消えるため、フォーカスは欄に残す。 */
   const handleRetry = () => {
     setFailure(null);
+    requestFocus(() => rootRef.current);
     callbacksRef.current.onRetry?.();
 
     const turnstile = getTurnstileApi();
@@ -197,6 +219,17 @@ export const TurnstileWidget = forwardRef<
           sitekey: resolvedSiteKey,
           theme,
           size,
+          appearance: 'interaction-only',
+          'before-interactive-callback': () => {
+            if (!isDisposed) {
+              callbacksRef.current.onInteractiveChange?.(true);
+            }
+          },
+          'after-interactive-callback': () => {
+            if (!isDisposed) {
+              callbacksRef.current.onInteractiveChange?.(false);
+            }
+          },
           callback: (token: string) => {
             if (!isDisposed) {
               setFailure(null);
@@ -279,28 +312,25 @@ export const TurnstileWidget = forwardRef<
   }, [siteKey, theme, size, attempt]);
 
   return (
-    <div className={`flex flex-col items-center gap-2 ${className}`}>
-      <div
-        ref={containerRef}
-        className={`flex items-center justify-center ${
-          failure === 'load' ? '' : 'min-h-16.25'
-        }`}
-      />
+    <div
+      ref={rootRef}
+      role="group"
+      aria-label="ボット検証"
+      tabIndex={-1}
+      className={`flex flex-col items-center gap-2 outline-none ${className}`}
+    >
+      <div ref={containerRef} className="flex items-center justify-center" />
       {failure && (
         <div
           role="alert"
-          className="max-w-sm rounded-xl border border-danger/40 bg-danger/10 p-3 text-left text-xs text-red-300"
+          className="max-w-sm rounded-surface border border-danger/40 bg-danger/10 p-3 text-left text-xs text-danger"
         >
           <p className="font-semibold">{FAILURE_MESSAGES[failure]}</p>
-          <p className="mt-1 text-red-400">{FAILURE_GUIDANCE}</p>
+          <p className="mt-1">{FAILURE_GUIDANCE}</p>
           <div className="mt-2 flex justify-end">
-            <button
-              type="button"
-              onClick={handleRetry}
-              className="min-h-8 rounded-lg border border-neutral-600 px-3 text-neutral-200 hover:bg-neutral-800"
-            >
+            <Button variant="secondary" onClick={handleRetry}>
               再試行
-            </button>
+            </Button>
           </div>
         </div>
       )}

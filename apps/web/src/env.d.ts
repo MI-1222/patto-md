@@ -21,6 +21,12 @@ declare global {
     'error-callback'?: (error?: unknown) => void;
     /** ブラウザが対応していない場合のコールバック関数。 */
     'unsupported-callback'?: () => void;
+    /** 利用者の操作が要ると分かり、操作の欄を出す直前のコールバック関数。 */
+    'before-interactive-callback'?: () => void;
+    /** 利用者の操作が終わったときのコールバック関数。 */
+    'after-interactive-callback'?: () => void;
+    /** 欄を出す時期。`'interaction-only'` は、操作が要る場合だけ出す。 */
+    appearance?: 'always' | 'execute' | 'interaction-only';
     /** 表示テーマ (`'light'` | `'dark'` | `'auto'`)。 */
     theme?: 'light' | 'dark' | 'auto';
     /** ウィジェットサイズ (`'normal'` | `'compact'` | `'flexible'`)。 */
