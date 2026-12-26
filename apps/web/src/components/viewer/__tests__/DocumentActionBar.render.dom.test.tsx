@@ -404,6 +404,34 @@ describe('DocumentActionBar の描画', () => {
       },
     );
 
+    it.each([
+      { label: '成功', isCopied: true, color: 'text-success' },
+      { label: '失敗', isCopied: false, color: 'text-danger' },
+    ])(
+      '「URLをコピー」の$labelは、通知の色で見分けられ、ボタンの印は成功のときだけ変わる。',
+      async ({ isCopied, color }) => {
+        vi.stubGlobal('navigator', {
+          ...navigator,
+          clipboard: {
+            writeText: vi.fn(() =>
+              isCopied
+                ? Promise.resolve()
+                : Promise.reject(new Error('拒否。')),
+            ),
+          },
+        });
+        await renderWithTokens({});
+        const initialIcon = iconOf(findUrlButton());
+
+        await act(async () => findUrlButton()?.click());
+
+        const notice = findStatusRegion()?.firstElementChild;
+        expect(notice?.classList.contains(color)).toBe(true);
+        expect(notice?.querySelector('svg')).not.toBeNull();
+        expect(iconOf(findUrlButton()) !== initialIcon).toBe(isCopied);
+      },
+    );
+
     it('通知を隠すと、role="status" の要素を残したまま文言を消す。', async () => {
       vi.stubGlobal('navigator', {
         ...navigator,
@@ -632,8 +660,8 @@ describe('DocumentActionBar の描画', () => {
       ]);
       expect(await labelsOf('その他の操作')).toEqual([
         '整理',
-        '同時編集',
         '延長',
+        '同時編集',
         '管理用URLをコピー',
         'アカウントに保存',
         '履歴の保存を始める',

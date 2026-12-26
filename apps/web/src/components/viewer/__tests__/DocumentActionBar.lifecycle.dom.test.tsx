@@ -98,8 +98,9 @@ describe('DocumentActionBar 期限切れの後の猶予の表示', () => {
 
     const note = findGraceNote();
     expect(note?.textContent).toBe('猶予期間中 (残り 5日)');
-    expect(note?.getAttribute('title')).toContain('7 日間');
-    expect(note?.getAttribute('title')).toContain('37 日後');
+    // マウスを重ねなくても読めるように、説明は文で出す。
+    expect(note?.hasAttribute('title')).toBe(false);
+    expect(container.querySelector('p')?.textContent).toContain('7 日間');
   });
 
   it('読めない有効期限は、`-` を警告の色にせず表示。', async () => {

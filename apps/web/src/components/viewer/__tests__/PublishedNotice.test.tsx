@@ -121,7 +121,9 @@ describe('公開直後の案内 (`PublishedNotice`)', () => {
 
     await click('URLをコピー');
 
-    expect(container.textContent).toContain('コピーに失敗しました。');
+    const notice = container.querySelector('section [role="status"]');
+    expect(notice?.textContent).toBe('コピーに失敗しました。');
+    expect(notice?.classList.contains('text-danger')).toBe(true);
   });
 
   it('閉じると消えて題名へフォーカスを移し、描画し直しても出ない。', async () => {
