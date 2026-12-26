@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type Ref } from 'react';
 import { CloudUploadSvg } from '../../svg/CloudUploadIcon';
 
 /** ドロップゾーンプレゼンテーションコンポーネントのプロパティ定義。 */
@@ -17,6 +17,8 @@ export interface DropZoneProps {
   onFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   /** ファイルを選んだ後の、追加の受付欄にするか。1 行の小さな領域にする。 */
   compact?: boolean;
+  /** 受付欄の要素への参照。操作の後にフォーカスを移すために使う。 */
+  areaRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -33,6 +35,7 @@ export function DropZone({
   onDrop,
   onFileInputChange,
   compact = false,
+  areaRef,
 }: DropZoneProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -42,6 +45,7 @@ export function DropZone({
 
   return (
     <div
+      ref={areaRef}
       onDragEnter={onDragEnter}
       onDragLeave={onDragLeave}
       onDragOver={onDragOver}
@@ -96,30 +100,32 @@ export function DropZone({
             <CloudUploadSvg className="size-7" />
           </div>
 
-          <div className="pointer-events-none space-y-1.5">
-            <p className="text-base font-semibold text-neutral-100 sm:text-lg">
+          <div className="pointer-events-none space-y-1.5 text-balance">
+            <p className="text-base font-semibold text-heading sm:text-lg">
               Markdownファイルや画像をここにドロップ
             </p>
-            <p className="text-xs text-neutral-400 sm:text-sm">
+            <p className="text-xs text-fg-muted sm:text-sm">
               または
-              <span className="mx-1 font-medium text-blue-400 underline underline-offset-2">
+              <span className="ml-1 font-medium text-accent underline underline-offset-2">
                 ファイルを選択
               </span>
-              (フォルダは、ドロップすると中の画像も読み込みます)
+            </p>
+            <p className="text-xs text-fg-muted sm:text-sm">
+              フォルダは、ドロップすると中の画像も読み込みます
             </p>
           </div>
 
-          <div className="pointer-events-none mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] text-fg-subtle">
-            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+          <div className="pointer-events-none mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-fg-subtle">
+            <span className="rounded-sm border border-line bg-surface px-2 py-0.5">
               .md / .markdown
             </span>
-            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+            <span className="rounded-sm border border-line bg-surface px-2 py-0.5">
               PNG / JPEG / WebP / GIF / SVG
             </span>
-            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+            <span className="rounded-sm border border-line bg-surface px-2 py-0.5">
               画像最大 25MB (その他 10MB)
             </span>
-            <span className="rounded border border-neutral-800 bg-neutral-900/80 px-2 py-0.5">
+            <span className="rounded-sm border border-line bg-surface px-2 py-0.5">
               合計最大 30MB
             </span>
           </div>

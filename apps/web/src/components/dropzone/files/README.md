@@ -16,7 +16,7 @@
 | `MarkdownPreview.tsx`       | 公開前の本文のプレビュー                                 |
 | `MissingAssetsModal.tsx`    | 不足している画像の追加と、同名ファイルの選択             |
 | `PublishForm.tsx`           | 選んだ後の 2 列と 1 列の配置、ボット検証、公開の操作     |
-| `PublishSettingsFields.tsx` | 公開範囲、パスコード、有効期限の入力欄                   |
+| `PublishSettingsFields.tsx` | 公開範囲、パスコード、有効期限の入力欄と、設定の要約     |
 
 ## 関係図
 

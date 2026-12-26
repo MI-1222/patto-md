@@ -1,6 +1,7 @@
 import { FileDocumentSvg } from '../../svg/FileIcons';
 import type { VirtualFile } from '../../../lib/publish/types';
 import { formatFileSize } from '../../../lib/format/fileSize';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 
 /** `MarkdownFilesSection` のプロパティ。 */
 export interface MarkdownFilesSectionProps {
@@ -75,7 +76,7 @@ export function MarkdownFilesSection({
             disabled={isPublishing}
             value={markdownFile.relativePath}
             onChange={(e) => onSelectMarkdownFile(e.target.value)}
-            className="max-w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 font-mono text-xs text-neutral-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            className={`max-w-full rounded-control border border-line-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-fg focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
           >
             {candidates.map((candidate) => (
               <option
