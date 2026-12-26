@@ -15,6 +15,15 @@ import {
   MERMAID_MODAL_TITLE_ID,
   MERMAID_ZOOM_MODAL_ID,
 } from '../ui/elementIds';
+import { lockBackgroundScroll } from '../ui/scrollLock';
+
+/** 図の上の操作の行のクラス。押せる高さを広げる幅では、その分の余白を詰める。印刷には出さない。 */
+export const MERMAID_TOOLBAR_CLASS =
+  'flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-xs text-fg-muted select-none max-sm:py-0 pointer-coarse:py-0 print:hidden';
+
+/** 図の操作のボタンのクラス。640px 未満とタッチ端末では、押せる範囲を 44px 以上にする。 */
+export const MERMAID_TOOL_BUTTON_CLASS =
+  'rounded-control px-2 py-1 text-xs outline-focus transition-colors hover:bg-surface-strong hover:text-heading focus-visible:outline-2 focus-visible:-outline-offset-2 max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 
 /** メモリ内に保持するSVGキャッシュの最大件数。タイピング時の無制限蓄積を防ぐ。 */
 export const MAX_SVG_CACHE_SIZE = 100;
@@ -174,15 +183,17 @@ async function copyToClipboard(
     await navigator.clipboard.writeText(text);
     const originalText = button.getAttribute('data-original-label') || 'コピー';
     button.textContent = 'コピー完了';
-    button.classList.add('text-emerald-400');
+    button.classList.add('text-success');
 
     setTimeout(() => {
       button.textContent = originalText;
-      button.classList.remove('text-emerald-400');
+      button.classList.remove('text-success');
     }, 1500);
   } catch {
     button.textContent = 'コピー失敗';
+    button.classList.add('text-danger');
     setTimeout(() => {
+      button.classList.remove('text-danger');
       button.textContent =
         button.getAttribute('data-original-label') || 'コピー';
     }, 1500);
@@ -224,9 +235,8 @@ export function openMermaidModal(
       ? document.activeElement
       : null);
 
-  /** モーダル展開前の元の `body` スクロール設定。 */
-  const originalOverflow = document.body.style.overflow;
-  document.body.style.overflow = 'hidden';
+  /** 背後のスクロールを元に戻す関数。 */
+  const unlockBackgroundScroll = lockBackgroundScroll();
 
   /**
    * モーダルの外枠の要素。
@@ -262,7 +272,7 @@ export function openMermaidModal(
   closeBtn.type = 'button';
   closeBtn.id = MERMAID_MODAL_CLOSE_BUTTON_ID;
   closeBtn.className =
-    'rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100';
+    'inline-flex size-8 items-center justify-center rounded-control text-fg-muted outline-focus transition-colors hover:bg-surface-strong hover:text-heading focus-visible:outline-2 max-sm:size-11 pointer-coarse:size-11';
   closeBtn.setAttribute('aria-label', '閉じる');
   closeBtn.innerHTML = `
     <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -306,7 +316,7 @@ export function openMermaidModal(
       modalDialog.close();
     }
     modalDialog.remove();
-    document.body.style.overflow = originalOverflow;
+    unlockBackgroundScroll();
     returnFocusTarget?.focus();
   };
 
@@ -376,8 +386,7 @@ export async function renderMermaidElement(
 
   /** 上部操作ツールバー要素。 */
   const toolbar = document.createElement('div');
-  toolbar.className =
-    'flex items-center justify-between border-b border-neutral-800/80 bg-neutral-900/60 px-4 py-2 text-xs text-neutral-400 select-none print:hidden';
+  toolbar.className = MERMAID_TOOLBAR_CLASS;
 
   /** 状態またはダイアグラム種別を示すバッジ領域。 */
   const leftBadge = document.createElement('div');
@@ -385,7 +394,7 @@ export async function renderMermaidElement(
 
   if (error) {
     leftBadge.innerHTML = `
-      <span class="inline-flex items-center gap-1.5 rounded bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-red-400 border border-danger/40">
+      <span class="inline-flex items-center gap-1.5 rounded bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger border border-danger/40">
         <svg class="size-3.5" viewBox="0 0 20 20" fill="currentColor">
           <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
         </svg>
@@ -394,7 +403,7 @@ export async function renderMermaidElement(
     `;
   } else {
     leftBadge.innerHTML = `
-      <span class="font-mono text-[11px] font-medium tracking-wide text-neutral-400">
+      <span class="font-mono text-xs font-medium tracking-wide">
         Mermaid
       </span>
     `;
@@ -407,8 +416,7 @@ export async function renderMermaidElement(
   /** 原本コードをクリップボードにコピーするボタン要素。 */
   const copyBtn = document.createElement('button');
   copyBtn.type = 'button';
-  copyBtn.className =
-    'rounded px-2 py-1 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200';
+  copyBtn.className = MERMAID_TOOL_BUTTON_CLASS;
   copyBtn.textContent = 'コピー';
   copyBtn.setAttribute('data-original-label', 'コピー');
   copyBtn.addEventListener('click', () => copyToClipboard(trimmed, copyBtn));
@@ -422,15 +430,13 @@ export async function renderMermaidElement(
   if (!error && svg) {
     toggleCodeBtn = document.createElement('button');
     toggleCodeBtn.type = 'button';
-    toggleCodeBtn.className =
-      'rounded px-2 py-1 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200';
+    toggleCodeBtn.className = MERMAID_TOOL_BUTTON_CLASS;
     toggleCodeBtn.textContent = 'コード';
     rightActions.appendChild(toggleCodeBtn);
 
     zoomBtn = document.createElement('button');
     zoomBtn.type = 'button';
-    zoomBtn.className =
-      'rounded px-2 py-1 text-[11px] text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-200';
+    zoomBtn.className = MERMAID_TOOL_BUTTON_CLASS;
     zoomBtn.textContent = '拡大';
     zoomBtn.addEventListener('click', (event) =>
       openMermaidModal(
