@@ -36,7 +36,8 @@ if (
   slug.length > MAX_FOLDER_SLUG_LENGTH ||
   !FOLDER_SLUG_PATTERN.test(slug)
 ) {
-  return Astro.redirect('/404');
+  // 開いた URL を確かめられるよう、転送せずに、同じ URL のまま 404.astro を描画させる。
+  return new Response(null, { status: 404 });
 }
 
 /** サーバーサイド実行時に解決された API のベース URL。 */

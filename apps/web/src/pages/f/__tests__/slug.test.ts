@@ -185,12 +185,12 @@ describe('フォルダのページ (/f/:slug) の SSR', () => {
   });
 
   it.each(['ab', 'Team-Notes', 'team--notes', '-team', 'a'.repeat(41)])(
-    '形式に合わない slug (%s) は、API を呼ばずに 404 のページへ転送する。',
+    '形式に合わない slug (%s) は、API を呼ばず、転送もせずに 404 を返す。',
     async (slug) => {
       const api = createApiBinding(() => jsonResponse(detailBody()));
       const response = await renderFolderPage(slug, api);
-      expect(response.status).toBe(302);
-      expect(response.headers.get('Location')).toBe('/404');
+      expect(response.status).toBe(404);
+      expect(response.headers.get('Location')).toBeNull();
       expect(api.fetch).not.toHaveBeenCalled();
     },
   );

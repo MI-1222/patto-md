@@ -18,7 +18,8 @@ import { CollabContainer } from '../../../components/collab';
 const { id } = Astro.params;
 
 if (!id || !SLUG_PATTERN.test(id)) {
-  return Astro.redirect('/404');
+  // 開いた URL を確かめられるよう、転送せずに、同じ URL のまま 404.astro を描画させる。
+  return new Response(null, { status: 404 });
 }
 
 /** サーバーサイド実行時に解決されたAPIベースURL。 */
