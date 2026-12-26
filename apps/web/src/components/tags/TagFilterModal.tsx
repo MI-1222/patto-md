@@ -35,7 +35,9 @@ import {
   getTagCandidates,
   type TagCandidateScope,
 } from '../../lib/documents/tagCandidateCache';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { useNativeDialog } from '../../lib/ui/useNativeDialog';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 import { Tabs } from '../ui/Tabs';
 import { TagRemovalConfirm } from './TagRemovalConfirm';
 import { CloseSvg } from '../svg';
@@ -124,6 +126,20 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     if (pendingRemoval !== null) cancelRemovalRef.current?.focus();
   }, [pendingRemoval]);
 
+  const requestFocus = useFocusRequest();
+  /** 確認を開いた「削除」。確認を取り消したときの、フォーカスの戻し先。 */
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  /** 確認の「削除する」。失敗したときの、フォーカスの戻し先。 */
+  const confirmRemovalRef = useRef<HTMLButtonElement>(null);
+  /** 「タグを探す」の欄。削除した後の、フォーカスの移動先。 */
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  /** 削除の確認を閉じる。 */
+  const handleCancelRemoval = () => {
+    setPendingRemoval(null);
+    requestFocus(() => removeButtonRef.current);
+  };
+
   /** 範囲の候補を、覚えていなければ 1 回だけ取得する。 */
   const loadCandidates = useCallback(() => {
     setCandidates({ status: 'loading' });
@@ -178,6 +194,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
       setPendingRemoval(null);
       clearTagCandidates();
       loadCandidates();
+      requestFocus(() => searchInputRef.current);
       removal.onRemoved(tag, result.removedCount);
     } catch (error) {
       setRemovalError(
@@ -185,6 +202,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
           ? error.message
           : 'タグの削除に失敗しました。',
       );
+      requestFocus(() => confirmRemovalRef.current);
     } finally {
       setIsRemoving(false);
     }
@@ -215,10 +233,20 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
     }
   };
 
+  /**
+   * 閉じてから、新しい状態を渡す。
+   *
+   * 開いたまま描画から外すと、フォーカスが開いたボタンへ戻らないため、先に閉じる。
+   */
+  const applyAndClose = (next: TagFilterState) => {
+    dialogRef.current?.close();
+    onApply(next);
+  };
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!canApply) return;
-    onApply(
+    applyAndClose(
       tab === 'select'
         ? { chips, expression: '' }
         : { chips: [], expression: expression.trim() },
@@ -230,18 +258,18 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
       {...dialogProps}
       aria-labelledby={TITLE_ID}
       onClose={onClose}
-      className="m-auto w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-0 text-neutral-100 shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+      className="m-auto w-full max-w-lg rounded-surface border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[80vh] flex-col">
-        <div className="flex items-center justify-between border-b border-neutral-800 px-5 pt-4">
-          <h2 id={TITLE_ID} className="pb-3 text-base font-bold">
+        <div className="flex items-center justify-between border-b border-line px-5 pt-4">
+          <h2 id={TITLE_ID} className="pb-3 text-base font-bold text-heading">
             タグで絞り込む
           </h2>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
             disabled={isRemoving}
-            className="px-1 pt-1 pb-4 text-neutral-400 hover:text-neutral-200 disabled:opacity-40"
+            className="inline-flex items-center justify-center px-1 pt-1 pb-4 text-fg-muted hover:text-fg disabled:opacity-40 max-sm:-mr-3 max-sm:min-h-11 max-sm:min-w-11 max-sm:pt-0 max-sm:pb-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             aria-label="閉じる"
           >
             <CloseSvg />
@@ -266,12 +294,12 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
           ]}
           selected={tab}
           onSelect={(next) => dispatch({ type: 'tabSelected', tab: next })}
-          className="flex border-b border-neutral-800 px-3"
+          className="flex border-b border-line px-3"
           tabClassName={(isSelected) =>
-            `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+            `border-b-2 px-3 py-2 text-xs font-medium transition-colors ${TOUCH_TARGET_CLASS} ${
               isSelected
-                ? 'border-blue-500 text-blue-400'
-                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-fg-muted hover:text-fg'
             }`
           }
         />
@@ -294,7 +322,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                           dispatch({ type: 'chipToggled', tag: chip })
                         }
                         aria-label={`${chip} を外す`}
-                        className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+                        className={`inline-flex items-center gap-1 rounded-control border border-accent/40 bg-accent/10 px-2.5 py-0.5 text-xs text-accent hover:bg-accent/20 ${TOUCH_TARGET_CLASS}`}
                       >
                         {chip}
                         <CloseSvg className="size-3 shrink-0" />
@@ -306,15 +334,16 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
 
               <div className="flex items-center gap-2">
                 <input
+                  ref={searchInputRef}
                   type="search"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   onKeyDown={handleSearchKeyDown}
                   placeholder="タグを探す..."
                   aria-label="タグを探す"
-                  className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
+                  className={`min-w-0 flex-1 rounded-control border border-line-strong bg-canvas px-3 py-1.5 text-xs text-fg outline-focus placeholder:text-fg-subtle focus-visible:outline-2 ${TOUCH_TARGET_CLASS}`}
                 />
-                <div className="flex shrink-0 overflow-hidden rounded-lg border border-neutral-800 text-xs">
+                <div className="flex shrink-0 overflow-hidden rounded-control border border-line-strong text-xs">
                   {(
                     [
                       ['count', '件数順'],
@@ -326,10 +355,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                       type="button"
                       aria-pressed={sortOrder === value}
                       onClick={() => setSortOrder(value)}
-                      className={`px-2.5 py-1.5 ${
+                      className={`px-2.5 py-1.5 outline-focus focus-visible:outline-2 focus-visible:-outline-offset-2 ${TOUCH_TARGET_CLASS} ${
                         sortOrder === value
-                          ? 'bg-neutral-800 text-neutral-100'
-                          : 'text-neutral-400 hover:text-neutral-200'
+                          ? 'bg-surface-strong text-fg'
+                          : 'text-fg-muted hover:text-fg'
                       }`}
                     >
                       {label}
@@ -346,13 +375,13 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
               {candidates.status === 'error' && (
                 <div
                   role="alert"
-                  className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
+                  className="flex items-center justify-between gap-2 rounded-surface border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
                 >
                   <span>{candidates.message}</span>
                   <button
                     type="button"
                     onClick={loadCandidates}
-                    className="shrink-0 rounded bg-red-500/20 px-2 py-1 hover:bg-red-500/30"
+                    className={`shrink-0 rounded-control border border-line-strong px-2 py-1 text-fg hover:bg-surface-strong max-sm:min-w-11 ${TOUCH_TARGET_CLASS}`}
                   >
                     再試行
                   </button>
@@ -361,7 +390,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
               {candidates.status === 'ready' && (
                 <>
                   {candidates.data.basis === 'recent' && (
-                    <p className="text-[11px] text-fg-subtle">
+                    <p className="text-xs text-fg-subtle">
                       件数は、最近の公開文書 {PUBLIC_TAG_COUNT_RECENT_DOCUMENTS}{' '}
                       件で数えています。
                     </p>
@@ -373,7 +402,8 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                       error={removalError}
                       isRemoving={isRemoving}
                       cancelRef={cancelRemovalRef}
-                      onCancel={() => setPendingRemoval(null)}
+                      confirmRef={confirmRemovalRef}
+                      onCancel={handleCancelRemoval}
                       onConfirm={handleConfirmRemoval}
                     />
                   )}
@@ -384,7 +414,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                         : '一致するタグがありません。'}
                     </p>
                   ) : (
-                    <ul className="max-h-64 divide-y divide-neutral-800/60 overflow-y-auto rounded-lg border border-neutral-800">
+                    <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-surface border border-line">
                       {visibleCandidates.map((item) => {
                         const selected = chips.includes(item.tag);
                         const disabled =
@@ -401,10 +431,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                                   tag: item.tag,
                                 })
                               }
-                              className={`flex min-w-0 flex-1 items-center justify-between gap-3 px-3 py-1.5 text-left text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
+                              className={`flex min-w-0 flex-1 items-center justify-between gap-3 px-3 py-1.5 text-left text-xs outline-focus focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 ${TOUCH_TARGET_CLASS} ${
                                 selected
-                                  ? 'bg-blue-500/10 text-blue-300'
-                                  : 'text-neutral-200 hover:bg-neutral-800/60'
+                                  ? 'bg-accent/10 text-accent'
+                                  : 'text-fg hover:bg-surface-strong/60'
                               }`}
                             >
                               <span className="truncate">{item.tag}</span>
@@ -415,13 +445,14 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                             {removal && (
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={(event) => {
+                                  removeButtonRef.current = event.currentTarget;
                                   setPendingRemoval(item.tag);
                                   setRemovalError(null);
                                 }}
                                 disabled={isRemoving}
                                 aria-label={`タグ「${item.tag}」を削除`}
-                                className="shrink-0 px-2.5 text-[11px] text-fg-subtle hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40"
+                                className={`ml-4 shrink-0 border-l border-line px-3 text-xs text-fg-muted outline-focus hover:bg-danger/10 hover:text-danger focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
                               >
                                 削除
                               </button>
@@ -432,7 +463,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                     </ul>
                   )}
                   {candidates.data.items.length >= MAX_TAG_COUNT_LIMIT && (
-                    <p className="text-[11px] text-fg-subtle">
+                    <p className="text-xs text-fg-subtle">
                       件数の多い {MAX_TAG_COUNT_LIMIT}{' '}
                       件を表示しています。ほかのタグは、式で絞り込むと使えます。
                     </p>
@@ -440,12 +471,12 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                 </>
               )}
               {isExpressionDiscarded && (
-                <p role="note" className="text-[11px] text-amber-400">
+                <p role="note" className="text-xs text-warning">
                   式のタブの式は、選んで絞り込む形にできないため、ここで適用すると使われません。
                 </p>
               )}
               {chips.length >= MAX_TAG_FILTER_TERMS && (
-                <p className="text-[11px] text-amber-400">
+                <p className="text-xs text-warning">
                   選べるタグは {MAX_TAG_FILTER_TERMS} 件までです。
                 </p>
               )}
@@ -454,7 +485,7 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
             <div className="space-y-2">
               <label
                 htmlFor="tag-filter-expression"
-                className="block text-xs font-semibold text-neutral-300"
+                className="block text-xs font-semibold text-fg"
               >
                 式
               </label>
@@ -472,10 +503,10 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                 spellCheck={false}
                 autoComplete="off"
                 aria-invalid={!expressionCheck.ok && !expressionCheck.empty}
-                className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:outline-none"
+                className={`w-full rounded-control border border-line-strong bg-canvas px-3 py-2 font-mono text-xs text-fg outline-focus placeholder:text-fg-subtle focus-visible:outline-2 aria-invalid:border-danger ${TOUCH_TARGET_CLASS}`}
               />
               {expressionCheck.ok ? (
-                <p className="text-xs text-emerald-400">
+                <p className="text-xs text-success">
                   式は正しいです(タグ {expressionCheck.tagCount} 件)。
                   {expressionCheck.chips
                     ? ' 選んで絞り込む形に戻せます。'
@@ -488,14 +519,14 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
                 </p>
               ) : (
                 <div role="alert" className="space-y-1">
-                  <pre className="overflow-x-auto font-mono text-xs leading-tight text-neutral-400">
+                  <pre className="overflow-x-auto font-mono text-xs leading-tight text-fg-muted">
                     {expression}
                     {'\n'}
-                    <span className="text-red-400">
+                    <span className="text-danger">
                       {`${' '.repeat(errorColumn(expression, expressionCheck.position))}^`}
                     </span>
                   </pre>
-                  <p className="text-xs text-red-300">
+                  <p className="text-xs text-danger">
                     {expressionCheck.message}
                   </p>
                 </div>
@@ -504,11 +535,11 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-neutral-800 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
           <button
             type="button"
-            onClick={() => onApply(EMPTY_TAG_FILTER)}
-            className="text-xs text-neutral-400 hover:text-neutral-200"
+            onClick={() => applyAndClose(EMPTY_TAG_FILTER)}
+            className={`inline-flex items-center text-xs text-fg-muted hover:text-fg ${TOUCH_TARGET_CLASS}`}
           >
             絞り込みを解除
           </button>
@@ -516,14 +547,14 @@ export const TagFilterModal: FC<TagFilterModalProps> = ({
             <button
               type="button"
               onClick={() => dialogRef.current?.close()}
-              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800"
+              className={`rounded-control border border-line-strong px-3 py-1.5 text-xs text-fg hover:bg-surface-strong ${TOUCH_TARGET_CLASS}`}
             >
               キャンセル
             </button>
             <button
               type="submit"
               disabled={!canApply}
-              className="rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className={`rounded-control bg-primary px-4 py-1.5 text-xs font-semibold text-white not-disabled:hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-strong disabled:text-fg-subtle ${TOUCH_TARGET_CLASS}`}
             >
               適用
             </button>

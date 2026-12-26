@@ -233,4 +233,30 @@ describe('タグの絞り込みのモーダルのタグの削除 (`TagFilterModa
     expect(container.querySelector('[role="alertdialog"]')).not.toBeNull();
     expect(document.activeElement).toBe(selectTab);
   });
+
+  it('確認を取り消したら、押した「削除」へフォーカスを戻す。', async () => {
+    await renderModal(true);
+    await click(removeButton('go')!);
+
+    await click(findButton('取り消す'));
+
+    expect(document.activeElement).toBe(removeButton('go'));
+  });
+
+  it('削除に成功したら「タグを探す」の欄へ、失敗したら「削除する」へフォーカスを移す。', async () => {
+    removeFolderTag
+      .mockRejectedValueOnce(new Error('削除できません。'))
+      .mockResolvedValueOnce({ tag: 'go', removedCount: 5, scope: 'subtree' });
+    await renderModal(true);
+    await click(removeButton('go')!);
+
+    findButton('削除する').focus();
+    await click(findButton('削除する'));
+    expect(document.activeElement).toBe(findButton('削除する'));
+
+    await click(findButton('削除する'));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'タグを探す',
+    );
+  });
 });

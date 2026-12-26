@@ -486,4 +486,18 @@ describe('タグの絞り込みのモーダル(`TagFilterModal`)', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('適用するときは、フォーカスが開いたボタンへ戻るよう、描画から外す前に閉じる。', async () => {
+    await renderModal();
+    const dialog = container.querySelector('dialog')!;
+    const close = vi.spyOn(dialog, 'close').mockImplementation(() => {});
+    await click(findCandidate('rust'));
+
+    await click(findButton('適用'));
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(
+      onApply.mock.invocationCallOrder[0],
+    );
+  });
 });

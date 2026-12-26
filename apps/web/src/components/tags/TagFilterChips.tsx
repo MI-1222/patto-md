@@ -1,11 +1,13 @@
-import type { FC } from 'react';
+import { useRef, type FC, type RefObject } from 'react';
 import {
   EMPTY_TAG_FILTER,
   isTagFilterActive,
   toggleTagChip,
   type TagFilterState,
 } from '../../lib/documents/tagFilter';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { CloseSvg } from '../svg';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** 選んだタグの行の `props` 定義。 */
 export interface TagFilterChipsProps {
@@ -13,7 +15,15 @@ export interface TagFilterChipsProps {
   filter: TagFilterState;
   /** チップを外す、または絞り込みを解除したときに、新しい状態を渡す。 */
   onChange: (next: TagFilterState) => void;
+  /**
+   * 絞り込みのモーダルを開くボタン。外した後に続きのチップが無ければ、ここへフォーカスを移す。
+   * 省くと、続きのチップが無いときは移さない。
+   */
+  openerRef?: RefObject<HTMLElement | null>;
 }
+
+/** チップのクラス。 */
+const CHIP_CLASS = `inline-flex items-center gap-1 rounded-control border border-accent/40 bg-accent/10 px-2.5 py-0.5 text-xs text-accent hover:bg-accent/20 ${TOUCH_TARGET_CLASS}`;
 
 /**
  * 選んだタグを、外せるチップの行で出す。
@@ -23,34 +33,56 @@ export interface TagFilterChipsProps {
 export const TagFilterChips: FC<TagFilterChipsProps> = ({
   filter,
   onChange,
+  openerRef,
 }) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const requestFocus = useFocusRequest();
+
   if (!isTagFilterActive(filter)) return null;
 
+  /** 絞り込みをすべて解除する。 */
+  const clear = () => {
+    onChange(EMPTY_TAG_FILTER);
+    requestFocus(() => openerRef?.current);
+  };
+
+  /**
+   * チップを 1 つ外す。
+   *
+   * @param chip - 外すタグ。
+   * @param index - 外すチップの位置。外した後は、次のチップがこの位置に来る。
+   */
+  const removeChip = (chip: string, index: number) => {
+    onChange({ chips: toggleTagChip(filter.chips, chip), expression: '' });
+    requestFocus(
+      () =>
+        rootRef.current?.querySelectorAll<HTMLElement>('[data-tag-chip]')[
+          index
+        ] ?? openerRef?.current,
+    );
+  };
+
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div ref={rootRef} className="flex flex-wrap items-center gap-1.5">
       {filter.expression.trim() ? (
         <button
           type="button"
-          onClick={() => onChange(EMPTY_TAG_FILTER)}
+          onClick={clear}
           aria-label={`式 ${filter.expression} を外す`}
-          className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-300 hover:bg-blue-500/20"
+          className={`font-mono ${CHIP_CLASS}`}
         >
           {filter.expression}
           <CloseSvg className="size-3 shrink-0" />
         </button>
       ) : (
-        filter.chips.map((chip) => (
+        filter.chips.map((chip, index) => (
           <button
             key={chip}
             type="button"
-            onClick={() =>
-              onChange({
-                chips: toggleTagChip(filter.chips, chip),
-                expression: '',
-              })
-            }
+            data-tag-chip
+            onClick={() => removeChip(chip, index)}
             aria-label={`タグ ${chip} を外す`}
-            className="inline-flex items-center gap-1 rounded-full border border-blue-500/40 bg-blue-500/10 px-2.5 py-0.5 text-xs text-blue-300 hover:bg-blue-500/20"
+            className={CHIP_CLASS}
           >
             {chip}
             <CloseSvg className="size-3 shrink-0" />
@@ -59,8 +91,8 @@ export const TagFilterChips: FC<TagFilterChipsProps> = ({
       )}
       <button
         type="button"
-        onClick={() => onChange(EMPTY_TAG_FILTER)}
-        className="px-1.5 text-xs text-neutral-400 hover:text-neutral-200"
+        onClick={clear}
+        className={`inline-flex items-center px-1.5 text-xs text-fg-muted hover:text-fg ${TOUCH_TARGET_CLASS}`}
       >
         絞り込みを解除
       </button>

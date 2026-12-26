@@ -1,4 +1,5 @@
 import type { FC, Ref } from 'react';
+import { TOUCH_TARGET_CLASS } from '../ui/classes';
 
 /** `TagRemovalConfirm` の `props` 定義。 */
 export interface TagRemovalConfirmProps {
@@ -15,6 +16,8 @@ export interface TagRemovalConfirmProps {
    * この部品は表示の切り替えで作り直されるため、ここでは移さない。
    */
   cancelRef: Ref<HTMLButtonElement>;
+  /** 「削除する」の参照。失敗した後に、フォーカスを戻すために使う。 */
+  confirmRef: Ref<HTMLButtonElement>;
   /** 「取り消す」を押したときに呼ぶ。 */
   onCancel: () => void;
   /** 「削除する」を押したときに呼ぶ。 */
@@ -30,6 +33,7 @@ export const TagRemovalConfirm: FC<TagRemovalConfirmProps> = ({
   error,
   isRemoving,
   cancelRef,
+  confirmRef,
   onCancel,
   onConfirm,
 }) => {
@@ -37,7 +41,7 @@ export const TagRemovalConfirm: FC<TagRemovalConfirmProps> = ({
     <div
       role="alertdialog"
       aria-label="タグの削除の確認"
-      className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-200"
+      className="space-y-2 rounded-surface border border-danger/40 bg-danger/10 p-3 text-xs text-fg"
     >
       <p>
         タグ「{tag}」を、フォルダ「
@@ -45,7 +49,7 @@ export const TagRemovalConfirm: FC<TagRemovalConfirmProps> = ({
         」と、その子フォルダのすべての文書から外します。元に戻せません。
       </p>
       {error && (
-        <p role="alert" className="text-red-300">
+        <p role="alert" className="text-danger">
           {error}
         </p>
       )}
@@ -55,15 +59,16 @@ export const TagRemovalConfirm: FC<TagRemovalConfirmProps> = ({
           type="button"
           onClick={onCancel}
           disabled={isRemoving}
-          className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+          className={`rounded-control border border-line-strong px-2.5 py-1 text-fg hover:bg-surface-strong disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
         >
           取り消す
         </button>
         <button
+          ref={confirmRef}
           type="button"
           onClick={onConfirm}
           disabled={isRemoving}
-          className="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500 disabled:opacity-50"
+          className={`rounded-control bg-danger-solid px-2.5 py-1 font-medium text-white hover:bg-danger-solid-hover disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
         >
           {isRemoving ? '削除しています...' : '削除する'}
         </button>
