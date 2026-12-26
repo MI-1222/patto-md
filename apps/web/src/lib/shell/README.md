@@ -60,7 +60,7 @@ flowchart LR
 
 ## 注意
 
-- `apps/web/wrangler.jsonc` の `VIEWER_SHELL` の既定は空で、この経路は無効です。Worker を通すパスは同じファイルの `run_worker_first` で指定しています
+- `apps/web/wrangler.jsonc` の `VIEWER_SHELL` は `1` で、この経路は有効です。空にすると、2 つのページは SSR で応答します。Worker を通すパスは同じファイルの `run_worker_first` で指定しています
 - `shellTemplate.ts` は、`layouts/` が出力する `robots` と `article:*` のメタタグを、属性の順を含めた正規表現で探します。出力の形を変えると、タグの削除が効かなくなります
 - Astro のミドルウェアを通らないため、`workers.dev` からの転送はここでも行います
 - 受けた要求の認証情報は API へ中継しません

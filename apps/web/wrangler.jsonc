@@ -15,8 +15,9 @@
     "PUBLIC_API_URL": "",
     // `1` のとき、閲覧ページ (`/p/<id>`) とフォルダのページ (`/f/<slug>`) を、Astro で描画せず、
     // 静的な HTML と API のメタデータだけで返す。
-    // 空のままなら、従来どおり Astro で描画する。
-    "VIEWER_SHELL": "",
+    // 1 回の CPU 時間を、Workers Free の上限 (10ms) に収めるために有効にしている。
+    // 空にすると、Astro で描画する。
+    "VIEWER_SHELL": "1",
     "PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFtzKVZTVyT1-Gnc"
   },
   "services": [
