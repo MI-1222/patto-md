@@ -163,7 +163,7 @@ export const DocumentViewTabs: FC<DocumentViewTabsProps> = ({
 
       <div role="status" aria-live="polite">
         {notice !== null && (
-          <p className="py-2 text-xs text-emerald-400">{notice}</p>
+          <p className="py-2 text-xs text-success">{notice}</p>
         )}
       </div>
 

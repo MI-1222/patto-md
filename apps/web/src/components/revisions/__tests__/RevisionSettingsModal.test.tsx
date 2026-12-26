@@ -93,7 +93,7 @@ describe('RevisionSettingsModal 履歴の保存の設定のモーダル', () => 
     await render(false);
 
     expect(container.textContent).toContain('元に戻せません');
-    expect(container.textContent).toContain('履歴を削除して無効にする');
+    expect(container.textContent).toContain('削除して無効にする');
     expect(document.activeElement?.hasAttribute('data-cancel')).toBe(true);
   });
 

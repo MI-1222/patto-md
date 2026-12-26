@@ -59,24 +59,25 @@ export const RevisionSettingsModal: FC<RevisionSettingsModalProps> = ({
       onSubmit={handleSubmit}
       canSubmit
       isDestructive={!nextEnabled}
-      submitLabel={nextEnabled ? '有効にする' : '履歴を削除して無効にする'}
+      // 狭い画面でも「キャンセル」と 1 行に並ぶ長さにする。
+      submitLabel={nextEnabled ? '有効にする' : '削除して無効にする'}
       busyLabel={nextEnabled ? '変更しています...' : '削除しています...'}
       // 破壊的な操作では、誤って確定しないよう、キャンセルへ明示的にフォーカスを移す。
       initialFocusSelector={nextEnabled ? undefined : '[data-cancel]'}
     >
       {nextEnabled ? (
-        <p className="text-sm text-neutral-300">
+        <p className="text-sm text-fg">
           有効にした後の更新から、置き換えられる版を履歴として保存します。これまでの版は残りません。最大
           30
           版まで残し、古い版から消えます。履歴は、この文書を閲覧できる人なら誰でも見られます。保存した履歴の大きさは、保存容量に含まれます。
         </p>
       ) : (
-        <p className="text-sm text-neutral-300">
+        <p className="text-sm text-fg">
           この文書の履歴をすべて削除し、保存をやめます。削除した履歴は元に戻せません。現在の本文は変わりません。
         </p>
       )}
       {submitError !== null && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-danger">
           {submitError}
         </p>
       )}
