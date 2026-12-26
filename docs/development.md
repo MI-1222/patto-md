@@ -53,6 +53,13 @@ flowchart LR
 - `apps/web/src/pages/`と`apps/web/public/`には置かない。中のMarkdownがそのまま公開されるため。`pages/`の説明は`apps/web/src/README.md`に書く
 - ファイルの一覧, 下のディレクトリへのリンク, 相対リンクの指す先 は、`pnpm run test`の`scripts/readme.test.mjs`が検査する。説明文と関係図の内容は検査しない
 
+### 画面の設計書
+
+画面を直すときは、次の2つを先に読む。画面を変えたら、同じコミットで直す。
+
+- [画面の設計書](https://github.com/MI-1222/patto-md/blob/main/apps/web/docs/design/README.md) (`apps/web/docs/design/`): 画面ごとの優先度、視線の流れ、操作
+- [`DESIGN.md`](https://github.com/MI-1222/patto-md/blob/main/apps/web/DESIGN.md) (`apps/web/DESIGN.md`): 全画面に共通する見た目と文言の規則
+
 ## データの持ち方
 
 ### D1
