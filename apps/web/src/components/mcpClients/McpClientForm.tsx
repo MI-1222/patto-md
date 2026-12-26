@@ -5,6 +5,7 @@ import {
   type CreateMcpOAuthClientRequest,
 } from '@patto-md/shared';
 import { isUnauthorizedError } from '../../lib/api/errors';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { useSubmitAction } from '../../lib/ui/useSubmitAction';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/TextInput';
@@ -34,6 +35,8 @@ export const McpClientForm: React.FC<McpClientFormProps> = ({
   const uriErrorId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const uriRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const requestFocus = useFocusRequest();
 
   const [name, setName] = useState('');
   const [redirectUri, setRedirectUri] = useState('');
@@ -68,7 +71,10 @@ export const McpClientForm: React.FC<McpClientFormProps> = ({
 
     // セッション切れの案内は呼び出し側が出すため、ここには文言を持たない。
     const outcome = await run(() => onSubmit(parsed.data), isUnauthorizedError);
-    if (!outcome) return;
+    if (!outcome) {
+      requestFocus(() => errorRef.current);
+      return;
+    }
     setName('');
     setRedirectUri('');
     finish();
@@ -128,8 +134,10 @@ export const McpClientForm: React.FC<McpClientFormProps> = ({
 
       {error && (
         <p
+          ref={errorRef}
           role="alert"
-          className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
+          tabIndex={-1}
+          className="rounded-control border border-danger/40 bg-danger/10 p-3 text-xs text-danger outline-none"
         >
           {error}
         </p>

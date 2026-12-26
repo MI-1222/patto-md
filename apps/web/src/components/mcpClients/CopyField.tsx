@@ -43,6 +43,8 @@ export const CopyField: React.FC<CopyFieldProps> = ({ label, value, id }) => {
       setHasFailed(false);
     } catch {
       clear();
+      // 選択したままコピーのキー操作ができるように、欄へフォーカスを移す。
+      inputRef.current?.focus();
       if (inputRef.current) selectFromStart(inputRef.current);
       setHasFailed(true);
     }

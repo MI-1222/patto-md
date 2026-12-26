@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   displayNameSchema,
   MAX_DISPLAY_NAME_LENGTH,
   normalizeDisplayName,
+  type AuthUser,
 } from '@patto-md/shared';
 import {
   ApiError,
@@ -10,17 +11,27 @@ import {
   getApiBaseUrl,
   updateUserProfile,
 } from '../../lib/api';
+import { isUnauthorizedError } from '../../lib/api/errors';
+import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
+import { Button } from '../ui/Button';
+import { buttonClass } from '../ui/classes';
+import { TextInput } from '../ui/TextInput';
 
 /** 表示名の編集欄の `props` 定義。 */
 export interface ProfileSectionProps {
   /** APIベースURL(省略時は `getApiBaseUrl()` を使用)。 */
   apiBaseUrl?: string;
+  /** ログイン中の利用者。再ログインの提供元を決めるのに使う。省くと、再ログインのリンクを出さない。 */
+  user?: AuthUser;
 }
 
 /** 保存の結果の表示。 */
 interface Notice {
   kind: 'success' | 'error';
   text: string;
+  /** ログインが切れたための失敗か。 */
+  isSessionExpired?: boolean;
 }
 
 /**
@@ -43,6 +54,7 @@ function validateDisplayName(value: string): string | null {
  */
 export const ProfileSection: React.FC<ProfileSectionProps> = ({
   apiBaseUrl = getApiBaseUrl(),
+  user,
 }) => {
   const inputId = useId();
   const hintId = useId();
@@ -57,6 +69,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   const [value, setValue] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const requestFocus = useFocusRequest();
 
   const load = useCallback(async () => {
     setPhase('loading');
@@ -92,17 +107,19 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             : '表示名を保存しました。',
       });
     } catch (error) {
+      const isSessionExpired = isUnauthorizedError(error);
       setNotice({
         kind: 'error',
-        text:
-          error instanceof ApiError && error.status === 401
-            ? 'セッションの有効期限が切れました。再度ログインしてください。'
-            : error instanceof Error
-              ? error.message
-              : '表示名の保存に失敗しました。',
+        isSessionExpired,
+        text: isSessionExpired
+          ? 'セッションの有効期限が切れました。再度ログインしてください。'
+          : error instanceof Error
+            ? error.message
+            : '表示名の保存に失敗しました。',
       });
     } finally {
       setIsSaving(false);
+      requestFocus(() => inputRef.current);
     }
   };
 
@@ -125,8 +142,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4 sm:p-6"
     >
       <h2
+        ref={headingRef}
         id={`${inputId}-title`}
-        className="text-lg font-bold tracking-tight text-neutral-100 sm:text-xl"
+        tabIndex={-1}
+        className="text-lg font-bold tracking-tight text-heading outline-none sm:text-xl"
       >
         表示名
       </h2>
@@ -136,15 +155,18 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       </p>
 
       {phase === 'failed' ? (
-        <div className="mt-4 flex flex-col gap-2 rounded-xl border border-danger/40 bg-danger/10 p-4 text-xs text-red-300 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col gap-2 rounded-surface border border-danger/40 bg-danger/10 p-4 text-xs text-danger sm:flex-row sm:items-center sm:justify-between">
           <span role="alert">表示名の取得に失敗しました。</span>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="self-start rounded bg-red-500/20 px-3 py-1 transition-colors hover:bg-red-500/30"
+          <Button
+            variant="secondary"
+            className="self-start"
+            onClick={async () => {
+              await load();
+              requestFocus(() => inputRef.current ?? headingRef.current);
+            }}
           >
             再試行
-          </button>
+          </Button>
         </div>
       ) : (
         <form
@@ -163,7 +185,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             >
               他の参加者に表示する名前
             </label>
-            <input
+            <TextInput
+              ref={inputRef}
               id={inputId}
               type="text"
               value={value}
@@ -177,35 +200,25 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               autoComplete="nickname"
               aria-describedby={`${hintId}${trimmedError ? ` ${errorId}` : ''}`}
               aria-invalid={trimmedError !== null}
-              className="min-h-11 w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-2 focus:ring-blue-500/40 focus:outline-none disabled:opacity-60"
             />
             {trimmedError && (
-              <p
-                id={errorId}
-                role="alert"
-                className="mt-1 text-xs text-red-300"
-              >
+              <p id={errorId} role="alert" className="mt-1 text-xs text-danger">
                 {trimmedError}
               </p>
             )}
           </div>
           <div className="flex gap-2 sm:pt-5">
-            <button
-              type="submit"
-              disabled={!canSave}
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:ring-2 focus:ring-blue-400 focus:outline-none disabled:opacity-50"
-            >
+            <Button variant="secondary" type="submit" disabled={!canSave}>
               {isSaving ? '保存中...' : '保存'}
-            </button>
+            </Button>
             {saved !== null && (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={() => void save(null)}
                 disabled={isSaving}
-                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800 focus:ring-2 focus:ring-neutral-500 focus:outline-none disabled:opacity-50"
               >
                 設定を消す
-              </button>
+              </Button>
             )}
           </div>
         </form>
@@ -215,12 +228,23 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         {notice && (
           <p
             role={notice.kind === 'error' ? 'alert' : undefined}
-            className={
-              notice.kind === 'error' ? 'text-red-300' : 'text-emerald-300'
-            }
+            className={notice.kind === 'error' ? 'text-danger' : 'text-success'}
           >
             {notice.text}
           </p>
+        )}
+        {notice?.isSessionExpired && user && (
+          <a
+            // 別のアカウントに切り替わらないように、ログイン中だった認証の提供元へ向かう。
+            href={buildOAuthLoginUrl(
+              apiBaseUrl,
+              user.provider,
+              `${window.location.pathname}${window.location.search}`,
+            )}
+            className={buttonClass('secondary', 'mt-2')}
+          >
+            再ログイン
+          </a>
         )}
       </div>
     </section>

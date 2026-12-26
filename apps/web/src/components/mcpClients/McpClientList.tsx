@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { McpOAuthClientItem } from '@patto-md/shared';
 import { formatDate } from '../../lib/format/dateTime';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { TrashIcon } from '../svg/ActionIcons';
 import { Button } from '../ui/Button';
 
@@ -12,6 +13,8 @@ export interface McpClientListProps {
   onDelete: (id: string) => Promise<void>;
   /** 削除中のクライアントの ID。無ければ `null`。 */
   deletingId: string | null;
+  /** 一覧の見出し。削除の後に、次の行が無ければフォーカスを移す。 */
+  headingRef?: React.RefObject<HTMLElement | null>;
 }
 
 /** 発行済みのクライアントの一覧。行の中で削除を確認する。 */
@@ -19,8 +22,27 @@ export const McpClientList: React.FC<McpClientListProps> = ({
   clients,
   onDelete,
   deletingId,
+  headingRef,
 }) => {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  /** 行ごとの「削除」のボタン。 */
+  const deleteButtonsRef = useRef(new Map<string, HTMLButtonElement>());
+  const requestFocus = useFocusRequest();
+
+  const remove = async (id: string) => {
+    const nextId =
+      clients[clients.findIndex((client) => client.id === id) + 1]?.id;
+    await onDelete(id);
+    // 削除を待つ間に開いた、ほかの行の確認は閉じない。
+    setConfirmingId((current) => (current === id ? null : current));
+    // 失敗して行が残っていれば対象の行、消えていれば次の行へ移す。
+    requestFocus(
+      () =>
+        deleteButtonsRef.current.get(id) ??
+        (nextId ? deleteButtonsRef.current.get(nextId) : undefined) ??
+        headingRef?.current,
+    );
+  };
 
   if (clients.length === 0) {
     return (
@@ -50,6 +72,10 @@ export const McpClientList: React.FC<McpClientListProps> = ({
                 </p>
               </div>
               <Button
+                ref={(element) => {
+                  if (element) deleteButtonsRef.current.set(client.id, element);
+                  else deleteButtonsRef.current.delete(client.id);
+                }}
                 variant="secondary"
                 onClick={() => setConfirmingId(isConfirming ? null : client.id)}
                 disabled={isDeleting}
@@ -86,13 +112,7 @@ export const McpClientList: React.FC<McpClientListProps> = ({
                   </Button>
                   <Button
                     variant="danger"
-                    onClick={async () => {
-                      await onDelete(client.id);
-                      // 削除を待つ間に開いた、ほかの行の確認は閉じない。
-                      setConfirmingId((current) =>
-                        current === client.id ? null : current,
-                      );
-                    }}
+                    onClick={() => void remove(client.id)}
                     // 削除は 1 件ずつにする。処理中の ID は 1 つしか持たないためである。
                     disabled={deletingId !== null}
                   >

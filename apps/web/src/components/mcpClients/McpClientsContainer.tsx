@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AuthUser,
   CreateMcpOAuthClientRequest,
@@ -13,8 +13,10 @@ import {
   fetchMcpOAuthClients,
 } from '../../lib/api/mcpOAuthClients';
 import { buildOAuthLoginUrl } from '../../lib/api/oauthLogin';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { Button } from '../ui/Button';
 import { buttonClass } from '../ui/classes';
+import { MCP_CLIENT_LIST_ID } from './clientListId';
 import { CopyField } from './CopyField';
 import { McpClientForm } from './McpClientForm';
 import { McpClientList } from './McpClientList';
@@ -26,6 +28,8 @@ export interface McpClientsContainerProps {
   user: AuthUser;
   /** APIベースURL(省略時は `getApiBaseUrl()` を使用)。 */
   apiBaseUrl?: string;
+  /** 上にある欄の読み込みが終わり、この欄の位置が動かなくなったか。 */
+  isPositionSettled?: boolean;
 }
 
 /** セッションが切れた場合の文言。 */
@@ -40,6 +44,7 @@ const SESSION_EXPIRED_MESSAGE =
 export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
   user,
   apiBaseUrl = getApiBaseUrl(),
+  isPositionSettled = true,
 }) => {
   /** 取得できるまでは `null`。件数が分からないことと、0 件を区別する。 */
   const [clients, setClients] = useState<McpOAuthClientItem[] | null>(null);
@@ -50,6 +55,11 @@ export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
     null,
   );
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const loginLinkRef = useRef<HTMLAnchorElement>(null);
+  const requestFocus = useFocusRequest();
+  /** 一覧へのリンクで開いた場合の移動を、済ませたか。 */
+  const hasRevealedRef = useRef(false);
 
   /** 失敗を表示する。認証の失敗は、再ログインの案内にする。 */
   const showError = useCallback((error: unknown, fallback: string) => {
@@ -79,6 +89,22 @@ export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
     void load();
   }, [load]);
 
+  // 画面はブラウザで描画するため、フラグメントの指す一覧は、開いた時点では無い。位置が決まってから移す。
+  useEffect(() => {
+    if (isLoading || !isPositionSettled || hasRevealedRef.current) {
+      return;
+    }
+    hasRevealedRef.current = true;
+    // 読み込みの間に利用者がスクロールしていれば、動かさない。
+    if (
+      window.location.hash === `#${MCP_CLIENT_LIST_ID}` &&
+      window.scrollY === 0
+    ) {
+      listHeadingRef.current?.focus({ preventScroll: true });
+      listHeadingRef.current?.scrollIntoView();
+    }
+  }, [isLoading, isPositionSettled]);
+
   const handleCreate = async (payload: CreateMcpOAuthClientRequest) => {
     let response: CreateMcpOAuthClientResponse;
     try {
@@ -86,6 +112,7 @@ export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
     } catch (error) {
       if (isUnauthorizedError(error)) {
         showError(error, SESSION_EXPIRED_MESSAGE);
+        requestFocus(() => loginLinkRef.current);
       }
       throw error;
     }
@@ -171,7 +198,12 @@ export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
       </ol>
 
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-heading">
+        <h3
+          ref={listHeadingRef}
+          id={MCP_CLIENT_LIST_ID}
+          tabIndex={-1}
+          className="scroll-mt-20 text-sm font-semibold text-heading outline-none"
+        >
           発行済みのクライアント
         </h3>
         {/* 削除の失敗が画面の外に出ないように、一覧のすぐ上に出す。 */}
@@ -183,6 +215,7 @@ export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
             <span>{errorMessage}</span>
             {isSessionExpired ? (
               <a
+                ref={loginLinkRef}
                 // 別のアカウントに切り替わらないように、ログイン中だった認証の提供元へ向かう。
                 href={buildOAuthLoginUrl(apiBaseUrl, user.provider, returnTo)}
                 className={buttonClass('secondary')}
@@ -191,7 +224,13 @@ export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
               </a>
             ) : (
               clients === null && (
-                <Button variant="secondary" onClick={() => void load()}>
+                <Button
+                  variant="secondary"
+                  onClick={async () => {
+                    await load();
+                    requestFocus(() => listHeadingRef.current);
+                  }}
+                >
                   再試行
                 </Button>
               )
@@ -209,6 +248,7 @@ export const McpClientsContainer: React.FC<McpClientsContainerProps> = ({
             clients={clients}
             onDelete={handleDelete}
             deletingId={deletingId}
+            headingRef={listHeadingRef}
           />
         )}
       </div>

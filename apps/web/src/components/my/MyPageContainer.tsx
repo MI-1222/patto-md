@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { AuthUser } from '@patto-md/shared';
 import { getApiBaseUrl } from '../../lib/api';
 import { fetchCurrentUserShared } from '../../lib/api/sharedSessionRequests';
+import { useFocusRequest } from '../../lib/ui/useFocusRequest';
 import { McpClientsContainer } from '../mcpClients/McpClientsContainer';
 import { TokenLoginPrompt, UserTokensContainer } from '../tokens';
+import { buttonClass } from '../ui/classes';
 import { AccountSection } from './AccountSection';
 import { LogoutSection } from './LogoutSection';
 import { ProfileSection } from './ProfileSection';
@@ -55,6 +57,12 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
     }
   }, [redirectTo]);
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const requestFocus = useFocusRequest();
+  /** トークンの欄の最初の読み込みが終わり、下の欄の位置が決まったか。 */
+  const [areTokensSettled, setAreTokensSettled] = useState(false);
+  const handleTokensSettled = useCallback(() => setAreTokensSettled(true), []);
+
   const [fetched, setFetched] = useState<AuthState>({ phase: 'loading' });
   /** 呼び出し側がユーザーを渡していれば、それを使う。 */
   const auth: AuthState =
@@ -86,7 +94,11 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
       <div className="border-b border-neutral-800 pb-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-neutral-100 sm:text-3xl">
+            <h1
+              ref={headingRef}
+              tabIndex={-1}
+              className="text-2xl font-bold tracking-tight text-heading outline-none sm:text-3xl"
+            >
               設定
             </h1>
             <p className="mt-1 text-xs text-neutral-400">
@@ -96,7 +108,7 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
 
           <a
             href="/documents?mine=1"
-            className="inline-flex items-center justify-center self-start rounded-lg border border-neutral-700 bg-neutral-800/60 px-4 py-2 text-xs font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
+            className={buttonClass('secondary', 'self-start')}
           >
             マイ文書を開く
           </a>
@@ -117,7 +129,10 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
           <span>ログイン状態の取得に失敗しました。</span>
           <button
             type="button"
-            onClick={() => void loadUser()}
+            onClick={async () => {
+              await loadUser();
+              requestFocus(() => headingRef.current);
+            }}
             className="self-start rounded-control border border-line-strong px-3 py-1 text-fg hover:bg-surface-strong max-sm:min-h-11 pointer-coarse:min-h-11"
           >
             再試行
@@ -132,9 +147,14 @@ export const MyPageContainer: React.FC<MyPageContainerProps> = ({
             <UserTokensContainer
               apiBaseUrl={apiBaseUrl}
               initialUser={auth.user}
+              onSettled={handleTokensSettled}
             />
-            <McpClientsContainer apiBaseUrl={apiBaseUrl} user={auth.user} />
-            <ProfileSection apiBaseUrl={apiBaseUrl} />
+            <McpClientsContainer
+              apiBaseUrl={apiBaseUrl}
+              user={auth.user}
+              isPositionSettled={areTokensSettled}
+            />
+            <ProfileSection apiBaseUrl={apiBaseUrl} user={auth.user} />
             <LogoutSection apiBaseUrl={apiBaseUrl} initialUser={auth.user} />
           </>
         ) : (

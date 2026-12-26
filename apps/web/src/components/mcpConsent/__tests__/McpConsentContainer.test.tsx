@@ -95,9 +95,14 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
 
   const click = async (element: HTMLElement) => {
     await act(async () => {
+      element.focus();
       element.click();
     });
   };
+
+  /** フォーカスが見出しにあることを確かめる。 */
+  const expectHeadingFocused = () =>
+    expect(document.activeElement).toBe(container.querySelector('h1'));
 
   const checkboxes = () => [
     ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
@@ -151,6 +156,8 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
       ['documents:write', true],
       ['documents:delete', false],
     ]);
+    // 開いただけでは、フォーカスを移さない。
+    expect(document.activeElement).toBe(document.body);
     // 表示だけでは、何も送らず、移動もしない。
     expect(decisions()).toEqual([]);
     expect(replace).not.toHaveBeenCalled();
@@ -204,6 +211,9 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
       },
     ]);
     expect(replace).toHaveBeenCalledWith(REDIRECT_URL);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      '選択を送信しています。',
+    );
     expect(button('許可する').disabled).toBe(true);
     expect(button('拒否する').disabled).toBe(true);
   });
@@ -267,7 +277,11 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
   });
 
   it('送信の失敗の表示と、もう一度の送信に成功。', async () => {
-    responses.decide = () => apiError(429, '要求が多すぎます。');
+    responses.decide = () => {
+      // 送信中に無効になったボタンから、フォーカスが外れるブラウザの動きを再現する。
+      (document.activeElement as HTMLElement).blur();
+      return apiError(429, '要求が多すぎます。');
+    };
     await render();
 
     await click(button('許可する'));
@@ -275,6 +289,10 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       '要求が多すぎます。',
     );
+    expect(document.activeElement).toBe(
+      container.querySelector('[role="alert"]'),
+    );
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('');
     expect(replace).not.toHaveBeenCalled();
     responses.decide = () => jsonResponse({ redirectUrl: REDIRECT_URL });
     await click(button('許可する'));
@@ -300,6 +318,7 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
     );
     expect(text()).toContain('hubot (GitHub)');
     expect(text()).not.toContain('octocat');
+    expectHeadingFocused();
     expect(button('ログアウト').disabled).toBe(false);
   });
 
@@ -339,6 +358,7 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
     await click(button('許可する'));
 
     expect(text()).toContain('GitHubでログイン');
+    expectHeadingFocused();
   });
 
   it('発行者と違うアカウントの表示と、ログアウトに成功。', async () => {
@@ -364,6 +384,7 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
       `${BASE}/api/auth/logout`,
     );
     expect(text()).toContain('GitHubでログイン');
+    expectHeadingFocused();
   });
 
   it('ログアウトの失敗の表示に成功。', async () => {
@@ -401,7 +422,7 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
 
     expect(text()).toContain('このクライアントは登録されていません。');
     expect(container.querySelector('a')?.getAttribute('href')).toBe(
-      '/my?tab=tokens',
+      '/my?tab=tokens#mcp-client-list',
     );
     expect(replace).not.toHaveBeenCalled();
   });
@@ -419,6 +440,7 @@ describe('MCP の OAuth の同意の画面(`McpConsentContainer`)', () => {
       await click(button('再試行'));
 
       expect(checkboxes()).toHaveLength(3);
+      expectHeadingFocused();
     },
   );
 });

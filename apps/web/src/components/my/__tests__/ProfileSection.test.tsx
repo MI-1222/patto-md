@@ -219,4 +219,69 @@ describe('表示名の編集欄(`ProfileSection`)', () => {
     expect(container.textContent).toContain('表示名の設定を消しました。');
     expect(button('設定を消す')).toBeUndefined();
   });
+
+  it('「保存」は、押せない間も目立たない副ボタンにする。', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ displayName: null }));
+
+    await render();
+
+    expect(button('保存')!.className).not.toContain('bg-primary');
+  });
+
+  it.each([
+    { label: '保存', displayName: '花子' },
+    { label: '設定を消す', displayName: null },
+  ])(
+    '「$label」の後は、表示名の欄へフォーカスを移す。',
+    async ({ label, displayName }) => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: '山田' }));
+      await render();
+      await type('花子');
+      fetchMock.mockImplementationOnce(async () => {
+        // 送信中に無効になったボタンから、フォーカスが外れるブラウザの動きを再現する。
+        (document.activeElement as HTMLElement).blur();
+        return jsonResponse({ displayName });
+      });
+
+      await act(async () => {
+        button(label)!.focus();
+        button(label)!.click();
+      });
+
+      expect(document.activeElement).toBe(input());
+    },
+  );
+
+  it('保存でログインが切れていれば、理由と、ログイン中だったサービスへの「再ログイン」を出す。', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ displayName: null }));
+    await act(async () => {
+      root.render(
+        <ProfileSection
+          apiBaseUrl={BASE}
+          user={{
+            provider: 'discord',
+            providerUserId: '1',
+            username: 'tester',
+            avatarUrl: null,
+          }}
+        />,
+      );
+    });
+    await type('花子');
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: { message: '要ログイン' } }, 401),
+    );
+
+    await act(async () => {
+      button('保存')!.click();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'セッションの有効期限が切れました',
+    );
+    const link = container.querySelector('a');
+    expect(link?.textContent).toBe('再ログイン');
+    expect(link?.getAttribute('href')).toContain('/api/auth/discord?');
+    expect(input().value).toBe('花子');
+  });
 });

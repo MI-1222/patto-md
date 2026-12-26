@@ -11,6 +11,7 @@ Gemini の Web アプリから MCP で接続するための、OAuth クライア
 | `McpClientList.tsx`        | 発行済みのクライアントの一覧と、行内の削除の確認             |
 | `McpClientRevealModal.tsx` | 発行の直後に、クライアント ID とシークレットを見せるモーダル |
 | `CopyField.tsx`            | 値を読み取り専用の欄に出してコピーする部品                   |
+| `clientListId.ts`          | 一覧の見出しの `id`。接続の同意の画面からのリンクに使う      |
 
 ## 関係図
 
@@ -53,4 +54,6 @@ flowchart LR
 
 - クライアント シークレットは、状態にだけ持ちます。モーダルを閉じると破棄し、再表示の手段はありません
 - シークレットのモーダルは、Esc キーと背景のクリックでは閉じません
+- 一覧へのリンク (`/my?tab=tokens#mcp-client-list`) で開くと、上の欄の読み込みを待ってから一覧へ移ります
+- `CopyField` は `components/tokens/` からも使います
 - テストは `__tests__/` にあります
