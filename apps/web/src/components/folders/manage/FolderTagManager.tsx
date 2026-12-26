@@ -8,6 +8,8 @@ import { fetchTagCounts } from '../../../lib/api';
 import { removeFolderTag } from '../../../lib/api/folderAdmin';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
 import { useAsyncResource } from '../../../lib/ui/useAsyncResource';
+import { isFocusLost, useFocusRequest } from '../../../lib/ui/useFocusRequest';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 
 /** フォルダのタグの管理の `props` 定義。 */
 export interface FolderTagManagerProps {
@@ -66,6 +68,30 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
     if (pendingRemoval !== null) cancelButtonRef.current?.focus();
   }, [pendingRemoval]);
 
+  const requestFocus = useFocusRequest();
+  /** 確認を開いた「削除」。確認を取り消したときの、フォーカスの戻し先。 */
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  /** 操作の後の、一覧の取り直しを待っているか。 */
+  const isReloadAwaitedRef = useRef(false);
+
+  // 取り直しの間は一覧ごと消えるため、終わってから、検索の欄か「再試行」へフォーカスを移す。
+  useEffect(() => {
+    if (!isReloadAwaitedRef.current || state.status === 'loading') return;
+    isReloadAwaitedRef.current = false;
+    if (isFocusLost()) {
+      (searchInputRef.current ?? retryButtonRef.current)?.focus();
+    }
+  }, [state.status]);
+
+  /** 一覧を取り直し、終わったらフォーカスを移す。 */
+  const reload = () => {
+    isReloadAwaitedRef.current = true;
+    retry();
+  };
+
   const limit = tagLimit ?? MAX_TAGS_PER_FOLDER;
   const items = state.status === 'loaded' ? state.data : NO_ITEMS;
   /** 取得の上限で打ち切られていて、実際の種類数がこれ以上のときは真。 */
@@ -93,24 +119,30 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
         `タグ「${tag}」を、${result.removedCount} 件の文書から外しました。`,
       );
       onRemoved?.(tag, result.removedCount);
-      retry();
+      reload();
     } catch (error) {
       setRemovalError(
         error instanceof Error && error.message
           ? error.message
           : 'タグの削除に失敗しました。',
       );
+      requestFocus(() => confirmButtonRef.current);
     } finally {
       setIsRemoving(false);
     }
   };
 
   return (
-    <div className="space-y-3">
-      <h3 className="text-xs font-semibold text-neutral-300">タグの管理</h3>
+    <div className="space-y-3 border-t border-line pt-4">
+      <div>
+        <h3 className="text-xs font-semibold text-fg">タグの管理</h3>
+        <p className="mt-1 text-xs text-fg-subtle">
+          タグの削除は、「変更を保存」を押さなくても、すぐに反映されます。
+        </p>
+      </div>
 
       {notice && (
-        <p role="status" className="text-xs text-emerald-400">
+        <p role="status" className="text-xs text-success">
           {notice}
         </p>
       )}
@@ -123,7 +155,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
       {state.status === 'error' && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-300"
+          className="flex items-center justify-between gap-2 rounded-surface border border-danger/40 bg-danger/10 p-3 text-xs text-danger"
         >
           <span>
             {state.error instanceof Error && state.error.message
@@ -131,9 +163,10 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
               : 'タグの一覧の取得に失敗しました。'}
           </span>
           <button
+            ref={retryButtonRef}
             type="button"
-            onClick={retry}
-            className="shrink-0 rounded bg-red-500/20 px-2 py-1 hover:bg-red-500/30"
+            onClick={reload}
+            className={`shrink-0 rounded-control border border-line-strong px-2 py-1 text-fg hover:bg-surface-strong ${TOUCH_TARGET_CLASS}`}
           >
             再試行
           </button>
@@ -164,12 +197,12 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
               />
             </div>
             {isTruncated && (
-              <p className="mt-1 text-[11px] text-fg-subtle">
+              <p className="mt-1 text-xs text-fg-subtle">
                 件数の多い {MAX_TAG_COUNT_LIMIT}{' '}
                 種類まで表示しています。検索は、表示中のタグの中だけを探します。
               </p>
             )}
-            <p className="mt-1 text-[11px] text-fg-subtle">
+            <p className="mt-1 text-xs text-fg-subtle">
               一覧と種類数には、公開中で期限内の文書のタグだけを数えます。パスコードで保護された文書や、期限を過ぎた文書にだけあるタグは載りませんが、上限の判定には数えます。
             </p>
           </div>
@@ -178,14 +211,14 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
             <div
               role="alertdialog"
               aria-label="タグの削除の確認"
-              className="space-y-2 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-red-200"
+              className="space-y-2 rounded-surface border border-danger/40 bg-danger/10 p-3 text-xs text-fg"
             >
               <p>
                 タグ「{pendingRemoval}」を、フォルダ「{title}
                 」と、その子フォルダのすべての文書から外します。元に戻せません。
               </p>
               {removalError && (
-                <p role="alert" className="text-red-300">
+                <p role="alert" className="text-danger">
                   {removalError}
                 </p>
               )}
@@ -193,17 +226,21 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
                 <button
                   ref={cancelButtonRef}
                   type="button"
-                  onClick={() => setPendingRemoval(null)}
+                  onClick={() => {
+                    setPendingRemoval(null);
+                    requestFocus(() => removeButtonRef.current);
+                  }}
                   disabled={isRemoving}
-                  className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
+                  className={`rounded-control border border-line-strong px-2.5 py-1 text-fg hover:bg-surface-strong disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
                 >
                   取り消す
                 </button>
                 <button
+                  ref={confirmButtonRef}
                   type="button"
                   onClick={handleConfirm}
                   disabled={isRemoving}
-                  className="rounded bg-red-600 px-2.5 py-1 font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                  className={`rounded-control bg-danger-solid px-2.5 py-1 font-medium text-white hover:bg-danger-solid-hover disabled:opacity-50 ${TOUCH_TARGET_CLASS}`}
                 >
                   {isRemoving ? '削除しています...' : '削除する'}
                 </button>
@@ -212,6 +249,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
           )}
 
           <input
+            ref={searchInputRef}
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -221,7 +259,7 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
             }}
             placeholder="タグを探す"
             aria-label="タグを探す"
-            className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            className={`w-full rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-fg outline-focus placeholder:text-fg-subtle focus-visible:outline-2 ${TOUCH_TARGET_CLASS}`}
           />
 
           {visible.length === 0 ? (
@@ -231,25 +269,26 @@ export const FolderTagManager: FC<FolderTagManagerProps> = ({
                 : '一致するタグがありません。'}
             </p>
           ) : (
-            <ul className="max-h-64 divide-y divide-neutral-800/60 overflow-y-auto rounded-lg border border-neutral-800">
+            <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-surface border border-line">
               {visible.map((item) => (
                 <li
                   key={item.tag}
                   className="flex items-center justify-between gap-3 px-3 py-1.5 text-xs"
                 >
-                  <span className="truncate text-neutral-200">{item.tag}</span>
+                  <span className="truncate text-fg">{item.tag}</span>
                   <span className="flex shrink-0 items-center gap-3">
                     <span className="text-fg-subtle">{item.count}</span>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(event) => {
+                        removeButtonRef.current = event.currentTarget;
                         setPendingRemoval(item.tag);
                         setRemovalError(null);
                         setNotice(null);
                       }}
                       disabled={isRemoving}
                       aria-label={`タグ「${item.tag}」を削除`}
-                      className="text-[11px] text-fg-subtle hover:text-red-400 disabled:opacity-40"
+                      className={`text-xs text-fg-muted hover:text-danger disabled:opacity-40 max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS}`}
                     >
                       削除
                     </button>

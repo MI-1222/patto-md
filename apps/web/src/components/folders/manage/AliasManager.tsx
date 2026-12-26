@@ -1,9 +1,12 @@
-import { useState, type FC } from 'react';
+import { useRef, useState, type FC } from 'react';
 import { folderSlugSchema, MAX_FOLDER_ALIASES } from '@patto-md/shared';
 import {
   addFolderAlias,
   removeFolderAlias,
 } from '../../../lib/api/folderAdmin';
+import { useFocusRequest } from '../../../lib/ui/useFocusRequest';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
+import { TextInput } from '../../ui/TextInput';
 import { FolderFieldError } from './FolderFieldError';
 
 /** `AliasManager` のプロパティ。 */
@@ -32,6 +35,8 @@ export const AliasManager: FC<AliasManagerProps> = ({
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const requestFocus = useFocusRequest();
 
   /**
    * 別名を追加する。入力は共有のスキーマで検査し、成功したら一覧を更新する。
@@ -43,6 +48,7 @@ export const AliasManager: FC<AliasManagerProps> = ({
     const checked = folderSlugSchema.safeParse(input);
     if (!checked.success) {
       setError(checked.error.issues[0]?.message ?? null);
+      inputRef.current?.focus();
       return;
     }
     setError(null);
@@ -59,6 +65,7 @@ export const AliasManager: FC<AliasManagerProps> = ({
       );
     }
     setIsBusy(false);
+    requestFocus(() => inputRef.current);
   };
 
   /**
@@ -81,19 +88,23 @@ export const AliasManager: FC<AliasManagerProps> = ({
       );
     }
     setIsBusy(false);
+    requestFocus(() => inputRef.current);
   };
 
   return (
-    <div>
-      <p className="text-xs font-semibold text-neutral-300">
+    <div className="border-t border-line pt-4">
+      <p className="text-xs font-semibold text-fg">
         別名 ({aliases.length} / {MAX_FOLDER_ALIASES})
+      </p>
+      <p className="mt-1 text-xs text-fg-subtle">
+        別名の追加と削除は、「変更を保存」を押さなくても、すぐに反映されます。
       </p>
       {aliases.length > 0 && (
         <ul className="mt-1.5 space-y-1">
           {aliases.map((alias) => (
             <li
               key={alias}
-              className="flex items-center justify-between gap-2 rounded border border-neutral-800 px-2 py-1 text-sm text-neutral-200"
+              className="flex items-center justify-between gap-2 rounded-control border border-line px-2 py-1 text-sm text-fg"
             >
               <span className="min-w-0 truncate">/f/{alias}</span>
               <button
@@ -101,7 +112,7 @@ export const AliasManager: FC<AliasManagerProps> = ({
                 onClick={() => void handleRemove(alias)}
                 disabled={isBusy}
                 aria-label={`別名 ${alias} を削除`}
-                className="shrink-0 text-xs text-red-300 hover:text-red-200 disabled:opacity-50"
+                className={`shrink-0 px-2 text-xs text-danger hover:underline disabled:opacity-50 max-sm:min-w-11 pointer-coarse:min-w-11 ${TOUCH_TARGET_CLASS}`}
               >
                 削除
               </button>
@@ -113,7 +124,8 @@ export const AliasManager: FC<AliasManagerProps> = ({
         <label htmlFor="folder-settings-alias" className="sr-only">
           追加する別名
         </label>
-        <input
+        <TextInput
+          ref={inputRef}
           id="folder-settings-alias"
           type="text"
           value={input}
@@ -130,7 +142,7 @@ export const AliasManager: FC<AliasManagerProps> = ({
           placeholder="追加する別名"
           disabled={isBusy}
           aria-invalid={error ? true : undefined}
-          className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-fg-subtle focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+          className="min-w-0 flex-1"
         />
         <button
           type="button"
@@ -140,7 +152,7 @@ export const AliasManager: FC<AliasManagerProps> = ({
             input.trim() === '' ||
             aliases.length >= MAX_FOLDER_ALIASES
           }
-          className="shrink-0 rounded border border-neutral-700 px-2.5 py-2 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+          className={`shrink-0 rounded-control border border-line-strong px-2.5 py-2 text-xs text-fg hover:bg-surface-strong disabled:opacity-50 max-sm:min-w-11 ${TOUCH_TARGET_CLASS}`}
         >
           追加
         </button>

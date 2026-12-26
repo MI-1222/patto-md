@@ -400,4 +400,18 @@ describe('フォルダのタグの管理 (`FolderTagManager`)', () => {
     await click(findButton('再試行'));
     expect(rows()).toHaveLength(3);
   });
+
+  it('取り消したら押した「削除」へ、削除したら取り直しの後に「タグを探す」の欄へフォーカスを移す。', async () => {
+    removeFolderTag.mockResolvedValue({ tag: 'go', removedCount: 5 });
+    await render();
+    await click(removeButton('go')!);
+    await click(findButton('取り消す'));
+    expect(document.activeElement).toBe(removeButton('go'));
+
+    await click(removeButton('go')!);
+    await click(findButton('削除する'));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'タグを探す',
+    );
+  });
 });

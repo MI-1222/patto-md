@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react';
+import { useEffect, useRef, type FC, type ReactNode } from 'react';
 import type { DocumentListItem } from '@patto-md/shared';
 import type { TreeFolder } from '../../../lib/folders/folderTree';
 import {
@@ -7,6 +7,7 @@ import {
 } from '../../../lib/folders/folderView';
 import { formatDateTime } from '../../../lib/format/dateTime';
 import { formatRelativeTime } from '../../../lib/format/relativeTime';
+import { isFocusLost } from '../../../lib/ui/useFocusRequest';
 import { DocumentMeta } from '../../documentActions/DocumentMeta';
 import { DocumentIcon, FolderIcon } from '../../svg/ActionIcons';
 
@@ -95,9 +96,45 @@ export const FolderContentsList: FC<FolderContentsListProps> = ({
     documents.length === 0 &&
     (isFiltered || folders.length === 0);
 
+  const listRef = useRef<HTMLUListElement>(null);
+  const emptyRef = useRef<HTMLParagraphElement>(null);
+  /** 「再試行」か「さらに読み込む」。同時に出るのは 1 つ。 */
+  const loadButtonRef = useRef<HTMLButtonElement>(null);
+  /** 読み込みのボタンを押した時点の行。読み込みの完了を待っていなければ `null`。 */
+  const knownRowsRef = useRef<ReadonlySet<Element> | null>(null);
+  const isBusy = status === 'loading' || isLoadingMore;
+
+  // 押したボタンは読み込みの間に消えるか無効になるため、終わったら、足した最初の行か、失敗のボタンへフォーカスを移す。
+  useEffect(() => {
+    const knownRows = knownRowsRef.current;
+    if (knownRows === null || isBusy) return;
+    knownRowsRef.current = null;
+    // 無効になったボタンにフォーカスを残すブラウザでは、有効に戻ったボタンに残っている。
+    const isOnLoadButton = document.activeElement === loadButtonRef.current;
+    if (!isFocusLost() && !isOnLoadButton) return;
+    const added = Array.from(listRef.current?.children ?? []).find(
+      (row) => !knownRows.has(row),
+    );
+    const target =
+      added?.querySelector<HTMLElement>('h2 a, h2 button') ??
+      loadButtonRef.current ??
+      emptyRef.current;
+    target?.focus();
+  }, [isBusy]);
+
+  /**
+   * 今の行を覚えてから、読み込みを始める。
+   *
+   * @param load - 読み込みを始める処理。
+   */
+  const startLoad = (load: () => void) => {
+    knownRowsRef.current = new Set(listRef.current?.children);
+    load();
+  };
+
   return (
     <div className="min-w-0">
-      <ul aria-label="フォルダの中身">
+      <ul ref={listRef} aria-label="フォルダの中身">
         {folders.map((folder) => (
           <Row
             key={`folder:${folder.id}`}
@@ -165,8 +202,9 @@ export const FolderContentsList: FC<FolderContentsListProps> = ({
           <div role="alert" className="text-danger">
             <p>{errorMessage ?? '文書の読み込みに失敗しました。'}</p>
             <button
+              ref={loadButtonRef}
               type="button"
-              onClick={onRetry}
+              onClick={() => startLoad(onRetry)}
               className="mt-1 rounded-control border border-line-strong px-3 py-1 text-fg hover:bg-surface-strong max-sm:min-h-11 pointer-coarse:min-h-11"
             >
               再試行
@@ -174,7 +212,11 @@ export const FolderContentsList: FC<FolderContentsListProps> = ({
           </div>
         )}
         {isEmpty && (
-          <p className="text-fg-subtle">
+          <p
+            ref={emptyRef}
+            tabIndex={-1}
+            className="text-fg-subtle outline-none"
+          >
             {isFiltered
               ? '絞り込みの条件に一致する文書はありません。'
               : 'このフォルダは空です。'}
@@ -188,9 +230,10 @@ export const FolderContentsList: FC<FolderContentsListProps> = ({
               </p>
             )}
             <button
+              ref={loadButtonRef}
               type="button"
               disabled={isLoadingMore}
-              onClick={onLoadMore}
+              onClick={() => startLoad(onLoadMore)}
               className="rounded-control border border-line-strong px-3 py-1 text-fg hover:bg-surface-strong disabled:cursor-wait disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11"
             >
               {isLoadingMore

@@ -9,6 +9,7 @@
 | `FolderPageContainer.tsx` | フォルダのページの本体。取得の状態に応じた表示と、ツリー、一覧、設定、モーダルの組み合わせ |
 | `FolderPageShell.tsx`     | 静的な HTML 用の入口。URL から slug、タグ、表示を読み、本体へ渡す                          |
 | `FolderPasscodeForm.tsx`  | 保護されたフォルダのパスコードの入力欄。照合と閲覧トークンの保存                           |
+| `FolderNotFound.tsx`      | フォルダが見つからない場合の文と、トップページへのリンク                                   |
 | `useOwnedFolders.ts`      | 自分のフォルダの一覧を取得する hook。ほかの画面からも使う                                  |
 | `index.ts`                | `FolderPageContainer` と `FolderPageShell` の再エクスポート                                |
 
@@ -31,6 +32,7 @@ flowchart LR
   Shell["FolderPageShell"]:::own
   Container["FolderPageContainer"]:::own
   Passcode["FolderPasscodeForm"]:::own
+  NotFound["FolderNotFound"]:::own
   Owned["useOwnedFolders"]:::own
   List["list/"]:::sub
   Manage["manage/"]:::sub
@@ -44,6 +46,8 @@ flowchart LR
   Index --> Shell
   Index --> Container
   Shell --> Container
+  Shell --> NotFound
+  Container --> NotFound
   Container --> Passcode
   Container --> List
   Container --> Manage
@@ -68,7 +72,8 @@ flowchart LR
 - フォルダの取得の状態 (確認中、解除待ち、見つからない、失敗) ごとの表示
 - 別名の URL で開いたときの、アドレスの正規の slug への置き換え
 - URL の `tag` と `view` と、画面の状態の同期 (戻る、進むを含む)
-- 設定に未保存の変更がある場合の、離れる前の確認
+- 設定に未保存の変更がある場合の、離れる前の確認 (ブラウザの「戻る」を含む)
+- 保存と削除の後に開き直したページでの、完了の表示
 
 ## 担当しない範囲
 

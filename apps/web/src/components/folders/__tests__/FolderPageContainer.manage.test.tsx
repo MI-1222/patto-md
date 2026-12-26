@@ -5,6 +5,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { FolderDetailResponse } from '@patto-md/shared';
 import { FolderPageContainer } from '../FolderPageContainer';
 import { clearTagCandidates } from '../../../lib/documents/tagCandidateCache';
+import {
+  consumeFolderNotice,
+  markFolderNotice,
+} from '../../../lib/folders/folderNotice';
 import { jsonResponse } from '../../../test-utils/fetch';
 import {
   API,
@@ -46,6 +50,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    window.sessionStorage.clear();
   });
 
   /** 描画し、読み込みを流し切る。 */
@@ -607,6 +612,29 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
         expect(container.querySelector('#folder-settings-title')).toBeNull();
       });
 
+      it.each([
+        [false, '?view=settings', '書き換え中'],
+        [true, '', undefined],
+      ])(
+        '変更したままブラウザの「戻る」を使うと確認し、答えが %s なら、クエリは「%s」になる。',
+        async (answer, search, title) => {
+          await openDirtySettings();
+          const confirm = stubConfirm(answer);
+
+          await act(async () => {
+            window.history.pushState(null, '', '/f/r');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          });
+
+          expect(confirm).toHaveBeenCalledTimes(1);
+          expect(window.location.search).toBe(search);
+          expect(
+            container.querySelector<HTMLInputElement>('#folder-settings-title')
+              ?.value,
+          ).toBe(title);
+        },
+      );
+
       it('変更が無ければ、確認せずに切り替える。', async () => {
         routeForSettings();
         await render({ initialDetail: ownedDetail(), initialView: 'settings' });
@@ -821,6 +849,7 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       });
       expect(window.location.pathname).toBe('/f/renamed');
       expect(window.location.search).toBe('?view=settings');
+      expect(consumeFolderNotice('renamed')).toBe('saved');
     });
 
     it('設定でフォルダを削除できたら、親のフォルダのページへ移る。', async () => {
@@ -854,6 +883,27 @@ describe('フォルダのページ(`FolderPageContainer`)', () => {
       );
       expect(String(call?.[0])).toBe(`${API}/api/folders/r`);
       expect(window.location.pathname).toBe('/f/top-slug');
+      expect(consumeFolderNotice('top-slug')).toBe('deleted');
+    });
+
+    it('保存の後に開き直すと、完了を伝えて、設定のタブへフォーカスを移す。', async () => {
+      routeForSettings();
+      markFolderNotice('saved', 'r');
+      await render({ initialDetail: ownedDetail(), initialView: 'settings' });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(container.textContent).toContain('フォルダの設定を保存しました。');
+      expect(document.activeElement?.id).toBe('folder-view-tab-settings');
+    });
+
+    it('子フォルダを削除して移った先では、削除の完了を伝える。', async () => {
+      routeForSettings();
+      markFolderNotice('deleted', 'r');
+      await render({ initialDetail: ownedDetail() });
+
+      expect(container.textContent).toContain('フォルダを削除しました。');
     });
 
     it('親の無いフォルダを削除できたら、トップへ移る。', async () => {

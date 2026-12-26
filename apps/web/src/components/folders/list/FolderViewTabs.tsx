@@ -1,5 +1,6 @@
 import type { FC } from 'react';
 import type { FolderPageView } from '../../../lib/folders/folderView';
+import { TOUCH_TARGET_CLASS } from '../../ui/classes';
 import { Tabs } from '../../ui/Tabs';
 
 /** フォルダのページの表示の切り替えの `props` 定義。 */
@@ -47,12 +48,12 @@ export const FolderViewTabs: FC<FolderViewTabsProps> = ({ view, onChange }) => (
     }))}
     selected={view}
     onSelect={onChange}
-    className="flex gap-1 border-b border-neutral-800"
+    className="flex gap-1 border-b border-line"
     tabClassName={(isSelected) =>
-      `-mb-px border-b-2 px-3 py-2 text-sm ${
+      `-mb-px border-b-2 px-3 py-2 text-sm ${TOUCH_TARGET_CLASS} ${
         isSelected
-          ? 'border-blue-500 font-semibold text-neutral-100'
-          : 'border-transparent text-neutral-400 hover:text-neutral-200'
+          ? 'border-accent font-semibold text-heading'
+          : 'border-transparent text-fg-muted hover:text-fg'
       }`
     }
   />

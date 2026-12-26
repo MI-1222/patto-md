@@ -1,6 +1,7 @@
 import { useMemo, type FC } from 'react';
 import { getApiBaseUrl } from '../../lib/api/client';
 import { parseFolderSlugFromPath } from '../../lib/folders/folderView';
+import { FolderNotFound } from './FolderNotFound';
 import { FolderPageContainer } from './FolderPageContainer';
 
 /**
@@ -22,11 +23,7 @@ export const FolderPageShell: FC = () => {
   const apiBaseUrl = useMemo(() => getApiBaseUrl(), []);
 
   if (!slug) {
-    return (
-      <p role="alert" className="text-sm text-neutral-300">
-        フォルダが見つかりません。
-      </p>
-    );
+    return <FolderNotFound />;
   }
 
   return (
