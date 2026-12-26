@@ -12,18 +12,32 @@
 
 ## 対応表
 
-| URL | 設計書                   | 実装の入口              |
-| :-- | :----------------------- | :---------------------- |
-| `/` | [home.md](pages/home.md) | `src/pages/index.astro` |
+| URL                | 設計書                                   | 実装の入口                                                     |
+| :----------------- | :--------------------------------------- | :------------------------------------------------------------- |
+| `/`                | [home.md](pages/home.md)                 | `src/pages/index.astro`                                        |
+| `/p/:id`           | [view.md](pages/view.md)                 | `src/pages/p/[id]/index.astro`、`src/pages/viewer-shell.astro` |
+| `/p/:id/edit`      | [edit.md](pages/edit.md)                 | `src/pages/p/[id]/edit.astro`                                  |
+| `/p/:id/collab`    | [collab.md](pages/collab.md)             | `src/pages/p/[id]/collab.astro`                                |
+| `/documents`       | [documents.md](pages/documents.md)       | `src/pages/documents/index.astro`                              |
+| `/f/:slug`         | [folder.md](pages/folder.md)             | `src/pages/f/[slug].astro`、`src/pages/folder-shell.astro`     |
+| `/my`              | [settings.md](pages/settings.md)         | `src/pages/my/index.astro`                                     |
+| `/oauth/authorize` | [authorize.md](pages/authorize.md)       | `src/pages/oauth/authorize.astro`                              |
+| `/migrate`         | [migrate.md](pages/migrate.md)           | `src/pages/migrate.astro`                                      |
+| `/terms`           | [terms.md](pages/terms.md)               | `src/pages/terms.astro`                                        |
+| `/privacy`         | [privacy.md](pages/privacy.md)           | `src/pages/privacy.astro`                                      |
+| 404                | [not-found.md](pages/not-found.md)       | `src/pages/404.astro`                                          |
+| 500                | [server-error.md](pages/server-error.md) | `src/pages/500.astro`                                          |
 
-ほかの画面の設計書は未作成。
-
-| 共通部分           | 設計書                                  | ID                               | 実装                               |
-| :----------------- | :-------------------------------------- | :------------------------------- | :--------------------------------- |
-| ヘッダーとフッター | [page-frame.md](shared/page-frame.md)   | `Shared_Header`、`Shared_Footer` | `src/layouts/BaseLayout.astro`     |
-| モーダルの外枠     | [modal.md](shared/modal.md)             | `Shared_Modal`                   | `src/components/ui/ModalShell.tsx` |
-| 投稿先とタグ       | [destination.md](shared/destination.md) | `Shared_Destination`             | `src/components/destination/`      |
-| ボット検証         | [bot-check.md](shared/bot-check.md)     | `Shared_BotCheck`                | `src/components/turnstile/`        |
+| 共通部分           | 設計書                                            | ID                               | 実装                                                                           |
+| :----------------- | :------------------------------------------------ | :------------------------------- | :----------------------------------------------------------------------------- |
+| ヘッダーとフッター | [page-frame.md](shared/page-frame.md)             | `Shared_Header`、`Shared_Footer` | `src/layouts/BaseLayout.astro`                                                 |
+| モーダルの外枠     | [modal.md](shared/modal.md)                       | `Shared_Modal`                   | `src/components/ui/ModalShell.tsx`                                             |
+| 投稿先とタグ       | [destination.md](shared/destination.md)           | `Shared_Destination`             | `src/components/destination/`                                                  |
+| ボット検証         | [bot-check.md](shared/bot-check.md)               | `Shared_BotCheck`                | `src/components/turnstile/`                                                    |
+| パスコードの解錠   | [passcode.md](shared/passcode.md)                 | `Shared_Passcode`                | `src/components/ui/PasscodeForm.tsx`                                           |
+| 文書の操作         | [document-actions.md](shared/document-actions.md) | `Shared_DocumentActions`         | `src/components/documentActions/`                                              |
+| タグの絞り込み     | [tag-filter.md](shared/tag-filter.md)             | `Shared_TagFilter`               | `src/components/tags/`                                                         |
+| フォルダのツリー   | [folder-tree.md](shared/folder-tree.md)           | `Shared_FolderTree`              | `src/components/documents/OwnedFolderTree.tsx`、`src/components/folders/tree/` |
 
 ## ファイルの構成
 
@@ -57,11 +71,12 @@
 順位は「見せたい順」、目立ち方は「実際に目を引く強さ」であり、分けて書く。順位が低いものを、目立つからといって上げない。
 
 - 「優先度」の表に `目立ち方` の列を置き、実際の画面を見て、強、中、弱で書く
-- 順位が低いのに「強」のものは、次のどちらかに分ける
+- 順位が低いのに「強」のものは、次のどれかに分ける。意図したものかは、指示をする人が決める
 
 | 種類               | 例                                         | 書く場所                                   |
 | :----------------- | :----------------------------------------- | :----------------------------------------- |
 | こちらで変えられる | 自分の部品の色、大きさ、位置               | 「未対応」                                 |
+| 意図して目立たせる | サービスの強みになる操作、見落とすと困る印 | 「優先度」の下の文に、理由と受け入れる影響 |
 | 変えられない       | 外部サービスの部品、表示が義務のロゴや文言 | 「優先度」の下の「避けられない目立ち」の表 |
 
 「避けられない目立ち」の表には、次の列を置く。無い場合は、表を省いてよい。
