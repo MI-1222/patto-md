@@ -79,6 +79,9 @@ export function sumAttachmentRowBytes(
  * 有効期限を過ぎても、猶予の期間内の文書は数える。猶予の期間も過ぎた文書は数えない。
  * 集計から除く文書も、残るリビジョンの大きさは数える。更新と再公開は、リビジョンを消さないためである。
  *
+ * 無期限の文書と期限のある文書は、別々の `SELECT` で引いて合わせる。
+ * 1 つの条件に `OR` でまとめると、有効期限を索引で絞れず、猶予の期間も過ぎた文書まで読む。
+ *
  * @param db - D1 データベース。
  * @param owner - 所有者。
  * @param now - 猶予の期間の終わりを判定する現在時刻。
@@ -96,29 +99,41 @@ export async function getOwnerStorageUsage(
     .prepare(
       `SELECT
         COUNT(*) AS document_count,
-        COALESCE(SUM(d.content_size
-          + d.ogp_image_size
+        COALESCE(SUM(owned.content_size
+          + owned.ogp_image_size
           + COALESCE(
-            (SELECT SUM(a.file_size) FROM attachments a WHERE a.document_id = d.id),
+            (SELECT SUM(a.file_size) FROM attachments a WHERE a.document_id = owned.id),
             0
           )
           + COALESCE(
-            (SELECT SUM(r.content_size) FROM document_revisions r WHERE r.document_id = d.id),
+            (SELECT SUM(r.content_size) FROM document_revisions r WHERE r.document_id = owned.id),
             0
           )), 0)
           + COALESCE(
             (SELECT SUM(r.content_size) FROM document_revisions r WHERE r.document_id = ?),
             0
           ) AS total_bytes
-      FROM documents d
-      WHERE d.owner_provider = ?
-        AND d.owner_user_id = ?
-        AND d.status = 'published'
-        AND (d.expires_at IS NULL OR d.expires_at > ?)
-        AND d.id <> ?`,
+      FROM (
+        SELECT id, content_size, ogp_image_size
+        FROM documents
+        WHERE owner_provider = ?
+          AND owner_user_id = ?
+          AND status = 'published'
+          AND expires_at IS NULL
+        UNION ALL
+        SELECT id, content_size, ogp_image_size
+        FROM documents
+        WHERE owner_provider = ?
+          AND owner_user_id = ?
+          AND status = 'published'
+          AND expires_at > ?
+      ) AS owned
+      WHERE owned.id <> ?`,
     )
     .bind(
       excludeDocumentId,
+      owner.ownerProvider,
+      owner.ownerUserId,
       owner.ownerProvider,
       owner.ownerUserId,
       calculateGraceCutoff(now),
