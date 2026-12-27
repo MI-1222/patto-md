@@ -237,10 +237,14 @@ describe('所有者の使用量の集計', () => {
     });
     // 数えない文書: 猶予の期間も過ぎた期限切れ、削除済み、凍結、他の利用者、匿名。
     api.seed(1, 1000, { expiresAt: '2000-01-01T00:00:00.000Z' });
-    api.seed(1, 1000, { status: 'deleted' });
-    api.seed(1, 1000, { status: 'suspended' });
-    api.seed(1, 1000, { owner: 'other' });
-    api.seed(1, 1000, { owner: null });
+    // 無期限と期限ありは別々に引くため、どちらでも数えないことを確かめる。
+    const future = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    for (const expiresAt of [null, future]) {
+      api.seed(1, 1000, { status: 'deleted', expiresAt });
+      api.seed(1, 1000, { status: 'suspended', expiresAt });
+      api.seed(1, 1000, { owner: 'other', expiresAt });
+      api.seed(1, 1000, { owner: null, expiresAt });
+    }
 
     const owner = {
       ownerProvider: OWNER.provider,
@@ -327,8 +331,8 @@ describe('所有者の使用量の集計', () => {
     assert.deepEqual(usage, { documentCount: 1, totalBytes: 10 });
   });
 
-  // 添付を全件走査すると、判定 1 回で D1 の読み取り行数が利用者全体の添付の数に比例する。
-  test('集計は、文書と添付をどちらもインデックスで引く。', async () => {
+  /** 使用量の集計の実行計画を返す。 */
+  const usagePlan = async () => {
     const api = createApi();
     await getOwnerStorageUsage(
       api.db,
@@ -336,25 +340,51 @@ describe('所有者の使用量の集計', () => {
       new Date(),
     );
     const [{ query, params }] = api.queries;
-
-    const plan = api.sqlite
+    return api.sqlite
       .prepare(`EXPLAIN QUERY PLAN ${query}`)
       .all(...params)
       .map((step) => String(step.detail));
+  };
 
+  // 添付を全件走査すると、判定 1 回で D1 の読み取り行数が利用者全体の添付の数に比例する。
+  test('集計は、文書と添付をどちらもインデックスで引く。', async () => {
+    const plan = await usagePlan();
+
+    for (const index of [
+      'idx_documents_owner_status_expiry',
+      'idx_attachments_document',
+      'idx_revisions_doc_rev',
+    ]) {
+      assert.ok(
+        plan.some((detail) => detail.includes(index)),
+        plan.join('\n'),
+      );
+    }
+    // `owned` は、索引で絞った文書の副問い合わせで、表の全件走査ではない。
     assert.ok(
-      plan.some((detail) => detail.includes('idx_documents_owner')),
+      !plan.some((detail) => /^SCAN (?!owned\b)/.test(detail)),
       plan.join('\n'),
     );
-    assert.ok(
-      plan.some((detail) => detail.includes('idx_attachments_document')),
-      plan.join('\n'),
+  });
+
+  // 行を読んだ後に状態や期限で絞ると、読み取り行数が、過去に公開した文書の累積の件数に比例する。
+  test('集計は、文書の状態と有効期限までインデックスで絞り、数えない文書を読まない。', async () => {
+    const plan = await usagePlan();
+
+    const documentSteps = plan.filter((detail) =>
+      detail.includes('idx_documents_owner_status_expiry'),
     );
-    assert.ok(
-      plan.some((detail) => detail.includes('idx_revisions_doc_rev')),
-      plan.join('\n'),
-    );
-    assert.ok(!plan.some((detail) => /^SCAN/.test(detail)), plan.join('\n'));
+    const owner = 'owner_provider=? AND owner_user_id=? AND status=?';
+    assert.equal(documentSteps.length, 2, plan.join('\n'));
+    // 無期限の文書と、期限のある文書を、別々の範囲で引く。
+    for (const range of ['expires_at=?', 'expires_at>?']) {
+      assert.ok(
+        documentSteps.some((detail) =>
+          detail.includes(`${owner} AND ${range}`),
+        ),
+        plan.join('\n'),
+      );
+    }
   });
 });
 

@@ -6,6 +6,7 @@
  * フォルダを指定した一覧が、公開一覧の索引ではなくフォルダの索引を使うことを確かめる。
  * タグを指定した公開一覧は、タグの索引から先頭だけを読み、文書の全件走査も一時的な並べ替えも使わないこと、
  * 駆動に使わない経路 (OR の式、フォルダ、ID の指定) が従来の問い合わせのままであることも確かめる。
+ * 所有文書の一覧 (`mine=true` と MCP) が、所有者の索引を使うことも確かめる。
  * 総件数は数えず、次のページの有無 (`hasNext`) を、1 件多く読んで判定することも確かめる。
  */
 
@@ -13,10 +14,12 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 import type { DocumentListResponse } from '@patto-md/shared';
 import { Hono } from 'hono';
+import { listManagedDocuments } from '../src/lib/documents/managed-documents.ts';
 import { documentsRouter } from '../src/routes/documents/index.ts';
 import type { AppEnv } from '../src/types.ts';
 import { createSqliteD1 } from './helpers/sqlite-d1.ts';
 import { insertTopLevelFolder } from './helpers/folder-rows.ts';
+import { createSessionCookie } from './helpers/session.ts';
 
 /** 発行した問い合わせの記録。 */
 interface RecordedQuery {
@@ -116,8 +119,8 @@ function createApi() {
     }
   };
 
-  const list = (query: string) =>
-    app.request(`/api/documents?${query}`, {}, env);
+  const list = (query: string, headers: Record<string, string> = {}) =>
+    app.request(`/api/documents?${query}`, { headers }, env);
 
   /** 直前の一覧の、ページを取り出す問い合わせの実行計画を返す。 */
   const pagePlan = () => {
@@ -137,6 +140,7 @@ function createApi() {
     seedAttachments,
     seedTags,
     sqlite,
+    db: recorded.db,
     list,
     pagePlan,
     queries: recorded.queries,
@@ -179,6 +183,60 @@ describe('公開一覧の実行計画', () => {
       !plan.some((detail) => detail.includes('idx_documents_public_feed')),
       `公開一覧の索引を使っています: ${plan.join(' / ')}`,
     );
+  });
+});
+
+describe('所有文書の一覧の実行計画', () => {
+  /** 所有者の索引で引き、文書の表を全件走査しないことを確かめる。 */
+  const assertOwnerIndex = (plan: string[]) => {
+    assert.ok(
+      plan.some((detail) =>
+        detail.includes(
+          'idx_documents_owner_status_expiry (owner_provider=? AND owner_user_id=?',
+        ),
+      ),
+      plan.join('\n'),
+    );
+    assert.ok(
+      !plan.some((detail) => /^SCAN d\b/.test(detail)),
+      plan.join('\n'),
+    );
+  };
+
+  test('自分の文書の一覧 (mine=true) は、所有者の索引を使う。', async () => {
+    const api = createApi();
+    api.seedDocument('docAaaaaaa01');
+
+    const res = await api.list(
+      'mine=true',
+      await createSessionCookie('plan-test')('owner'),
+    );
+
+    assert.equal(res.status, 200);
+    const { items } = (await res.json()) as DocumentListResponse;
+    assert.deepEqual(
+      items.map((item) => item.id),
+      ['docAaaaaaa01'],
+    );
+    assertOwnerIndex(api.pagePlan());
+  });
+
+  test('MCP の文書の一覧は、所有者の索引を使う。', async () => {
+    const api = createApi();
+    api.seedDocument('docAaaaaaa01');
+
+    const { rows } = await listManagedDocuments(api.db, {
+      owner: { ownerProvider: 'github', ownerUserId: 'owner' },
+      now: new Date(),
+      page: 1,
+      limit: 20,
+    });
+
+    assert.deepEqual(
+      rows.map((row) => row.id),
+      ['docAaaaaaa01'],
+    );
+    assertOwnerIndex(api.pagePlan());
   });
 });
 
