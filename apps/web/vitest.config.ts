@@ -12,6 +12,8 @@ import { getViteConfig } from 'astro/config';
 export default getViteConfig({
   envDir: false,
   test: {
+    // `tests/` はビルドの出力を使う `node:test` のテストで、`test:dist` で実行する。
+    include: ['src/**/*.test.{ts,tsx}'],
     // `vi.stubGlobal` で差し替えたグローバルを、テストごとに元へ戻す。
     unstubGlobals: true,
   },

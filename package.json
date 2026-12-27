@@ -11,6 +11,7 @@
     "docs": "typedoc",
     "typecheck": "pnpm -r typecheck",
     "test": "node --test scripts/readme.test.mjs && pnpm -r --if-present test",
+    "test:dist": "pnpm --filter @patto-md/web run test:dist",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

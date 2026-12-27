@@ -7,15 +7,20 @@ import { VIEWER_SHELL_ASSET_PATH } from '../lib/shell/viewerShellHandler';
 const WEB_ROOT = join(__dirname, '..', '..');
 const PAGES_DIR = join(WEB_ROOT, 'src', 'pages');
 
-/** `wrangler.jsonc` の `assets.run_worker_first` を読む。 */
-function readRunWorkerFirst(): string[] {
+/** `wrangler.jsonc` を読む。 */
+function readWranglerConfig() {
   const source = readFileSync(join(WEB_ROOT, 'wrangler.jsonc'), 'utf-8');
   // 行頭のコメントだけを除く。値の中の `//` (URL など) は壊さない。
   const json = source.replace(/^\s*\/\/.*$/gm, '');
-  const config = JSON.parse(json) as {
+  return JSON.parse(json) as {
+    vars?: Record<string, unknown>;
     assets?: { run_worker_first?: unknown };
   };
-  const patterns = config.assets?.run_worker_first;
+}
+
+/** `wrangler.jsonc` の `assets.run_worker_first` を読む。 */
+function readRunWorkerFirst(): string[] {
+  const patterns = readWranglerConfig().assets?.run_worker_first;
   if (!Array.isArray(patterns)) {
     throw new Error('`assets.run_worker_first` が配列ではありません。');
   }
@@ -109,6 +114,14 @@ describe('資産の配信の設定 (`wrangler.jsonc`)', () => {
     expect(FOLDER_SHELL_ASSET_PATH).toBe('/folder-shell');
     const source = readFileSync(join(WEB_ROOT, 'astro.config.mjs'), 'utf-8');
     expect(source).toMatch(/build:\s*\{\s*format:\s*'file'\s*\}/);
+  });
+});
+
+describe('環境変数の設定 (`wrangler.jsonc`)', () => {
+  it('閲覧ページとフォルダのページを、静的な HTML で返す設定の確認に成功。', () => {
+    // 値が変わってもページは表示されるため、CPU 時間の増加に気づきにくい。
+    // Astro の描画へ意図して戻すときは、この期待値も変える。
+    expect(readWranglerConfig().vars?.VIEWER_SHELL).toBe('1');
   });
 });
 

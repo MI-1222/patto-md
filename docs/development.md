@@ -171,7 +171,7 @@ pnpm dev:web   # http://localhost:4321
 
 ## 検証
 
-リポジトリのルートで実行する。CIも同じ内容を`format:check`, `lint`, `typecheck`, `test`, `build` の順で実行する。
+リポジトリのルートで実行する。CIも同じ内容を`format:check`, `lint`, `typecheck`, `test`, `build`, `test:dist` の順で実行する。
 
 ```sh
 pnpm run format:check   # 整形の確認 (Prettier)
@@ -179,9 +179,11 @@ pnpm run lint           # ESLint
 pnpm run typecheck      # 型の検査
 pnpm run test           # 単体テスト
 pnpm run build          # 全パッケージのビルド
+pnpm run test:dist      # ビルドしたWebのWorkerのテスト
 ```
 
 APIの`build`は`wrangler deploy --dry-run`で、デプロイはしない。
+`test:dist`は`apps/web/dist/`を読み込むため、`build`の後に実行する。
 
 ## APIドキュメント
 

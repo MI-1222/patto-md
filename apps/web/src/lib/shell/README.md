@@ -64,4 +64,4 @@ flowchart LR
 - `shellTemplate.ts` は、`layouts/` が出力する `robots` と `article:*` のメタタグを、属性の順を含めた正規表現で探します。出力の形を変えると、タグの削除が効かなくなります
 - Astro のミドルウェアを通らないため、`workers.dev` からの転送はここでも行います
 - 受けた要求の認証情報は API へ中継しません
-- テストは `__tests__/` にあります
+- テストは `__tests__/` にあります。ビルドした HTML と Worker を通すテストは、`apps/web/tests/built-worker.test.mjs` にあります
