@@ -12,6 +12,7 @@ pnpm --filter @patto-md/web build       # dist/ へビルド
 pnpm --filter @patto-md/web preview     # ビルド結果を wrangler dev で起動
 pnpm --filter @patto-md/web typecheck   # astro sync と astro-check
 pnpm --filter @patto-md/web test        # Vitest
+pnpm --filter @patto-md/web test:dist   # ビルドした Worker のテスト (build の後に実行)
 ```
 
 開発時の API の接続先は、`PUBLIC_API_URL` を指定しなければ `http://localhost:8787` です。API は `pnpm run dev:api` で起動します。
@@ -82,4 +83,4 @@ flowchart LR
 - `wrangler.jsonc` の `assets.run_worker_first` は `/p/*`、`/f/*`、`/api/*` です。静的にしないページを別の経路に足すときは、ここにも追加します。`src/__tests__/assets-config.test.ts` が、ページの `prerender` との食い違いを検査します
 - 静的なページは、ビルド時の環境変数 (`PUBLIC_API_URL`、`FRONTEND_ORIGIN`) の値で作られます。デプロイのワークフローは、`FRONTEND_ORIGIN` をビルドと `--var` の両方へ渡します
 - `public/` に置いたファイルはそのまま公開されるため、README やメモを置きません
-- テストは、`src/` の各ディレクトリの `__tests__/` に置きます
+- テストは、`src/` の各ディレクトリの `__tests__/` に置きます。`tests/` に置くのは、`dist/` の出力を使うテストだけです

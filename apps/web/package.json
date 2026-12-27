@@ -9,7 +9,8 @@
     "deploy": "wrangler deploy",
     "preview": "wrangler dev",
     "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro sync && astro-check --minimumSeverity warning",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:dist": "node --test --test-force-exit tests/*.test.mjs"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^12.2.0",

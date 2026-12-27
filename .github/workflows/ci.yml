@@ -43,3 +43,7 @@ jobs:
 
       - name: プロジェクトビルド検証。
         run: pnpm run build
+
+      # ビルドの出力を読み込むため、ビルドの後に実行する。
+      - name: ビルドした Web の Worker のテスト (Node Test)。
+        run: pnpm run test:dist
