@@ -15,6 +15,8 @@
     "db:suspend:remote": "node --experimental-strip-types scripts/suspend-document.ts --remote",
     "db:unsuspend:local": "node --experimental-strip-types scripts/unsuspend-document.ts",
     "db:unsuspend:remote": "node --experimental-strip-types scripts/unsuspend-document.ts --remote",
+    "review:local": "node --experimental-strip-types scripts/review/server.ts",
+    "review:remote": "node --experimental-strip-types scripts/review/server.ts --remote",
     "cf-typegen": "wrangler types",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests && tsc --noEmit -p scripts",
     "test": "node --test --experimental-strip-types 'tests/**/*.test.ts'"

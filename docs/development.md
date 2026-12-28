@@ -168,6 +168,8 @@ pnpm dev:web   # http://localhost:4321
 | `pnpm --filter @patto-md/api db:migrate:local`      | ローカルのD1にマイグレーションを当てる                    |
 | `pnpm --filter @patto-md/api db:expire:local <ID>`  | ローカルの文書の有効期限を過去にする(期限切れの確認用)    |
 | `pnpm --filter @patto-md/api db:suspend:local <ID>` | ローカルの文書を停止する(`db:unsuspend:local <ID>`で戻す) |
+| `pnpm --filter @patto-md/api review:local`          | ローカルの文書の確認画面を開く                            |
+| `pnpm --filter @patto-md/api review:remote`         | 本番の文書の確認画面を開く(停止と削除は本番に反映)        |
 
 ## 検証
 

@@ -24,6 +24,13 @@ pnpm --filter @patto-md/api db:unsuspend:local <slug>
 pnpm --filter @patto-md/api db:unsuspend:remote <slug>
 ```
 
+公開された文書を確かめて、停止や削除をする画面は、次のコマンドで起動します。内容は [`scripts/review/`](scripts/review/README.md) にあります。
+
+```sh
+pnpm --filter @patto-md/api review:local   # ローカルのデータ
+pnpm --filter @patto-md/api review:remote  # 本番のデータ (操作は本番に反映される)
+```
+
 ## ディレクトリ
 
 | ディレクトリ                                | 内容                                        |
